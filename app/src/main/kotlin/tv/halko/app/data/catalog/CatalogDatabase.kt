@@ -241,6 +241,16 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
     fun count(source: SourceId, library: String): Int =
         number("SELECT COUNT(*) FROM item WHERE source = ? AND library = ?", arrayOf(source.value, library))
 
+    /** How many titles of [type] the given servers hold, less the [hidden] libraries. */
+    fun count(type: MediaType, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): Int {
+        if (sources.isEmpty()) return 0
+        val placeholders = sources.joinToString(",") { "?" }
+        return number(
+            "SELECT COUNT(*) FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)}",
+            (listOf(type.name) + sources.map { it.value } + hidden).toTypedArray(),
+        )
+    }
+
     /** Every title held, across every server. */
     fun count(): Int = number("SELECT COUNT(*) FROM item", emptyArray())
 

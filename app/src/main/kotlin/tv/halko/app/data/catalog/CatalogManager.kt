@@ -287,10 +287,26 @@ class CatalogManager(
     /** Whole-catalogue reads, shared between whoever asks for the same thing. */
     private val reads = SharedRead<Any, List<MergedTitle>>()
 
-    /** The merged library for [type] across the active servers; titles are without overviews and backdrops. */
+    /** Whether [rows] titles can be read at once with the heap that is free now; notes it in the log when not. */
+    private fun fits(rows: Int, asker: String): Boolean {
+        val runtime = Runtime.getRuntime()
+        val ok = LibraryLoad.fits(rows.toLong(), runtime.maxMemory(), runtime.totalMemory() - runtime.freeMemory())
+        if (!ok) android.util.Log.w("CatalogRead", "skipped $asker: $rows rows won't fit in the free heap")
+        return ok
+    }
+
+    /** Whether a screen can read all of [libraries] at once. */
+    suspend fun canReadAll(libraries: List<tv.halko.app.core.model.Library>): Boolean =
+        fits(withContext(Dispatchers.IO) { libraries.sumOf { db.count(it.ref.source, it.ref.itemId) } }, "libraries")
+
+    /**
+     * The merged library for [type] across the active servers; titles are without overviews and backdrops. Empty when
+     * the catalogue is too big for the free heap.
+     */
     suspend fun merged(type: MediaType, asker: String = ""): List<MergedTitle> {
         val ids = registry.sources.value.map { it.id }
         val hidden = off.hidden
+        if (!fits(withContext(Dispatchers.IO) { db.count(type, ids, hidden) }, "merged $type for $asker")) return emptyList()
         return reads.get(Triple(type, ids, hidden), _revision.value) {
             withContext(Dispatchers.IO) { ReadLog.timed("merged $type for $asker", { it.size }) { merge(db.items(type, ids, hidden), ids) } }
         }
@@ -414,6 +430,7 @@ class CatalogManager(
      * A title held in a moved library and an ordinary one still shows in the ordinary library's screen.
      */
     suspend fun mergedIn(libraries: List<tv.halko.app.core.model.Library>): List<MergedTitle> {
+        if (!canReadAll(libraries)) return emptyList()
         val priority = registry.sources.value.map { it.id }
         val key = libraries.map { it.ref to it.type } to priority
         return reads.get(key, _revision.value) {
@@ -426,8 +443,11 @@ class CatalogManager(
     }
 
     /** One server library from the catalogue; null until it has been synced. */
-    suspend fun library(source: tv.halko.app.core.model.SourceId, library: String, type: MediaType): List<MediaItem>? =
-        withContext(Dispatchers.IO) { db.libraryItems(source, library, type) }
+    suspend fun library(source: tv.halko.app.core.model.SourceId, library: String, type: MediaType): List<MediaItem>? {
+        // Too big to hold: null sends the screen to the server's own paging.
+        if (!fits(withContext(Dispatchers.IO) { db.count(source, library) }, "one library")) return null
+        return withContext(Dispatchers.IO) { db.libraryItems(source, library, type) }
+    }
 
     /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =

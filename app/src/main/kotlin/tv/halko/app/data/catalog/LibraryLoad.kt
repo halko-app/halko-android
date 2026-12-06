@@ -21,6 +21,19 @@ object LibraryLoad {
      */
     fun isWellUnder(titles: Int, memoryClassMb: Int): Boolean = titles < memoryClassMb * TITLES_PER_MB * 0.8
 
+    /** What one title costs while a whole-catalogue read holds it and the merge and sort work on it. */
+    private const val BYTES_PER_ROW = 1_500L
+
+    /** Left free for everything else the app is doing while a read runs. */
+    private const val RESERVE_BYTES = 32L * 1_048_576
+
+    /**
+     * Whether reading [rows] titles at once fits in what is left of the heap ([maxBytes] less [usedBytes]) with a
+     * reserve to spare. When it doesn't, the read is skipped rather than risk running out of memory.
+     */
+    fun fits(rows: Long, maxBytes: Long, usedBytes: Long): Boolean =
+        rows == 0L || rows * BYTES_PER_ROW <= maxBytes - usedBytes - RESERVE_BYTES
+
     fun warning(titles: Int, television: Boolean): String =
         "Your servers hold ${PlaceChoices.titles(titles)}. On this ${if (television) "device" else "phone"} that can make " +
             "Halko slow or close unexpectedly. Turn off the libraries you don't browse here."
