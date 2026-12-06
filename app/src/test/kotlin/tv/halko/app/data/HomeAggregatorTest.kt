@@ -13,6 +13,7 @@ import tv.halko.app.core.model.MediaGroup
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.Rating
 import tv.halko.app.core.model.Page
 import tv.halko.app.core.model.Shelf
 import tv.halko.app.core.model.SourceId
@@ -106,6 +107,18 @@ class HomeAggregatorTest {
             ),
         )
         assertEquals(listOf("p1", "s1", "p2", "p3"), merged.map { it.ref.itemId })
+    }
+
+    @Test
+    fun aFilmWithoutScoresBorrowsThemFromTheSameFilmInAnotherRow() {
+        val rated = item("s", "film", tmdb = 7).copy(ratings = listOf(Rating(Rating.Source.TMDB, 7.5f)))
+        val bare = item("p", "film2", tmdb = 7)
+        val other = item("p", "other", tmdb = 8)
+        val rows = HomeAggregator.withScoresFromOtherRows(
+            listOf(HomeRow(HomeRow.Kind.CONTINUE_WATCHING, listOf(bare, other)), HomeRow(HomeRow.Kind.RECOMMENDED, listOf(rated))),
+        )
+        assertEquals(rated.ratings, rows[0].items[0].ratings)
+        assertEquals(emptyList<Rating>(), rows[0].items[1].ratings)
     }
 
     @Test

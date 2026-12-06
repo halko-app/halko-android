@@ -162,6 +162,7 @@ private fun MobileHomeBody(
                                         progress = item.watchState.progress,
                                         onClick = { onPlay(item.ref) },
                                         onLongClick = { onOpenItem(item.ref) },
+                                        item = item,
                                     )
                                 } else {
                                     MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
@@ -216,6 +217,8 @@ private fun MobileWideCard(
     progress: Float?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    /** The title behind the card, so its name takes its score's colour. */
+    item: MediaItem? = null,
 ) {
     Column(Modifier.width(200.dp)) {
         Box(
@@ -238,7 +241,8 @@ private fun MobileWideCard(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item != null) tv.halko.app.ui.common.TitleName(title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground)
+        else Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
