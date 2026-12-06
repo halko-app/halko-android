@@ -62,10 +62,22 @@ val TvNav = listOf(TopLevel.SEARCH, TopLevel.HOME, TopLevel.DISCOVER, TopLevel.L
  * The TV rail with the library sections that are showing ([visible], any order) below TV Shows. A section that's on
  * screen ([current]) stays while it's open, even if its library has just gone (a server not answering).
  */
-fun railItems(visible: List<tv.halko.app.data.sections.RailSection>, current: TopLevel? = null): List<TopLevel> {
+fun railItems(
+    visible: List<tv.halko.app.data.sections.RailSection>,
+    current: TopLevel? = null,
+    liveTv: Boolean = true,
+): List<TopLevel> {
     val shown = visible.toSet() + listOfNotNull(current?.section)
-    return TvNav.dropLast(1) + tv.halko.app.data.sections.RailSection.entries.filter { it in shown }.map(TopLevel::forSection) + TopLevel.SETTINGS
+    return TvNav.dropLast(1).filter { it != TopLevel.LIVE_TV || liveTv || current == TopLevel.LIVE_TV } +
+        tv.halko.app.data.sections.RailSection.entries.filter { it in shown }.map(TopLevel::forSection) + TopLevel.SETTINGS
 }
+
+/**
+ * The phone's bottom bar. Live TV has no content until a playlist is added, so it leaves the bar then (and stays while
+ * its screen is open).
+ */
+fun mobileNavItems(liveTv: Boolean, current: TopLevel? = null): List<TopLevel> =
+    MobileNav.filter { it != TopLevel.LIVE_TV || liveTv || current == TopLevel.LIVE_TV }
 
 /** Bottom bar on phones. "More" holds settings, profiles and sources. Search joins in a later update. */
 val MobileNav = listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.LIBRARY, TopLevel.MORE)
