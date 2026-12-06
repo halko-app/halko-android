@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [roadmap](https://halko.tv/#roadmap) shows what is planned. If your idea already has an issue, a thumbs-up
+        The [roadmap](https://github.com/halko-app/halko-android/issues/34) shows what is planned. If your idea already has an issue, a thumbs-up
         there is enough. Halko plays media you add: requests for content, playlists or accounts will be closed.
   - type: textarea
     id: idea

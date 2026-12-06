@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://halko.tv">Website</a> ·
-  <a href="https://halko.tv/#roadmap">Roadmap</a> ·
+  <a href="https://github.com/halko-app/halko-android/issues/34">Roadmap</a> ·
   <a href="#install">Install</a> ·
   <a href="#building">Build it</a> ·
   <a href="https://github.com/halko-app/halko-android/issues/new/choose">Report or suggest</a>
@@ -75,6 +75,12 @@ remote. On a phone it has its own layout, made for touch, with fewer features th
 <p align="center">
   <img src="docs/assets/phones.svg" width="70%" alt="Drawings of Halko on a phone: the Home screen and a title page">
 </p>
+
+## Roadmap
+
+The [roadmap](https://github.com/halko-app/halko-android/issues/34) lists what is built, what is in progress
+and what is planned, with an issue for each item. Add a thumbs-up to the ones you want. A shorter version is on the
+[website](https://halko.tv/#roadmap).
 
 ## Install
 
