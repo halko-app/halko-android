@@ -43,6 +43,15 @@ class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+/** Paint the page in the app's current theme; remembered so the next visit starts in it. */
+function applyTheme(t) {
+  const root = document.documentElement;
+  for (const k in t.vars) root.style.setProperty(k, t.vars[k]);
+  root.style.colorScheme = t.light ? 'light' : 'dark';
+  try { localStorage.setItem('halko-theme', JSON.stringify(t)); } catch (e) {}
+}
+fetch('/api/theme').then((r) => r.ok ? r.json() : null).then((t) => { if (t) applyTheme(t); }).catch(() => {});
+
 async function api(method, path, body) {
   const init = { method, headers: { 'Accept': 'application/json' }, credentials: 'same-origin' };
   if (method !== 'GET') {
