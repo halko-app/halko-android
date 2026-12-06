@@ -61,6 +61,8 @@ class CatalogManager(
     private val scope: CoroutineScope,
     /** Which libraries are Off ([LibraryLoading]). */
     private val loading: kotlinx.coroutines.flow.Flow<LibraryLoading> = kotlinx.coroutines.flow.flowOf(LibraryLoading()),
+    /** Light mode and out-of-memory marks; see [HeapSafety]. */
+    private val safety: HeapSafety = HeapSafety.NONE,
 ) {
     private val lock = Mutex()
     private val _syncing = MutableStateFlow(false)
@@ -274,15 +276,32 @@ class CatalogManager(
         return true
     }
 
+    @Volatile private var hostsFailedForMemory = false
+
     private suspend fun attemptHosts() = withContext(Dispatchers.IO) {
-        if (_hosts.subscriptionCount.value == 0) return@withContext
-        runCatching { db.hosts(off.hidden) }.getOrNull()?.let { _hosts.value = it }
+        if (_hosts.subscriptionCount.value == 0 || safety.light() || hostsFailedForMemory) return@withContext
+        try {
+            _hosts.value = db.hosts(off.hidden)
+        } catch (e: OutOfMemoryError) {
+            // Not tried again this run: the catalogue is more than the heap can hold, and the next start is light.
+            hostsFailedForMemory = true
+            safety.memoryError()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("CatalogRead", "server badges failed", e)
+        }
+    }
+
+    /** Light mode was left: screens built from the catalogue read it again. */
+    fun lightModeEnded() {
+        _revision.update { it + 1 }
     }
 
     /** Whole-catalogue reads, shared between whoever asks for the same thing. */
     private val reads = SharedRead<Any, List<MergedTitle>>()
 
-    private val budget = ReadBudget()
+    private val budget = ReadBudget(blocked = safety.light)
 
     /** Whether a screen can read all of [libraries] at once. */
     suspend fun canReadAll(libraries: List<tv.halko.app.core.model.Library>): Boolean =
@@ -315,6 +334,7 @@ class CatalogManager(
      * list matched by title), then widened to every copy of what was found. Memory follows the list, not the catalogue.
      */
     suspend fun mergedFor(listed: List<tv.halko.app.core.model.ListedTitle>, byTitle: Boolean, asker: String = ""): List<MergedTitle> {
+        if (safety.light()) return emptyList()
         val ids = registry.sources.value.map { it.id }
         val hidden = off.hidden
         return withContext(Dispatchers.IO) {

@@ -16,6 +16,8 @@ class ReadBudget(
     private val usedBytes: () -> Long = { Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } },
     private val collect: () -> Unit = { System.gc() },
     private val note: (String) -> Unit = { Log.w("CatalogRead", it) },
+    /** True in light mode: no whole read goes ahead. */
+    private val blocked: () -> Boolean = { false },
 ) {
     private var held = 0L
 
@@ -47,6 +49,7 @@ class ReadBudget(
     fun release(cost: Long) = synchronized(this) { held -= cost }
 
     private fun room(cost: Long, asker: String): Boolean {
+        if (blocked()) return false
         if (LibraryLoad.fits(cost, maxBytes(), usedBytes() + held)) return true
         collect()
         if (LibraryLoad.fits(cost, maxBytes(), usedBytes() + held)) return true

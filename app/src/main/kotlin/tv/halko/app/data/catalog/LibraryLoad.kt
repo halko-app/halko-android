@@ -36,7 +36,12 @@ object LibraryLoad {
     fun fits(costBytes: Long, maxBytes: Long, usedBytes: Long): Boolean =
         costBytes == 0L || costBytes <= maxBytes - usedBytes - RESERVE_BYTES
 
-    fun warning(titles: Int, television: Boolean): String =
-        "Your servers hold ${PlaceChoices.titles(titles)}. On this ${if (television) "device" else "phone"} that can make " +
-            "Halko slow or close unexpectedly. Turn off the libraries you don't browse here."
+    /** What light mode says: Halko closed while loading, so some Home rows are off. */
+    const val LIGHT_WARNING = "Halko closed while loading your libraries. Some Home rows are off. " +
+        "Turn off libraries you don't browse on this device."
+
+    fun warning(titles: Int, television: Boolean, light: Boolean = false): String =
+        if (light) LIGHT_WARNING else
+            "Your servers hold ${PlaceChoices.titles(titles)}. On this ${if (television) "device" else "phone"} that can make " +
+                "Halko slow or close unexpectedly. Turn off the libraries you don't browse here."
 }

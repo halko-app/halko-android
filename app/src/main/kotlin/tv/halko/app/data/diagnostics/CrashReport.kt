@@ -66,10 +66,12 @@ class CrashReporter(private val file: File) {
         fun of(context: Context): CrashReporter = CrashReporter(File(context.applicationContext.filesDir, "diagnostics/last-crash.txt"))
 
         /** Records an uncaught crash, then lets Android handle it as usual. Call once from Application.onCreate. */
-        fun install(context: Context, info: String) {
+        fun install(context: Context, guard: StartGuard, info: String) {
             val reporter = of(context)
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                // First, so the room it frees is there for the report.
+                runCatching { guard.crashed(error) }
                 runCatching { reporter.record(info, thread.name, error) }
                 previous?.uncaughtException(thread, error)
             }
