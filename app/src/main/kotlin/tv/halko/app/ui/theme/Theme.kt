@@ -22,13 +22,13 @@ import androidx.tv.material3.darkColorScheme as tvDarkColorScheme
  */
 object HalkoColors {
     // Black and white lead, each as a ramp of tones: warm black to ivory. Purple and gold are the accents.
-    val Background = Color(0xFF0A0908)
+    val Background = Color(0xFF080706)
     val Surface = Color(0xFF171513)
     val SurfaceVariant = Color(0xFF201E1B)
     val SurfaceHigh = Color(0xFF2C2A27)
     val Border = Color(0xFF3A3733)
     val OnBackground = Color(0xFFFBF8F2)
-    val OnSurfaceVariant = Color(0xFFC4BEB3)
+    val OnSurfaceVariant = Color(0xFFCFC9BF)
 
     /** The gold flourish: progress, ratings, badges and labels. Always paired with [OnPrimary] text. */
     val Primary = Color(0xFFEBC15E)
