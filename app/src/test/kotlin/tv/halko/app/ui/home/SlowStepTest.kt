@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
 
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package tv.halko.app.ui.home
 
 import kotlinx.coroutines.async

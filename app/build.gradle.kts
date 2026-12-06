@@ -114,7 +114,14 @@ android {
 
     // The Android Gradle plugin adds a Compose preview task to every Compose module, and that task can't be created
     // unless unit tests see Android resources. IDEs that list every task (the VS Code Gradle sync) fail without this.
-    testOptions { unitTests { isIncludeAndroidResources = true } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // The audio tests touch the FFmpeg library, which asks Java to load a native library it can't find on a
+            // computer. Java 24 and later warn about that each time; the tests expect the failure, so say it is allowed.
+            all { it.jvmArgs("--enable-native-access=ALL-UNNAMED") }
+        }
+    }
 }
 
 // The same task is added to the release variant, so it needs unit tests too.
