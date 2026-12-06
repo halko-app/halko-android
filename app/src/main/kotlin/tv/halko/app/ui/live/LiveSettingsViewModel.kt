@@ -35,6 +35,13 @@ data class SettingRow(
     val detail: String? = null,
     /** For a group: a note under its rows when it's open, explaining them. */
     val note: String? = null,
+    /**
+     * A picture of what choosing this row gives (a theme's Home). On the TV the focused row's picture shows beside the
+     * list; on the phone a group whose rows all have one is drawn as a grid of cards.
+     */
+    val preview: (@androidx.compose.runtime.Composable () -> Unit)? = null,
+    /** For a card: this is the choice in use. */
+    val chosen: Boolean = false,
     val onClick: () -> Unit = {},
 )
 

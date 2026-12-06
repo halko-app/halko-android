@@ -4,6 +4,8 @@
 
 package tv.halko.app.ui.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -98,6 +100,8 @@ class AppearanceSettingsViewModel(private val repository: SettingsRepository) : 
                     detail = p.description,
                     key = "theme-${p.id}",
                     sample = { tv.halko.app.ui.theme.ThemeSwatches(p) },
+                    preview = { tv.halko.app.ui.theme.ThemeMiniature(p, Modifier.fillMaxWidth()) },
+                    chosen = p.id == current.id,
                 ) { update { it.copy(themeId = p.id) } }
             },
             value = current.label,
