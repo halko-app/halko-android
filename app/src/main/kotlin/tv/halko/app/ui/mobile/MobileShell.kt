@@ -116,7 +116,12 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     Scaffold(
         bottomBar = {
             if (current != null) {
-                NavigationBar {
+                // A light theme gives the bottom bar its own tint and a thin line above it.
+                val lightBar = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
+                if (lightBar) androidx.compose.material3.HorizontalDivider(color = tv.halko.app.ui.theme.HalkoColors.Border)
+                NavigationBar(
+                    containerColor = if (lightBar) tv.halko.app.ui.theme.HalkoColors.SurfaceVariant else androidx.compose.material3.NavigationBarDefaults.containerColor,
+                ) {
                     MobileNav.forEach { item ->
                         NavigationBarItem(
                             selected = item == current,
@@ -360,7 +365,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val onlineVm = tv.halko.app.ui.onlineListsViewModel()
                 val online by onlineVm.state.collectAsStateWithLifecycle()
                 MobileLiveSettingsScreen(
-                    rows = vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays),
+                    rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays),
                     onBack = { nav.popBackStack() },
                     title = "Appearance",
                 )

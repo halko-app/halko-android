@@ -47,6 +47,8 @@ data class HalkoPalette(
     val Live: Color,
     /** Focus ring and the focused fill of buttons, always paired with [OnPrimary] text. */
     val Focus: Color,
+    /** Text and icons on the [Focus] fill. */
+    val OnFocus: Color,
     /** A focused list row: a lift of the surface, with the focus ring, so rows stay calm. */
     val FocusContainer: Color,
     val OnFocusContainer: Color,
@@ -71,12 +73,91 @@ object HalkoPalettes {
         Primary = Color(0xFFEBC15E), OnPrimary = Color(0xFF14110D),
         Accent = Color(0xFFC08CFF), PrimaryContainer = Color(0xFF2C2140), OnPrimaryContainer = Color(0xFFF1E8FF),
         Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
-        Focus = Color(0xFFFBF8F2), FocusContainer = Color(0xFF34312D), OnFocusContainer = Color(0xFFFBF8F2),
+        Focus = Color(0xFFFBF8F2), OnFocus = Color(0xFF14110D), FocusContainer = Color(0xFF34312D), OnFocusContainer = Color(0xFFFBF8F2),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
     )
 
-    val all: List<HalkoPalette> = listOf(Ivory)
+    val OLED = HalkoPalette(
+        id = "oled", label = "OLED", description = "Pure black and white. Flat, nothing else lit.", isLight = false,
+        Background = Color(0xFF000000), Surface = Color(0xFF0B0B0B), SurfaceVariant = Color(0xFF141414),
+        SurfaceHigh = Color(0xFF1F1F1F), Border = Color(0xFF2C2C2C),
+        OnBackground = Color(0xFFFFFFFF), OnSurfaceVariant = Color(0xFFBEBEBE),
+        Primary = Color(0xFFF0C040), OnPrimary = Color(0xFF000000),
+        Accent = Color(0xFFB58CFF), PrimaryContainer = Color(0xFF1D1432), OnPrimaryContainer = Color(0xFFF1E8FF),
+        Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
+        Focus = Color(0xFFFFFFFF), OnFocus = Color(0xFF000000), FocusContainer = Color(0xFF1F1F1F), OnFocusContainer = Color(0xFFFFFFFF),
+        Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
+        Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
+    )
+
+    val Soft = HalkoPalette(
+        id = "soft", label = "Soft", description = "Lifted charcoal and cream. Lower contrast.", isLight = false,
+        Background = Color(0xFF16151A), Surface = Color(0xFF25242A), SurfaceVariant = Color(0xFF2D2C33),
+        SurfaceHigh = Color(0xFF37363E), Border = Color(0xFF45434D),
+        OnBackground = Color(0xFFEAE5DC), OnSurfaceVariant = Color(0xFFB9B3A8),
+        Primary = Color(0xFFD8B66C), OnPrimary = Color(0xFF18161C),
+        Accent = Color(0xFFBBA3EC), PrimaryContainer = Color(0xFF3A3151), OnPrimaryContainer = Color(0xFFF1E8FF),
+        Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
+        Focus = Color(0xFFD9D2C6), OnFocus = Color(0xFF1B1914), FocusContainer = Color(0xFF403F48), OnFocusContainer = Color(0xFFF3EEE5),
+        Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
+        Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
+    )
+
+    val Strong = HalkoPalette(
+        id = "strong", label = "Strong", description = "High contrast, a thick focus ring, bolder accents.", isLight = false,
+        Background = Color(0xFF000000), Surface = Color(0xFF101013), SurfaceVariant = Color(0xFF1B1B1F),
+        SurfaceHigh = Color(0xFF2B2B30), Border = Color(0xFF6A6A72),
+        OnBackground = Color(0xFFFFFFFF), OnSurfaceVariant = Color(0xFFE6E6EC),
+        Primary = Color(0xFFFFD033), OnPrimary = Color(0xFF000000),
+        Accent = Color(0xFFCDA4FF), PrimaryContainer = Color(0xFF3A2270), OnPrimaryContainer = Color(0xFFF4EAFF),
+        Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
+        Focus = Color(0xFFFFFFFF), OnFocus = Color(0xFF000000), FocusContainer = Color(0xFFFFFFFF), OnFocusContainer = Color(0xFF000000),
+        Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
+        Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
+        FocusRing = 4.dp,
+    )
+
+    val Paper = HalkoPalette(
+        id = "paper", label = "Paper", description = "The light theme: warm white and ink.", isLight = true,
+        Background = Color(0xFFF3EDE0), Surface = Color(0xFFFBF8F0), SurfaceVariant = Color(0xFFEBE4D4),
+        SurfaceHigh = Color(0xFFDDD4C0), Border = Color(0xFFC8BCA2),
+        OnBackground = Color(0xFF14110D), OnSurfaceVariant = Color(0xFF4A453D),
+        Primary = Color(0xFFD9A82E), OnPrimary = Color(0xFF14110D),
+        Accent = Color(0xFF6B3FD0), PrimaryContainer = Color(0xFFE8DEFA), OnPrimaryContainer = Color(0xFF2A1470),
+        Error = Color(0xFFB3261E), OnError = Color(0xFFFBF8F0), Live = Color(0xFFD32F2F),
+        Focus = Color(0xFF14110D), OnFocus = Color(0xFFFBF8F2), FocusContainer = Color(0xFF14110D), OnFocusContainer = Color(0xFFFBF8F2),
+        Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
+        Tick = Color(0xFF2E7D32), OnTick = Color(0xFFFBF8F0),
+    )
+
+    val Amethyst = HalkoPalette(
+        id = "amethyst", label = "Amethyst", description = "Purple leads, for focus and chosen items.", isLight = false,
+        Background = Color(0xFF08070C), Surface = Color(0xFF16121E), SurfaceVariant = Color(0xFF1E1929),
+        SurfaceHigh = Color(0xFF2A2337), Border = Color(0xFF3B3250),
+        OnBackground = Color(0xFFF8F5FF), OnSurfaceVariant = Color(0xFFCFC8E0),
+        Primary = Color(0xFFE6BE55), OnPrimary = Color(0xFF120A22),
+        Accent = Color(0xFFC7A5FF), PrimaryContainer = Color(0xFF33225C), OnPrimaryContainer = Color(0xFFF1E8FF),
+        Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
+        Focus = Color(0xFFC7A5FF), OnFocus = Color(0xFF120A22), FocusContainer = Color(0xFFC7A5FF), OnFocusContainer = Color(0xFF120A22),
+        Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
+        Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
+    )
+
+    val Gilt = HalkoPalette(
+        id = "gilt", label = "Gilt", description = "Gold leads, on the focus edge and the main button.", isLight = false,
+        Background = Color(0xFF090806), Surface = Color(0xFF191612), SurfaceVariant = Color(0xFF221F19),
+        SurfaceHigh = Color(0xFF2F2B24), Border = Color(0xFF413C32),
+        OnBackground = Color(0xFFFBF6EA), OnSurfaceVariant = Color(0xFFD3CCBB),
+        Primary = Color(0xFFF0BF3E), OnPrimary = Color(0xFF1A1100),
+        Accent = Color(0xFFC08CFF), PrimaryContainer = Color(0xFF2C2140), OnPrimaryContainer = Color(0xFFF1E8FF),
+        Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
+        Focus = Color(0xFFF2C14E), OnFocus = Color(0xFF1A1100), FocusContainer = Color(0xFF3A3326), OnFocusContainer = Color(0xFFFFF6DC),
+        Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
+        Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
+    )
+
+    val all: List<HalkoPalette> = listOf(Ivory, OLED, Soft, Strong, Paper, Amethyst, Gilt)
     val default: HalkoPalette = Ivory
 
     /** The theme with this id; an unknown or missing id gives the default. */
@@ -104,6 +185,7 @@ object HalkoColors {
     val Live: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.Live
     val Focus: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.Focus
     val FocusContainer: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.FocusContainer
+    val OnFocus: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.OnFocus
     val OnFocusContainer: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.OnFocusContainer
     val Update: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.Update
     val OnUpdate: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.OnUpdate

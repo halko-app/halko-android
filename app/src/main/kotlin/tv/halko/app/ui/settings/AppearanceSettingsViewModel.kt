@@ -4,6 +4,8 @@
 
 package tv.halko.app.ui.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,6 +83,32 @@ class AppearanceSettingsViewModel(private val repository: SettingsRepository) : 
 
     private fun update(change: (PosterOverlays) -> PosterOverlays) {
         viewModelScope.launch { repository.updatePosterOverlays(change) }
+    }
+
+    /**
+     * The first row of Appearance: the theme for the whole app, saved on this device. OK (or a tap) applies a theme and
+     * stays on the page; the list itself keeps the current look until then.
+     */
+    fun themeRow(o: PosterOverlays): SettingRow {
+        val current = tv.halko.app.ui.theme.HalkoPalettes.byId(o.themeId)
+        return settingsGroup(
+            "Theme",
+            tv.halko.app.ui.theme.HalkoPalettes.all.map { p ->
+                SettingRow(
+                    p.label,
+                    if (p.id == current.id) "Current" else "",
+                    detail = p.description,
+                    key = "theme-${p.id}",
+                    sample = { tv.halko.app.ui.theme.ThemeSwatches(p) },
+                    preview = { tv.halko.app.ui.theme.ThemeMiniature(p, Modifier.fillMaxWidth()) },
+                    cardPreview = { tv.halko.app.ui.theme.ThemePhoneMiniature(p, Modifier.fillMaxWidth()) },
+                    chosen = p.id == current.id,
+                ) { update { it.copy(themeId = p.id) } }
+            },
+            value = current.label,
+            sample = { tv.halko.app.ui.theme.ThemeSwatches(current) },
+            note = "Colours for the whole app. OK applies a theme; the video player and posters look the same in every theme.",
+        ).copy(detail = "Colours for the whole app")
     }
 
     fun rows(o: PosterOverlays): List<SettingRow> = listOf(

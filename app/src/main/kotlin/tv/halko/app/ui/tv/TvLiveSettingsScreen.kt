@@ -8,6 +8,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +37,7 @@ import androidx.tv.material3.Text
 import tv.halko.app.ui.live.SettingRow
 import tv.halko.app.ui.live.SettingTextDialog
 import tv.halko.app.ui.live.openedGroups
+import tv.halko.app.ui.theme.HalkoColors
 import tv.halko.app.ui.theme.ListItem
 
 /**
@@ -77,8 +81,24 @@ fun TvLiveSettingsScreen(
     BackHandler(enabled = group != null) { leave() }
 
     val before = 1 + if (group == null && header != null) 1 else 0 // the title and the header come before the rows
+    // A group whose rows carry a picture (themes) shows the focused row's picture beside the list.
+    val withPreview = shown.any { it.preview != null }
+    var previewRow by remember { mutableStateOf<SettingRow?>(null) }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    if (withPreview) {
+        val row = previewRow?.takeIf { r -> shown.any { it.key == r.key } } ?: shown.firstOrNull { it.chosen } ?: shown.first()
+        androidx.compose.foundation.layout.Column(
+            Modifier.align(Alignment.TopEnd).padding(top = TvSafeVertical + 64.dp, end = TvSafeHorizontal).width(300.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            row.preview?.invoke()
+            Text(row.title, style = MaterialTheme.typography.titleMedium)
+            row.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text("OK applies it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     LazyColumn(
-        Modifier.fillMaxHeight().widthIn(max = 760.dp).fillMaxWidth(),
+        Modifier.fillMaxHeight().widthIn(max = if (withPreview) 600.dp else 760.dp).fillMaxWidth(),
         state = listState,
         contentPadding = PaddingValues(horizontal = TvSafeHorizontal, vertical = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -119,18 +139,23 @@ fun TvLiveSettingsScreen(
                         if (row.children != null) listOf(row.value, "›").filter { it.isNotEmpty() }.joinToString("  ") else row.value,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
+                        // A theme whose focused row is a solid fill (Strong, Paper, Amethyst) shows the value in the row's
+                        // own text colour; on a lifted row (Ivory, Gilt…) the value stays purple.
                         color = androidx.tv.material3.LocalContentColor.current.let { c ->
-                            if (c == MaterialTheme.colorScheme.onPrimary) c else MaterialTheme.colorScheme.primary
+                            val solid = c == HalkoColors.OnFocusContainer && c != HalkoColors.OnBackground
+                            if (solid) c else MaterialTheme.colorScheme.primary
                         },
                         maxLines = 1,
                     )
                 },
                 modifier = (if (index == focusIndex) Modifier.focusRequester(target) else Modifier)
+                    .onFocusChanged { if (it.isFocused && row.preview != null) previewRow = row }
                     .rememberFocus("setting:$path:${row.key}"),
             )
         }
         if (group == null) footer?.let { item(key = "footer") { it() } }
         group?.note?.let { note -> item(key = "note:$path") { TvPageNote(note, Modifier.padding(top = 8.dp)) } }
+    }
     }
     // On opening the page, entering a group and coming back out of one: focus the right row.
     LaunchedEffect(path) {
