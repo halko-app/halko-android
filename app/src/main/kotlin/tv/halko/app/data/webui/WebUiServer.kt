@@ -999,7 +999,7 @@ internal class WebUiServer(
     companion object {
         const val COOKIE = "halko_session"
         private val STATIC_FILES = setOf(
-            "index.html", "app.css", "app.js", "logo.svg",
+            "index.html", "app.css", "app.js", "logo.svg", "wordmark.svg",
             // Server type logos for the server list.
             "logos/plex.svg", "logos/jellyfin.svg", "logos/emby.svg", "logos/silo.png",
         )

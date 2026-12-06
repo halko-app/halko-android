@@ -133,6 +133,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px c
 }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 1.25rem; padding: 0 10px 26px; }
 .brand img { width: 34px; height: 34px; }
+.brand img.wm { width: auto; height: 17px; }
 nav { display: grid; gap: 4px; }
 nav a {
   display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px;
