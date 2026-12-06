@@ -27,7 +27,27 @@ internal object PlexPlayback {
         val maxKbps = request.maxBitrateKbps
         val bitrate = media.bitrate
         val bitrateOk = maxKbps == null || bitrate == null || bitrate <= maxKbps
-        return containerOk && videoOk && audioOk && bitrateOk
+        return request.allowDirectPlay && containerOk && videoOk && audioOk && bitrateOk && fitsHeight(media, request.maxHeight)
+    }
+
+    /** The picture's height in lines, judged by its width too so a wide cinema crop counts as its class. */
+    fun pictureLines(width: Int?, height: Int?): Int? {
+        if (width == null && height == null) return null
+        return maxOf(height ?: 0, (width ?: 0) * 9 / 16)
+    }
+
+    /** False when the file's picture is taller than [maxHeight]; true when it fits or isn't known. */
+    fun fitsHeight(media: PlexMedia, maxHeight: Int?): Boolean {
+        val lines = pictureLines(media.width, media.height) ?: return true
+        return maxHeight == null || lines <= maxHeight
+    }
+
+    /** Plex's `videoResolution` for a height limit (16:9 sizes). */
+    fun resolutionFor(maxHeight: Int): String = when {
+        maxHeight >= 2160 -> "3840x2160"
+        maxHeight >= 1080 -> "1920x1080"
+        maxHeight >= 720 -> "1280x720"
+        else -> "854x480"
     }
 
     /** HLS from Plex's universal transcoder; it direct-streams whatever it can and transcodes the rest. */
@@ -48,10 +68,11 @@ internal object PlexPlayback {
         .addQueryParameter("protocol", "hls")
         .addQueryParameter("fastSeek", "1")
         .addQueryParameter("directPlay", "0")
-        .addQueryParameter("directStream", "1")
+        .addQueryParameter("directStream", if (request.allowDirectPlay) "1" else "0")
         .addQueryParameter("directStreamAudio", "1")
         .addQueryParameter("videoQuality", "100")
         .addQueryParameter("maxVideoBitrate", (request.maxBitrateKbps ?: DEFAULT_MAX_KBPS).toString())
+        .apply { request.maxHeight?.let { addQueryParameter("videoResolution", resolutionFor(it)) } }
         .addQueryParameter("subtitles", "auto")
         .addQueryParameter("offset", (startMs / 1000).toString())
         .addQueryParameter("session", sessionId)

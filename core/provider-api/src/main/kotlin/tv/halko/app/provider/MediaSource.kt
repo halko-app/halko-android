@@ -192,6 +192,12 @@ data class PlaybackRequest(
     val preferredSubtitleLanguage: String? = null,
     /** Which of the title's files to play (as listed in TitleDetails.versions); null plays the first. */
     val versionIndex: Int? = null,
+    /** The tallest picture wanted, in lines (2160, 1080, 720, 480); null for no limit. A taller file is converted. */
+    val maxHeight: Int? = null,
+    /** False asks the server to convert the video even when the device could play the file as it is. */
+    val allowDirectPlay: Boolean = true,
+    /** False forbids converting: a file the device can't play as it is fails instead. */
+    val allowTranscode: Boolean = true,
 )
 
 /**

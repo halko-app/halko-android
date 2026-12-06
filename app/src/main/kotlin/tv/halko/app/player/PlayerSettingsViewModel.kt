@@ -50,8 +50,31 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         SettingRow("Dolby and DTS audio passthrough", s.audioPassthrough.label) {
             update { it.copy(audioPassthrough = AudioPassthrough.entries[(it.audioPassthrough.ordinal + 1) % AudioPassthrough.entries.size]) }
         },
+        tv.halko.app.ui.live.settingsGroup("Quality", qualityRows(s), value = QualityPlan.upToLabel(s.quality)),
         tv.halko.app.ui.live.settingsGroup("Subtitles", subtitleRows(s), value = SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize)),
     )
+
+    /** Settings › Player › Quality. */
+    private fun qualityRows(s: PlayerSettings): List<SettingRow> = listOf(
+        SettingRow("Highest quality", QualityPlan.upToLabel(s.quality)) {
+            update { it.copy(quality = next(QualityPlan.HEIGHTS, it.quality)) }
+        },
+        SettingRow("Include 4K", if (s.allow4k) "On" else "Off") {
+            update { it.copy(allow4k = !it.allow4k) }
+        },
+        SettingRow("Play the original file when possible", if (s.directPlay) "On" else "Off") {
+            update { it.copy(directPlay = !it.directPlay) }
+        },
+        SettingRow("Convert on the server when a file can't play here", if (s.transcodeFallback) "On" else "Off") {
+            update { it.copy(transcodeFallback = !it.transcodeFallback) }
+        },
+        SettingRow("Maximum bitrate", QualityPlan.bitrateLabel(s.maxBitrateKbps)) {
+            update { it.copy(maxBitrateKbps = next(QualityPlan.BITRATES, it.maxBitrateKbps)) }
+        },
+    )
+
+    private fun next(choices: List<Int>, current: Int): Int =
+        choices[(choices.indexOf(current).coerceAtLeast(0) + 1) % choices.size]
 
     /** Settings › Player › Subtitles. */
     private fun subtitleRows(s: PlayerSettings): List<SettingRow> = listOf(

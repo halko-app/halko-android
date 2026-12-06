@@ -124,6 +124,7 @@ fun detailViewModel(ref: MediaRef): DetailViewModel {
                 }
             },
             seriesServer = { show -> container.seriesNotes.find(show)?.let { tv.halko.app.core.model.SourceId(it.source) } },
+            allow4kFlow = container.settings.player.map { it.allow4k },
         )
     }
 }

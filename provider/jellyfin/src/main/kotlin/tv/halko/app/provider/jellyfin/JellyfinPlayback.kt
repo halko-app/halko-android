@@ -132,6 +132,20 @@ internal object JellyfinPlayback {
             }
             putJsonArray("ContainerProfiles") {}
             putJsonArray("CodecProfiles") {
+                // A picture height limit: a taller file is converted instead of played as it is.
+                request.maxHeight?.let { height ->
+                    addJsonObject {
+                        put("Type", "Video")
+                        putJsonArray("Conditions") {
+                            addJsonObject {
+                                put("Condition", "LessThanEqual")
+                                put("Property", "Height")
+                                put("Value", height.toString())
+                                put("IsRequired", true)
+                            }
+                        }
+                    }
+                }
                 // Emby doesn't know VideoRangeType; it decides HDR from the device's own settings.
                 if (flavour == JfFlavour.JELLYFIN) {
                     for (codec in listOf("hevc", "av1")) {
@@ -175,11 +189,11 @@ internal object JellyfinPlayback {
         mediaSourceId?.let { put("MediaSourceId", it) }
         put("MaxStreamingBitrate", request.maxBitrateKbps?.let { it * 1000 } ?: DEFAULT_MAX_BPS)
         put("AutoOpenLiveStream", true)
-        put("EnableDirectPlay", true)
-        put("EnableDirectStream", true)
-        put("EnableTranscoding", true)
-        put("AllowVideoStreamCopy", true)
-        put("AllowAudioStreamCopy", true)
+        put("EnableDirectPlay", request.allowDirectPlay)
+        put("EnableDirectStream", request.allowDirectPlay)
+        put("EnableTranscoding", request.allowTranscode)
+        put("AllowVideoStreamCopy", request.allowDirectPlay)
+        put("AllowAudioStreamCopy", request.allowDirectPlay)
         put("DeviceProfile", deviceProfile(request, flavour, sdrOnly))
     }
 
