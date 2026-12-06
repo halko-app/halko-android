@@ -13,6 +13,8 @@ import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.data.CryptoBox
 import tv.halko.app.data.SourceRegistry
+import tv.halko.app.data.settings.CountrySetting
+import tv.halko.app.data.settings.resolveCountry
 import tv.halko.app.discover.DiscoverTitle
 import tv.halko.app.discover.ServiceGenre
 import tv.halko.app.discover.ServiceSort
@@ -48,7 +50,7 @@ data class DiscoverSettings(
     val canRequest: Boolean get() = !seerrUrl.isNullOrBlank() && !seerrKey.isNullOrBlank()
 
     companion object {
-        fun defaultRegion(): String = Locale.getDefault().country.takeIf { it.length == 2 } ?: "US"
+        fun defaultRegion(): String = resolveCountry(null, null, Locale.getDefault().country)
     }
 }
 
@@ -94,7 +96,7 @@ class DiscoverRepository(
     val settings: StateFlow<DiscoverSettings> = dataStore.data.map { p ->
         DiscoverSettings(
             tmdbKey = p[TMDB_KEY]?.let(::decrypt),
-            region = p[REGION] ?: DiscoverSettings.defaultRegion(),
+            region = resolveCountry(p[CountrySetting.COUNTRY], p[CountrySetting.DISCOVER_REGION], Locale.getDefault().country),
             seerrUrl = p[SEERR_URL],
             seerrKey = p[SEERR_KEY]?.let(::decrypt),
         )
@@ -125,9 +127,8 @@ class DiscoverRepository(
     suspend fun save(new: DiscoverSettings) {
         val key = new.tmdbKey?.trim().orEmpty()
         if (key.isEmpty()) throw ProviderException("Paste your TMDB API key or read access token.")
-        // People say UK; TMDB's code for it is GB.
-        val region = new.region.trim().uppercase().let { if (it == "UK") "GB" else it }.takeIf { it.length == 2 }
-            ?: throw ProviderException("Region is a two-letter country code, e.g. AU.")
+        // The country comes from Settings › Country, not from this form.
+        val region = settings.value.region
         try {
             TmdbClient(client, key, region).check()
         } catch (e: ProviderException) {
@@ -140,7 +141,6 @@ class DiscoverRepository(
         if (seerrUrl != null && seerrKey != null) SeerrClient(client, seerrUrl, seerrKey).check()
         dataStore.edit { p ->
             p[TMDB_KEY] = CryptoBox.encrypt(key)
-            p[REGION] = region
             if (seerrUrl != null) p[SEERR_URL] = seerrUrl else p.remove(SEERR_URL)
             if (seerrKey != null) p[SEERR_KEY] = CryptoBox.encrypt(seerrKey) else p.remove(SEERR_KEY)
         }
@@ -342,7 +342,6 @@ class DiscoverRepository(
 
     private companion object {
         val TMDB_KEY = stringPreferencesKey("discover_tmdb_key")
-        val REGION = stringPreferencesKey("discover_region")
         val SEERR_URL = stringPreferencesKey("discover_seerr_url")
         val SEERR_KEY = stringPreferencesKey("discover_seerr_key")
         const val CACHE_MS = 60 * 60_000L

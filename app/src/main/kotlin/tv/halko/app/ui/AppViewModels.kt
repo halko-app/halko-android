@@ -225,6 +225,12 @@ fun livePlayerViewModel(playlist: String, channel: String, group: String?, catch
 }
 
 @Composable
+fun countrySettingsViewModel(): tv.halko.app.ui.settings.CountrySettingsViewModel {
+    val container = appContainer()
+    return viewModel { tv.halko.app.ui.settings.CountrySettingsViewModel(container.country) }
+}
+
+@Composable
 fun liveSettingsViewModel(): LiveSettingsViewModel {
     val container = appContainer()
     return viewModel { LiveSettingsViewModel(container.settings, container.iptvManager) }

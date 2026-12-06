@@ -342,6 +342,15 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onRetry = vm::load,
                     )
                 }
+                composable(Routes.COUNTRY_SETTINGS) {
+                    val vm = tv.halko.app.ui.countrySettingsViewModel()
+                    val code by vm.code.collectAsStateWithLifecycle()
+                    TvLiveSettingsScreen(
+                        title = "Country",
+                        rows = vm.rows(code),
+                        header = { androidx.tv.material3.Text("Used for age ratings, streaming services and release dates. Now: ${vm.name(code)}.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    )
+                }
                 composable(Routes.DISCOVER_SETTINGS) {
                     val vm = discoverSettingsViewModel()
                     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -353,6 +362,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         saving = saving,
                         onSave = vm::save,
                         onServices = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                        onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
                     )
                 }
                 composable(Routes.DISCOVER_SERVICES) {
@@ -408,12 +418,12 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                                 SettingsSection.LIVE_TV, SettingsSection.EPG -> nav.navigate(Routes.LIVE_SETTINGS)
                                 SettingsSection.SYNC -> nav.navigate(Routes.SYNC_SETTINGS)
                                 SettingsSection.PROFILES -> nav.navigate(Routes.PROFILES)
+                                SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
                                 SettingsSection.ABOUT -> nav.navigate(Routes.ABOUT)
                                 SettingsSection.WEB -> nav.navigate(Routes.WEB_CONFIG)
                                 SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                                 SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                                 SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
-                                else -> Unit
                             }
                         },
                     )

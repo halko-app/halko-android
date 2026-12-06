@@ -49,7 +49,7 @@ object IntegrationHelp {
         steps = listOf(
             "Sign in at themoviedb.org (free) and open Settings › API. Request a developer key if you haven't.",
             "Copy either the API Key (32 letters and numbers) or the API Read Access Token (a long string starting eyJ).",
-            "Region is your two-letter country code (AU, GB, US…), for release dates and where to watch.",
+            "Release dates and where to watch follow Settings › Country.",
         ),
         link = "https://www.themoviedb.org/settings/api",
         linkLabel = "themoviedb.org › API",

@@ -247,12 +247,17 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onBack = { nav.popBackStack() },
                 )
             }
+            composable(Routes.COUNTRY_SETTINGS) {
+                val vm = tv.halko.app.ui.countrySettingsViewModel()
+                val code by vm.code.collectAsStateWithLifecycle()
+                MobileLiveSettingsScreen(rows = vm.rows(code), onBack = { nav.popBackStack() }, title = "Country")
+            }
             composable(Routes.DISCOVER_SETTINGS) {
                 val vm = discoverSettingsViewModel()
                 val settings by vm.settings.collectAsStateWithLifecycle()
                 val status by vm.status.collectAsStateWithLifecycle()
                 val saving by vm.saving.collectAsStateWithLifecycle()
-                DiscoverSettingsScreen(current = settings, status = status, saving = saving, onSave = vm::save)
+                DiscoverSettingsScreen(current = settings, status = status, saving = saving, onSave = vm::save, onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) })
             }
             composable(TopLevel.LIVE_TV.route) {
                 val vm = liveTvViewModel()
@@ -300,12 +305,12 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                             SettingsSection.LIVE_TV, SettingsSection.EPG -> nav.navigate(Routes.LIVE_SETTINGS)
                             SettingsSection.SYNC -> nav.navigate(Routes.SYNC_SETTINGS)
                             SettingsSection.PROFILES -> nav.navigate(Routes.PROFILES)
+                            SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
                             SettingsSection.ABOUT -> nav.navigate(Routes.ABOUT)
                             SettingsSection.WEB -> nav.navigate(Routes.WEB_CONFIG)
                             SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                             SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                             SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
-                            else -> Unit
                         }
                     },
                 )

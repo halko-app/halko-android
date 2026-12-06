@@ -120,6 +120,7 @@ object Routes {
     fun person(name: String, tmdbId: Long? = null) = "person?name=${android.net.Uri.encode(name)}&tmdb=${tmdbId ?: -1}"
     fun discoverTitle(type: tv.halko.app.core.model.MediaType, tmdbId: Long) = "discover/${type.name}/$tmdbId"
     const val PLAYER_SETTINGS = "settings/player"
+    const val COUNTRY_SETTINGS = "settings/country"
     const val APPEARANCE_SETTINGS = "settings/appearance"
     const val HOME_ROWS = "settings/appearance/home"
     /** "Your libraries": new libraries' places to accept or change. */

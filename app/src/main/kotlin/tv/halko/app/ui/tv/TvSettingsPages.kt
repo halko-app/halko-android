@@ -195,6 +195,7 @@ fun TvDiscoverSettingsScreen(
     saving: Boolean,
     onSave: (DiscoverSettings) -> Unit,
     onServices: () -> Unit = {},
+    onCountry: () -> Unit = {},
 ) {
     TvLiveSettingsScreen(
         title = "Discover",
@@ -207,13 +208,7 @@ fun TvDiscoverSettingsScreen(
                     if (key.isNotBlank()) onSave(current.copy(tmdbKey = key.trim()))
                 },
             ),
-            SettingRow(
-                "Region",
-                current.region.let { if (it == "GB") "UK" else it },
-                edit = TextEdit(current.region.let { if (it == "GB") "UK" else it }, "Two letters, for example AU or UK.") { r ->
-                    r.trim().take(2).uppercase().takeIf { it.length == 2 }?.let { onSave(current.copy(region = it)) }
-                },
-            ),
+            SettingRow("Country", tv.halko.app.data.settings.countryName(current.region), detail = "Change it in Settings › Country", onClick = onCountry),
             SettingRow("Streaming services", "Choose and order", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
             SettingRow(
                 "Overseerr or Jellyseerr address",

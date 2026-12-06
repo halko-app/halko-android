@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import tv.halko.app.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,9 +67,9 @@ fun DiscoverSettingsScreen(
     status: String?,
     saving: Boolean,
     onSave: (DiscoverSettings) -> Unit,
+    onCountry: () -> Unit = {},
 ) {
     var tmdb by rememberSaveable { mutableStateOf("") }
-    var region by rememberSaveable(current.region) { mutableStateOf(current.region) }
     var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
     var seerrKey by rememberSaveable { mutableStateOf("") }
     val first = remember { FocusRequester() }
@@ -94,13 +95,7 @@ fun DiscoverSettingsScreen(
             )
         }
         item {
-            OutlinedTextField(
-                value = region,
-                onValueChange = { region = it.take(2).uppercase() },
-                label = { Text("Region (two letters, e.g. AU)") },
-                singleLine = true,
-                modifier = Modifier.width(260.dp),
-            )
+            TextButton(onClick = onCountry) { Text("Country: ${tv.halko.app.data.settings.countryName(current.region)}. Change it in Settings › Country.") }
         }
         item {
             Text(
@@ -136,7 +131,6 @@ fun DiscoverSettingsScreen(
                         onSave(
                             DiscoverSettings(
                                 tmdbKey = tmdb.ifEmpty { current.tmdbKey },
-                                region = region,
                                 seerrUrl = seerrUrl.ifBlank { null },
                                 seerrKey = seerrKey.ifEmpty { current.seerrKey }?.takeIf { seerrUrl.isNotBlank() },
                             ),
