@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.MediaSource.Capability
@@ -106,7 +107,7 @@ class HomeAggregator {
         ).filter { it.items.isNotEmpty() } + recentRows +
             forYou.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.FOR_YOU, shelf.items, shelf.title, "${source.value}/${shelf.id}") }
         HomeContent(
-            rows = own + withoutRepeats(
+            rows = withScoresFromOtherRows(own) + withoutRepeats(
                 own,
                 server.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.SERVER, shelf.items, shelf.title, "${source.value}/${shelf.id}", shelf.groups) },
             ),
@@ -186,6 +187,22 @@ class HomeAggregator {
             val titles = shown.mapTo(HashSet()) { it.title.trim().lowercase() }
             val ids = HashSet<String>()
             return candidates.filter { !it.isEmpty && titles.add(it.title.trim().lowercase()) && ids.add(it.id) }
+        }
+
+        /**
+         * A server's Continue watching entry often has no scores while the same film in another row does, so its name
+         * would not take the score's colour. Films without scores borrow them from the same film elsewhere on Home.
+         */
+        fun withScoresFromOtherRows(rows: List<HomeRow>): List<HomeRow> {
+            val scored = rows.flatMap { it.items }.filter { it.ratings.isNotEmpty() && it.type == MediaType.MOVIE }
+            if (scored.isEmpty()) return rows
+            return rows.map { row ->
+                if (row.items.none { it.ratings.isEmpty() && it.type == MediaType.MOVIE }) row
+                else row.copy(items = row.items.map { item ->
+                    if (item.ratings.isNotEmpty() || item.type != MediaType.MOVIE) item
+                    else scored.firstOrNull { it.externalIds.matches(item.externalIds) || (it.year != null && it.year == item.year && it.title.equals(item.title, ignoreCase = true)) }?.let { item.copy(ratings = it.ratings) } ?: item
+                })
+            }
         }
 
         /** Most recently watched first, across all servers. */
