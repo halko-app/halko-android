@@ -241,6 +241,10 @@ fun MobileLinkScreen(
                 }
                 is LinkState.Linked -> {
                     Text("Added ${state.serverNames.joinToString()}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    state.note?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    }
                     Spacer(Modifier.height(24.dp))
                     Button(onClick = onDone) { Text("Done") }
                 }
