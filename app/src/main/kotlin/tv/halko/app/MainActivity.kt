@@ -8,6 +8,7 @@ import tv.halko.app.data.settings.PosterOverlays
 import tv.halko.app.data.settings.LocalPosterOverlays
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
+import tv.halko.app.ui.common.LocalCountry
 import android.app.UiModeManager
 import androidx.compose.runtime.Composable
 import tv.halko.app.ui.common.LaunchSplash
@@ -80,7 +81,8 @@ class MainActivity : ComponentActivity() {
             val overlays by (application as HalkoApplication).container.settings.posterOverlays
                 .collectAsStateWithLifecycle(PosterOverlays())
             HalkoTheme(HalkoPalettes.byId(overlays.themeId)) {
-                CompositionLocalProvider(LocalPosterOverlays provides overlays) {
+                val country by (application as HalkoApplication).container.country.code.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalPosterOverlays provides overlays, LocalCountry provides country) {
                     // The system launch screen does not show on a TV, so the app draws its own over Home.
                     val wrap: @Composable (@Composable () -> Unit) -> Unit =
                         if (tv) { inner -> LaunchSplash(inner) } else { inner -> inner() }

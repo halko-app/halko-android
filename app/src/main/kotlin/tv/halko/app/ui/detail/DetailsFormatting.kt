@@ -69,14 +69,14 @@ fun tv.halko.app.core.model.MediaItem.eyebrow(details: TitleDetails?): String {
 }
 
 /** Facts under the title, each shown as a small badge: year, age rating, runtime, then the main file's picture and sound. */
-fun heroBadges(item: tv.halko.app.core.model.MediaItem, details: TitleDetails?): List<String> {
+fun heroBadges(item: tv.halko.app.core.model.MediaItem, details: TitleDetails?, country: String? = null): List<String> {
     val version = details?.versions?.firstOrNull()
     val audio = version?.audio?.firstOrNull()?.let { a ->
         listOfNotNull(a.codec?.let(::codecName), a.channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() }
     }
     return listOfNotNull(
         item.year?.toString(),
-        tv.halko.app.ui.common.displayRating(item.contentRating),
+        tv.halko.app.ui.common.displayRating(item.contentRating, country),
         item.runtimeMs?.takeIf {
             it > 0 && item.type != tv.halko.app.core.model.MediaType.SHOW && item.type != tv.halko.app.core.model.MediaType.SEASON
         }?.let(::formatRuntime),

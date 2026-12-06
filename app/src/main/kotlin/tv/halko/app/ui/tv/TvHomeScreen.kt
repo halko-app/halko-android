@@ -476,7 +476,7 @@ internal fun posterTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
 /** The line under a poster's title: the year (or episode) on the left, the content rating on the right. */
 @Composable
 internal fun PosterDetailLine(detail: String?, contentRating: String?, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color) {
-    val rating = tv.halko.app.ui.common.displayRating(contentRating)
+    val rating = tv.halko.app.ui.common.displayRating(contentRating, tv.halko.app.ui.common.LocalCountry.current)
     if (detail == null && rating == null) return
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
         Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
