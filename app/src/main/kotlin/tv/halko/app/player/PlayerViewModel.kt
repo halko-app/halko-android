@@ -1121,6 +1121,7 @@ class PlayerViewModel(
             .setReadTimeoutMs(30_000)
         return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
+            .setLoadControl(boundedLoadControl())
             .setHandleAudioBecomingNoisy(true)
             .build()
             .also { it.addListener(listener) }
