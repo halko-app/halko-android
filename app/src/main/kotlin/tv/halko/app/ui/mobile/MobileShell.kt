@@ -13,7 +13,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -123,8 +123,15 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
                 androidx.compose.material3.Surface(
                     modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+                        // Sit low: the gesture bar's own height less a little, never closer than 6 dp to the edge.
+                        .padding(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 4.dp,
+                            bottom = (with(androidx.compose.ui.platform.LocalDensity.current) {
+                                androidx.compose.foundation.layout.WindowInsets.Companion.navigationBars.getBottom(this).toDp()
+                            } - 14.dp).coerceAtLeast(6.dp),
+                        ),
                     shape = shape,
                     color = tv.halko.app.ui.theme.LocalHalkoPalette.current.Menu,
                     border = androidx.compose.foundation.BorderStroke(1.dp, HalkoColors.Border),
