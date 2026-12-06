@@ -87,6 +87,8 @@ class HomeViewModel(
     private val excludedTitles: suspend () -> Set<MediaRef> = { emptySet() },
     /** Favourite and recent live channels with what's on now; empty without IPTV. */
     private val onNow: suspend () -> List<OnNowCard> = { emptyList() },
+    /** Loads the first pictures into the cache, so Home is drawn finished when the launch screen goes. */
+    private val warmImages: suspend (List<String>) -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -102,8 +104,13 @@ class HomeViewModel(
     init {
         // Once Home has something to show, give it a moment to draw, then let the launch screen go.
         viewModelScope.launch {
-            _state.first { s -> s !is HomeUiState.Loading }
-            kotlinx.coroutines.delay(250)
+            val first = _state.first { s -> s !is HomeUiState.Loading }
+            tv.halko.app.ui.common.SplashGate.mark("home has content")
+            if (first is HomeUiState.Content) {
+                // The pictures arrive after the rows do; give the first screenful a moment to load so nothing pops in.
+                kotlinx.coroutines.withTimeoutOrNull(WARM_IMAGES_MS) { warmImages(firstScreenImages(first)) }
+            }
+            kotlinx.coroutines.delay(150)
             tv.halko.app.ui.common.SplashGate.release()
         }
         viewModelScope.launch {
@@ -141,6 +148,14 @@ class HomeViewModel(
         }
     }
 
+    /** The pictures visible on the first screen: the featured title, then the first rows. */
+    private fun firstScreenImages(content: HomeUiState.Content): List<String> = buildList {
+        content.featured.take(2).forEach { add(it.artwork.backdrop); add(it.artwork.logo) }
+        content.sections.filterIsInstance<HomeSection.Media>().take(3).forEach { section ->
+            section.row.items.take(6).forEach { add(it.artwork.thumb ?: it.artwork.poster ?: it.artwork.backdrop) }
+        }
+    }.filterNotNull().distinct()
+
     /**
      * The featured titles: trending titles the servers have, then new and recommended ones, none from a library
      * outside Movies and TV Shows. Nothing until those libraries are known, so none slips through meanwhile.
@@ -156,6 +171,8 @@ class HomeViewModel(
 
     companion object {
         private const val CATALOGUE_SETTLE_MS = 3_000L
+        /** The longest the launch screen waits for the first pictures once the rows are there. */
+        private const val WARM_IMAGES_MS = 2_000L
 
         /** Puts the loaded rows in the user's order, leaving out hidden and empty ones. */
         fun arrange(
