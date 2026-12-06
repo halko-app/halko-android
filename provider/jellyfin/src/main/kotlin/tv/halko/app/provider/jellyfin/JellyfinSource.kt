@@ -28,6 +28,7 @@ import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.SyncIdentity
+import tv.halko.app.provider.runCatchingCancellable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -452,7 +453,7 @@ class JellyfinSource internal constructor(
         }
         val runtimeMs = (source.runTimeTicks ?: item.runTimeTicks)?.div(TICKS_PER_MS)
         val segments = if (http.flavour == JfFlavour.JELLYFIN) {
-            runCatching { decode(JfSegments.serializer(), http.get("MediaSegments/${item.id}")).items }.getOrDefault(emptyList())
+            runCatchingCancellable { decode(JfSegments.serializer(), http.get("MediaSegments/${item.id}")).items }.getOrDefault(emptyList())
         } else {
             emptyList()
         }

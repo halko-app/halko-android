@@ -30,6 +30,7 @@ import tv.halko.app.player.PlayerUiState
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.iptv.IptvUserAgents
+import tv.halko.app.provider.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -428,7 +429,7 @@ class LivePlayerViewModel(
         // Start over needs the provider's archive for the programme on now.
         val live = guide.firstOrNull { it.isLiveAt(now) }
         _canStartOver.value = startOver == null && catchupStartMs == null && live != null && channel.catchupDays > 0 &&
-            runCatching { source.catchupUrl(channel, live.copy(startEpochMs = live.startEpochMs - settings.epgShiftHours * HOUR_MS, endEpochMs = live.endEpochMs - settings.epgShiftHours * HOUR_MS), now) }.getOrNull() != null
+            runCatchingCancellable { source.catchupUrl(channel, live.copy(startEpochMs = live.startEpochMs - settings.epgShiftHours * HOUR_MS, endEpochMs = live.endEpochMs - settings.epgShiftHours * HOUR_MS), now) }.getOrNull() != null
         recordChannel()
         watching = channel
         watchingSince = System.currentTimeMillis()
