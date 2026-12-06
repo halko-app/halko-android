@@ -40,4 +40,22 @@ class RailItemsTest {
         assertEquals(TvNav.dropLast(1) + TopLevel.KIDS + TopLevel.SETTINGS, railItems(emptyList(), current = TopLevel.KIDS))
         assertEquals(TvNav, railItems(emptyList(), current = TopLevel.MOVIES))
     }
+
+    @Test
+    fun `Live TV leaves the rail when there are no playlists`() {
+        assertEquals(TvNav - TopLevel.LIVE_TV, railItems(emptyList(), liveTv = false))
+        assertEquals(TvNav, railItems(emptyList(), liveTv = true))
+    }
+
+    @Test
+    fun `Live TV stays while its own screen is open`() {
+        assertEquals(TvNav, railItems(emptyList(), current = TopLevel.LIVE_TV, liveTv = false))
+    }
+
+    @Test
+    fun `the phone bar drops Live TV the same way`() {
+        assertEquals(MobileNav - TopLevel.LIVE_TV, mobileNavItems(liveTv = false))
+        assertEquals(MobileNav, mobileNavItems(liveTv = true))
+        assertEquals(MobileNav, mobileNavItems(liveTv = false, current = TopLevel.LIVE_TV))
+    }
 }

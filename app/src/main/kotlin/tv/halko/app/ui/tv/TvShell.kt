@@ -115,7 +115,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     // The rail: the fixed entries plus the library sections that have libraries (or are set to always show).
     val sections by container.librarySections.visible.collectAsStateWithLifecycle(emptyList())
     val current = (TvNav + TopLevel.entries.filter { it.section != null }).firstOrNull { it.route == entry?.destination?.route }
-    val railNav = railItems(sections, current)
+    val hasPlaylists by container.iptvManager.hasPlaylists.collectAsStateWithLifecycle()
+    val railNav = railItems(sections, current, liveTv = hasPlaylists)
     val showRail = current != null
 
     // New libraries (a server added, or the first run with side menu sections): offer "Your libraries" from Home.
