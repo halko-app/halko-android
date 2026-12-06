@@ -38,6 +38,9 @@ private val Context.settingsStore by preferencesDataStore(name = "halko")
 class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
     val container: AppContainer by lazy { AppContainer(this) }
 
+    /** Notices starts that keep closing, so the next one is light (see [tv.halko.app.data.diagnostics.StartGuard]). */
+    val startGuard by lazy { tv.halko.app.data.diagnostics.StartGuard.of(this) }
+
     override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader =
         tv.halko.app.data.images.halkoImageLoader(this, container.httpClient)
 
@@ -47,6 +50,7 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
         tv.halko.app.data.diagnostics.CrashReporter.install(
             this,
+            startGuard,
             "Halko $version · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
         )
         // The catalogue looks for new titles while Halko is on screen (CatalogFreshness).
@@ -61,7 +65,7 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             override fun onActivityStopped(activity: android.app.Activity) {
                 if (--started == 0) container.catalog.offScreen()
             }
-            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
+            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = startGuard.begin()
             override fun onActivityResumed(activity: android.app.Activity) = Unit
             override fun onActivityPaused(activity: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
@@ -77,6 +81,9 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             container.updater.start()
             container.webUi.start()
             container.started.complete(Unit)
+            // Running a while without closing counts as a good start, whatever Home was doing.
+            kotlinx.coroutines.delay(GOOD_START_MS)
+            startGuard.finish()
         }
         container.appScope.launch {
             container.settings.live.collect {
@@ -159,11 +166,28 @@ class AppContainer(val app: Application) {
 
     val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope)
 
+    /** The start-up guard as the catalogue and Home see it. */
+    val heapSafety = (app as HalkoApplication).startGuard.let { guard ->
+        tv.halko.app.data.catalog.HeapSafety(
+            light = { guard.light },
+            memoryError = { guard.crashed(OutOfMemoryError()) },
+            loaded = guard::finish,
+            tryAgain = guard::tryAgain,
+        )
+    }
+
+    /** Leaves light mode: Home builds its catalogue rows again and the next start is an ordinary one. */
+    fun tryAgainAfterLightMode() {
+        heapSafety.tryAgain()
+        catalog.lightModeEnded()
+    }
+
     val catalog = tv.halko.app.data.catalog.CatalogManager(
         tv.halko.app.data.catalog.CatalogDatabase(app),
         sourceRegistry,
         appScope,
         loading = libraryPlaces.loading(profileManager.profiles),
+        safety = heapSafety,
     )
 
     init {
@@ -183,7 +207,7 @@ class AppContainer(val app: Application) {
         update = settings::updateOnlineLists,
         // Not the cache folder: uploads live here and Android may clear that.
         cacheDir = app.filesDir,
-        catalogue = { catalog.merged(tv.halko.app.core.model.MediaType.MOVIE) + catalog.merged(tv.halko.app.core.model.MediaType.SHOW) },
+        catalogue = { listed, byTitle -> catalog.mergedFor(listed, byTitle, "online lists") },
         hydrate = { catalog.hydrate(it) },
         mdbKey = { syncManager.settings.value.apiKey },
         traktClientId = { syncManager.settings.value.trackers[tv.halko.app.data.sync.Tracker.TRAKT]?.clientId },
@@ -214,3 +238,6 @@ class AppContainer(val app: Application) {
     /** A query from "Search for … on Halko", waiting for the Search screen to take it. */
     val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
+
+/** How long Halko running without closing counts as a start that got through loading. */
+private const val GOOD_START_MS = 90_000L

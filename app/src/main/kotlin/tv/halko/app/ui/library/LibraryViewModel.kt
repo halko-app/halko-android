@@ -225,6 +225,12 @@ class LibraryViewModel(
         loadSection()
         loadJob = viewModelScope.launch {
             val local: List<MediaItem>? = if (library == null) {
+                val all = _state.value.tabs.mapNotNull { it.library }
+                if (!catalog.canReadAll(all) && all.isNotEmpty()) {
+                    // Too many titles to merge on this device: show the first server's library, paged from the server.
+                    select(1)
+                    return@launch
+                }
                 val merged = catalog.mergedIn(_state.value.tabs.mapNotNull { it.library })
                 _state.update { s -> s.copy(copies = merged.filter { m -> m.copies.size > 1 }.associate { m -> key(m.primary) to m.copies.size }) }
                 merged.map(::combined)

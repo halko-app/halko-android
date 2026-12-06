@@ -7,6 +7,7 @@ package tv.halko.app.data.lists
 import tv.halko.app.core.model.ListedTitle
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.data.catalog.MergedTitle
+import tv.halko.app.data.catalog.TitleKey
 
 /** Finds a list's titles in the merged catalogue, keeping the list's order. */
 object ListMatcher {
@@ -46,8 +47,7 @@ object ListMatcher {
     private fun sameYear(listed: Int?, ours: Int?) = listed == null || ours == null || kotlin.math.abs(listed - ours) <= 1
 
     /** Lower case, "&" as "and", no leading "the", letters and digits only. */
-    fun normalise(title: String): String =
-        title.lowercase().replace("&", "and").trim().removePrefix("the ").filter { it.isLetterOrDigit() }
+    fun normalise(title: String): String = TitleKey.of(title)
 
     const val ROW_LIMIT = 50
 }

@@ -53,6 +53,7 @@ fun homeViewModel(): HomeViewModel {
                 libs?.filter { it.resolved != tv.halko.app.data.sections.Placement.Main }?.mapTo(HashSet()) { it.key }
             },
             trending = container.onlineLists::trending,
+            safety = container.heapSafety,
             warmImages = { urls ->
                 val loader = coil3.SingletonImageLoader.get(container.app)
                 kotlinx.coroutines.coroutineScope {

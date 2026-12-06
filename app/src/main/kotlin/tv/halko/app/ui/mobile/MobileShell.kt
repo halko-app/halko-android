@@ -106,13 +106,19 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
         androidx.compose.material3.AlertDialog(
             onDismissRequest = load.told,
             title = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.TITLE) },
-            text = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.warning(load.titles, television = false)) },
+            text = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.warning(load.titles, television = false, light = load.light)) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { load.told(); nav.navigate(Routes.LIBRARIES) }) {
                     androidx.compose.material3.Text("Choose libraries")
                 }
             },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = load.told) { androidx.compose.material3.Text("Not now") } },
+            dismissButton = {
+                if (load.light) {
+                    androidx.compose.material3.TextButton(onClick = load.tryAgain) { androidx.compose.material3.Text("Try again") }
+                } else {
+                    androidx.compose.material3.TextButton(onClick = load.told) { androidx.compose.material3.Text("Not now") }
+                }
+            },
         )
     }
 
@@ -614,7 +620,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 MobileLibrariesScreen(
                     servers = servers,
                     libraries = libraries,
-                    warning = load?.takeIf { it.large }?.let { tv.halko.app.data.catalog.LibraryLoad.warning(it.titles, television = false) },
+                    warning = load?.takeIf { it.large }?.let { tv.halko.app.data.catalog.LibraryLoad.warning(it.titles, television = false, light = it.light) },
                     onLoaded = { library, on ->
                         val place = if (on) tv.halko.app.data.sections.Placement.Auto else tv.halko.app.data.sections.Placement.Off
                         container.appScope.launch { container.libraryPlaces.setPlace(library.key, place) }

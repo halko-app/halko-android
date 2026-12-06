@@ -89,6 +89,8 @@ class HomeViewModel(
     private val onNow: suspend () -> List<OnNowCard> = { emptyList() },
     /** Loads the first pictures into the cache, so Home is drawn finished when the launch screen goes. */
     private val warmImages: suspend (List<String>) -> Unit = {},
+    /** Light mode skips the rows built from the catalogue; an out-of-memory error in one is noted for the next start. */
+    private val safety: tv.halko.app.data.catalog.HeapSafety = tv.halko.app.data.catalog.HeapSafety.NONE,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -137,15 +139,36 @@ class HomeViewModel(
                     serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                     hiddenLibraries = hidden.orEmpty(),
                 )
+                val light = safety.light()
+                // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
+                // empty Home waits, so it isn't taken for having nothing.)
+                if (_state.value !is HomeUiState.Content) {
+                    arrange(content, layout, live, emptyList(), emptyList()).takeUnless { it.isEmpty }?.let { _state.value = it }
+                }
                 val wanted = lists.filter { list -> layout.rows.any { it.list == list.id && it.shown } }
-                val smart = if (wanted.isEmpty()) emptyList() else attempt { smartRows(wanted) }.orEmpty()
+                val smart = if (light || wanted.isEmpty()) emptyList() else guarded { smartRows(wanted) }.orEmpty()
                 val onlineWanted = online.filter { list -> layout.rows.any { it.type == HomeRowType.ONLINE_LIST && it.list == list.id && it.shown } }
-                val onlineShown = if (onlineWanted.isEmpty()) emptyList() else attempt { onlineRows(onlineWanted) }.orEmpty()
-                _state.value = arrange(content, layout, live, smart, onlineShown, featured(content, layout, hidden != null))
+                val onlineShown = if (light || onlineWanted.isEmpty()) emptyList() else guarded { onlineRows(onlineWanted) }.orEmpty()
+                val featuredTitles = if (light) emptyList() else guarded { featured(content, layout, hidden != null) }.orEmpty()
+                _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles)
+                // Home got through the reads that closed the app before: this start counts as good.
+                safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { onDeckLoaded(continueWatching) }
             }
         }
+    }
+
+    /** Runs a step that reads the catalogue; a failure leaves it out, and running out of memory is noted for the next start. */
+    private suspend fun <T> guarded(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: OutOfMemoryError) {
+        safety.memoryError()
+        null
+    } catch (e: Exception) {
+        null
     }
 
     /** The pictures visible on the first screen: the featured title, then the first rows. */

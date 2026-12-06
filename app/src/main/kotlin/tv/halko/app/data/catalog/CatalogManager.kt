@@ -61,6 +61,8 @@ class CatalogManager(
     private val scope: CoroutineScope,
     /** Which libraries are Off ([LibraryLoading]). */
     private val loading: kotlinx.coroutines.flow.Flow<LibraryLoading> = kotlinx.coroutines.flow.flowOf(LibraryLoading()),
+    /** Light mode and out-of-memory marks; see [HeapSafety]. */
+    private val safety: HeapSafety = HeapSafety.NONE,
 ) {
     private val lock = Mutex()
     private val _syncing = MutableStateFlow(false)
@@ -274,19 +276,86 @@ class CatalogManager(
         return true
     }
 
+    @Volatile private var hostsFailedForMemory = false
+
     private suspend fun attemptHosts() = withContext(Dispatchers.IO) {
-        if (_hosts.subscriptionCount.value == 0) return@withContext
-        runCatching { db.hosts(off.hidden) }.getOrNull()?.let { _hosts.value = it }
+        if (_hosts.subscriptionCount.value == 0 || safety.light() || hostsFailedForMemory) return@withContext
+        try {
+            _hosts.value = db.hosts(off.hidden)
+        } catch (e: OutOfMemoryError) {
+            // Not tried again this run: the catalogue is more than the heap can hold, and the next start is light.
+            hostsFailedForMemory = true
+            safety.memoryError()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("CatalogRead", "server badges failed", e)
+        }
+    }
+
+    /** Light mode was left: screens built from the catalogue read it again. */
+    fun lightModeEnded() {
+        _revision.update { it + 1 }
     }
 
     /** Whole-catalogue reads, shared between whoever asks for the same thing. */
     private val reads = SharedRead<Any, List<MergedTitle>>()
 
-    /** The merged library for [type] across the active servers; titles are without overviews and backdrops. */
-    suspend fun merged(type: MediaType): List<MergedTitle> {
+    private val budget = ReadBudget(blocked = safety.light, dropCached = { reads.clear() })
+
+    /** Whether a screen can read all of [libraries] at once. */
+    suspend fun canReadAll(libraries: List<tv.halko.app.core.model.Library>): Boolean =
+        budget.fits(withContext(Dispatchers.IO) { libraries.sumOf { db.count(it.ref.source, it.ref.itemId) } }.toLong(), "libraries")
+
+    /** Thrown inside a shared read that has no room, so the empty answer isn't kept for the next asker. */
+    private class NoRoom : Exception()
+
+    /**
+     * The merged library for [type] across the active servers; titles are without overviews and backdrops. Empty when
+     * the catalogue is too big for the free heap.
+     */
+    suspend fun merged(type: MediaType, asker: String = ""): List<MergedTitle> {
         val ids = registry.sources.value.map { it.id }
         val hidden = off.hidden
-        return reads.get(Triple(type, ids, hidden), _revision.value) { withContext(Dispatchers.IO) { merge(db.items(type, ids, hidden), ids) } }
+        val rows = withContext(Dispatchers.IO) { db.count(type, ids, hidden) }.toLong()
+        return try {
+            reads.get(Triple(type, ids, hidden), _revision.value) {
+                budget.reading(rows, "merged $type for $asker") {
+                    withContext(Dispatchers.IO) { ReadLog.timed("merged $type for $asker", { it.size }) { merge(db.items(type, ids, hidden), ids) } }
+                } ?: throw NoRoom()
+            }
+        } catch (_: NoRoom) {
+            emptyList()
+        }
+    }
+
+    /**
+     * The merged titles that [listed] could match, and nothing else: found through the id indexes (and by name for a
+     * list matched by title), then widened to every copy of what was found. Memory follows the list, not the catalogue.
+     */
+    suspend fun mergedFor(listed: List<tv.halko.app.core.model.ListedTitle>, byTitle: Boolean, asker: String = ""): List<MergedTitle> {
+        if (safety.light()) return emptyList()
+        val ids = registry.sources.value.map { it.id }
+        val hidden = off.hidden
+        return withContext(Dispatchers.IO) {
+            ReadLog.timed("merged lookup for $asker", { it.size }) {
+                listed.groupBy { it.type }.flatMap { (type, titles) ->
+                    if (type != MediaType.MOVIE && type != MediaType.SHOW) return@flatMap emptyList()
+                    val first = db.byExternalIds(
+                        type,
+                        titles.mapNotNull { it.ids.imdb },
+                        titles.mapNotNull { it.ids.tmdb },
+                        titles.mapNotNull { it.ids.tvdb },
+                        ids, hidden,
+                    ) + if (byTitle) {
+                        db.byNames(type, titles.mapNotNull { t -> t.title?.let(TitleKey::of) }.toSet(), ids, hidden)
+                    } else emptyList()
+                    // Every other copy of what was found, however it is linked, so a title keeps all its servers.
+                    val all = IdClosure.widen(first) { imdb, tmdb, tvdb -> db.byExternalIds(type, imdb, tmdb, tvdb, ids, hidden) }
+                    merge(all.sortedBy { it.title.lowercase() }, ids)
+                }
+            }
+        }
     }
 
     /** [items] with the overviews and backdrops whole-catalogue reads leave out: for the few that reach a row. */
@@ -295,7 +364,7 @@ class CatalogManager(
 
     /** Which titles one library holds. */
     suspend fun libraryRefs(source: tv.halko.app.core.model.SourceId, library: String): List<tv.halko.app.core.model.MediaRef> =
-        withContext(Dispatchers.IO) { db.libraryRefs(source, library) }
+        withContext(Dispatchers.IO) { ReadLog.timed("library refs", { it.size }) { db.libraryRefs(source, library) } }
 
     /** Servers that had no trailer video for any film asked, so films from them don't wait on them again. */
     private val withoutTrailers = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.halko.app.core.model.SourceId>()
@@ -332,14 +401,14 @@ class CatalogManager(
 
     /** A Home row for each of [lists], answered from every server's catalogued films and shows. */
     suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
-        val titles = merged(MediaType.MOVIE) + merged(MediaType.SHOW)
+        val titles = merged(MediaType.MOVIE, "smart rows") + merged(MediaType.SHOW, "smart rows")
         val picked = withContext(Dispatchers.Default) { lists.map { it to SmartListEngine.items(it, titles) } }
         return picked.map { (list, items) -> HomeRow(HomeRow.Kind.SMART, hydrate(items), list.name, HomeRowPref.LIST_PREFIX + list.id) }
     }
 
     /** The genres and age ratings in the catalogue, for choosing a smart list's rules. */
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
-        val items = (merged(MediaType.MOVIE) + merged(MediaType.SHOW)).flatMap { it.copies }
+        val items = (merged(MediaType.MOVIE, "smart list choices") + merged(MediaType.SHOW, "smart list choices")).flatMap { it.copies }
         return withContext(Dispatchers.Default) {
             LibraryFacets.of(items).genres to
                 items.mapNotNull { it.contentRating }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
@@ -373,14 +442,28 @@ class CatalogManager(
     suspend fun mergedIn(libraries: List<tv.halko.app.core.model.Library>): List<MergedTitle> {
         val priority = registry.sources.value.map { it.id }
         val key = libraries.map { it.ref to it.type } to priority
-        return reads.get(key, _revision.value) {
-            withContext(Dispatchers.IO) { merge(libraries.flatMap { db.libraryItems(it.ref.source, it.ref.itemId, it.type).orEmpty() }, priority) }
+        val rows = withContext(Dispatchers.IO) { libraries.sumOf { db.count(it.ref.source, it.ref.itemId) } }.toLong()
+        return try {
+            reads.get(key, _revision.value) {
+                budget.reading(rows, "mergedIn ${libraries.size} libraries") {
+                    withContext(Dispatchers.IO) {
+                        ReadLog.timed("mergedIn ${libraries.size} libraries", { it.size }) {
+                            merge(libraries.flatMap { db.libraryItems(it.ref.source, it.ref.itemId, it.type).orEmpty() }, priority)
+                        }
+                    }
+                } ?: throw NoRoom()
+            }
+        } catch (_: NoRoom) {
+            emptyList()
         }
     }
 
-    /** One server library from the catalogue; null until it has been synced. */
-    suspend fun library(source: tv.halko.app.core.model.SourceId, library: String, type: MediaType): List<MediaItem>? =
-        withContext(Dispatchers.IO) { db.libraryItems(source, library, type) }
+    /** One server library from the catalogue; null until it has been synced, or when it is too big to hold. */
+    suspend fun library(source: tv.halko.app.core.model.SourceId, library: String, type: MediaType): List<MediaItem>? {
+        // Too big to hold: null sends the screen to the server's own paging.
+        val rows = withContext(Dispatchers.IO) { db.count(source, library) }.toLong()
+        return budget.reading(rows, "one library") { withContext(Dispatchers.IO) { db.libraryItems(source, library, type) } }
+    }
 
     /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =

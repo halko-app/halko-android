@@ -56,7 +56,8 @@ class OnlineLists(
     val lists: Flow<List<OnlineList>>,
     private val update: suspend ((List<OnlineList>) -> List<OnlineList>) -> Unit,
     cacheDir: File,
-    private val catalogue: suspend () -> List<MergedTitle>,
+    /** The merged titles that [the listed titles][ListedTitle] could match; never the whole catalogue. */
+    private val catalogue: suspend (List<ListedTitle>, Boolean) -> List<MergedTitle>,
     private val mdbKey: suspend () -> String?,
     private val traktClientId: suspend () -> String?,
     /** The signed-in viewer's Trakt token, or null when nobody is signed in. */
@@ -249,7 +250,7 @@ class OnlineLists(
         if (due.isNotEmpty()) scope.launch { due.forEach { read(it, force = false) } }
         val titles = charts.mapNotNull { cached(it.id)?.titles?.takeIf { t -> t.isNotEmpty() } }
         if (titles.isEmpty()) return emptyList()
-        val catalogue = catalogue()
+        val catalogue = catalogue(titles.flatten(), false)
         // Hydrated before they're picked from: only a title with a backdrop is featured.
         return hydrate(withContext(Dispatchers.Default) { tv.halko.app.data.FeaturedPicks.trending(titles, catalogue, excluded) })
     }
@@ -258,10 +259,10 @@ class OnlineLists(
 
     /** A Home row for each of [lists] from the titles cached so far; lists that are due are read in the background. */
     suspend fun rows(lists: List<OnlineList>): List<HomeRow> {
-        val titles = catalogue()
         val rows = withContext(Dispatchers.Default) {
             lists.map { list ->
-                val matched = ListMatcher.items(cached(list.id)?.titles.orEmpty(), titles, list.byTitle)
+                val listed = cached(list.id)?.titles.orEmpty()
+                val matched = ListMatcher.items(listed, catalogue(listed, list.byTitle), list.byTitle)
                 HomeRow(HomeRow.Kind.ONLINE, matched.items, list.name, HomeRowPref.ONLINE_PREFIX + list.id)
             }
         }
@@ -272,10 +273,10 @@ class OnlineLists(
 
     /** How many of each list's titles the servers have, and how many it holds, by list id. */
     suspend fun matchCounts(lists: List<OnlineList>): Map<String, Pair<Int, Int>> {
-        val titles = catalogue()
         return withContext(Dispatchers.Default) {
             lists.associate { list ->
-                val m = ListMatcher.items(cached(list.id)?.titles.orEmpty(), titles, list.byTitle)
+                val listed = cached(list.id)?.titles.orEmpty()
+                val m = ListMatcher.items(listed, catalogue(listed, list.byTitle), list.byTitle)
                 list.id to (m.matched to m.total)
             }
         }
@@ -283,9 +284,11 @@ class OnlineLists(
 
     /** The titles of [lists] that no server has, each once, in list order. */
     suspend fun missing(lists: List<OnlineList>): List<ListedTitle> {
-        val titles = catalogue()
         return withContext(Dispatchers.Default) {
-            lists.flatMap { ListMatcher.items(cached(it.id)?.titles.orEmpty(), titles, it.byTitle, limit = 0).missing }
+            lists.flatMap {
+                val listed = cached(it.id)?.titles.orEmpty()
+                ListMatcher.items(listed, catalogue(listed, it.byTitle), it.byTitle, limit = 0).missing
+            }
                 .distinctBy { Triple(it.type, it.ids.takeUnless { ids -> ids.isEmpty }, if (it.ids.isEmpty) it.title?.lowercase() else null) }
         }
     }

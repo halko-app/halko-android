@@ -1124,16 +1124,19 @@ private fun TvLibraryReview(onDone: () -> Unit) {
         // The size count settles a few seconds after a sync; the libraries don't wait for it, or leaving early
         // would leave them unreviewed and the page would open again.
         val size = load
-        if (size?.large == true) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
+        // Light mode is known at once; it doesn't wait for the count.
+        val light = container.heapSafety.light()
+        if (light) warning = tv.halko.app.data.catalog.LibraryLoad.LIGHT_WARNING
+        else if (size?.large == true) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
         // Told about large libraries: every library is there to choose from.
-        shownKeys = (if (size?.due == true) all else tv.halko.app.data.sections.PlaceChoices.unseen(all, reviewed)).map { it.key }
+        shownKeys = (if (light || size?.due == true) all else tv.halko.app.data.sections.PlaceChoices.unseen(all, reviewed)).map { it.key }
         if (size?.due == true) size.told()
     }
     // The count arrived after the page opened: note the warning and that they were told.
     LaunchedEffect(load?.due, load?.large) {
         val size = load ?: return@LaunchedEffect
         if (shownKeys == null) return@LaunchedEffect
-        if (size.large && warning == null) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
+        if (size.large && warning == null) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true, light = size.light)
         if (size.due) size.told()
     }
     val shown = libs.orEmpty().filter { it.key in shownKeys.orEmpty() }
@@ -1142,7 +1145,10 @@ private fun TvLibraryReview(onDone: () -> Unit) {
         onDispose { shownKeys?.let { keys -> container.appScope.launch { container.libraryPlaces.markSeen(keys) } } }
     }
     val names = container.sourceManager.configs.collectAsStateWithLifecycle().value.associate { it.id to tv.halko.app.ui.sources.shownName(it) }
-    val rows = listOf(tv.halko.app.ui.live.SettingRow("Use these places", "", detail = "You can change them later in Settings › Media servers", back = false) { onDone() }) +
+    val tryAgain = if (!container.heapSafety.light()) emptyList() else {
+        listOf(tv.halko.app.ui.live.SettingRow("Try again", "", detail = "Build the Home rows from your libraries again", back = false) { container.tryAgainAfterLightMode(); onDone() })
+    }
+    val rows = listOf(tv.halko.app.ui.live.SettingRow("Use these places", "", detail = "You can change them later in Settings › Media servers", back = false) { onDone() }) + tryAgain +
         shown.map { lib ->
             tv.halko.app.ui.live.SettingRow(
                 lib.library.title + (names[lib.library.ref.source]?.let { " · $it" } ?: ""),
