@@ -207,7 +207,7 @@ private fun JumpBar(present: Set<Char>, onPreview: (Char) -> Unit, onJump: (Char
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     focusedContainerColor = HalkoColors.Focus,
-                    focusedContentColor = HalkoColors.OnPrimary,
+                    focusedContentColor = HalkoColors.OnFocus,
                 ),
                 modifier = Modifier.size(24.dp).onFocusChanged { if (it.isFocused) onPreview(letter) },
             ) {

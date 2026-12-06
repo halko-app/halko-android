@@ -124,8 +124,8 @@ fun IconButton(
 )
 
 /**
- * The tv-material list row with Halko colours. Focused: solid accent with dark text. Selected: accent tint plus an
- * accent outline, so the current choice stands out even when focus is elsewhere.
+ * The tv-material list row with Halko colours. Focused: a lift of the surface with the ivory focus ring. Selected: purple tint plus a
+ * purple outline, so the current choice stands out even when focus is elsewhere.
  */
 @Composable
 fun ListItem(
@@ -147,18 +147,22 @@ fun ListItem(
     val colors = ListItemDefaults.colors(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             contentColor = c.OnBackground,
-            focusedContainerColor = c.Focus,
-            focusedContentColor = c.OnPrimary,
-            pressedContainerColor = c.Focus,
-            pressedContentColor = c.OnPrimary,
+            focusedContainerColor = c.FocusContainer,
+            focusedContentColor = c.OnFocusContainer,
+            pressedContainerColor = c.FocusContainer,
+            pressedContentColor = c.OnFocusContainer,
             selectedContainerColor = c.PrimaryContainer,
             selectedContentColor = c.OnPrimaryContainer,
-            focusedSelectedContainerColor = c.Focus,
-            focusedSelectedContentColor = c.OnPrimary,
-            pressedSelectedContainerColor = c.Focus,
-            pressedSelectedContentColor = c.OnPrimary,
+            focusedSelectedContainerColor = c.FocusContainer,
+            focusedSelectedContentColor = c.OnFocusContainer,
+            pressedSelectedContainerColor = c.FocusContainer,
+            pressedSelectedContentColor = c.OnFocusContainer,
         )
-    val border = ListItemDefaults.border(selectedBorder = Border(BorderStroke(2.dp, c.Primary), shape = shape))
+    val border = ListItemDefaults.border(
+        focusedBorder = Border(BorderStroke(FocusStyle.ring, c.Focus), shape = shape),
+        selectedBorder = Border(BorderStroke(2.dp, c.Accent), shape = shape),
+        focusedSelectedBorder = Border(BorderStroke(FocusStyle.ring, c.Focus), shape = shape),
+    )
     if (dense) {
         androidx.tv.material3.DenseListItem(
             selected = selected, onClick = onClick, headlineContent = headlineContent, modifier = modifier,

@@ -5,6 +5,8 @@
 package tv.halko.app.ui.mobile
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -28,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
@@ -102,7 +105,7 @@ fun MobileLiveTvScreen(
                 FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
             items(state.rows, key = { "${it.channel.playlist.value}/${it.channel.id}" }) { row ->
                 Row(
                     Modifier
@@ -293,7 +296,20 @@ fun MobileLiveSettingsScreen(
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             if (group == null) header?.let { item(key = "header") { it() } }
-            items(shown.size, key = { i -> "$path:$i:${shown[i].key}" }) { i ->
+            // Rows that carry a picture (themes) are cards, two to a line; tap one to choose it.
+            val cards = shown.isNotEmpty() && shown.all { it.preview != null }
+            if (cards) {
+                items(shown.chunked(2), key = { pair -> "$path:cards:${pair.first().key}" }) { pair ->
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                    ) {
+                        pair.forEach { row -> ChoiceCard(row, Modifier.weight(1f)) { row.onClick(); if (row.back) leave() } }
+                        if (pair.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            items(if (cards) 0 else shown.size, key = { i -> "$path:$i:${shown[i].key}" }) { i ->
                 val row = shown[i]
                 row.section?.takeIf { it != shown.getOrNull(i - 1)?.section }?.let { heading ->
                     Text(
@@ -340,3 +356,26 @@ fun MobileLiveSettingsScreen(
     }
 }
 
+
+/** A choice drawn as a card: its picture, its name and a line about it. The one in use has a purple edge and a tick. */
+@Composable
+private fun ChoiceCard(row: tv.halko.app.ui.live.SettingRow, modifier: Modifier, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+    val edge = if (row.chosen) tv.halko.app.ui.theme.HalkoColors.Accent else tv.halko.app.ui.theme.HalkoColors.Border
+    androidx.compose.foundation.layout.Column(
+        modifier
+            .clip(shape)
+            .border(if (row.chosen) 2.dp else 1.dp, edge, shape)
+            .background(tv.halko.app.ui.theme.HalkoColors.Surface)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+    ) {
+        (row.cardPreview ?: row.preview)?.invoke()
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(row.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            if (row.chosen) Icon(Icons.Rounded.Check, contentDescription = "Current", tint = tv.halko.app.ui.theme.HalkoColors.Accent, modifier = Modifier.size(18.dp))
+        }
+        row.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}

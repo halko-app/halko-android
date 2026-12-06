@@ -545,6 +545,6 @@ internal fun CardProgress(progress: Float, modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(2.dp))
             .background(Color.White.copy(alpha = 0.3f)),
     ) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxSize().background(MaterialTheme.colorScheme.primary))
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxSize().background(tv.halko.app.ui.theme.HalkoColors.Primary))
     }
 }

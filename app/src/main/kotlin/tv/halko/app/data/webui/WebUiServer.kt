@@ -123,6 +123,8 @@ internal class WebUiServer(
                 put("device", deviceName())
                 put("version", BuildConfig.VERSION_NAME)
             })
+            // The app's current theme as the page's CSS variables, so the set-up page matches the app (also before pairing).
+            path == "/api/theme" && method == Method.GET -> return ok(WebTheme.json(runBlocking { c.settings.posterOverlays.first() }.themeId))
             path == "/api/pair" && method == Method.POST -> {
                 val code = body(s)["code"]?.jsonPrimitive?.content.orEmpty()
                 return when (val r = manager.pair(code)) {
@@ -999,7 +1001,7 @@ internal class WebUiServer(
     companion object {
         const val COOKIE = "halko_session"
         private val STATIC_FILES = setOf(
-            "index.html", "app.css", "app.js", "logo.svg",
+            "index.html", "app.css", "app.js", "logo.svg", "wordmark.svg",
             // Server type logos for the server list.
             "logos/plex.svg", "logos/jellyfin.svg", "logos/emby.svg", "logos/silo.png",
         )

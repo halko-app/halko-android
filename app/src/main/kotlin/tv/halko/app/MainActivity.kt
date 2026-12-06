@@ -9,6 +9,9 @@ import tv.halko.app.data.settings.LocalPosterOverlays
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import android.app.UiModeManager
+import androidx.compose.runtime.Composable
+import tv.halko.app.ui.common.LaunchSplash
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -23,6 +26,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import tv.halko.app.ui.mobile.MobileShell
 import tv.halko.app.ui.profiles.ProfileGate
+import tv.halko.app.ui.theme.HalkoPalettes
 import tv.halko.app.ui.theme.HalkoTheme
 import tv.halko.app.ui.tv.TvShell
 
@@ -47,15 +51,33 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val created = android.os.SystemClock.uptimeMillis()
+        splash.setKeepOnScreenCondition {
+            // Phones: the system screen has been up since the process started, so most of the minimum is already spent.
+            !tv.halko.app.ui.common.SplashGate.ready ||
+                android.os.SystemClock.uptimeMillis() - created < tv.halko.app.ui.common.SplashGate.MIN_SHOW_MS - 500
+        }
+        // The system launch screen fades into Home instead of cutting (Android 12 and later).
+        splash.setOnExitAnimationListener { view ->
+            view.view.animate().alpha(0f).setDuration(tv.halko.app.ui.common.SplashGate.FADE_OUT_MS.toLong())
+                .withEndAction { view.remove() }.start()
+        }
+        // The system launch screen (phones) is held by this gate; the TV's own timer starts after its first frame.
+        if (!isTelevision()) android.os.Handler(mainLooper).postDelayed({ tv.halko.app.ui.common.SplashGate.release() }, tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS)
         if (savedInstanceState == null) deepLink = linkFor(intent)
         val tv = isTelevision()
         if (!tv) enableEdgeToEdge()
         setContent {
-            HalkoTheme {
-                val overlays by (application as HalkoApplication).container.settings.posterOverlays
-                    .collectAsStateWithLifecycle(PosterOverlays())
+            val overlays by (application as HalkoApplication).container.settings.posterOverlays
+                .collectAsStateWithLifecycle(PosterOverlays())
+            HalkoTheme(HalkoPalettes.byId(overlays.themeId)) {
                 CompositionLocalProvider(LocalPosterOverlays provides overlays) {
+                    // The system launch screen does not show on a TV, so the app draws its own over Home.
+                    val wrap: @Composable (@Composable () -> Unit) -> Unit =
+                        if (tv) { inner -> LaunchSplash(inner) } else { inner -> inner() }
+                    wrap {
                     ProfileGate {
                         val consume = { deepLink = null }
                         if (tv) {
@@ -69,6 +91,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             MobileShell(deepLink, consume)
                         }
+                    }
                     }
                 }
             }

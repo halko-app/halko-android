@@ -287,6 +287,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[POSTER_TITLE_COLOURS] = next.titleColours
             p[POSTER_PER_ROW] = next.postersPerRow
             p[INTERFACE_SCALE] = next.interfaceScale
+            p[THEME_ID] = next.themeId
             p[FOCUS_BACKDROP] = next.focusBackdrop
             p[THEME_MUSIC] = next.themeMusic
             p[LIBRARY_SECTION] = next.defaultLibrarySection.name
@@ -325,6 +326,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             defaultLibrarySection = p[LIBRARY_SECTION]?.let { n -> LibrarySection.entries.firstOrNull { it.name == n } } ?: d.defaultLibrarySection,
             postersPerRow = (p[POSTER_PER_ROW] ?: PosterOverlays.perRowFromEarlier(p[EARLIER_PER_ROW]))
                 ?.takeIf { it in PosterOverlays.PER_ROW_CHOICES } ?: d.postersPerRow,
+            themeId = tv.halko.app.ui.theme.HalkoPalettes.byId(p[THEME_ID]).id,
             interfaceScale = p[INTERFACE_SCALE]?.takeIf { s -> PosterOverlays.SCALE_CHOICES.any { it.first == s } } ?: d.interfaceScale,
             focusBackdrop = p[FOCUS_BACKDROP] ?: d.focusBackdrop,
             themeMusic = p[THEME_MUSIC] ?: d.themeMusic,
@@ -371,6 +373,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val POSTER_PER_ROW = intPreferencesKey("posters_across")
         val EARLIER_PER_ROW = intPreferencesKey("poster_per_row")
         val INTERFACE_SCALE = intPreferencesKey("interface_scale")
+        val THEME_ID = androidx.datastore.preferences.core.stringPreferencesKey("appearance_theme")
         val FOCUS_BACKDROP = booleanPreferencesKey("focus_backdrop")
         val THEME_MUSIC = booleanPreferencesKey("theme_music")
         val LIBRARY_SECTION = androidx.datastore.preferences.core.stringPreferencesKey("library_default_section")
