@@ -1,0 +1,550 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.tv
+
+import tv.halko.app.data.settings.LocalPosterOverlays
+import tv.halko.app.ui.common.TitleName
+import androidx.compose.ui.unit.em
+import tv.halko.app.ui.common.PosterOverlayLayer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvCard
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.data.HomeRow
+import tv.halko.app.ui.home.HomeUiState
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.tv.material3.OutlinedButton
+import tv.halko.app.ui.home.HomeSection
+import tv.halko.app.ui.home.OnNowCard
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Fallback poster width; screens use [LocalPosterWidth], sized so a row holds the chosen number of posters. */
+internal val PosterWidth = 120.dp
+
+/** Gap between posters in rows and grids. */
+internal val PosterGap = 16.dp
+
+/** Poster width for the current screen, provided by the TV shell from the screen width and the posters-per-row setting. */
+internal val LocalPosterWidth = androidx.compose.runtime.staticCompositionLocalOf { PosterWidth }
+
+/** Width of one poster when [perRow] fit across [contentWidth] inside the TV-safe margins. */
+internal fun posterWidthFor(contentWidth: androidx.compose.ui.unit.Dp, perRow: Int): androidx.compose.ui.unit.Dp =
+    ((contentWidth - TvSafeHorizontal * 2 - PosterGap * (perRow - 1)) / perRow).coerceAtLeast(72.dp)
+
+/** Landscape episode cards. */
+internal val EpisodeCardWidth = 236.dp
+
+/**
+ * Screen margins. Current TVs don't overscan, so these are slimmer than the old 5% overscan keylines (48 × 27 dp),
+ * giving rows more room while keeping text clear of the bezel.
+ */
+internal val TvSafeHorizontal = 40.dp
+internal val TvSafeVertical = 24.dp
+
+@Composable
+fun TvHomeScreen(
+    state: HomeUiState,
+    onOpenItem: (MediaRef) -> Unit,
+    onAddSource: () -> Unit,
+    onPlay: (MediaRef) -> Unit = onOpenItem,
+    onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit = {},
+    onRetry: () -> Unit = {},
+    onAddPlaylist: () -> Unit = onAddSource,
+    onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
+) {
+    when (state) {
+        HomeUiState.Loading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
+        HomeUiState.NoSources -> TvWelcome(onAddSource, onAddPlaylist)
+        is HomeUiState.Content -> if (state.isEmpty) {
+            if (state.failedSourceCount > 0) {
+                TvMessage(
+                    "Couldn't reach your servers",
+                    "Check they're online and on the same network, then try again.",
+                    action = "Try again",
+                    onAction = onRetry,
+                    secondary = "Media servers",
+                    onSecondary = onAddSource,
+                )
+            } else {
+                TvMessage("Nothing here yet", "Start watching something and it will appear here.")
+            }
+        } else {
+            TvHomeRows(state, onOpenItem, onPlay, onOpenChannel, onOpenGroup)
+        }
+    }
+}
+
+@Composable
+private fun TvHomeRows(
+    state: HomeUiState.Content,
+    onOpenItem: (MediaRef) -> Unit,
+    onPlay: (MediaRef) -> Unit,
+    onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
+    onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val hasFeatured = state.featured.isNotEmpty()
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
+        verticalArrangement = Arrangement.spacedBy(RowGap),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (hasFeatured) {
+            item(key = "featured") {
+                TvFeatured(
+                    state.featured,
+                    primary = first,
+                    onPlay = onPlay,
+                    onOpenItem = onOpenItem,
+                    // Coming back up to the featured title shows all of it.
+                    modifier = Modifier.onFocusScrollTop { scope.launch { listState.animateScrollToItem(0) } },
+                )
+            }
+        }
+        state.sections.forEachIndexed { sectionIndex, section ->
+            item(key = section.key) {
+                val focusFirst = !hasFeatured && sectionIndex == 0
+                when (section) {
+                    is HomeSection.Media -> TvMediaRow(section.row, onOpenItem, onPlay, onOpenGroup, if (focusFirst) first else null)
+                    is HomeSection.OnNow -> TvRowColumn("On now") {
+                        itemsIndexed(section.cards, key = { _, c -> "${c.channel.playlist.value}/${c.channel.id}" }) { i, card ->
+                            TvOnNowCard(
+                                card,
+                                onClick = { onOpenChannel(card.channel) },
+                                modifier = if (focusFirst && i == 0) Modifier.focusRequester(first) else Modifier,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Rows can arrive before the featured titles; when those land, start on them so Home opens at the top.
+    LaunchedEffect(hasFeatured) {
+        if (hasFeatured) listState.scrollToItem(0)
+        runCatching { first.requestFocus() }
+    }
+}
+
+private fun Modifier.onFocusScrollTop(onFocus: () -> Unit): Modifier =
+    this.onFocusChanged { if (it.hasFocus) onFocus() }
+
+/** A titled horizontal row inside the TV-safe margins. */
+@Composable
+private fun TvRowColumn(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    Column {
+        TvRowTitle(title)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+            horizontalArrangement = Arrangement.spacedBy(PosterGap),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun TvMediaRow(
+    row: HomeRow,
+    onOpenItem: (MediaRef) -> Unit,
+    onPlay: (MediaRef) -> Unit,
+    onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
+    first: FocusRequester?,
+) {
+    TvRowColumn(row.title) {
+        itemsIndexed(row.groups, key = { _, g -> "${g.ref.source.value}/${g.kind}/${g.ref.itemId}" }) { i, group ->
+            val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
+            Box(Modifier.width(LocalPosterWidth.current)) { GroupCard(group, modifier) { onOpenGroup(group) } }
+        }
+        itemsIndexed(row.items, key = { _, it -> "${it.ref.source.value}/${it.ref.itemId}" }) { i, item ->
+            val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
+            if (row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
+                // Select resumes straight away; a long press opens the title page.
+                TvContinueCard(item, onClick = { onPlay(item.ref) }, modifier = modifier)
+            } else {
+                TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
+            }
+        }
+    }
+}
+
+/** Featured titles at the top of Home, taking turns every few seconds: backdrop, logo, a line of detail and actions. */
+@Composable
+private fun TvFeatured(
+    items: List<MediaItem>,
+    primary: FocusRequester,
+    onPlay: (MediaRef) -> Unit,
+    onOpenItem: (MediaRef) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var index by remember(items) { mutableIntStateOf(0) }
+    // Hold the current title while its buttons have focus, so OK plays what's on screen.
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(items, held) {
+        while (items.size > 1 && !held) {
+            delay(FEATURED_TURN_MS)
+            index = (index + 1) % items.size
+        }
+    }
+    val item = items[index.coerceIn(0, items.lastIndex)]
+    val background = MaterialTheme.colorScheme.background
+    val backdrop = LocalFocusBackdrop.current
+    Box(
+        modifier.fillMaxWidth().height(FeaturedHeight).onFocusChanged {
+            held = it.hasFocus
+            if (it.hasFocus) backdrop?.show(null)
+        },
+    ) {
+        Crossfade(targetState = item, label = "featured") { shown ->
+            AsyncImage(
+                model = shown.artwork.backdrop,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to background.copy(alpha = 0.92f), 0.55f to background.copy(alpha = 0.35f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to background)))
+        Column(
+            Modifier.align(Alignment.BottomStart).padding(start = TvSafeHorizontal, bottom = 4.dp).width(480.dp),
+        ) {
+            FeaturedTitle(item)
+            Spacer(Modifier.height(8.dp))
+            val meta = listOfNotNull(
+                item.year?.toString(),
+                item.contentRating,
+                item.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() },
+            ).joinToString("  ·  ")
+            if (meta.isNotEmpty()) {
+                Text(meta, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+            }
+            item.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(12.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item.type == tv.halko.app.core.model.MediaType.MOVIE) {
+                    Button(onClick = { onPlay(item.ref) }, modifier = Modifier.focusRequester(primary)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (item.watchState.positionMs > 0) "Resume" else "Play")
+                    }
+                    OutlinedButton(onClick = { onOpenItem(item.ref) }) { Text("More info") }
+                } else {
+                    Button(onClick = { onOpenItem(item.ref) }, modifier = Modifier.focusRequester(primary)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Watch")
+                    }
+                }
+                if (items.size > 1) {
+                    Spacer(Modifier.width(12.dp))
+                    items.indices.forEach { i ->
+                        Box(
+                            Modifier
+                                .size(if (i == index) 8.dp else 6.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (i == index) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedTitle(item: MediaItem) {
+    var logoFailed by remember(item.artwork.logo) { mutableStateOf(false) }
+    val logo = item.artwork.logo?.takeUnless { logoFailed }
+    if (logo != null) {
+        AsyncImage(
+            model = logo,
+            contentDescription = item.title,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomStart,
+            onError = { logoFailed = true },
+            modifier = Modifier.height(80.dp).fillMaxWidth(0.8f),
+        )
+    } else {
+        Text(item.title, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Continue watching: the episode still (or backdrop) with progress and what's left. */
+@Composable
+fun TvContinueCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
+    val menu = LocalMediaMenu.current
+    val backdrop = LocalFocusBackdrop.current
+    Column(modifier.width(ContinueCardWidth)) {
+        TvCard(
+            onClick = onClick,
+            // Hold OK: details, go to show, watched, watchlist, remove from Continue Watching.
+            onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true) } },
+            modifier = Modifier.rememberFocus("cw:${item.ref.source.value}/${item.ref.itemId}").followedByBackdrop(backdrop, item).fillMaxWidth().aspectRatio(16f / 9f),
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
+                AsyncImage(
+                    model = item.artwork.thumb ?: item.artwork.backdrop ?: item.artwork.poster,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                item.watchState.progress?.takeIf { it > 0f }?.let { CardProgress(it, Modifier.align(Alignment.BottomStart)) }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        TitleName(item.showTitle ?: item.title, item, posterTitleStyle(), MaterialTheme.colorScheme.onBackground)
+        Text(continueSubtitle(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** "S2 E3 · The Title" for episodes, "42m left" for part-watched films, the year otherwise. */
+internal fun continueSubtitle(item: MediaItem): String {
+    val left = item.watchState.durationMs?.let { it - item.watchState.positionMs }?.takeIf { item.watchState.positionMs > 0 && it > 60_000 }
+        ?.let { "${tv.halko.app.ui.detail.formatRuntime(it)} left" }
+    return when {
+        item.seasonNumber != null && item.episodeNumber != null ->
+            listOfNotNull("S${item.seasonNumber} E${item.episodeNumber}", item.title.takeIf { item.showTitle != null }, left).joinToString(" · ")
+        else -> left ?: item.year?.toString().orEmpty()
+    }
+}
+
+/** A live channel: the programme's image or the channel logo, what's on and how far through it is. */
+@Composable
+private fun TvOnNowCard(card: OnNowCard, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val programme = card.programme
+    val backdrop = LocalFocusBackdrop.current
+    Column(modifier.width(ContinueCardWidth)) {
+        TvCard(
+            onClick = onClick,
+            modifier = Modifier
+                .rememberFocus("live:${card.channel.playlist.value}/${card.channel.id}")
+                .onFocusChanged { if (it.isFocused) backdrop?.show(null) }
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f),
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
+                if (programme?.icon != null) {
+                    AsyncImage(model = programme.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    AsyncImage(
+                        model = card.channel.logo,
+                        contentDescription = card.channel.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(28.dp),
+                    )
+                }
+                programme?.let { p ->
+                    val now = System.currentTimeMillis()
+                    val progress = ((now - p.startEpochMs).toFloat() / (p.endEpochMs - p.startEpochMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+                    CardProgress(progress, Modifier.align(Alignment.BottomStart))
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(card.channel.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(programme?.title ?: "No guide information", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** About 60% of the screen, so the first row shows on arrival. */
+private val FeaturedHeight = 324.dp
+private val ContinueCardWidth = 256.dp
+
+/** Gap between rows on Home and in libraries. */
+internal val RowGap = 20.dp
+private const val FEATURED_TURN_MS = 10_000L
+
+/** A poster with title and year. In a grid pass [fillCell] so the card takes the cell's width. */
+@Composable
+fun TvPosterCard(
+    item: MediaItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    fillCell: Boolean = false,
+    /** Replaces the second line (the year, or season and episode). */
+    caption: String? = null,
+) {
+    val menu = LocalMediaMenu.current
+    val backdrop = LocalFocusBackdrop.current
+    Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
+        TvCard(
+            onClick = onClick,
+            // Hold OK: play, go to show, watched, watchlist.
+            onLongClick = menu?.let { m -> { m.open(item) } },
+            modifier = Modifier
+                .rememberFocus("p:${item.ref.source.value}/${item.ref.itemId}")
+                .followedByBackdrop(backdrop, item)
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                AsyncImage(
+                    model = item.artwork.poster,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                PosterOverlayLayer(item)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        val subtitle = when {
+            caption != null -> caption
+            item.seasonNumber != null && item.episodeNumber != null -> "S${item.seasonNumber} · E${item.episodeNumber}"
+            item.year != null -> item.year.toString()
+            else -> null
+        }
+        val name = item.showTitle ?: item.title
+        TitleName(
+            // The year has its own line, so "Trinity (2026)" reads "Trinity".
+            if (subtitle == item.year?.toString()) tv.halko.app.core.model.titleWithoutYear(name, item.year) else name,
+            item,
+            style = posterTitleStyle(),
+            plain = MaterialTheme.colorScheme.onBackground,
+            // Two lines kept for every title, so long ones fit and the year lines up across a row.
+            minLines = 2,
+            maxLines = 2,
+        )
+        PosterDetailLine(subtitle, item.contentRating, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A poster's title, set close so its two lines read as one name. */
+@Composable
+internal fun posterTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
+    lineHeight = 1.2.em,
+    // A soft shadow keeps coloured names readable over a backdrop.
+    shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f), blurRadius = 4f),
+)
+
+/** The line under a poster's title: the year (or episode) on the left, the content rating on the right. */
+@Composable
+internal fun PosterDetailLine(detail: String?, contentRating: String?, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color) {
+    if (detail == null && contentRating == null) return
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
+        Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        contentRating?.let { Text(it, style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) }
+    }
+}
+
+@Composable
+private fun TvWelcome(onAddSource: () -> Unit, onAddPlaylist: () -> Unit) {
+    val button = remember { FocusRequester() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = TvSafeHorizontal, vertical = TvSafeVertical),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Welcome to Halko", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Add a Plex, Silo, Jellyfin or Emby server, or an IPTV playlist, to get started.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(32.dp))
+        Button(onClick = onAddSource, modifier = Modifier.focusRequester(button)) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Add a media server")
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onAddPlaylist) { Text("Add an IPTV playlist") }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            tv.halko.app.ui.about.Notices.ADD_SOURCE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    LaunchedEffect(Unit) { runCatching { button.requestFocus() } }
+}
+
+@Composable
+fun TvPlaceholderScreen(title: String, message: String) = TvMessage(title, message)
+
+/** A row's title, the same on Home, libraries and title pages. */
+@Composable
+internal fun TvRowTitle(title: String, modifier: Modifier = Modifier) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(start = TvSafeHorizontal, bottom = 8.dp),
+    )
+}
+
+/** Watch progress along the bottom of a card: a thin rounded bar inset from the edges. */
+@Composable
+internal fun CardProgress(progress: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .height(3.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color.White.copy(alpha = 0.3f)),
+    ) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxSize().background(MaterialTheme.colorScheme.primary))
+    }
+}

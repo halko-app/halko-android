@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-colour placeholder mark for themed launcher icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="22" android:translateY="22" android:pivotX="32" android:pivotY="32" android:scaleX="1.17" android:scaleY="1.17">
+        <path android:pathData="M32,6 L54.5,19 L54.5,45 L32,58 L9.5,45 L9.5,19 Z" android:strokeWidth="3.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeColor="#FFFFFFFF" />
+        <path android:pathData="M23,20 L23,44 M41,20 L41,44 M23,32 L41,32" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeColor="#FFFFFFFF" />
+    </group>
+</vector>

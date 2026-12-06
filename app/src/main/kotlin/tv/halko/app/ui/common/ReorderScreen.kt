@@ -1,0 +1,194 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.common
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import tv.halko.app.isTelevision
+import tv.halko.app.ui.theme.TextButton
+
+/** One line in a show/hide and reorder list. */
+data class ReorderEntry(
+    val key: String,
+    val name: String,
+    val detail: String?,
+    val hidden: Boolean,
+    /** A logo shown before the name (streaming services). */
+    val image: String? = null,
+    /** The service a row comes from (online lists), shown as its logo before the name. */
+    val logo: Integration? = null,
+)
+
+/**
+ * Show / hide and reorder, for channel groups, Discover's services and home screen rows.
+ *
+ * On a TV, OK picks a row up, up and down move it, OK puts it down and Back puts it back where it was. Phones get
+ * [TouchReorderScreen], made for fingers.
+ */
+@Composable
+fun ReorderScreen(
+    title: String,
+    description: String,
+    entries: List<ReorderEntry>,
+    onToggle: (ReorderEntry) -> Unit,
+    onMove: (ReorderEntry, Int) -> Unit,
+    /** False for lists that only reorder (server priority): no Show / Hide. */
+    showToggle: Boolean = true,
+    /** The phone's back arrow. */
+    onBack: (() -> Unit)? = null,
+) {
+    if (!LocalContext.current.isTelevision()) {
+        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack)
+        return
+    }
+    val first = remember { FocusRequester() }
+    val list = rememberLazyListState()
+    val current by rememberUpdatedState(entries)
+    // The row being moved with the remote, and where it came from.
+    var carry by remember { mutableStateOf<ReorderMoves.Carry?>(null) }
+    // The row just moved, followed so it doesn't slide off screen with the remote's focus on it.
+    var moved by remember { mutableStateOf<Pair<String, Int>?>(null) }
+
+    fun move(entry: ReorderEntry, delta: Int) {
+        if (delta == 0) return
+        moved = entry.key to delta
+        onMove(entry, delta)
+    }
+
+    BackHandler(enabled = carry != null) {
+        val c = carry ?: return@BackHandler
+        current.firstOrNull { it.key == c.key }?.let { move(it, ReorderMoves.cancel(current, c)) }
+        carry = null
+    }
+
+    LaunchedEffect(entries) {
+        val (key, direction) = moved ?: return@LaunchedEffect
+        val row = entries.indexOfFirst { it.key == key }.takeIf { it >= 0 }?.plus(1) ?: return@LaunchedEffect // after the heading
+        val info = list.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == row }
+        val step = (item?.size ?: info.visibleItemsInfo.firstOrNull { it.index > 0 }?.size ?: 0).toFloat()
+        when {
+            item == null -> list.animateScrollToItem((row - 1).coerceAtLeast(0))
+            direction > 0 && item.offset + item.size * 2 > info.viewportEndOffset -> list.animateScrollBy(step)
+            direction < 0 && item.offset - item.size < info.viewportStartOffset -> list.animateScrollBy(-step)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp), state = list, contentPadding = PaddingValues(32.dp)) {
+        item {
+            Text(title, style = MaterialTheme.typography.headlineMedium)
+            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Press OK on a row to move it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
+        }
+        itemsIndexed(entries, key = { _, e -> e.key }) { index, entry ->
+            val carried = carry?.key == entry.key
+            val latest by rememberUpdatedState(entry)
+            val rowModifier = Modifier
+                .then(if (carried) Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
+                .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                .onPreviewKeyEvent { e ->
+                    if (!carried) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.DirectionUp, Key.DirectionDown -> {
+                            if (e.type == KeyEventType.KeyDown) {
+                                move(latest, ReorderMoves.step(current, latest.key, if (e.key == Key.DirectionUp) -1 else 1))
+                            }
+                            true
+                        }
+                        Key.DirectionLeft, Key.DirectionRight -> true // stay on the row while it's carried
+                        else -> false
+                    }
+                }
+                .clickable {
+                    carry = if (carried) null else ReorderMoves.pickUp(current, entry.key)
+                }
+            ListItem(
+                modifier = rowModifier,
+                colors = if (carried) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer) else ListItemDefaults.colors(),
+                headlineContent = { Text(entry.name) },
+                leadingContent = if (carried) {
+                    { Icon(Icons.Rounded.SwapVert, contentDescription = null) }
+                } else {
+                    reorderPicture(entry)
+                },
+                supportingContent = {
+                    Text(
+                        if (carried) {
+                            "Moving: up and down to move, OK to put it here, Back to cancel"
+                        } else {
+                            listOfNotNull(if (!showToggle) null else if (entry.hidden) "Hidden" else "Shown", entry.detail).joinToString(" · ")
+                        },
+                    )
+                },
+                trailingContent = {
+                    if (!carried && showToggle) {
+                        TextButton(onClick = { onToggle(entry) }) { Text(if (entry.hidden) "Show" else "Hide") }
+                    }
+                },
+            )
+            HorizontalDivider()
+        }
+    }
+    LaunchedEffect(entries.isNotEmpty()) { if (entries.isNotEmpty()) runCatching { first.requestFocus() } }
+}
+
+/** A row's logo or picture, dimmed while it's hidden; null when it has neither. */
+internal fun reorderPicture(entry: ReorderEntry): (@Composable () -> Unit)? = when {
+    entry.logo != null -> {
+        { IntegrationLogo(entry.logo, size = 40.dp, modifier = Modifier.alpha(if (entry.hidden) 0.45f else 1f)) }
+    }
+    entry.image != null -> {
+        {
+            coil3.compose.AsyncImage(
+                model = entry.image,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .alpha(if (entry.hidden) 0.45f else 1f),
+            )
+        }
+    }
+    else -> null
+}

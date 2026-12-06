@@ -1,0 +1,94 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.detail
+
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import tv.halko.app.core.model.MediaVersion
+import tv.halko.app.core.model.TitleDetails
+import tv.halko.app.core.model.channelLayout
+import tv.halko.app.core.model.codecName
+
+/** Short chips for the main version: "4K", "Dolby Vision", "HEVC", "TrueHD 7.1", "58 Mbps", "45.2 GB". */
+fun MediaVersion.chips(): List<String> = listOfNotNull(
+    resolutionLabel,
+    videoRange.label,
+    videoCodec?.let(::codecName),
+    audio.firstOrNull()?.let { a ->
+        listOfNotNull(a.codec?.let(::codecName), a.channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() }
+    },
+    bitrateKbps?.let { if (it >= 1000) "%.0f Mbps".format(it / 1000.0) else "$it kbps" },
+    sizeBytes?.let(::formatSize),
+)
+
+/** Full lines for the media information section. */
+fun MediaVersion.infoLines(): List<Pair<String, String>> = listOfNotNull(
+    label?.let { "Edition" to it },
+    "Video" to listOfNotNull(
+        listOfNotNull(width, height).takeIf { it.size == 2 }?.joinToString("×"),
+        videoCodec?.let(::codecName),
+        videoRange.label,
+        bitDepth?.let { "$it-bit" },
+        frameRate?.let { "$it fps" },
+    ).joinToString(" · ").ifEmpty { "Unknown" },
+    container?.let { "Container" to it.uppercase() },
+    bitrateKbps?.let { "Bitrate" to "%,d kbps".format(it) },
+    sizeBytes?.let { "File size" to formatSize(it) },
+    audio.takeIf { it.isNotEmpty() }?.let { "Audio" to it.joinToString("\n") { a -> a.label } },
+    subtitles.takeIf { it.isNotEmpty() }?.let { "Subtitles" to it.joinToString("\n") { s -> s.label } },
+)
+
+fun formatSize(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "%.0f MB".format(bytes / (1L shl 20).toDouble())
+    else -> "%,d KB".format(bytes / 1024)
+}
+
+/** "14 Mar 2026" in the device's locale. */
+fun TitleDetails.releaseLabel(): String? = releaseDate?.let { date ->
+    runCatching { LocalDate.parse(date.take(10)).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }.getOrNull()
+}
+
+/** The small uppercase line above the title: "MOVIE · STUDIO", "TV SERIES · NETWORK", or the show and episode. */
+fun tv.halko.app.core.model.MediaItem.eyebrow(details: TitleDetails?): String {
+    val kind = when (type) {
+        tv.halko.app.core.model.MediaType.MOVIE -> "Movie"
+        tv.halko.app.core.model.MediaType.SHOW -> "TV series"
+        tv.halko.app.core.model.MediaType.SEASON -> listOfNotNull(showTitle, seasonNumber?.let { "Season $it" }).joinToString(" · ")
+        tv.halko.app.core.model.MediaType.EPISODE -> listOfNotNull(
+            showTitle,
+            if (seasonNumber != null && episodeNumber != null) "Season $seasonNumber · Episode $episodeNumber" else null,
+        ).joinToString(" · ")
+        else -> ""
+    }
+    val studio = details?.studio?.takeIf { type == tv.halko.app.core.model.MediaType.MOVIE || type == tv.halko.app.core.model.MediaType.SHOW }
+    return listOfNotNull(kind.takeIf { it.isNotEmpty() }, studio).joinToString(" · ").uppercase()
+}
+
+/** Facts under the title, each shown as a small badge: year, age rating, runtime, then the main file's picture and sound. */
+fun heroBadges(item: tv.halko.app.core.model.MediaItem, details: TitleDetails?): List<String> {
+    val version = details?.versions?.firstOrNull()
+    val audio = version?.audio?.firstOrNull()?.let { a ->
+        listOfNotNull(a.codec?.let(::codecName), a.channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() }
+    }
+    return listOfNotNull(
+        item.year?.toString(),
+        item.contentRating,
+        item.runtimeMs?.takeIf {
+            it > 0 && item.type != tv.halko.app.core.model.MediaType.SHOW && item.type != tv.halko.app.core.model.MediaType.SEASON
+        }?.let(::formatRuntime),
+        version?.resolutionLabel,
+        version?.videoRange?.label,
+        audio,
+        details?.versions?.size?.takeIf { it > 1 }?.let { "$it versions" },
+    )
+}
+
+/** "Directed by A · Written by B, C". */
+fun TitleDetails.crewLine(): String? = listOfNotNull(
+    directors.take(2).joinToString().takeIf { it.isNotEmpty() }?.let { "Directed by $it" },
+    writers.take(2).joinToString().takeIf { it.isNotEmpty() }?.let { "Written by $it" },
+).joinToString("  ·  ").takeIf { it.isNotEmpty() }

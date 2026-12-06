@@ -1,0 +1,348 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.mobile
+
+import androidx.compose.foundation.layout.requiredSize
+import tv.halko.app.ui.common.TitleName
+import tv.halko.app.ui.common.PosterOverlayLayer
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.ui.home.HomeUiState
+import tv.halko.app.ui.home.HomeSection
+import tv.halko.app.data.HomeRow
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import tv.halko.app.ui.settings.SettingsSection
+
+@Composable
+fun MobileHomeScreen(
+    state: HomeUiState,
+    onOpenItem: (MediaRef) -> Unit,
+    onAddSource: () -> Unit,
+    onSearch: () -> Unit = {},
+    onPlay: (MediaRef) -> Unit = onOpenItem,
+    onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit = {},
+    onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            HalkoMark()
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            androidx.compose.material3.IconButton(onClick = onSearch) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
+            }
+        }
+        MobileHomeBody(state, onOpenItem, onAddSource, onPlay, onOpenChannel, onOpenGroup)
+    }
+}
+
+/** The app's icon, at the top of Home. */
+@Composable
+private fun HalkoMark() {
+    Box(
+        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
+            .background(androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(tv.halko.app.R.drawable.ic_launcher_foreground),
+            contentDescription = "Halko",
+            modifier = Modifier.requiredSize(55.dp),
+        )
+    }
+}
+
+@Composable
+private fun MobileHomeBody(
+    state: HomeUiState,
+    onOpenItem: (MediaRef) -> Unit,
+    onAddSource: () -> Unit,
+    onPlay: (MediaRef) -> Unit,
+    onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
+    onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
+) {
+    when (state) {
+        HomeUiState.Loading -> Box(Modifier.fillMaxSize())
+        HomeUiState.NoSources -> MobileWelcome(onAddSource)
+        is HomeUiState.Content -> if (state.isEmpty) {
+            MobilePlaceholderScreen(
+                "Nothing here yet",
+                if (state.failedSourceCount > 0) "Some servers couldn't be reached. Check they're online."
+                else "Start watching something and it will appear here.",
+            )
+        } else LazyColumn(
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (state.featured.isNotEmpty()) item(key = "featured") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(state.featured, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                        MobileFeaturedCard(item, onClick = { onOpenItem(item.ref) }, modifier = Modifier.fillParentMaxWidth(0.88f))
+                    }
+                }
+            }
+            items(state.sections, key = { it.key }) { section ->
+                Column {
+                    Text(
+                        when (section) {
+                            is HomeSection.Media -> section.row.title
+                            is HomeSection.OnNow -> "On now"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+                    )
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (section is HomeSection.Media) {
+                            items(section.row.groups, key = { "${it.ref.source.value}/${it.kind}/${it.ref.itemId}" }) { group ->
+                                MobileGroupCard(group, Modifier.width(112.dp)) { onOpenGroup(group) }
+                            }
+                        }
+                        when (section) {
+                            is HomeSection.OnNow -> items(section.cards, key = { "${it.channel.playlist.value}/${it.channel.id}" }) { card ->
+                                MobileWideCard(
+                                    image = card.programme?.icon ?: card.channel.logo,
+                                    fit = card.programme?.icon == null,
+                                    title = card.channel.name,
+                                    subtitle = card.programme?.title ?: "No guide information",
+                                    progress = card.programme?.let { p ->
+                                        ((System.currentTimeMillis() - p.startEpochMs).toFloat() / (p.endEpochMs - p.startEpochMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    },
+                                    onClick = { onOpenChannel(card.channel) },
+                                )
+                            }
+                            is HomeSection.Media -> items(section.row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                                if (section.row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
+                                    MobileWideCard(
+                                        image = item.artwork.thumb ?: item.artwork.backdrop ?: item.artwork.poster,
+                                        fit = false,
+                                        title = item.showTitle ?: item.title,
+                                        subtitle = tv.halko.app.ui.tv.continueSubtitle(item),
+                                        progress = item.watchState.progress,
+                                        onClick = { onPlay(item.ref) },
+                                        onLongClick = { onOpenItem(item.ref) },
+                                    )
+                                } else {
+                                    MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileFeaturedCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Card(onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = modifier.aspectRatio(16f / 9f)) {
+        Box(Modifier.fillMaxSize()) {
+            AsyncImage(model = item.artwork.backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(0.45f to androidx.compose.ui.graphics.Color.Transparent, 1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f)),
+                ),
+            )
+            Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+                if (item.artwork.logo != null) {
+                    AsyncImage(
+                        model = item.artwork.logo,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.BottomStart,
+                        modifier = Modifier.height(48.dp).fillMaxWidth(0.6f),
+                    )
+                } else {
+                    Text(item.title, style = MaterialTheme.typography.titleLarge, color = androidx.compose.ui.graphics.Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                listOfNotNull(item.year?.toString(), item.genres.firstOrNull()).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f))
+                }
+            }
+        }
+    }
+}
+
+/** A 16:9 card with a progress bar: Continue watching and On now. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun MobileWideCard(
+    image: String?,
+    fit: Boolean,
+    title: String,
+    subtitle: String,
+    progress: Float?,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    Column(Modifier.width(200.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        ) {
+            AsyncImage(
+                model = image,
+                contentDescription = null,
+                contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().padding(if (fit) 20.dp else 0.dp),
+            )
+            progress?.takeIf { it > 0f }?.let {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(it).height(3.dp).background(MaterialTheme.colorScheme.primary))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
+    Column(Modifier.width(96.dp)) {
+        Card(
+            onClick = onClick,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = item.artwork.poster,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                PosterOverlayLayer(item, compact = true)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        TitleName(item.showTitle ?: item.title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground)
+    }
+}
+
+@Composable
+private fun MobileWelcome(onAddSource: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Welcome to Halko", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Add a Plex, Silo, Jellyfin or Emby server, or an IPTV playlist, to get started.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onAddSource) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Add a source")
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            tv.halko.app.ui.about.Notices.ADD_SOURCE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boolean = false) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Text(
+                "Settings",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+            )
+        }
+        items(SettingsSection.entries) { section ->
+            val update = updatePending && section == SettingsSection.ABOUT
+            ListItem(
+                headlineContent = { Text(section.title) },
+                supportingContent = { Text(if (update) "An update is ready to install" else section.summary) },
+                trailingContent = if (update) {
+                    {
+                        Icon(
+                            Icons.Rounded.SystemUpdate,
+                            contentDescription = "Update available",
+                            tint = tv.halko.app.ui.theme.HalkoColors.Update,
+                        )
+                    }
+                } else {
+                    null
+                },
+                modifier = Modifier.clickable { onOpen(section) },
+            )
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+fun MobilePlaceholderScreen(title: String, message: String) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

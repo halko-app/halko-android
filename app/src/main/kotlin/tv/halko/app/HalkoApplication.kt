@@ -1,0 +1,210 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app
+
+import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.preferencesDataStore
+import tv.halko.app.data.HomeAggregator
+import tv.halko.app.data.ProfileManager
+import tv.halko.app.data.discover.DiscoverRepository
+import tv.halko.app.data.SourceManager
+import tv.halko.app.data.SourceRegistry
+import tv.halko.app.data.SourceStore
+import tv.halko.app.data.iptv.IptvDatabase
+import tv.halko.app.data.iptv.IptvManager
+import tv.halko.app.data.settings.SettingsRepository
+import tv.halko.app.data.sync.SyncManager
+import tv.halko.app.data.MediaActions
+import tv.halko.app.provider.iptv.M3uSourceFactory
+import tv.halko.app.provider.iptv.XtreamSourceFactory
+import tv.halko.app.provider.jellyfin.JellyfinSourceFactory
+import tv.halko.app.provider.jellyfin.JfFlavour
+import tv.halko.app.provider.plex.PlexSourceFactory
+import tv.halko.app.provider.silo.SiloSourceFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+private val Context.settingsStore by preferencesDataStore(name = "halko")
+
+class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
+    val container: AppContainer by lazy { AppContainer(this) }
+
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader =
+        tv.halko.app.data.images.halkoImageLoader(this, container.httpClient)
+
+    override fun onCreate() {
+        super.onCreate()
+        // The catalogue looks for new titles while Halko is on screen (CatalogFreshness).
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            @Volatile private var started = 0
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (started++ == 0) container.appScope.launch {
+                    container.started.await()
+                    if (started > 0) container.catalog.onScreen() // still on screen once start-up finished
+                }
+            }
+            override fun onActivityStopped(activity: android.app.Activity) {
+                if (--started == 0) container.catalog.offScreen()
+            }
+            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+        })
+        container.appScope.launch {
+            // Profiles first: which servers and sync account load depends on the active profile.
+            container.profileManager.load()
+            container.sourceManager.switchStore(container.sourceStoreFor(container.profileManager.active.value))
+            container.iptvManager.start()
+            container.syncManager.start()
+            container.catalog.start()
+            container.updater.start()
+            container.webUi.start()
+            container.started.complete(Unit)
+        }
+        container.appScope.launch {
+            container.settings.live.collect {
+                container.iptvManager.refreshIntervalMs = it.playlistUpdateHours * 3_600_000L
+                container.iptvUserAgent = it.userAgent
+            }
+        }
+        container.appScope.launch {
+            container.settings.live.map { it.backgroundUpdates }.distinctUntilChanged().collect { on ->
+                tv.halko.app.data.background.BackgroundUpdates.schedule(this@HalkoApplication, on)
+            }
+        }
+    }
+}
+
+/** Manual dependency container. Swap for Hilt once the graph grows. */
+class AppContainer(val app: Application) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Completes once profiles, servers, playlists and sync have started (see [HalkoApplication.onCreate]). */
+    val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    val settings = SettingsRepository(app.settingsStore)
+    val profileManager = ProfileManager(app.settingsStore)
+    /** Side menu sections: where each library goes, per profile. */
+    val libraryPlaces by lazy { tv.halko.app.data.sections.LibraryPlaces(app.settingsStore, profileManager.active) }
+    /** Where each show is being watched, per profile. */
+    val seriesNotes by lazy { tv.halko.app.data.series.SeriesNotes(app.settingsStore, profileManager.active) }
+
+    fun sourceStoreFor(profileId: String) = SourceStore(app.settingsStore, keyName = "sources" + ProfileManager.scope(profileId))
+
+    /** Switches the whole app to another Halko profile. */
+    suspend fun switchProfile(profileId: String) {
+        profileManager.activate(profileId)
+        sourceManager.switchStore(sourceStoreFor(profileId))
+        iptvManager.profileChanged()
+    }
+
+    /** The User-Agent from Live TV settings, for IPTV requests; kept current by [HalkoApplication]. */
+    @Volatile var iptvUserAgent: String = tv.halko.app.provider.iptv.IptvUserAgents.DEFAULT
+
+    val sourceRegistry = SourceRegistry()
+    val homeAggregator = HomeAggregator()
+
+    val sourceManager = SourceManager(
+        context = app,
+        store = sourceStoreFor(ProfileManager.DEFAULT_ID),
+        registry = sourceRegistry,
+        factories = listOf(
+            PlexSourceFactory(httpClient),
+            SiloSourceFactory(httpClient),
+            JellyfinSourceFactory(httpClient, JfFlavour.JELLYFIN),
+            JellyfinSourceFactory(httpClient, JfFlavour.EMBY),
+        ),
+        scope = appScope,
+        // Called later, once the catalogue below exists.
+        catalogLookup = { source, type, ids -> catalog.find(source, type, ids) },
+    )
+
+    val syncManager = SyncManager(
+        dataStore = app.settingsStore,
+        profile = profileManager.active,
+        registry = sourceRegistry,
+        configs = sourceManager.configs,
+        client = httpClient,
+        scope = appScope,
+    )
+
+    val watchNext = tv.halko.app.tv.WatchNextPublisher(app)
+
+    /** Watched, watchlist and Continue Watching actions shared by every screen that shows titles. */
+    // Called later, once the catalogue below exists.
+    val mediaActions = MediaActions(sourceRegistry, syncManager) { ref, watched -> catalog.noteWatched(ref, watched) }
+    val themeMusic = tv.halko.app.data.ThemeMusic(app)
+
+    val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope)
+
+    val catalog = tv.halko.app.data.catalog.CatalogManager(
+        tv.halko.app.data.catalog.CatalogDatabase(app),
+        sourceRegistry,
+        appScope,
+        loading = libraryPlaces.loading(profileManager.profiles),
+    )
+
+    init {
+        sourceManager.onReplaced = { old, new ->
+            libraryPlaces.renameServer(old.value, new.value)
+            seriesNotes.renameServer(old.value, new.value)
+        }
+    }
+
+    /** Each library's side menu place, for the rail and the library screens. */
+    val librarySections by lazy { tv.halko.app.data.sections.LibrarySections(sourceRegistry, catalog, libraryPlaces, appScope) }
+
+    val history = tv.halko.app.data.history.WatchHistory(app)
+
+    val onlineLists = tv.halko.app.data.lists.OnlineLists(
+        lists = settings.onlineLists,
+        update = settings::updateOnlineLists,
+        // Not the cache folder: uploads live here and Android may clear that.
+        cacheDir = app.filesDir,
+        catalogue = { catalog.merged(tv.halko.app.core.model.MediaType.MOVIE) + catalog.merged(tv.halko.app.core.model.MediaType.SHOW) },
+        hydrate = { catalog.hydrate(it) },
+        mdbKey = { syncManager.settings.value.apiKey },
+        traktClientId = { syncManager.settings.value.trackers[tv.halko.app.data.sync.Tracker.TRAKT]?.clientId },
+        traktToken = { syncManager.trackers.tokenSource(tv.halko.app.data.sync.Tracker.TRAKT) },
+        tmdb = discover::tmdbClient,
+        http = httpClient,
+        scope = appScope,
+    )
+
+    val calendar = tv.halko.app.data.CalendarRepository(sourceRegistry, catalog, discover)
+
+    val updater = tv.halko.app.data.update.Updater(app, app.settingsStore, httpClient, appScope)
+
+    val webUi by lazy { tv.halko.app.data.webui.WebUiManager(app, app.settingsStore, this, appScope) }
+
+    val iptvManager = IptvManager(
+        context = app,
+        store = SourceStore(app.settingsStore, keyName = "iptv_sources"),
+        db = IptvDatabase(app),
+        factories = listOf(XtreamSourceFactory(httpClient) { iptvUserAgent }, M3uSourceFactory(httpClient) { iptvUserAgent }),
+        scope = appScope,
+        profile = profileManager.active,
+    )
+
+    /** One search for the Search screen, voice requests and launcher search. */
+    val search by lazy { tv.halko.app.data.search.HalkoSearch(sourceRegistry, iptvManager, discover) }
+
+    /** A query from "Search for … on Halko", waiting for the Search screen to take it. */
+    val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+}

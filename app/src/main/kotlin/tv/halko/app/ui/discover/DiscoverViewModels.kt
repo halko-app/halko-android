@@ -1,0 +1,300 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.discover
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.data.discover.DiscoverRepository
+import tv.halko.app.data.discover.DiscoverRow
+import tv.halko.app.data.discover.DiscoverSettings
+import tv.halko.app.data.sync.SyncManager
+import tv.halko.app.discover.DiscoverTitle
+import tv.halko.app.discover.TitleDetail
+import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.SyncIdentity
+
+fun DiscoverTitle.key() = "$type:$tmdbId"
+
+sealed interface DiscoverState {
+    data object NotConfigured : DiscoverState
+    data object Loading : DiscoverState
+    data class Failed(val message: String) : DiscoverState
+    /** [local] maps a title's [key] to the user's own copy. */
+    data class Ready(
+        val rows: List<DiscoverRow>,
+        val local: Map<String, MediaRef> = emptyMap(),
+        /** The streaming services to browse (Discover's main page only). */
+        val services: List<tv.halko.app.discover.StreamingService> = emptyList(),
+    ) : DiscoverState
+}
+
+class DiscoverViewModel(
+    private val repository: DiscoverRepository,
+    /** Titles on the viewer's online lists that no server has. */
+    private val missingFromLists: suspend () -> List<tv.halko.app.core.model.ListedTitle> = { emptyList() },
+) : ViewModel() {
+    private val _state = MutableStateFlow<DiscoverState>(DiscoverState.Loading)
+    val state: StateFlow<DiscoverState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            // The key, the region and the chosen services: any change redraws Discover (cached rows are reused).
+            kotlinx.coroutines.flow.combine(
+                repository.settings.map { it.tmdbKey to it.region }.distinctUntilChanged(),
+                repository.savedServices,
+            ) { setup, _ -> setup }.collectLatest { (key, _) ->
+                if (key.isNullOrBlank()) _state.value = DiscoverState.NotConfigured else load(force = false)
+            }
+        }
+    }
+
+    fun reload() {
+        viewModelScope.launch { load(force = true) }
+    }
+
+    private suspend fun load(force: Boolean) {
+        if (_state.value !is DiscoverState.Ready) _state.value = DiscoverState.Loading
+        val home = try {
+            repository.home(force)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.value = DiscoverState.Failed("Couldn't load Discover. Check your connection and TMDB key.")
+            return
+        }
+        val rows = home.rows
+        if (rows.isEmpty()) {
+            _state.value = DiscoverState.Failed("TMDB returned nothing. Check your TMDB key in Settings › Discover.")
+            return
+        }
+        // Keep the in-library ticks already found, so a redraw doesn't flash them off.
+        val known = (_state.value as? DiscoverState.Ready)?.local.orEmpty()
+        _state.value = DiscoverState.Ready(rows, local = known, services = home.services)
+        // The profile's requests still on their way, first, once the server answers.
+        val requests = repository.myRequests()
+        if (requests.isNotEmpty()) {
+            val row = DiscoverRow(
+                "Your requests",
+                requests.map { r -> DiscoverTitle(r.tmdbId, r.type, r.title, r.year, null, r.poster, null, null) },
+            )
+            _state.update { s -> if (s is DiscoverState.Ready) s.copy(rows = listOf(row) + s.rows) else s }
+        }
+        // Titles from the viewer's online lists that no server has, after the first row.
+        val fromLists = try {
+            repository.fromYourLists(missingFromLists())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        fromLists?.let { row ->
+            _state.update { s ->
+                if (s is DiscoverState.Ready && s.rows.none { it.title == row.title }) {
+                    val at = s.rows.indexOfFirst { it.title == "Trending this week" }.let { if (it < 0) 0 else it + 1 }
+                    s.copy(rows = s.rows.take(at) + row + s.rows.drop(at))
+                } else {
+                    s
+                }
+            }
+        }
+        // Badge titles the user already has, row by row, without holding up the screen.
+        rows.forEach { row ->
+            val matches = repository.localMatches(row.items)
+            if (matches.isNotEmpty()) {
+                _state.update { s -> if (s is DiscoverState.Ready) s.copy(local = s.local + matches) else s }
+            }
+        }
+    }
+}
+
+sealed interface DiscoverDetailState {
+    data object Loading : DiscoverDetailState
+    data class Failed(val message: String) : DiscoverDetailState
+    data class Ready(
+        val detail: TitleDetail,
+        val local: MediaRef?,
+        /** From Seerr, when it's set up; null without it. */
+        val status: tv.halko.app.discover.RequestStatus? = null,
+    ) : DiscoverDetailState
+}
+
+class DiscoverDetailViewModel(
+    private val repository: DiscoverRepository,
+    private val sync: SyncManager,
+    private val type: MediaType,
+    private val tmdbId: Long,
+) : ViewModel() {
+    private val _state = MutableStateFlow<DiscoverDetailState>(DiscoverDetailState.Loading)
+    val state: StateFlow<DiscoverDetailState> = _state.asStateFlow()
+    private val _message = MutableStateFlow<String?>(null)
+    /** Result of the last action (added to watchlist, requested, or why not). */
+    val message: StateFlow<String?> = _message.asStateFlow()
+    val canRequest: Boolean get() = repository.canRequest
+
+    private var job: kotlinx.coroutines.Job? = null
+
+    init { load() }
+
+    fun load() {
+        job?.cancel()
+        _state.value = DiscoverDetailState.Loading
+        job = viewModelScope.launch {
+            _state.value = try {
+                val detail = repository.detail(type, tmdbId)
+                val local = repository.findLocal(detail.title, ExternalIds(imdb = detail.imdbId, tvdb = detail.tvdbId))
+                DiscoverDetailState.Ready(detail, local)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Assign before leaving: returning from inside the try expression skipped this before.
+                _state.value = DiscoverDetailState.Failed("Couldn't load this title. Check your connection.")
+                return@launch
+            }
+            // Request state arrives after the page is up; Seerr may be slower than TMDB.
+            val status = repository.requestStatus(type, tmdbId)
+            _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(status = status) else s }
+        }
+    }
+
+    fun addToWatchlist() = act("Added to your watchlist.") {
+        val detail = (_state.value as? DiscoverDetailState.Ready)?.detail ?: return@act
+        sync.addToWatchlist(SyncIdentity(type, ExternalIds(imdb = detail.imdbId, tmdb = tmdbId, tvdb = detail.tvdbId)))
+    }
+
+    fun request() = act("Requested. It will appear on your server once it's downloaded.") {
+        val title = (_state.value as? DiscoverDetailState.Ready)?.detail?.title ?: return@act
+        repository.request(type, tmdbId, title.title, title.year)
+        _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(status = tv.halko.app.discover.RequestStatus.REQUESTED) else s }
+    }
+
+    private fun act(success: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _message.value = try {
+                block()
+                success
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProviderException) {
+                e.message
+            } catch (e: Exception) {
+                "That didn't work. Try again."
+            }
+        }
+    }
+}
+
+class DiscoverSettingsViewModel(private val repository: DiscoverRepository) : ViewModel() {
+    val settings: StateFlow<DiscoverSettings> = repository.settings
+    private val _status = MutableStateFlow<String?>(null)
+    val status: StateFlow<String?> = _status.asStateFlow()
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+
+    fun save(new: DiscoverSettings) {
+        if (_saving.value) return
+        _saving.value = true
+        viewModelScope.launch {
+            _status.value = try {
+                repository.save(new)
+                "Saved."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProviderException) {
+                e.message
+            } catch (e: Exception) {
+                "Couldn't save. Check the details and your connection."
+            } finally {
+                _saving.value = false
+            }
+        }
+    }
+}
+
+/** One streaming service's page in Discover. */
+class DiscoverServiceViewModel(private val repository: DiscoverRepository, private val serviceId: Int) : ViewModel() {
+    private val _state = MutableStateFlow<DiscoverState>(DiscoverState.Loading)
+    val state: StateFlow<DiscoverState> = _state.asStateFlow()
+
+    private val _service = MutableStateFlow<tv.halko.app.discover.StreamingService?>(null)
+    val service: StateFlow<tv.halko.app.discover.StreamingService?> = _service.asStateFlow()
+
+    init {
+        reload(force = false)
+    }
+
+    fun reload(force: Boolean = true) {
+        viewModelScope.launch {
+            _state.value = DiscoverState.Loading
+            val rows = try {
+                val service = _service.value
+                    ?: repository.serviceChoices().firstOrNull { it.service.id == serviceId }?.service
+                    ?: throw ProviderException("That service isn't available in your region.")
+                _service.value = service
+                repository.servicePage(service, force)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProviderException) {
+                _state.value = DiscoverState.Failed(e.message ?: "Couldn't load this service.")
+                return@launch
+            } catch (e: Exception) {
+                _state.value = DiscoverState.Failed("Couldn't load this service. Check your connection.")
+                return@launch
+            }
+            if (rows.isEmpty()) {
+                _state.value = DiscoverState.Failed("TMDB has nothing listed for this service in your region.")
+                return@launch
+            }
+            _state.value = DiscoverState.Ready(rows)
+            rows.forEach { row ->
+                val matches = repository.localMatches(row.items)
+                if (matches.isNotEmpty()) {
+                    _state.update { s -> if (s is DiscoverState.Ready) s.copy(local = s.local + matches) else s }
+                }
+            }
+        }
+    }
+}
+
+/** Settings › Discover › Streaming services: which services Discover shows, and in what order. */
+class DiscoverServicesViewModel(private val repository: DiscoverRepository) : ViewModel() {
+    private val _choices = MutableStateFlow<List<tv.halko.app.data.discover.ServiceChoice>>(emptyList())
+    val choices: StateFlow<List<tv.halko.app.data.discover.ServiceChoice>> = _choices.asStateFlow()
+
+    init {
+        viewModelScope.launch { _choices.value = runCatching { repository.serviceChoices() }.getOrDefault(emptyList()) }
+    }
+
+    fun entries(choices: List<tv.halko.app.data.discover.ServiceChoice>) =
+        choices.map { tv.halko.app.ui.common.ReorderEntry(it.service.id.toString(), it.service.label, it.service.originLabel, hidden = !it.shown, image = it.service.logo) }
+
+    fun toggle(entry: tv.halko.app.ui.common.ReorderEntry) = change { list ->
+        list.map { if (it.service.id.toString() == entry.key) it.copy(shown = !it.shown) else it }
+    }
+
+    fun move(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) = change { list ->
+        val from = list.indexOfFirst { it.service.id.toString() == entry.key }
+        if (from < 0) return@change list
+        val to = (from + delta).coerceIn(0, list.lastIndex)
+        list.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    private fun change(edit: (List<tv.halko.app.data.discover.ServiceChoice>) -> List<tv.halko.app.data.discover.ServiceChoice>) {
+        val next = edit(_choices.value)
+        _choices.value = next
+        viewModelScope.launch { repository.saveServiceChoices(next) }
+    }
+}

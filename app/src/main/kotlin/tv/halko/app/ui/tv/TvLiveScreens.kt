@@ -1,0 +1,419 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.tv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import androidx.tv.material3.Icon
+import tv.halko.app.ui.theme.ListItem
+import tv.halko.app.ui.theme.halkoSurfaceBorder
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Surface
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import tv.halko.app.core.model.Channel
+import tv.halko.app.core.model.Programme
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.iptv.PlaylistStatus
+import tv.halko.app.provider.ConfigField
+import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.iptv.M3uSourceFactory
+import tv.halko.app.provider.iptv.XtreamSourceFactory
+import tv.halko.app.ui.live.AddPlaylistState
+import tv.halko.app.ui.live.LiveChannelRow
+import tv.halko.app.ui.live.LiveGroup
+import tv.halko.app.ui.live.LiveUiState
+import tv.halko.app.ui.live.playlistKindLabel
+import tv.halko.app.ui.live.progressAt
+import tv.halko.app.ui.live.summary
+import tv.halko.app.ui.live.timeRange
+
+/**
+ * Live TV: groups on the left, channels with what's on now and next. In guide (grid) mode the groups fold away so
+ * the guide gets the width; Left at the guide's edge or its group button brings them back.
+ */
+@Composable
+fun TvLiveTvScreen(
+    state: LiveUiState,
+    onSelectGroup: (LiveGroup) -> Unit,
+    onPlay: (Channel) -> Unit,
+    onPlayCatchup: (Channel, Programme) -> Unit,
+    onToggleFavourite: (Channel) -> Unit,
+    onAddPlaylist: () -> Unit,
+    onToggleReminder: (Channel, Programme) -> Unit = { _, _ -> },
+    onRefresh: () -> Unit = {},
+) {
+    // The clock for progress bars and the guide's "now" line.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(CLOCK_TICK_MS - System.currentTimeMillis() % CLOCK_TICK_MS)
+            now = System.currentTimeMillis()
+        }
+    }
+    // Reload when the first programme on screen ends, so "now" and "next" move on by themselves.
+    val nextChange = state.rows.mapNotNull { it.now?.endEpochMs }.filter { it > System.currentTimeMillis() }.minOrNull()
+    LaunchedEffect(nextChange) {
+        if (nextChange != null) {
+            kotlinx.coroutines.delay(nextChange - System.currentTimeMillis() + 1_000)
+            onRefresh()
+        }
+    }
+    if (!state.hasPlaylists && !state.loading) {
+        TvMessage("Live TV", "No playlists yet. Add an Xtream Codes account or an M3U playlist to watch live channels.", action = "Add a playlist", onAction = onAddPlaylist)
+        return
+    }
+
+    val grid = state.settings.guideGrid
+    var groupsOpen by remember { mutableStateOf(false) }
+    var groupsHadFocus by remember { mutableStateOf(false) }
+    var gridFocusTick by remember { mutableStateOf(0) }
+    val selectedGroupFocus = remember { FocusRequester() }
+    fun closeGroups() {
+        groupsOpen = false
+        groupsHadFocus = false
+        gridFocusTick++
+    }
+    androidx.activity.compose.BackHandler(enabled = grid && groupsOpen) { closeGroups() }
+    LaunchedEffect(groupsOpen) { if (groupsOpen) runCatching { selectedGroupFocus.requestFocus() } }
+
+    // The guide keeps a small left inset of its own, so it starts clear of the rail it tucks under.
+    Row(Modifier.fillMaxSize().padding(start = RailContentOverlap, top = TvSafeVertical, bottom = TvSafeVertical)) {
+        if (!grid || groupsOpen) {
+            LazyColumn(
+                modifier = Modifier
+                    .width(220.dp)
+                    .fillMaxHeight()
+                    .padding(start = 16.dp)
+                    // In the guide, the groups fold away again once focus leaves them.
+                    .onFocusChanged {
+                        if (it.hasFocus) {
+                            groupsHadFocus = true
+                        } else if (grid && groupsOpen && groupsHadFocus) {
+                            groupsOpen = false
+                            groupsHadFocus = false
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                state = androidx.compose.foundation.lazy.rememberLazyListState(
+                    initialFirstVisibleItemIndex = (state.groups.indexOfFirst { it.key == state.selected.key } - 3).coerceAtLeast(0),
+                ),
+            ) {
+                items(state.groups, key = { it.key }) { group ->
+                    val selected = group.key == state.selected.key
+                    ListItem(
+                        dense = true,
+                        selected = selected,
+                        onClick = {
+                            onSelectGroup(group)
+                            if (grid) closeGroups()
+                        },
+                        headlineContent = { Text(group.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = (if (selected) Modifier.focusRequester(selectedGroupFocus) else Modifier)
+                            .onFocusChanged { if (it.isFocused && group.key != state.selected.key) onSelectGroup(group) }
+                            .onPreviewKeyEvent { e ->
+                                // Right from the groups goes back into the guide.
+                                if (grid && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                                    e.key == androidx.compose.ui.input.key.Key.DirectionRight
+                                ) {
+                                    closeGroups()
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+        } else {
+            Spacer(Modifier.width(8.dp))
+        }
+        if (state.rows.isEmpty() && state.loading) {
+            TvLoading(TvSkeleton.LIST)
+        } else if (state.rows.isEmpty()) {
+            Text("No channels in this group.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+        } else if (grid) {
+            TvGuideGrid(
+                rows = state.rows,
+                showNumbers = state.settings.showChannelNumbers,
+                earliestMs = state.windowStartMs,
+                onPlayLive = onPlay,
+                onPlayCatchup = onPlayCatchup,
+                onToggleFavourite = onToggleFavourite,
+                reminders = state.reminders,
+                onToggleReminder = onToggleReminder,
+                now = now,
+                groupTitle = state.selected.title,
+                onOpenGroups = { groupsOpen = true },
+                focusTick = gridFocusTick,
+                groupsOpen = groupsOpen,
+                currentKey = state.currentKey,
+            )
+            return@Row
+        }
+        // The list starts on the channel being watched, as the guide does.
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val currentFocus = remember { FocusRequester() }
+        val currentIndex = state.rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == state.currentKey }
+        LaunchedEffect(state.currentKey, state.rows.isNotEmpty()) {
+            if (currentIndex >= 0) {
+                listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
+                androidx.compose.runtime.withFrameNanos { }
+                runCatching { currentFocus.requestFocus() }
+            }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(end = TvSafeHorizontal),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            itemsIndexed(state.rows, key = { _, it -> "${it.channel.playlist.value}/${it.channel.id}" }) { index, row ->
+                TvChannelRow(
+                    row,
+                    now,
+                    showNumber = state.settings.showChannelNumbers,
+                    onClick = { onPlay(row.channel) },
+                    onLongClick = { onToggleFavourite(row.channel) },
+                    modifier = if (index == currentIndex) Modifier.focusRequester(currentFocus) else Modifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvChannelRow(row: LiveChannelRow, now: Long, showNumber: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = colors.surface,
+            focusedContainerColor = colors.surfaceVariant,
+        ),
+        border = halkoSurfaceBorder(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
+        modifier = modifier.fillMaxWidth().height(50.dp),
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showNumber) {
+                Text(
+                    row.channel.number?.toString() ?: "",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.width(36.dp),
+                )
+            }
+            Box(
+                Modifier.size(width = 52.dp, height = 32.dp).background(colors.background, RoundedCornerShape(tv.halko.app.ui.theme.Radius.small)),
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(model = row.channel.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.padding(3.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.fillMaxWidth(0.34f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (row.favourite) {
+                        Icon(Icons.Rounded.Star, contentDescription = "Favourite", tint = colors.primary, modifier = Modifier.size(12.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(row.channel.name, style = MaterialTheme.typography.labelLarge, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (row.channel.catchupDays > 0) CatchupLabel(row.channel.catchupDays)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                val current = row.now
+                Text(
+                    current?.title ?: "No programme information",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (current != null) colors.onSurface else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (current != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(colors.border, RoundedCornerShape(1.dp))) {
+                        Box(Modifier.fillMaxWidth(current.progressAt(now)).height(2.dp).background(colors.primary, RoundedCornerShape(1.dp)))
+                    }
+                }
+                row.next?.let {
+                    Spacer(Modifier.height(3.dp))
+                    Text("Next: ${it.title}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            row.now?.let {
+                Spacer(Modifier.width(12.dp))
+                Text(it.timeRange(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Settings › Playlists. */
+@Composable
+fun TvPlaylistsScreen(
+    playlists: List<SourceConfig>,
+    status: Map<SourceId, PlaylistStatus>,
+    onAdd: (kind: String) -> Unit,
+    onRefresh: (SourceId) -> Unit,
+    onRemove: (SourceId) -> Unit,
+    pluginKinds: List<Pair<String, String>> = emptyList(),
+    onRename: (SourceId, String) -> Unit = { _, _ -> },
+) {
+    var pendingRemoval by remember { mutableStateOf<SourceId?>(null) }
+    val adds = listOf(XtreamSourceFactory.KIND to "Xtream Codes", M3uSourceFactory.KIND to "M3U playlist") + pluginKinds
+    // Each playlist opens its own page with its actions.
+    val rows = adds.map { (kind, name) -> tv.halko.app.ui.live.SettingRow("Add $name", "", sample = tv.halko.app.ui.live.logoFor(kind)) { onAdd(kind) } } + playlists.map { playlist ->
+        val summary = (status[playlist.id] ?: PlaylistStatus()).summary()
+        tv.halko.app.ui.live.settingsGroup(
+            tv.halko.app.ui.sources.shownName(playlist),
+            listOf(
+                tv.halko.app.ui.sources.customName(playlist).let { custom ->
+                    tv.halko.app.ui.live.SettingRow(
+                        "Name",
+                        custom ?: playlist.displayName,
+                        edit = tv.halko.app.ui.live.TextEdit(custom.orEmpty(), "Leave blank to use \"${playlist.displayName}\"") { onRename(playlist.id, it) },
+                    )
+                },
+                tv.halko.app.ui.live.SettingRow("Update now", summary) { onRefresh(playlist.id) },
+                tv.halko.app.ui.live.SettingRow("Remove this playlist", if (pendingRemoval == playlist.id) "Press again to remove" else "") {
+                    if (pendingRemoval == playlist.id) {
+                        onRemove(playlist.id)
+                        pendingRemoval = null
+                    } else {
+                        pendingRemoval = playlist.id
+                    }
+                },
+            ),
+            value = "${playlistKindLabel(playlist.factoryKind)} · $summary",
+            sample = tv.halko.app.ui.live.logoFor(playlist.factoryKind),
+        )
+    }
+    TvLiveSettingsScreen(
+        title = "Playlists",
+        rows = rows,
+        footer = if (playlists.isEmpty()) ({ TvPageNote("No playlists yet.") }) else null,
+    )
+}
+
+/** Form built from a provider's [ConfigField]s (Xtream server/username/password, M3U URL…). */
+@Composable
+fun TvAddPlaylistScreen(
+    title: String,
+    fields: List<ConfigField>,
+    state: AddPlaylistState,
+    onSubmit: (Map<String, String>) -> Unit,
+    onDone: () -> Unit,
+    submitLabel: String = "Add playlist",
+    help: tv.halko.app.provider.SetupHelp? = null,
+) {
+    val values = remember { mutableStateMapOf<String, String>() }
+    val first = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
+
+    LaunchedEffect(state) { if (state == AddPlaylistState.Added) onDone() }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = TvSafeHorizontal, vertical = TvSafeVertical),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item { TvPageTitle(title) }
+        help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it, Modifier.widthIn(max = 760.dp)) } }
+        items(fields, key = { it.key }) { field ->
+            OutlinedTextField(
+                value = values[field.key].orEmpty(),
+                onValueChange = { values[field.key] = it },
+                label = { androidx.compose.material3.Text(field.label) },
+                supportingText = field.hint?.let { hint -> { androidx.compose.material3.Text(hint) } },
+                singleLine = true,
+                visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = when (field.kind) {
+                        ConfigField.Kind.URL -> KeyboardType.Uri
+                        ConfigField.Kind.SECRET -> KeyboardType.Password
+                        ConfigField.Kind.NUMBER -> KeyboardType.Number
+                        else -> KeyboardType.Text
+                    },
+                    autoCorrectEnabled = false,
+                    // The keyboard's tick moves to the next field, and submits from the last.
+                    imeAction = if (field == fields.last()) androidx.compose.ui.text.input.ImeAction.Done else androidx.compose.ui.text.input.ImeAction.Next,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
+                    onDone = { if (ready && state != AddPlaylistState.Checking) onSubmit(values.toMap()) },
+                ),
+                modifier = Modifier.width(640.dp).then(if (field == fields.first()) Modifier.focusRequester(first) else Modifier),
+            )
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { onSubmit(values.toMap()) }, enabled = ready && state != AddPlaylistState.Checking) {
+                    Text(if (state == AddPlaylistState.Checking) "Checking…" else submitLabel)
+                }
+                if (state is AddPlaylistState.Failed) {
+                    Spacer(Modifier.width(16.dp))
+                    Text(state.message, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+private const val CLOCK_TICK_MS = 30_000L

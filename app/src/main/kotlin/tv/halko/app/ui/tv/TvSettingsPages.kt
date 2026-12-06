@@ -1,0 +1,288 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.tv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import tv.halko.app.core.model.Profile
+import tv.halko.app.data.discover.DiscoverSettings
+import tv.halko.app.data.update.AvailableUpdate
+import tv.halko.app.data.update.UpdateSettings
+import tv.halko.app.data.update.UpdateState
+import tv.halko.app.data.webui.WebUiManager
+import tv.halko.app.data.webui.WebUiStatus
+import tv.halko.app.ui.live.SettingRow
+import tv.halko.app.ui.live.TextEdit
+import tv.halko.app.ui.theme.Radius
+
+// TV versions of the settings pages that were phone layouts: each is the dense settings page with a short note
+// above or below the rows.
+
+/** A short note on a settings page. */
+@Composable
+fun TvPageNote(text: String, modifier: Modifier = Modifier) = PageNote(text, modifier)
+
+@Composable
+private fun PageNote(text: String, modifier: Modifier = Modifier, error: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
+
+/** Settings › About & updates on TV. */
+@Composable
+fun TvAboutScreen(
+    version: String,
+    audio: String,
+    state: UpdateState,
+    settings: UpdateSettings,
+    onCheck: () -> Unit,
+    onInstall: (AvailableUpdate) -> Unit,
+    onOpenPermission: () -> Unit,
+    onToggleBeta: () -> Unit,
+    onToggleAutoCheck: () -> Unit,
+    onNotices: () -> Unit,
+) {
+    val update: SettingRow = when (state) {
+        UpdateState.Idle -> SettingRow("Updates", "Check now", onClick = onCheck)
+        UpdateState.Checking -> SettingRow("Updates", "Checking…")
+        UpdateState.UpToDate -> SettingRow("Updates", "Up to date · check again", onClick = onCheck)
+        is UpdateState.Available -> SettingRow(
+            "Halko ${state.update.version}" + if (state.update.prerelease) " (beta)" else "",
+            "Download and install",
+        ) { onInstall(state.update) }
+        is UpdateState.Downloading -> SettingRow("Updates", "Downloading ${(state.progress * 100).toInt().coerceIn(0, 100)}%")
+        is UpdateState.NeedsPermission -> SettingRow("Allow Halko to install apps", "Open settings", onClick = onOpenPermission)
+        is UpdateState.Installing -> SettingRow("Updates", "Installing ${state.update.version}…")
+        is UpdateState.Failed -> SettingRow("Updates", "Try again", onClick = onCheck)
+    }
+    val retry = (state as? UpdateState.NeedsPermission)?.let { listOf(SettingRow("Then", "Download and install again") { onInstall(it.update) }) }
+    TvLiveSettingsScreen(
+        title = "About & updates",
+        rows = listOf(update) + retry.orEmpty() + listOf(
+            SettingRow("Update channel", if (settings.betaChannel) "Beta: new features first" else "Stable", onClick = onToggleBeta),
+            SettingRow("Check for updates automatically", if (settings.autoCheck) "On" else "Off", onClick = onToggleAutoCheck),
+            SettingRow("Credits and notices", "Legal, privacy, licences  ›", onClick = onNotices),
+        ),
+        header = {
+            Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Text("Halko $version", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+                Text(audio, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        footer = {
+            Column {
+                when (state) {
+                    is UpdateState.Available -> if (state.update.notes.isNotBlank()) {
+                        PageNote(state.update.notes.take(1200), Modifier.fillMaxWidth())
+                    }
+                    is UpdateState.Failed -> PageNote(state.message, error = true)
+                    is UpdateState.Installing -> PageNote("Confirm in the dialog Android shows.")
+                    else -> Unit
+                }
+                PageNote(tv.halko.app.ui.about.Notices.DISCLAIMER, Modifier.padding(top = 8.dp))
+            }
+        },
+    )
+}
+
+/** Settings › Web configuration on TV: the address and code side by side, with the switches as rows. */
+@Composable
+fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: () -> Unit) {
+    val rows = buildList {
+        add(SettingRow("Web configuration", if (status.enabled) "On while Halko is open" else "Off", onClick = onToggle))
+        if (status.running) {
+            add(
+                SettingRow(
+                    "Signed-in browsers",
+                    if (status.sessions == 0) "None" else "${status.sessions} · sign all out",
+                    onClick = { if (status.sessions > 0) onRevokeAll() },
+                ),
+            )
+        }
+    }
+    TvLiveSettingsScreen(
+        title = "Web configuration",
+        rows = rows,
+        header = {
+            PageNote(
+                "Set Halko up from a browser on your phone or computer, and see what's playing, your watch history and statistics.",
+                Modifier.padding(bottom = 6.dp),
+            )
+        },
+        footer = {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                status.error?.let { PageNote(it, error = true) }
+                if (status.running) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.RoundedCornerShape(Radius.large))
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(40.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("On the same network, open", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (status.addresses.isEmpty()) {
+                                Text("No network connection found.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                            }
+                            status.addresses.forEach {
+                                Text(
+                                    it,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Column {
+                            Text("Then enter this code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                status.code.chunked(4).joinToString("  "),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 3.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    PageNote(
+                        "The code works once and changes after each sign-in or after ${WebUiManager.MAX_FAILURES} wrong tries. " +
+                            "Browsers stay signed in for 12 hours. Only use this on a network you trust: traffic isn't encrypted yet.",
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** Settings › Discover on TV: each field opens a text box and saves (and checks) straight away. */
+@Composable
+fun TvDiscoverSettingsScreen(
+    current: DiscoverSettings,
+    status: String?,
+    saving: Boolean,
+    onSave: (DiscoverSettings) -> Unit,
+    onServices: () -> Unit = {},
+) {
+    TvLiveSettingsScreen(
+        title = "Discover",
+        rows = listOfNotNull(
+            SettingRow(
+                "TMDB API key or read access token",
+                if (current.configured) "Saved" else "Not set",
+                sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB),
+                edit = TextEdit("", if (current.configured) "Saved. Enter a new one to replace it." else "From themoviedb.org › Settings › API.", secret = true) { key ->
+                    if (key.isNotBlank()) onSave(current.copy(tmdbKey = key.trim()))
+                },
+            ),
+            SettingRow(
+                "Region",
+                current.region.let { if (it == "GB") "UK" else it },
+                edit = TextEdit(current.region.let { if (it == "GB") "UK" else it }, "Two letters, for example AU or UK.") { r ->
+                    r.trim().take(2).uppercase().takeIf { it.length == 2 }?.let { onSave(current.copy(region = it)) }
+                },
+            ),
+            SettingRow("Streaming services", "Choose and order", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
+            SettingRow(
+                "Overseerr or Jellyseerr address",
+                current.seerrUrl ?: "Not set",
+                sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
+                edit = TextEdit(current.seerrUrl.orEmpty(), "For example http://192.168.1.20:5055. Leave empty to turn requests off.") { url ->
+                    val u = url.trim().ifBlank { null }
+                    onSave(current.copy(seerrUrl = u, seerrKey = current.seerrKey?.takeIf { u != null }))
+                },
+            ),
+            SettingRow(
+                "Overseerr or Jellyseerr API key",
+                if (current.seerrKey != null) "Saved" else "Not set",
+                sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
+                edit = TextEdit("", "From Settings › General in Overseerr or Jellyseerr.", secret = true) { key ->
+                    if (key.isNotBlank()) onSave(current.copy(seerrKey = key.trim()))
+                },
+            ),
+        ),
+        header = {
+            PageNote(
+                "Discover uses The Movie Database (TMDB): create a free account at themoviedb.org for a key. " +
+                    "Overseerr or Jellyseerr is optional, to request titles you don't have.",
+                Modifier.padding(bottom = 6.dp),
+            )
+        },
+        footer = {
+            when {
+                saving -> PageNote("Checking…", Modifier.padding(top = 8.dp))
+                status != null -> PageNote(status, Modifier.padding(top = 8.dp))
+            }
+        },
+    )
+}
+
+/** Settings › Profiles on TV. */
+@Composable
+fun TvProfilesSettingsScreen(
+    profiles: List<Profile>,
+    activeId: String,
+    onSwitch: () -> Unit,
+    onAdd: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
+    val rows = listOf(
+        SettingRow("Switch profile", "Who's watching?", onClick = onSwitch),
+        SettingRow("Add profile", "New", onClick = onAdd),
+    ) + profiles.map { profile ->
+        val tags = listOfNotNull("Kids".takeIf { profile.isKids }, "PIN".takeIf { profile.pinHash != null })
+        if (profile.id == activeId) {
+            SettingRow(profile.name, (listOf("Active") + tags).joinToString(" · "))
+        } else {
+            val confirming = pendingDelete == profile.id
+            SettingRow(profile.name, if (confirming) "Press again to remove" else (tags + "Remove").joinToString(" · ")) {
+                if (confirming) {
+                    onDelete(profile.id)
+                    pendingDelete = null
+                } else {
+                    pendingDelete = profile.id
+                }
+            }
+        }
+    }
+    TvLiveSettingsScreen(
+        title = "Profiles",
+        rows = rows,
+        header = {
+            PageNote(
+                "Each profile has its own media servers, tracking sign-ins and favourites. IPTV playlists are shared.",
+                Modifier.padding(bottom = 6.dp),
+            )
+        },
+    )
+}

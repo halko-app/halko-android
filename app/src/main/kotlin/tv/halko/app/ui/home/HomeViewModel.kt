@@ -1,0 +1,186 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.home
+
+import tv.halko.app.data.attempt
+import tv.halko.app.data.smart.SmartList
+import kotlinx.coroutines.flow.debounce
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import tv.halko.app.core.model.Channel
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.Programme
+import tv.halko.app.data.HomeAggregator
+import tv.halko.app.data.HomeContent
+import tv.halko.app.data.HomeRow
+import tv.halko.app.data.SourceRegistry
+import tv.halko.app.data.settings.HomeLayout
+import tv.halko.app.data.settings.HomeRowType
+import tv.halko.app.data.sync.SyncManager
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+/** A live channel and what's on it now, for the home screen's "On now" row. */
+data class OnNowCard(val channel: Channel, val programme: Programme?)
+
+/** One row on the home screen, in the order chosen in Settings › Appearance. */
+sealed interface HomeSection {
+    val key: String
+
+    data class Media(val row: HomeRow) : HomeSection {
+        override val key: String get() = row.id
+    }
+
+    data class OnNow(val cards: List<OnNowCard>) : HomeSection {
+        override val key: String get() = "on-now"
+    }
+}
+
+sealed interface HomeUiState {
+    data object Loading : HomeUiState
+    /** No sources configured yet: show onboarding. */
+    data object NoSources : HomeUiState
+    data class Content(
+        val sections: List<HomeSection>,
+        val failedSourceCount: Int,
+        /** Titles that take turns in the featured spot; empty when it's switched off. */
+        val featured: List<MediaItem> = emptyList(),
+    ) : HomeUiState {
+        val isEmpty: Boolean get() = sections.isEmpty() && featured.isEmpty()
+    }
+}
+
+@OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class HomeViewModel(
+    private val registry: SourceRegistry,
+    private val aggregator: HomeAggregator,
+    private val syncManager: SyncManager? = null,
+    /** Receives Continue watching after each load (published to the TV launcher's Watch Next row). */
+    private val onDeckLoaded: (List<MediaItem>) -> Unit = {},
+    private val layout: Flow<HomeLayout> = flowOf(HomeLayout()),
+    private val smartLists: Flow<List<SmartList>> = flowOf(emptyList()),
+    /** Bumps as the local catalogue changes, so smart lists catch up. */
+    private val catalogRevision: Flow<Int> = flowOf(0),
+    /** The rows the given smart lists make from the catalogue. */
+    private val smartRows: suspend (List<SmartList>) -> List<HomeRow> = { emptyList() },
+    /** The online lists switched on, and the rows they make from the catalogue. */
+    private val onlineLists: Flow<List<tv.halko.app.data.lists.OnlineList>> = flowOf(emptyList()),
+    private val onlineRows: suspend (List<tv.halko.app.data.lists.OnlineList>) -> List<HomeRow> = { emptyList() },
+    /**
+     * Libraries ("server/library") outside Movies and TV Shows (in a section, or hidden): their new titles stay off Home
+     * (no recently added row, never the featured title). Null while still unknown, when new titles aren't used at all.
+     */
+    private val hiddenLibraries: Flow<Set<String>?> = flowOf(emptySet()),
+    /** Titles on the servers that are trending worldwide, most widely first, leaving out copies in the given set. */
+    private val trending: suspend (Set<MediaRef>) -> List<MediaItem> = { emptyList() },
+    /** Every catalogued title in a library outside Movies and TV Shows: never featured. */
+    private val excludedTitles: suspend () -> Set<MediaRef> = { emptySet() },
+    /** Favourite and recent live channels with what's on now; empty without IPTV. */
+    private val onNow: suspend () -> List<OnNowCard> = { emptyList() },
+) : ViewModel() {
+
+    private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
+    val state: StateFlow<HomeUiState> = _state.asStateFlow()
+
+    private val refreshes = MutableStateFlow(0)
+
+    /** Reload rows, e.g. when returning from the player with new progress. */
+    fun refresh() {
+        refreshes.value++
+    }
+
+    init {
+        viewModelScope.launch {
+            val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
+            val allLists = combine(smartLists, onlineLists, hiddenLibraries) { smart, online, hidden -> Triple(smart, online, hidden) }
+            combine(registry.sources, refreshes, layout, allLists, catalogue) { sources, _, layout, lists, _ ->
+                Triple(sources, layout, lists)
+            }.collectLatest { (sources, layout, both) ->
+                val (lists, online, hidden) = both
+                val live = if (HomeRowType.ON_NOW in layout.shownRows) runCatching { onNow() }.getOrDefault(emptyList()) else emptyList()
+                if (sources.isEmpty() && live.isEmpty()) {
+                    _state.value = HomeUiState.NoSources
+                    return@collectLatest
+                }
+                if (_state.value !is HomeUiState.Content) _state.value = HomeUiState.Loading
+                val content = aggregator.load(
+                    sources,
+                    extraWatchlist = { syncManager?.watchlistItems(sources).orEmpty() },
+                    // Recently added rows are off by default; once the section placements are known, new titles feed
+                    // the featured title and, if chosen, those rows, from Movies and TV Shows libraries only.
+                    recentlyAdded = (layout.featured || HomeRowType.RECENTLY_ADDED in layout.shownRows) && hidden != null,
+                    favouritesRow = HomeRowType.FAVOURITES in layout.shownRows,
+                    forYouRows = HomeRowType.FOR_YOU in layout.shownRows,
+                    serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
+                    hiddenLibraries = hidden.orEmpty(),
+                )
+                val wanted = lists.filter { list -> layout.rows.any { it.list == list.id && it.shown } }
+                val smart = if (wanted.isEmpty()) emptyList() else attempt { smartRows(wanted) }.orEmpty()
+                val onlineWanted = online.filter { list -> layout.rows.any { it.type == HomeRowType.ONLINE_LIST && it.list == list.id && it.shown } }
+                val onlineShown = if (onlineWanted.isEmpty()) emptyList() else attempt { onlineRows(onlineWanted) }.orEmpty()
+                _state.value = arrange(content, layout, live, smart, onlineShown, featured(content, layout, hidden != null))
+                val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { onDeckLoaded(continueWatching) }
+            }
+        }
+    }
+
+    /**
+     * The featured titles: trending titles the servers have, then new and recommended ones, none from a library
+     * outside Movies and TV Shows. Nothing until those libraries are known, so none slips through meanwhile.
+     */
+    private suspend fun featured(content: HomeContent, layout: HomeLayout, placementsKnown: Boolean): List<MediaItem> {
+        if (!layout.featured || !placementsKnown) return emptyList()
+        val excluded = attempt { excludedTitles() } ?: return emptyList()
+        val hot = attempt { trending(excluded) }.orEmpty()
+        val fresh = content.rows.filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }.map { it.items } +
+            content.rows.filter { it.kind == HomeRow.Kind.RECOMMENDED }.map { it.items }
+        return tv.halko.app.data.FeaturedPicks.pick(hot, fresh, excluded, layout.featuredCount)
+    }
+
+    companion object {
+        private const val CATALOGUE_SETTLE_MS = 3_000L
+
+        /** Puts the loaded rows in the user's order, leaving out hidden and empty ones. */
+        fun arrange(
+            content: HomeContent,
+            layout: HomeLayout,
+            onNow: List<OnNowCard>,
+            smart: List<HomeRow> = emptyList(),
+            online: List<HomeRow> = emptyList(),
+            featured: List<MediaItem> = emptyList(),
+        ): HomeUiState.Content {
+            val sections = layout.rows.filter { it.shown }.flatMap { pref ->
+                when (pref.type) {
+                    HomeRowType.SMART_LIST -> smart.filter { it.id == pref.key && !it.isEmpty }.map { HomeSection.Media(it) }
+                    HomeRowType.ONLINE_LIST -> online.filter { it.id == pref.key && !it.isEmpty }.map { HomeSection.Media(it) }
+                    HomeRowType.ON_NOW -> listOfNotNull(onNow.takeIf { it.isNotEmpty() }?.let { HomeSection.OnNow(it) })
+                    HomeRowType.CONTINUE_WATCHING -> media(content, HomeRow.Kind.CONTINUE_WATCHING)
+                    HomeRowType.RECENTLY_ADDED -> media(content, HomeRow.Kind.RECENTLY_ADDED)
+                    HomeRowType.WATCHLIST -> media(content, HomeRow.Kind.WATCHLIST)
+                    HomeRowType.RECOMMENDED -> media(content, HomeRow.Kind.RECOMMENDED)
+                    HomeRowType.FAVOURITES -> media(content, HomeRow.Kind.FAVOURITES)
+                    HomeRowType.FOR_YOU -> media(content, HomeRow.Kind.FOR_YOU)
+                    HomeRowType.SERVER_ROWS -> media(content, HomeRow.Kind.SERVER)
+                }
+            }
+            return HomeUiState.Content(
+                sections = sections,
+                failedSourceCount = content.failedSources.size,
+                featured = if (layout.featured) featured else emptyList(),
+            )
+        }
+
+        private fun media(content: HomeContent, kind: HomeRow.Kind): List<HomeSection> =
+            content.rows.filter { it.kind == kind && !it.isEmpty }.map { HomeSection.Media(it) }
+    }
+}

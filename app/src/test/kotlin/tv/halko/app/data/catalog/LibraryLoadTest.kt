@@ -1,0 +1,29 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.catalog
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LibraryLoadTest {
+    @Test
+    fun `how much is a lot depends on the memory the device allows`() {
+        assertFalse(LibraryLoad.isLarge(titles = 76_800, memoryClassMb = 192))
+        assertTrue(LibraryLoad.isLarge(titles = 76_801, memoryClassMb = 192))
+        assertFalse(LibraryLoad.isLarge(titles = 93_500, memoryClassMb = 256))
+    }
+
+    @Test
+    fun `the warning counts the titles and names the device`() {
+        assertEquals(
+            "Your servers hold 93,500 titles. On this phone that can make Halko slow or close unexpectedly. " +
+                "Turn off the libraries you don't browse here.",
+            LibraryLoad.warning(93_500, television = false),
+        )
+        assertTrue(LibraryLoad.warning(93_500, television = true).contains("On this device"))
+    }
+}

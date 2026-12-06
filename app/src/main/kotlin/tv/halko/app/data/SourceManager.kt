@@ -1,0 +1,180 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.provider.ConfigField
+import tv.halko.app.provider.DeviceCodeAuth
+import tv.halko.app.provider.MediaSource
+import tv.halko.app.provider.ProviderFactory
+import tv.halko.app.provider.SourceConfig
+
+/**
+ * Owns the saved source configurations: loads them at start-up, turns each into a
+ * live [MediaSource] through its factory, and keeps the [SourceRegistry] in step.
+ */
+class SourceManager(
+    context: Context,
+    private var store: SourceStore,
+    private val registry: SourceRegistry,
+    factories: List<ProviderFactory<MediaSource>>,
+    private val scope: CoroutineScope,
+    catalogLookup: (suspend (SourceId, tv.halko.app.core.model.MediaType, tv.halko.app.core.model.ExternalIds) -> tv.halko.app.core.model.MediaRef?)? = null,
+) {
+    private val factories = java.util.concurrent.ConcurrentHashMap(factories.associateBy { it.kind })
+
+    private val _factoryList = MutableStateFlow(factories)
+    /** Every built-in factory, for "Add source" screens. */
+    val factoryList: StateFlow<List<ProviderFactory<MediaSource>>> = _factoryList.asStateFlow()
+
+    /** Form-configured sources (no device sign-in): validates with the provider and saves. */
+    suspend fun configure(kind: String, input: Map<String, String>): List<SourceConfig> {
+        val factory = factories[kind] ?: error("Unknown source type $kind")
+        val configs = factory.configure(input, host)
+        add(configs)
+        return configs
+    }
+    private val host = AndroidHostContext(context, ::updateValues, catalogLookup)
+    private val lock = Mutex()
+
+    private val _configs = MutableStateFlow<List<SourceConfig>>(emptyList())
+    val configs: StateFlow<List<SourceConfig>> = _configs.asStateFlow()
+
+    fun start() {
+        scope.launch {
+            lock.withLock {
+                val loaded = store.load()
+                // Servers saved before names stopped using addresses are renamed once.
+                val saved = ServerNames.named(loaded)
+                if (saved != loaded) store.save(saved)
+                _configs.value = saved
+                saved.forEach(::activate)
+            }
+        }
+    }
+
+    /** Swaps in another profile's servers: everything registered is replaced. */
+    suspend fun switchStore(newStore: SourceStore) = lock.withLock {
+        _configs.value.forEach { registry.unregister(it.id) }
+        store = newStore
+        val loaded = store.load()
+        val saved = ServerNames.named(loaded)
+        if (saved != loaded) store.save(saved)
+        _configs.value = saved
+        saved.forEach(::activate)
+    }
+
+    fun factoryFor(id: SourceId): ProviderFactory<MediaSource>? =
+        _configs.value.firstOrNull { it.id == id }?.let { factories[it.factoryKind] }
+
+    suspend fun remoteProfiles(id: SourceId): List<tv.halko.app.provider.RemoteProfile> {
+        val config = _configs.value.firstOrNull { it.id == id } ?: return emptyList()
+        return factories[config.factoryKind]?.remoteProfiles(config, host).orEmpty()
+    }
+
+    /** Re-binds a server to another of its users/profiles, replacing its config. */
+    suspend fun switchRemoteProfile(id: SourceId, profileId: String, pin: String?) {
+        val config = _configs.value.firstOrNull { it.id == id } ?: return
+        val factory = factories[config.factoryKind] ?: return
+        val replacement = factory.switchProfile(config, profileId, pin, host)
+        lock.withLock {
+            registry.unregister(id)
+            // Keeps the server's priority (registering appends, so the registry is put back in order too).
+            val merged = ServerOrder.replaced(_configs.value, id, replacement)
+            store.save(merged)
+            _configs.value = merged
+            replacement.forEach(::activate)
+            registry.order(merged.map { it.id })
+        }
+        // A new id (Silo names it after the profile): carry the server's side menu choices over to it.
+        replacement.singleOrNull()?.id?.takeIf { it != id }?.let { onReplaced(id, it) }
+    }
+
+    /** Told when a server's id changes on switching its user, so settings keyed by it can follow. */
+    var onReplaced: suspend (old: SourceId, new: SourceId) -> Unit = { _, _ -> }
+
+    /** May throw [tv.halko.app.provider.ProviderException] when [input] is invalid. */
+    fun deviceAuth(kind: String, input: Map<String, String> = emptyMap()): DeviceCodeAuth? =
+        factories[kind]?.deviceAuth(host, input)
+
+    /** Fields to ask for before sign-in (e.g. a server address); empty when none. */
+    fun configFields(kind: String): List<ConfigField> = factories[kind]?.configFields.orEmpty()
+
+    /** Adds or replaces sources (matched by id). */
+    suspend fun add(newConfigs: List<SourceConfig>) = lock.withLock {
+        val merged = named(_configs.value, ServerOrder.merged(_configs.value, newConfigs))
+        store.save(merged)
+        _configs.value = merged
+        newConfigs.forEach(::activate)
+        registry.order(merged.map { it.id })
+    }
+
+    /** Puts the servers in priority order, [ids] first. */
+    suspend fun reorder(ids: List<SourceId>) = lock.withLock {
+        val ordered = ServerOrder.reordered(_configs.value, ids)
+        store.save(ordered)
+        _configs.value = ordered
+        registry.order(ordered.map { it.id })
+    }
+
+    suspend fun remove(id: SourceId) = lock.withLock {
+        val removed = _configs.value.firstOrNull { it.id == id }
+        val remaining = _configs.value.filterNot { it.id == id }
+        val source = registry[id]
+        store.save(remaining)
+        _configs.value = remaining
+        registry.unregister(id)
+        // Ends the sign-in on the server too, unless another saved entry uses it. Removal doesn't wait for it.
+        if (removed != null && source != null && !SignIns.shared(removed, remaining)) scope.launch { source.signOut() }
+    }
+
+    /** Names a server in Halko; blank goes back to the server's own name. */
+    suspend fun rename(id: SourceId, name: String) = lock.withLock {
+        val key = tv.halko.app.provider.SourceKeys.CUSTOM_NAME
+        val clean = name.trim().take(MAX_NAME)
+        val updated = _configs.value.map { c ->
+            if (c.id != id) c else c.copy(values = if (clean.isEmpty()) c.values - key else c.values + (key to clean))
+        }
+        store.save(updated)
+        _configs.value = updated
+    }
+
+    /** Persists values a live source refreshed itself (rotated tokens, new addresses). */
+    private suspend fun updateValues(id: SourceId, values: Map<String, String>) = lock.withLock {
+        // The server may have just told Halko its own name.
+        val updated = ServerNames.named(_configs.value.map { if (it.id == id) it.copy(values = it.values + values) else it })
+        store.save(updated)
+        _configs.value = updated
+    }
+
+    /**
+     * [merged] with default names, numbered in the order the servers were added ([before] first), so adding a
+     * server never renames one already there.
+     */
+    private fun named(before: List<SourceConfig>, merged: List<SourceConfig>): List<SourceConfig> {
+        val byId = merged.associateBy { it.id }
+        val oldIds = before.map { it.id }.toSet()
+        val inAddedOrder = before.mapNotNull { byId[it.id] } + merged.filter { it.id !in oldIds }
+        val names = ServerNames.named(inAddedOrder).associateBy { it.id }
+        return merged.map { names.getValue(it.id) }
+    }
+
+    private fun activate(config: SourceConfig) {
+        val factory = factories[config.factoryKind] ?: return // a source type this build doesn't include
+        registry.register(factory.create(config, host))
+    }
+
+    private companion object {
+        const val MAX_NAME = 40
+    }
+}

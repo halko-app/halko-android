@@ -1,0 +1,342 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.mobile
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import tv.halko.app.core.model.Channel
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.iptv.PlaylistStatus
+import tv.halko.app.provider.ConfigField
+import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.iptv.M3uSourceFactory
+import tv.halko.app.provider.iptv.XtreamSourceFactory
+import tv.halko.app.ui.live.AddPlaylistState
+import tv.halko.app.ui.live.LiveGroup
+import tv.halko.app.ui.live.LiveUiState
+import tv.halko.app.ui.live.playlistKindLabel
+import tv.halko.app.ui.live.progressAt
+import tv.halko.app.ui.live.summary
+
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+fun MobileLiveTvScreen(
+    state: LiveUiState,
+    onSelectGroup: (LiveGroup) -> Unit,
+    onPlay: (Channel) -> Unit,
+    onToggleFavourite: (Channel) -> Unit,
+    onAddPlaylist: () -> Unit,
+) {
+    if (!state.hasPlaylists) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("No playlists yet", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            Text("Add an Xtream Codes account or an M3U playlist.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onAddPlaylist) { Text("Add a playlist") }
+        }
+        return
+    }
+    val now = System.currentTimeMillis()
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.groups, key = { it.key }) { group ->
+                FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(state.rows, key = { "${it.channel.playlist.value}/${it.channel.id}" }) { row ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(onClick = { onPlay(row.channel) }, onLongClick = { onToggleFavourite(row.channel) })
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(width = 56.dp, height = 36.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AsyncImage(model = row.channel.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.padding(3.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            listOfNotNull(
+                                row.channel.number?.toString()?.takeIf { state.settings.showChannelNumbers },
+                                row.channel.name,
+                                "★".takeIf { row.favourite },
+                            ).joinToString("  "),
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            row.now?.title ?: "No programme information",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        row.now?.let {
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(progress = { it.progressAt(now) }, modifier = Modifier.fillMaxWidth().height(2.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackBar(title: String, onBack: () -> Unit) {
+    TopAppBar(
+        title = { Text(title) },
+        windowInsets = WindowInsets(0),
+        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") } },
+    )
+}
+
+@Composable
+fun MobilePlaylistsScreen(
+    playlists: List<SourceConfig>,
+    status: Map<SourceId, PlaylistStatus>,
+    onAdd: (kind: String) -> Unit,
+    onRefresh: (SourceId) -> Unit,
+    onRemove: (SourceId) -> Unit,
+    onBack: () -> Unit,
+    pluginKinds: List<Pair<String, String>> = emptyList(),
+    onRename: (SourceId, String) -> Unit = { _, _ -> },
+) {
+    var confirm by remember { mutableStateOf<SourceConfig?>(null) }
+    var renaming by remember { mutableStateOf<SourceConfig?>(null) }
+    Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackBar("Playlists", onBack) }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            item {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onAdd(XtreamSourceFactory.KIND) }, modifier = Modifier.fillMaxWidth()) { Text("Add Xtream Codes") }
+                    OutlinedButton(onClick = { onAdd(M3uSourceFactory.KIND) }, modifier = Modifier.fillMaxWidth()) { Text("Add M3U playlist") }
+                    pluginKinds.forEach { (kind, name) ->
+                        OutlinedButton(onClick = { onAdd(kind) }, modifier = Modifier.fillMaxWidth()) { Text("Add $name") }
+                    }
+                }
+            }
+            items(playlists, key = { it.id.value }) { playlist ->
+                ListItem(
+                    headlineContent = { Text(tv.halko.app.ui.sources.shownName(playlist)) },
+                    modifier = Modifier.clickable { renaming = playlist },
+                    supportingContent = { Text("${playlistKindLabel(playlist.factoryKind)} · ${(status[playlist.id] ?: PlaylistStatus()).summary()}") },
+                    trailingContent = {
+                        Row {
+                            IconButton(onClick = { onRefresh(playlist.id) }) { Icon(Icons.Rounded.Refresh, contentDescription = "Update") }
+                            IconButton(onClick = { confirm = playlist }) { Icon(Icons.Rounded.Delete, contentDescription = "Remove") }
+                        }
+                    },
+                )
+                HorizontalDivider()
+            }
+        }
+    }
+    renaming?.let { playlist ->
+        MobileRenameDialog(playlist, onSave = { onRename(playlist.id, it) }, onDismiss = { renaming = null })
+    }
+    confirm?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Remove ${tv.halko.app.ui.sources.shownName(playlist)}?") },
+            text = { Text("Its channels, guide and favourites will be removed.") },
+            confirmButton = { TextButton(onClick = { onRemove(playlist.id); confirm = null }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun MobileAddPlaylistScreen(
+    title: String,
+    fields: List<ConfigField>,
+    state: AddPlaylistState,
+    onSubmit: (Map<String, String>) -> Unit,
+    onDone: () -> Unit,
+    onBack: () -> Unit,
+    submitLabel: String = "Add playlist",
+    help: tv.halko.app.provider.SetupHelp? = null,
+) {
+    val values = remember { mutableStateMapOf<String, String>() }
+    val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
+    LaunchedEffect(state) { if (state == AddPlaylistState.Added) onDone() }
+
+    Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackBar(title, onBack) }) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it) } }
+            items(fields, key = { it.key }) { field ->
+                OutlinedTextField(
+                    value = values[field.key].orEmpty(),
+                    onValueChange = { values[field.key] = it },
+                    label = { Text(field.label) },
+                    supportingText = field.hint?.let { hint -> { Text(hint) } },
+                    singleLine = true,
+                    visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = when (field.kind) {
+                            ConfigField.Kind.URL -> KeyboardType.Uri
+                            ConfigField.Kind.SECRET -> KeyboardType.Password
+                            ConfigField.Kind.NUMBER -> KeyboardType.Number
+                            else -> KeyboardType.Text
+                        },
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                Button(
+                    onClick = { onSubmit(values.toMap()) },
+                    enabled = ready && state != AddPlaylistState.Checking,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (state == AddPlaylistState.Checking) "Checking…" else submitLabel) }
+                if (state is AddPlaylistState.Failed) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(state.message, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MobileLiveSettingsScreen(
+    rows: List<tv.halko.app.ui.live.SettingRow>,
+    onBack: () -> Unit,
+    title: String = "Live TV & guide",
+    /** Shown above the rows (top level only). */
+    header: (@Composable () -> Unit)? = null,
+    /** Shown under the rows (top level only). */
+    footer: (@Composable () -> Unit)? = null,
+) {
+    var editing by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
+    editing?.let { row -> row.edit?.let { tv.halko.app.ui.live.SettingTextDialog(row.title, it) { editing = null } } }
+    // Group rows open their rows in place; Back (or the bar's arrow) closes the innermost.
+    var path by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val opened = tv.halko.app.ui.live.openedGroups(rows, path.split('\n').filter { it.isNotEmpty() })
+    val group = opened.lastOrNull()
+    val shown = group?.children ?: rows
+    fun leave() { path = opened.dropLast(1).joinToString("\n") { it.key } }
+    androidx.activity.compose.BackHandler(enabled = group != null) { leave() }
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        topBar = { BackBar(group?.title ?: title) { if (group != null) leave() else onBack() } },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            if (group == null) header?.let { item(key = "header") { it() } }
+            items(shown.size, key = { i -> "$path:$i:${shown[i].key}" }) { i ->
+                val row = shown[i]
+                row.section?.takeIf { it != shown.getOrNull(i - 1)?.section }?.let { heading ->
+                    Text(
+                        heading,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+                ListItem(
+                    headlineContent = { Text(row.title) },
+                    // The line under the title says what the value means, as on the TV.
+                    supportingContent = row.detail?.let { d -> { Text(d, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                    leadingContent = row.sample,
+                    trailingContent = {
+                        Text(if (row.children != null) "${row.value}  ›".trim() else row.value, color = MaterialTheme.colorScheme.primary)
+                    },
+                    modifier = Modifier.clickable {
+                        when {
+                            row.children != null -> path = (opened + row).joinToString("\n") { it.key }
+                            row.edit != null -> editing = row
+                            else -> {
+                                row.onClick()
+                                if (row.back) leave()
+                            }
+                        }
+                    },
+                )
+                HorizontalDivider()
+            }
+            if (group == null) footer?.let { item(key = "footer") { it() } }
+            // An open group's note explains its choices, under its rows.
+            group?.note?.let { note ->
+                item(key = "note:$path") {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+

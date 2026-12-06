@@ -1,0 +1,139 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.provider.jellyfin
+
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.provider.ConfigField
+import tv.halko.app.provider.SetupHelp
+import tv.halko.app.provider.ExtensionPoint
+import tv.halko.app.provider.HostContext
+import tv.halko.app.provider.MediaSource
+import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.ProviderFactory
+import tv.halko.app.provider.SourceConfig
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import java.io.IOException
+import java.security.MessageDigest
+
+/** Jellyfin and Emby are added from a form: the server's address, a username and a password. */
+class JellyfinSourceFactory(private val client: OkHttpClient, private val flavour: JfFlavour) : ProviderFactory<MediaSource> {
+    override val kind: String = when (flavour) {
+        JfFlavour.JELLYFIN -> JELLYFIN
+        JfFlavour.EMBY -> EMBY
+    }
+    override val displayName: String = flavour.label
+    override val extensionPoint: ExtensionPoint = ExtensionPoint.MEDIA_SOURCE
+
+    override val configFields: List<ConfigField> = listOf(
+        ConfigField(
+            JfKeys.URL,
+            "Server address",
+            ConfigField.Kind.URL,
+            hint = "As you open ${flavour.label} in a browser, such as 192.168.1.20:8096 (8096 is the usual port; " +
+                "8920 for https).",
+        ),
+        ConfigField(JfKeys.USERNAME, "Username", ConfigField.Kind.TEXT, hint = "Your ${flavour.label} user, not an admin account unless it's yours."),
+        // Optional: users without a password are common on home servers.
+        ConfigField(JfKeys.PASSWORD, "Password", ConfigField.Kind.SECRET, required = false, hint = "Leave empty if the user has none."),
+    )
+
+    override val setupHelp = SetupHelp(
+        steps = listOf(
+            "Enter the server's address and port, as you'd open it in a browser.",
+            "Sign in with the ${flavour.label} user whose libraries and watched state Halko should use.",
+            "Halko stores a sign-in token, not the password.",
+        ),
+    )
+
+    override fun create(config: SourceConfig, host: HostContext): MediaSource {
+        val v = config.values
+        val http = JellyfinHttp(
+            client = client,
+            host = host,
+            flavour = flavour,
+            base = v.getValue(JfKeys.URL).toHttpUrl(),
+            token = v.getValue(JfKeys.TOKEN),
+            userId = v.getValue(JfKeys.USER_ID),
+            deviceId = v[JfKeys.DEVICE_ID] ?: host.clientId,
+        )
+        return JellyfinSource(config, http, host)
+    }
+
+    override suspend fun configure(input: Map<String, String>, host: HostContext): List<SourceConfig> {
+        val base = JellyfinHttp.parseServerUrl(input[JfKeys.URL].orEmpty(), flavour)
+        val username = input[JfKeys.USERNAME]?.trim().orEmpty()
+        if (username.isEmpty()) throw ProviderException("Enter your ${flavour.label} username.")
+        val deviceId = deviceId(host.clientId, base.toString(), username)
+        val http = JellyfinHttp(client, host, flavour, base, deviceId = deviceId)
+
+        val info = try {
+            JfJson.decodeFromString(JfPublicInfo.serializer(), http.get("System/Info/Public"))
+        } catch (e: JfHttpException) {
+            throw ProviderException("No ${flavour.label} server answered at $base.", e)
+        } catch (e: IOException) {
+            throw ProviderException("Can't reach $base. Check the address and that the server is running.", e)
+        } catch (e: Exception) {
+            throw ProviderException("No ${flavour.label} server answered at $base.", e)
+        }
+        val isEmby = info.productName?.contains("Emby", ignoreCase = true) == true
+        if (flavour == JfFlavour.JELLYFIN && isEmby) throw ProviderException("That's an Emby server. Add it as Emby instead.")
+        if (flavour == JfFlavour.EMBY && info.productName?.contains("Jellyfin", ignoreCase = true) == true) {
+            throw ProviderException("That's a Jellyfin server. Add it as Jellyfin instead.")
+        }
+
+        val auth = try {
+            val body = JfJson.encodeToString(JfAuthRequest.serializer(), JfAuthRequest(username, input[JfKeys.PASSWORD].orEmpty()))
+            JfJson.decodeFromString(JfAuthResult.serializer(), http.post("Users/AuthenticateByName", json = body))
+        } catch (e: JfHttpException) {
+            throw ProviderException(
+                if (e.code == 401 || e.code == 403) "Wrong username or password." else "${flavour.label} refused the sign-in (HTTP ${e.code}).",
+                e,
+            )
+        }
+        val serverId = auth.serverId ?: info.id ?: base.host
+        // The server's own name, never its address; the app numbers a second one.
+        val serverName = info.serverName?.takeIf { it.isNotBlank() }
+        val name = serverName ?: flavour.label
+        return listOf(
+            SourceConfig(
+                id = SourceId("$kind:$serverId:${auth.user.id}"),
+                factoryKind = kind,
+                displayName = name,
+                values = mapOf(
+                    JfKeys.URL to base.toString(),
+                    JfKeys.TOKEN to auth.accessToken,
+                    JfKeys.USER_ID to auth.user.id,
+                    JfKeys.USER_NAME to (auth.user.name ?: username),
+                    JfKeys.SERVER_ID to serverId,
+                    JfKeys.DEVICE_ID to deviceId,
+                ) + (serverName?.let { mapOf(tv.halko.app.provider.SourceKeys.SERVER_NAME to it) } ?: emptyMap()),
+            ),
+        )
+    }
+
+    companion object {
+        const val JELLYFIN = "jellyfin"
+        const val EMBY = "emby"
+
+        /** Stable per install, server and user, so each signed-in user keeps their own session. */
+        internal fun deviceId(clientId: String, server: String, username: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest("$clientId|$server|${username.lowercase()}".toByteArray())
+            return "halko-" + digest.take(12).joinToString("") { "%02x".format(it) }
+        }
+    }
+}
+
+/** Keys of [SourceConfig.values] for Jellyfin and Emby sources. The password is never kept. */
+object JfKeys {
+    const val URL = "url"
+    const val USERNAME = "username"
+    const val PASSWORD = "password"
+    const val TOKEN = "token"
+    const val USER_ID = "userId"
+    const val USER_NAME = "userName"
+    const val SERVER_ID = "serverId"
+    const val DEVICE_ID = "deviceId"
+}

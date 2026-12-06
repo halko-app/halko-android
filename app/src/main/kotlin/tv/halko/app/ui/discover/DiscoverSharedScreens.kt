@@ -1,0 +1,381 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.discover
+
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.draw.clip
+import tv.halko.app.ui.common.PosterOverlayLayer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import tv.halko.app.ui.theme.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import tv.halko.app.ui.theme.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.data.discover.DiscoverSettings
+import tv.halko.app.discover.DiscoverTitle
+
+/** Settings › Discover (TV and phone). Existing keys are never shown; leave blank to keep them. */
+@Composable
+fun DiscoverSettingsScreen(
+    current: DiscoverSettings,
+    status: String?,
+    saving: Boolean,
+    onSave: (DiscoverSettings) -> Unit,
+) {
+    var tmdb by rememberSaveable { mutableStateOf("") }
+    var region by rememberSaveable(current.region) { mutableStateOf(current.region) }
+    var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
+    var seerrKey by rememberSaveable { mutableStateOf("") }
+    val first = remember { FocusRequester() }
+
+    LazyColumn(Modifier.fillMaxSize().widthIn(max = 720.dp), contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { Text("Discover", style = MaterialTheme.typography.headlineMedium) }
+        item {
+            Text(
+                "Discover uses The Movie Database (TMDB). Create a free account at themoviedb.org, then copy the API key " +
+                    "or read access token from Settings › API.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = tmdb,
+                onValueChange = { tmdb = it.trim() },
+                label = { Text(if (current.configured) "TMDB key (saved — leave blank to keep)" else "TMDB API key or read access token") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth().focusRequester(first),
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = region,
+                onValueChange = { region = it.take(2).uppercase() },
+                label = { Text("Region (two letters, e.g. AU)") },
+                singleLine = true,
+                modifier = Modifier.width(260.dp),
+            )
+        }
+        item {
+            Text(
+                "Optional: Overseerr or Jellyseerr, to request titles you don't have.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = seerrUrl,
+                onValueChange = { seerrUrl = it },
+                label = { Text("Seerr address, e.g. http://192.168.1.20:5055") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = seerrKey,
+                onValueChange = { seerrKey = it.trim() },
+                label = { Text(if (current.seerrKey != null) "Seerr API key (saved — leave blank to keep)" else "Seerr API key") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = {
+                        onSave(
+                            DiscoverSettings(
+                                tmdbKey = tmdb.ifEmpty { current.tmdbKey },
+                                region = region,
+                                seerrUrl = seerrUrl.ifBlank { null },
+                                seerrKey = seerrKey.ifEmpty { current.seerrKey }?.takeIf { seerrUrl.isNotBlank() },
+                            ),
+                        )
+                    },
+                    enabled = !saving && (tmdb.isNotEmpty() || current.configured),
+                ) { Text(if (saving) "Checking…" else "Save") }
+                status?.let {
+                    Spacer(Modifier.width(16.dp))
+                    Text(it, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/** Phone Discover rows. */
+@Composable
+fun MobileDiscoverScreen(state: DiscoverState, onOpen: (DiscoverTitle) -> Unit, onConfigure: () -> Unit, onRetry: () -> Unit) {
+    when (state) {
+        DiscoverState.Loading -> Box(Modifier.fillMaxSize())
+        DiscoverState.NotConfigured -> Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Discover what's new everywhere", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            Text("Add a free TMDB API key to see trending titles and new releases.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onConfigure) { Text("Set up Discover") }
+        }
+        is DiscoverState.Failed -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+            Text(state.message)
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = onRetry) { Text("Try again") }
+        }
+        is DiscoverState.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            items(state.rows, key = { it.title }) { row ->
+                Column {
+                    Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(row.items, key = { it.key() }) { title ->
+                            MobileDiscoverCard(title, owned = state.local.containsKey(title.key()), onClick = { onOpen(title) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Phone title page for a Discover item: backdrop with logo, status, actions, where to watch, cast, more like this. */
+@Composable
+fun MobileDiscoverDetailScreen(
+    state: DiscoverDetailState,
+    message: String?,
+    canRequest: Boolean,
+    onPlay: (MediaRef) -> Unit,
+    onWatchlist: () -> Unit,
+    onRequest: () -> Unit,
+    onOpenLocal: (MediaRef) -> Unit = onPlay,
+    onOpenTitle: (DiscoverTitle) -> Unit = {},
+    onBack: () -> Unit = {},
+    onOpenPerson: (tv.halko.app.discover.CastCredit) -> Unit = {},
+) {
+    when (state) {
+        DiscoverDetailState.Loading -> Box(Modifier.fillMaxSize())
+        is DiscoverDetailState.Failed -> Text(state.message, modifier = Modifier.padding(24.dp))
+        is DiscoverDetailState.Ready -> {
+            val d = state.detail
+            val background = MaterialTheme.colorScheme.background
+            val action = discoverAction(d.title.type, state.local, state.status, canRequest)
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                item {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                        AsyncImage(model = d.title.backdrop ?: d.title.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to androidx.compose.ui.graphics.Color.Transparent, 1f to background)))
+                        d.logo?.let {
+                            AsyncImage(
+                                model = it,
+                                contentDescription = d.title.title,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.BottomStart,
+                                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 4.dp).height(64.dp).fillMaxWidth(0.6f),
+                            )
+                        }
+                        androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = androidx.compose.ui.graphics.Color.White)
+                        }
+                    }
+                }
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(d.eyebrow(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (d.logo == null) Text(d.title.title, style = MaterialTheme.typography.headlineSmall)
+                        d.tagline?.let { Text(it, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(
+                            listOfNotNull(
+                                discoverStatus(state.local, state.status),
+                                d.title.rating?.let { "TMDB %.1f".format(it) },
+                                d.genres.take(3).joinToString().takeIf { it.isNotEmpty() },
+                            ).joinToString("  ·  "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (state.local != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val local = state.local
+                            when (action) {
+                                DiscoverAction.PLAY -> {
+                                    Button(onClick = { onPlay(local!!) }) { Text("Play") }
+                                    OutlinedButton(onClick = { onOpenLocal(local!!) }) { Text("Title page") }
+                                }
+                                DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }) { Text("Watch on your server") }
+                                DiscoverAction.REQUEST -> Button(onClick = onRequest) { Text("Request") }
+                                DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                            }
+                            OutlinedButton(onClick = onWatchlist) { Text("Watchlist") }
+                            d.trailerYoutubeId?.let { id ->
+                                val context = androidx.compose.ui.platform.LocalContext.current
+                                OutlinedButton(onClick = { tv.halko.app.ui.common.openYoutube(context, id) }) { Text("Trailer") }
+                            }
+                        }
+                        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                        d.title.overview?.let { Text(it) }
+                        d.crewLine()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        val streaming = d.watch.subscription.joinToString { it.name }
+                        Text(
+                            if (streaming.isNotEmpty()) "Streaming on $streaming" else "Not streaming in your region",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(tv.halko.app.ui.about.Notices.JUSTWATCH, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (d.cast.isNotEmpty()) item {
+                    Column(Modifier.padding(top = 20.dp)) {
+                        Text("Cast", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(d.cast, key = { "${it.personId}:${it.character}" }) { person ->
+                                Column(Modifier.width(88.dp).clickable { onOpenPerson(person) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.size(68.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                        AsyncImage(model = person.photo, contentDescription = person.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    }
+                                    Text(person.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (d.recommendations.isNotEmpty()) item {
+                    Column(Modifier.padding(top = 20.dp)) {
+                        Text("More like this", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(d.recommendations, key = { it.key() }) { title -> MobileDiscoverCard(title, owned = false, onClick = { onOpenTitle(title) }) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Poster with the same score badge as library posters, and a tick when it's on your server. */
+@Composable
+internal fun MobileDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(96.dp).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            AsyncImage(model = title.poster, contentDescription = title.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            PosterOverlayLayer(title.asPosterItem(), compact = true)
+            if (owned) {
+                tv.halko.app.ui.common.PosterTick("On your server", compact = true, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(title.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Phone page for a cast member: photo and biography, their titles on your servers, then everything else. */
+@Composable
+fun MobilePersonScreen(state: PersonState, onOpenLocal: (MediaRef) -> Unit, onOpenTitle: (DiscoverTitle) -> Unit, onBack: () -> Unit) {
+    when (state) {
+        PersonState.Loading -> Box(Modifier.fillMaxSize())
+        is PersonState.Failed -> Text(state.message, modifier = Modifier.statusBarsPadding().padding(24.dp))
+        is PersonState.NeedsTmdb -> Text(
+            "Add a TMDB key in Settings › Discover to see what else ${state.name} has been in.",
+            modifier = Modifier.statusBarsPadding().padding(24.dp),
+        )
+        is PersonState.Ready -> {
+            val p = state.person
+            var expanded by rememberSaveable(p.id) { mutableStateOf(false) }
+            LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                item {
+                    androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+                item {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(96.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                            AsyncImage(model = p.photo, contentDescription = p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        }
+                        Column {
+                            Text(p.name, style = MaterialTheme.typography.headlineSmall)
+                            p.knownFor?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                }
+                p.biography?.let { bio ->
+                    item {
+                        Text(
+                            bio,
+                            maxLines = if (expanded) Int.MAX_VALUE else 5,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp).clickable { expanded = !expanded },
+                        )
+                    }
+                }
+                val onServer = state.onServer
+                if (onServer.isNotEmpty()) item {
+                    PersonRow("On your server", onServer, owned = true) { t -> state.local[t.key()]?.let(onOpenLocal) }
+                }
+                val elsewhere = state.elsewhere
+                if (elsewhere.isNotEmpty()) item {
+                    PersonRow("More from ${p.name}", elsewhere, owned = false, onClick = onOpenTitle)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(title: String, titles: List<DiscoverTitle>, owned: Boolean, onClick: (DiscoverTitle) -> Unit) {
+    Column(Modifier.padding(top = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(titles, key = { it.key() }) { t -> MobileDiscoverCard(t, owned = owned, onClick = { onClick(t) }) }
+        }
+    }
+}

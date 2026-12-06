@@ -1,0 +1,34 @@
+# Halko's startup profile. Halko is sideloaded, so it never gets Play's cloud profiles: these rules have the
+# app's own code compiled ahead of time on install (profileinstaller installs it), alongside the profiles that
+# Compose, Media3 and the other libraries ship. Wildcards keep this short; regenerate from a real trace later if a
+# measured cold start calls for it.
+
+# Start-up: the application, its container and the activity.
+HSPLtv/halko/app/HalkoApplication;->**(**)**
+HSPLtv/halko/app/AppContainer;->**(**)**
+HSPLtv/halko/app/MainActivity;->**(**)**
+Ltv/halko/app/*;
+
+# Models, settings, sources and the catalog cache used to draw the first screen.
+HSPLtv/halko/app/core/model/**;->**(**)**
+Ltv/halko/app/core/model/**;
+HSPLtv/halko/app/data/**;->**(**)**
+Ltv/halko/app/data/**;
+HSPLtv/halko/app/provider/**;->**(**)**
+Ltv/halko/app/provider/**;
+
+# The TV shell: rail, Home, cards, libraries, title pages, the guide and the live and media players.
+HSPLtv/halko/app/ui/tv/**;->**(**)**
+Ltv/halko/app/ui/tv/**;
+HSPLtv/halko/app/ui/theme/**;->**(**)**
+Ltv/halko/app/ui/theme/**;
+HSPLtv/halko/app/ui/common/**;->**(**)**
+Ltv/halko/app/ui/common/**;
+HSPLtv/halko/app/ui/live/**;->**(**)**
+Ltv/halko/app/ui/live/**;
+HSPLtv/halko/app/ui/navigation/**;->**(**)**
+Ltv/halko/app/ui/navigation/**;
+HSPLtv/halko/app/ui/*;->**(**)**
+Ltv/halko/app/ui/*;
+HSPLtv/halko/app/player/**;->**(**)**
+Ltv/halko/app/player/**;

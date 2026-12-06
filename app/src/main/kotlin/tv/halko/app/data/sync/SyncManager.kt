@@ -1,0 +1,454 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.sync
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.core.model.SyncConflictPolicy
+import tv.halko.app.data.CryptoBox
+import tv.halko.app.data.ProfileManager
+import tv.halko.app.data.SourceRegistry
+import tv.halko.app.provider.MediaSource
+import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.ScrobbleEvent
+import tv.halko.app.provider.SignInExpiredException
+import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.SyncEntry
+import tv.halko.app.provider.SyncIdentity
+import tv.halko.app.provider.SyncService
+import tv.halko.app.provider.silo.SiloSourceFactory
+import tv.halko.app.sync.mdblist.MdbListSyncService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import java.util.concurrent.ConcurrentHashMap
+
+data class SyncSettings(
+    val apiKey: String? = null,
+    val account: String? = null,
+    val policy: SyncConflictPolicy = SyncConflictPolicy.MOST_RECENT_WINS,
+    val scrobble: Boolean = true,
+    /** Per-source choice; absent means the default (on, except Silo, which syncs MDBList itself). */
+    val sourceOverrides: Map<String, Boolean> = emptyMap(),
+    val lastSyncEpochMs: Long? = null,
+    val lastResult: String? = null,
+    val trackers: Map<Tracker, TrackerState> = emptyMap(),
+    /** Each service's own choices, by [SyncServiceIds.MDBLIST] or [Tracker.id]. */
+    val services: Map<String, ServiceSync> = emptyMap(),
+    val intervalHours: Int = 6,
+    /** How far back a service's first sync reaches; 0 for everything. */
+    val lookbackDays: Int = 30,
+) {
+    /** [service]'s choices, with what it hasn't chosen taken from the shared settings. */
+    fun options(service: String): ServiceSync {
+        val own = services[service] ?: ServiceSync()
+        return own.copy(direction = own.direction ?: SyncDirection.of(policy), scrobble = own.scrobble ?: scrobble)
+    }
+
+    val intervalMs: Long get() = intervalHours * 60 * 60_000L
+
+    val mdblistConnected: Boolean get() = !apiKey.isNullOrBlank()
+
+    /** Any tracking service at all. */
+    val connected: Boolean get() = mdblistConnected || trackers.values.any { it.signedIn }
+
+    /** Each connected service by name, with who is signed in. */
+    val accounts: List<Pair<String, String?>>
+        get() = listOfNotNull(("MDBList" to account).takeIf { mdblistConnected }) +
+            trackers.filterValues { it.signedIn }.map { (t, s) -> t.label to s.account }
+
+    /** When each connected service last synced; null for one that never has. */
+    private val syncTimes: List<Long?>
+        get() = (if (mdblistConnected) listOf(lastSyncEpochMs) else emptyList()) +
+            trackers.values.filter { it.signedIn }.map { it.lastSyncEpochMs }
+
+    val latestSyncEpochMs: Long? get() = syncTimes.filterNotNull().maxOrNull()
+
+    /** Some connected service that syncs watched history hasn't for [intervalMs]. */
+    fun due(now: Long): Boolean {
+        val times = (if (mdblistConnected && options(SyncServiceIds.MDBLIST).direction != SyncDirection.OFF) listOf(lastSyncEpochMs) else emptyList()) +
+            trackers.filter { (t, s) -> s.signedIn && options(t.id).direction != SyncDirection.OFF }.map { it.value.lastSyncEpochMs }
+        return times.any { it == null || now - it > intervalMs }
+    }
+
+    fun includes(config: SourceConfig): Boolean =
+        sourceOverrides[config.id.value] ?: (config.factoryKind != SiloSourceFactory.KIND)
+}
+
+/**
+ * Two-way watched sync with the connected tracking services (MDBList, Trakt, Simkl) plus live scrobbling.
+ *
+ * The conflict policy decides direction: two-way pushes local plays and pulls MDBList
+ * plays; "media servers win" only pushes; "tracking services win" only pulls. Unwatching is
+ * never synced, so a sync can only add watched state, never wipe it.
+ */
+class SyncManager(
+    private val dataStore: DataStore<Preferences>,
+    /** Active Halko profile: each profile has its own connections and settings. */
+    private val profile: StateFlow<String>,
+    private val registry: SourceRegistry,
+    private val configs: StateFlow<List<SourceConfig>>,
+    private val client: OkHttpClient,
+    private val scope: CoroutineScope,
+) {
+    private class Keys(suffix: String) {
+        val apiKey = stringPreferencesKey("mdblist_api_key$suffix")
+        val account = stringPreferencesKey("mdblist_account$suffix")
+        val policy = stringPreferencesKey("sync_policy$suffix")
+        val scrobble = booleanPreferencesKey("sync_scrobble$suffix")
+        val overrides = stringPreferencesKey("sync_source_overrides$suffix")
+        val lastSync = longPreferencesKey("sync_last$suffix")
+        val lastResult = stringPreferencesKey("sync_last_result$suffix")
+        val echoes = stringPreferencesKey("sync_echoes$suffix")
+        val services = stringPreferencesKey("sync_services$suffix")
+        val interval = intPreferencesKey("sync_interval_hours$suffix")
+        val lookback = intPreferencesKey("sync_lookback_days$suffix")
+    }
+
+    private fun keys(profileId: String = profile.value) = Keys(ProfileManager.scope(profileId))
+
+    /** The Trakt and Simkl sign-ins. */
+    val trackers: TrackerAccounts = TrackerAccounts(dataStore, profile, client, scope) { sync() }
+
+    private fun read(p: Preferences, profileId: String): SyncSettings {
+        val k = keys(profileId)
+        return SyncSettings(
+            apiKey = p[k.apiKey]?.let { runCatching { CryptoBox.decrypt(it) }.getOrNull() },
+            account = p[k.account],
+            policy = p[k.policy]?.let { runCatching { SyncConflictPolicy.valueOf(it) }.getOrNull() } ?: SyncConflictPolicy.MOST_RECENT_WINS,
+            scrobble = p[k.scrobble] ?: true,
+            sourceOverrides = p[k.overrides]?.let { runCatching { json.decodeFromString(overridesSerializer, it) }.getOrNull() }.orEmpty(),
+            lastSyncEpochMs = p[k.lastSync],
+            lastResult = p[k.lastResult],
+            trackers = trackers.read(p, profileId),
+            services = p[k.services]?.let { runCatching { json.decodeFromString(servicesSerializer, it) }.getOrNull() }.orEmpty(),
+            intervalHours = p[k.interval] ?: 6,
+            lookbackDays = p[k.lookback] ?: 30,
+        )
+    }
+
+    val settings: StateFlow<SyncSettings> = combine(dataStore.data, profile, ::read).stateIn(scope, SharingStarted.Eagerly, SyncSettings())
+
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+
+    private val syncLock = Mutex()
+    private val identities = ConcurrentHashMap<MediaRef, SyncIdentity>()
+
+    fun start() {
+        scope.launch {
+            delay(STARTUP_DELAY_MS) // let sources load and the UI settle first
+            while (true) {
+                val s = settings.value
+                if (s.due(System.currentTimeMillis())) sync()
+                delay(CHECK_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun service(key: String): SyncService = MdbListSyncService(client, key)
+
+    private class Linked(val label: String, val service: SyncService, val tracker: Tracker?) {
+        val id: String get() = tracker?.id ?: SyncServiceIds.MDBLIST
+    }
+
+    private suspend fun linked(s: SyncSettings = settings.value, profileId: String = profile.value): List<Linked> =
+        listOfNotNull(s.apiKey?.let { Linked("MDBList", service(it), null) }) +
+            Tracker.entries.mapNotNull { t -> trackers.service(t, profileId)?.let { Linked(t.label, it, t) } }
+
+    /** Validates the key with MDBList and saves it. Throws [ProviderException] with a readable message. */
+    suspend fun connect(apiKey: String) {
+        val key = apiKey.trim()
+        if (key.isEmpty()) throw ProviderException("Paste your MDBList API key.")
+        val account = try {
+            service(key).accountName()
+        } catch (e: ProviderException) {
+            throw e
+        } catch (e: Exception) {
+            throw ProviderException("Couldn't reach MDBList. Check your connection.", e)
+        }
+        val k = keys()
+        val sealed = CryptoBox.encrypt(key)
+        dataStore.edit {
+            it[k.apiKey] = sealed
+            it[k.account] = account
+            it.remove(k.lastSync)
+            it.remove(k.lastResult)
+        }
+        scope.launch { sync() }
+    }
+
+    suspend fun disconnect() {
+        forgetWatchlists()
+        val k = keys()
+        dataStore.edit { p ->
+            p.remove(k.apiKey)
+            p.remove(k.account)
+            p.remove(k.lastSync)
+            p.remove(k.lastResult)
+        }
+    }
+
+    suspend fun update(change: (SyncSettings) -> SyncSettings) {
+        val next = change(settings.value)
+        val k = keys()
+        dataStore.edit {
+            it[k.policy] = next.policy.name
+            it[k.scrobble] = next.scrobble
+            it[k.overrides] = json.encodeToString(overridesSerializer, next.sourceOverrides)
+            it[k.services] = json.encodeToString(servicesSerializer, next.services)
+            it[k.interval] = next.intervalHours
+            it[k.lookback] = next.lookbackDays
+        }
+        forgetWatchlists()
+        // Return once [settings] shows the change, so a caller reading it straight after sees what was saved.
+        val saved = read(dataStore.data.first(), profile.value)
+        withTimeoutOrNull(SETTLE_MS) { settings.first { it == saved } }
+    }
+
+    fun syncNow() {
+        scope.launch { sync() }
+    }
+
+    private fun syncedSources(s: SyncSettings): List<MediaSource> {
+        val included = configs.value.filter { s.includes(it) }.map { it.id }.toSet()
+        return registry.sources.value.filter { it.id in included && MediaSource.Capability.WATCH_SYNC in it.capabilities }
+    }
+
+    /** Syncs when connected and the last sync is older than the chosen interval (background updates). */
+    suspend fun syncIfDue() = sync(onlyIfDue = true)
+
+    suspend fun sync(onlyIfDue: Boolean = false) = syncLock.withLock {
+        val profileId = profile.value
+        val k = keys(profileId)
+        // Read afresh rather than from [settings]: a service may have been connected a moment ago.
+        val s = read(dataStore.data.first(), profileId)
+        // Checked under the lock, so a sync that just finished isn't repeated.
+        if (onlyIfDue && !s.due(System.currentTimeMillis())) return@withLock
+        val services = linked(s, profileId).filter { s.options(it.id).direction != SyncDirection.OFF }
+        if (services.isEmpty()) return@withLock
+        _syncing.value = true
+        try {
+            val results = services.map { link ->
+                val startedAt = System.currentTimeMillis()
+                val last = link.tracker?.let { s.trackers.getValue(it).lastSyncEpochMs } ?: s.lastSyncEpochMs.takeIf { link.tracker == null }
+                val result = try {
+                    // A first sync looks back as far as chosen (a month unless changed) rather than a whole history.
+                    val since = last?.minus(OVERLAP_MS)
+                        ?: if (s.lookbackDays == 0) 0L else startedAt - s.lookbackDays * 24 * 60 * 60_000L
+                    syncWith(link.service, s, k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
+                        if (link.tracker == null) dataStore.edit { p -> p[k.lastSync] = startedAt }
+                        else trackers.synced(link.tracker, profileId, startedAt)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SignInExpiredException) {
+                    link.tracker?.let { trackers.markStale(it, profileId) }
+                    "Failed: ${e.message}"
+                } catch (e: Exception) {
+                    "Failed: ${e.message ?: "unknown error"}"
+                }
+                if (services.size == 1) result else "${link.label}: $result"
+            }
+            dataStore.edit { it[k.lastResult] = results.joinToString(" · ") }
+        } finally {
+            _syncing.value = false
+        }
+        Unit
+    }
+
+    private suspend fun syncWith(service: SyncService, s: SyncSettings, k: Keys, since: Long, direction: SyncDirection): String {
+        var pushed = 0
+        var pulled = 0
+        val sources = syncedSources(s)
+        val pushAllowed = direction.pushes
+        val pullAllowed = direction.pulls
+
+        val localPlays = if (pushAllowed) sources.flatMap { src -> attempt { src.watchedSince(since) }.orEmpty() } else emptyList()
+        if (localPlays.isNotEmpty()) {
+            val plays = SyncEchoes.restore(localPlays.map { SyncEntry(it.identity, it.watchedAtEpochMs) }, echoes(k))
+            service.pushWatched(plays.distinctBy { it.identity })
+            pushed = localPlays.size
+        }
+        if (pullAllowed) {
+            val pushedIdentities = localPlays.map { it.identity }.toSet()
+            val remote = service.pullWatched(since.takeIf { it > 0 }).filter { it.identity !in pushedIdentities }.distinctBy { it.identity }
+            val marked = ArrayList<SyncEcho>()
+            for (entry in remote) {
+                for (src in sources) {
+                    val ref = attempt { src.findLocal(entry.identity) } ?: continue
+                    val item = attempt { src.item(ref) } ?: continue
+                    if (!item.watchState.watched && attempt { src.setWatched(ref, true) } != null) {
+                        marked += SyncEcho.of(entry, System.currentTimeMillis())
+                        pulled++
+                    }
+                }
+            }
+            if (marked.isNotEmpty()) {
+                val kept = SyncEchoes.remember(echoes(k), marked, System.currentTimeMillis())
+                dataStore.edit { it[k.echoes] = json.encodeToString(echoSerializer, kept) }
+            }
+        }
+        return "Sent $pushed, marked $pulled watched"
+    }
+
+    private suspend fun echoes(k: Keys): List<SyncEcho> =
+        dataStore.data.first()[k.echoes]?.let { runCatching { json.decodeFromString(echoSerializer, it) }.getOrNull() }.orEmpty()
+
+    @Volatile private var watchlistCache: Pair<String, List<MediaItem>>? = null
+    @Volatile private var watchlistAt = 0L
+
+    private fun cacheKey() = profile.value + "|" + settings.value.accounts.joinToString { it.first + it.second } + "|" +
+        watchlistServices().joinToString()
+
+    private fun watchlistServices(s: SyncSettings = settings.value): List<String> =
+        (listOf(SyncServiceIds.MDBLIST) + Tracker.entries.map { it.id }).filter { s.options(it).watchlist }
+
+    /** The connected services whose watchlist is turned on. */
+    private suspend fun watchlistLinks(): List<Linked> {
+        val on = watchlistServices()
+        return linked().filter { it.id in on }
+    }
+
+    /** Whether any connected service's watchlist is in use. */
+    val hasWatchlist: Boolean
+        get() = settings.value.let { s -> connectedIds(s).any { s.options(it).watchlist } }
+
+    private fun connectedIds(s: SyncSettings): Set<String> =
+        (if (s.mdblistConnected) setOf(SyncServiceIds.MDBLIST) else emptySet()) + s.trackers.filterValues { it.signedIn }.keys.map { it.id }
+
+    private fun forgetWatchlists() {
+        watchlistCache = null
+        identityCache = null
+    }
+
+    /** Every connected service's watchlist as one list, without repeats; null when none could be read. */
+    private suspend fun watchlist(): List<SyncIdentity>? {
+        val lists = watchlistLinks().mapNotNull { link -> attempt { link.service.pullWatchlist() } }
+        if (lists.isEmpty()) return null
+        val merged = ArrayList<SyncIdentity>()
+        lists.flatten().forEach { identity -> if (merged.none(identity::matches)) merged += identity }
+        return merged
+    }
+
+    /**
+     * Watchlist titles that a connected server has, as playable items for the Home "Watchlist" row.
+     * Cached for 30 minutes to stay well inside the services' limits.
+     */
+    suspend fun watchlistItems(sources: List<MediaSource>): List<MediaItem> {
+        if (!hasWatchlist) return emptyList()
+        val key = cacheKey()
+        watchlistCache?.takeIf { it.first == key && System.currentTimeMillis() - watchlistAt < WATCHLIST_TTL_MS }?.let { return it.second }
+        val identities = watchlist() ?: return emptyList()
+        val candidates = sources.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
+        val items = identities.take(WATCHLIST_LIMIT).mapNotNull { identity ->
+            candidates.firstNotNullOfOrNull { src ->
+                attempt { src.findLocal(identity) }?.let { ref -> attempt { src.item(ref) } }
+            }
+        }
+        watchlistAt = System.currentTimeMillis()
+        watchlistCache = key to items
+        return items
+    }
+
+    /** Adds a movie or show to every connected watchlist. Throws [ProviderException] when one couldn't be changed. */
+    suspend fun addToWatchlist(identity: SyncIdentity) = changeWatchlists { it.addToWatchlist(identity) }
+
+    suspend fun removeFromWatchlist(identity: SyncIdentity) = changeWatchlists { it.removeFromWatchlist(identity) }
+
+    private suspend fun changeWatchlists(change: suspend (SyncService) -> Unit) {
+        if (!isConnected) throw ProviderException("Connect MDBList, Trakt or Simkl in Settings › Sync & scrobbling first.")
+        val services = watchlistLinks()
+        if (services.isEmpty()) throw ProviderException("Turn on a service's watchlist in Settings › Sync & scrobbling first.")
+        val failed = services.filter { link -> attempt { change(link.service) } == null }
+        forgetWatchlists()
+        if (failed.isNotEmpty()) throw ProviderException("Couldn't update the watchlist on ${failed.joinToString { it.label }}.")
+    }
+
+    val isConnected: Boolean get() = settings.value.connected
+
+    /** Whether any connected service supplies other sites' scores (only MDBList does). */
+    val hasRatings: Boolean get() = settings.value.mdblistConnected
+
+    private val ratingsCache = java.util.concurrent.ConcurrentHashMap<SyncIdentity, List<tv.halko.app.core.model.Rating>>()
+
+    /** MDBList's scores for a film or show (Metacritic, Letterboxd, Trakt and the rest); empty when not connected. */
+    suspend fun ratings(identity: SyncIdentity): List<tv.halko.app.core.model.Rating> {
+        val key = settings.value.apiKey ?: return emptyList()
+        ratingsCache[identity]?.let { return it }
+        return service(key).ratings(identity).also { ratingsCache[identity] = it }
+    }
+
+    @Volatile private var identityCache: Triple<String, Long, List<SyncIdentity>>? = null
+
+    /** Whether a connected watchlist has this title. */
+    suspend fun watchlistContains(identity: SyncIdentity): Boolean {
+        if (!hasWatchlist) return false
+        val key = cacheKey()
+        val list = identityCache?.takeIf { it.first == key && System.currentTimeMillis() - it.second < WATCHLIST_TTL_MS }?.third
+            ?: (watchlist() ?: throw ProviderException("Couldn't read the watchlist."))
+                .also { identityCache = Triple(key, System.currentTimeMillis(), it) }
+        return list.any(identity::matches)
+    }
+
+    /** Sends live "now playing" to the connected services. Fire-and-forget; failures never affect playback. */
+    fun scrobble(ref: MediaRef, action: ScrobbleEvent.Action, progressPercent: Float) {
+        val s = settings.value
+        if (!s.connected) return
+        val config = configs.value.firstOrNull { it.id == ref.source } ?: return
+        if (!s.includes(config)) return
+        val source = registry[ref.source] ?: return
+        scope.launch {
+            val identity = identities[ref] ?: attempt { source.syncIdentity(ref) }?.also { identities[ref] = it } ?: return@launch
+            linked(s).filter { s.options(it.id).scrobble != false }.forEach { link -> launch { attempt { link.service.scrobble(ScrobbleEvent(action, identity, progressPercent)) } } }
+        }
+    }
+
+    private suspend inline fun <T> attempt(crossinline block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private companion object {
+        val json = Json { ignoreUnknownKeys = true }
+        val overridesSerializer = MapSerializer(String.serializer(), Boolean.serializer())
+        val echoSerializer = ListSerializer(SyncEcho.serializer())
+        val servicesSerializer = MapSerializer(String.serializer(), ServiceSync.serializer())
+
+        const val STARTUP_DELAY_MS = 30_000L
+        const val CHECK_INTERVAL_MS = 15 * 60_000L
+        const val SETTLE_MS = 1_000L
+        const val OVERLAP_MS = 60 * 60_000L
+        const val WATCHLIST_TTL_MS = 30 * 60_000L
+        const val WATCHLIST_LIMIT = 40
+    }
+}

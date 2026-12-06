@@ -1,0 +1,71 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.provider
+
+import kotlinx.coroutines.delay
+import java.io.IOException
+
+/** What the viewer needs to approve a sign-in from another device: [userCode], entered at [verificationUrl]. */
+data class ServiceCode(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val expiresInSeconds: Int,
+    val intervalSeconds: Int,
+)
+
+/** A signed-in session with a tracking service. */
+data class ServiceTokens(val access: String, val refresh: String?, val expiresAtEpochMs: Long?)
+
+sealed interface SignInPoll {
+    data object Pending : SignInPoll
+    /** Polled too fast; wait longer between tries. */
+    data object SlowDown : SignInPoll
+    data class Approved(val tokens: ServiceTokens) : SignInPoll
+    /** Refused or expired: start again. */
+    data class Ended(val message: String) : SignInPoll
+}
+
+/** Sign-in for devices without a keyboard or browser: show a code, then poll until it's approved elsewhere. */
+interface DeviceSignIn {
+    suspend fun requestCode(): ServiceCode
+
+    suspend fun poll(code: ServiceCode): SignInPoll
+
+    /** A fresh session from [tokens]; the old ones may stop working at once, so store the result before using it. */
+    suspend fun refresh(tokens: ServiceTokens): ServiceTokens
+
+    suspend fun signOut(tokens: ServiceTokens) {}
+}
+
+/**
+ * Polls until [code] is approved, at the pace the service asks for. A dropped connection is waited out; a refusal or
+ * an expired code throws [ProviderException].
+ */
+suspend fun DeviceSignIn.awaitApproval(code: ServiceCode): ServiceTokens {
+    var interval = code.intervalSeconds.coerceAtLeast(1)
+    var waited = 0
+    while (waited < code.expiresInSeconds) {
+        delay(interval * 1000L)
+        waited += interval
+        val reply = try {
+            poll(code)
+        } catch (e: IOException) {
+            SignInPoll.Pending
+        }
+        when (reply) {
+            SignInPoll.Pending -> Unit
+            SignInPoll.SlowDown -> interval += SLOWER_BY_S
+            is SignInPoll.Approved -> return reply.tokens
+            is SignInPoll.Ended -> throw ProviderException(reply.message)
+        }
+    }
+    throw ProviderException("The code expired. Start again.")
+}
+
+private const val SLOWER_BY_S = 5
+
+/** The service no longer accepts the saved sign-in. */
+class SignInExpiredException(message: String) : ProviderException(message)

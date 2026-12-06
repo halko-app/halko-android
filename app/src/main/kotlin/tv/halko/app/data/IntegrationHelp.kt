@@ -1,0 +1,65 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data
+
+import tv.halko.app.provider.SetupHelp
+
+/**
+ * How to connect the services that aren't media servers or playlists (those carry their own
+ * [tv.halko.app.provider.ProviderFactory.setupHelp]). Shown in Settings and the web configuration.
+ */
+object IntegrationHelp {
+    val MDBLIST = SetupHelp(
+        steps = listOf(
+            "Sign in at mdblist.com (a free account works).",
+            "Open Preferences › API and copy your API key: a string of letters and numbers.",
+            "Paste it here. It works like a password for your MDBList account, so keep it private.",
+        ),
+        link = "https://mdblist.com/preferences/",
+        linkLabel = "mdblist.com › Preferences",
+    )
+
+    val TRAKT = SetupHelp(
+        steps = listOf(
+            "On trakt.tv, open Settings › Your API Apps (trakt.tv/oauth/applications) and choose New Application. " +
+                "Trakt may ask you to connect a verified GitHub account first.",
+            "Name it Halko and set the Redirect URI to urn:ietf:wg:oauth:2.0:oob. Leave everything else empty.",
+            "Save, then copy the Client ID (a long string of letters, numbers, - and _). Not the Client Secret: " +
+                "Halko doesn't need it.",
+            "Enter the Client ID here, then Sign in: Halko shows a code to approve at trakt.tv/activate.",
+        ),
+        link = "https://trakt.tv/oauth/applications/new",
+        linkLabel = "trakt.tv › New application",
+    )
+
+    val SIMKL = SetupHelp(
+        steps = listOf(
+            "On simkl.com, open Settings › Developer and create a new app.",
+            "Choose the type \"TV, devices & command line\" and name it Halko.",
+            "Copy its client_id (64 letters and numbers). There's no secret for this type.",
+            "Enter it here, then Sign in: Halko shows a code to approve at simkl.com/pin.",
+        ),
+        link = "https://simkl.com/settings/developer/",
+        linkLabel = "simkl.com › Developer",
+    )
+
+    val TMDB = SetupHelp(
+        steps = listOf(
+            "Sign in at themoviedb.org (free) and open Settings › API. Request a developer key if you haven't.",
+            "Copy either the API Key (32 letters and numbers) or the API Read Access Token (a long string starting eyJ).",
+            "Region is your two-letter country code (AU, GB, US…), for release dates and where to watch.",
+        ),
+        link = "https://www.themoviedb.org/settings/api",
+        linkLabel = "themoviedb.org › API",
+    )
+
+    val SEERR = SetupHelp(
+        steps = listOf(
+            "The address you open Overseerr or Jellyseerr at, with its port: such as http://192.168.1.20:5055.",
+            "In Overseerr or Jellyseerr, open Settings › General and copy the API Key.",
+            "Optional: without it, Discover still works; you just can't request titles from Halko.",
+        ),
+    )
+}

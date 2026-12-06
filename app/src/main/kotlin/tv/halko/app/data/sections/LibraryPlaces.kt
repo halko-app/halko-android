@@ -1,0 +1,110 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.sections
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import tv.halko.app.core.model.Library
+import tv.halko.app.data.ProfileManager
+
+/**
+ * Each profile's side menu choices: where each library goes, how each section shows, and which libraries the
+ * viewer has already reviewed. Profiles have their own servers, so these follow the profile.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val profile: StateFlow<String>) {
+    private fun key(name: String, id: String = profile.value) = stringPreferencesKey(name + ProfileManager.scope(id))
+
+    private fun <T> read(name: String, decode: (String?) -> T): Flow<T> =
+        profile.flatMapLatest { id -> dataStore.data.map { decode(it[key(name, id)]) } }.distinctUntilChanged()
+
+    /** Library key ("server/library") to its place; libraries not listed are Automatic. */
+    val places: Flow<Map<String, Placement>> = read(PLACES) { decodeMap(it).mapValues { (_, v) -> Placement.decode(v) } }
+
+    /** Which libraries are Off, for this profile and for the shared catalogue. */
+    fun loading(profiles: StateFlow<List<tv.halko.app.core.model.Profile>>): Flow<LibraryLoading> =
+        combine(dataStore.data, profile, profiles) { prefs, active, all ->
+            val ids = all.map { it.id }.ifEmpty { listOf(active) }
+            val held = ids.map { id ->
+                val servers = tv.halko.app.data.SourceStore.serverIds(prefs, ProfileManager.scope(id))
+                val off = decodeMap(prefs[key(PLACES, id)]).filterValues { Placement.decode(it) == Placement.Off }.keys
+                LibraryLoading.Profile(servers, off)
+            }
+            LibraryLoading.of(held, ids.indexOf(active))
+        }.distinctUntilChanged()
+
+    val sections: Flow<Map<RailSection, SectionMode>> = read(SECTIONS) { raw ->
+        decodeMap(raw).mapNotNull { (k, v) ->
+            val section = RailSection.entries.firstOrNull { it.code == k } ?: return@mapNotNull null
+            val mode = SectionMode.entries.firstOrNull { it.name == v } ?: return@mapNotNull null
+            section to mode
+        }.toMap()
+    }
+
+    /** Libraries the viewer has seen in "Your libraries"; any other is new and prompts a review. */
+    val seen: Flow<Set<String>> = read(SEEN) { raw -> raw?.let { runCatching { json.decodeFromString(LIST, it) }.getOrNull() }.orEmpty().toSet() }
+
+    suspend fun setPlace(library: String, place: Placement) = editMap(PLACES) { if (place == Placement.Auto) it - library else it + (library to place.code) }
+
+    suspend fun setSection(section: RailSection, mode: SectionMode) =
+        editMap(SECTIONS) { if (mode == SectionMode.AUTO) it - section.code else it + (section.code to mode.name) }
+
+    suspend fun markSeen(libraries: Collection<String>) {
+        val k = key(SEEN)
+        dataStore.edit { p ->
+            val now = p[k]?.let { runCatching { json.decodeFromString(LIST, it) }.getOrNull() }.orEmpty().toSet()
+            p[k] = json.encodeToString(LIST, (now + libraries).sorted())
+        }
+    }
+
+    /** Server [old] now goes by [new] (its user switched): its libraries keep their places and stay reviewed. */
+    suspend fun renameServer(old: String, new: String) {
+        val places = key(PLACES)
+        val seenKey = key(SEEN)
+        dataStore.edit { p ->
+            p[places] = json.encodeToString(MAP, decodeMap(p[places]).mapKeys { (k, _) -> moved(k, old, new) })
+            p[seenKey]?.let { raw ->
+                val now = runCatching { json.decodeFromString(LIST, raw) }.getOrNull().orEmpty()
+                p[seenKey] = json.encodeToString(LIST, now.map { moved(it, old, new) }.distinct().sorted())
+            }
+        }
+    }
+
+    private suspend fun editMap(name: String, change: (Map<String, String>) -> Map<String, String>) {
+        val k = key(name)
+        dataStore.edit { p -> p[k] = json.encodeToString(MAP, change(decodeMap(p[k]))) }
+    }
+
+    companion object {
+        private const val PLACES = "library_places"
+        private const val SECTIONS = "rail_sections"
+        private const val SEEN = "libraries_seen"
+        private val json = Json { ignoreUnknownKeys = true }
+        private val MAP = MapSerializer(String.serializer(), String.serializer())
+        private val LIST = ListSerializer(String.serializer())
+
+        private fun decodeMap(raw: String?): Map<String, String> =
+            raw?.let { runCatching { json.decodeFromString(MAP, it) }.getOrNull() }.orEmpty()
+
+        /** [key] ("server/library") with server [old] renamed to [new]. */
+        fun moved(key: String, old: String, new: String): String = if (key.startsWith("$old/")) new + key.substring(old.length) else key
+
+        /** A library's key in these settings. */
+        fun keyOf(library: Library): String = "${library.ref.source.value}/${library.ref.itemId}"
+    }
+}

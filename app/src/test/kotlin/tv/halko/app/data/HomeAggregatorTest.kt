@@ -1,0 +1,202 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.Library
+import tv.halko.app.core.model.MediaGroup
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.Page
+import tv.halko.app.core.model.Shelf
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.core.model.WatchState
+import tv.halko.app.provider.BrowseQuery
+import tv.halko.app.provider.MediaSource
+import tv.halko.app.provider.PlaybackRequest
+import tv.halko.app.provider.PlaybackSession
+
+class HomeAggregatorTest {
+
+    private fun item(source: String, id: String, tmdb: Long? = null, watchedAt: Long? = null, type: MediaType = MediaType.MOVIE) =
+        MediaItem(
+            ref = MediaRef(SourceId(source), id),
+            type = type,
+            title = id,
+            externalIds = ExternalIds(tmdb = tmdb),
+            watchState = WatchState(lastWatchedAtEpochMs = watchedAt),
+        )
+
+    private class FakeSource(
+        name: String,
+        private val deck: List<MediaItem> = emptyList(),
+        private val watch: List<MediaItem> = emptyList(),
+        private val fail: Boolean = false,
+        private val libs: List<Library> = emptyList(),
+        private val recent: Map<String, List<MediaItem>> = emptyMap(),
+        private val home: List<Shelf> = emptyList(),
+    ) : MediaSource {
+        override suspend fun homeRows(): List<Shelf> = home
+        override val id = SourceId(name)
+        override val capabilities = setOf(MediaSource.Capability.ON_DECK, MediaSource.Capability.WATCHLIST)
+        override suspend fun libraries(): List<Library> = libs
+        override suspend fun recentlyAdded(library: Library, limit: Int): List<MediaItem> = recent[library.title].orEmpty()
+        override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page<MediaItem>(emptyList())
+        override suspend fun item(ref: MediaRef): MediaItem = error("unused")
+        override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
+        override suspend fun onDeck(): List<MediaItem> = if (fail) error("offline") else deck
+        override suspend fun watchlist(): List<MediaItem> = if (fail) error("offline") else watch
+        override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
+    }
+
+    @Test
+    fun onDeckIsMergedNewestFirstAndDeduplicatedAcrossServers() = runTest {
+        val plex = FakeSource("plex", deck = listOf(item("plex", "a", tmdb = 1, watchedAt = 100), item("plex", "b", watchedAt = 300)))
+        val silo = FakeSource("silo", deck = listOf(item("silo", "a2", tmdb = 1, watchedAt = 200)))
+
+        val content = HomeAggregator().load(listOf(plex, silo))
+        val onDeck = content.rows.single { it.kind == HomeRow.Kind.CONTINUE_WATCHING }.items
+
+        // "a" and "a2" share tmdb=1; the more recently watched copy (silo) wins.
+        assertEquals(listOf("b", "a2"), onDeck.map { it.ref.itemId })
+    }
+
+    @Test
+    fun serverRowsOfCollectionsKeepTheirPlace() = runTest {
+        val group = MediaGroup(MediaRef(SourceId("silo"), "c1"), MediaGroup.Kind.COLLECTION, "Space")
+        val silo = FakeSource(
+            "silo",
+            home = listOf(
+                Shelf("a", "Halloween", listOf(item("silo", "x"))),
+                Shelf("b", "Franchises", emptyList(), listOf(group)),
+                Shelf("c", "Nothing", emptyList()),
+                Shelf("d", "Crime", listOf(item("silo", "y"))),
+            ),
+        )
+
+        val rows = HomeAggregator().load(listOf(silo)).rows.filter { it.kind == HomeRow.Kind.SERVER }
+
+        assertEquals(listOf("Halloween", "Franchises", "Crime"), rows.map { it.title })
+        assertEquals(listOf(group), rows[1].groups)
+    }
+
+    @Test
+    fun failingSourceIsReportedWithoutBreakingOthers() = runTest {
+        val ok = FakeSource("ok", watch = listOf(item("ok", "x")))
+        val down = FakeSource("down", fail = true)
+
+        val content = HomeAggregator().load(listOf(ok, down))
+
+        assertEquals(setOf(SourceId("down")), content.failedSources)
+        assertEquals(listOf("x"), content.rows.single { it.kind == HomeRow.Kind.WATCHLIST }.items.map { it.ref.itemId })
+    }
+
+    @Test
+    fun interleaveAlternatesSources() {
+        val merged = HomeAggregator.interleave(
+            listOf(
+                listOf(item("p", "p1"), item("p", "p2"), item("p", "p3")),
+                listOf(item("s", "s1")),
+            ),
+        )
+        assertEquals(listOf("p1", "s1", "p2", "p3"), merged.map { it.ref.itemId })
+    }
+
+    @Test
+    fun itemsWithoutIdsOrOfDifferentTypesAreNotMerged() {
+        val items = listOf(
+            item("p", "1"),
+            item("s", "2"),
+            item("p", "3", tmdb = 9, type = MediaType.MOVIE),
+            item("s", "4", tmdb = 9, type = MediaType.SHOW),
+        )
+        assertEquals(4, HomeAggregator.dedupe(items).size)
+    }
+
+    @Test
+    fun recentlyAddedSharesOneRowPerLibraryNameAcrossServers() = runTest {
+        fun lib(source: String, title: String, type: MediaType) = Library(MediaRef(SourceId(source), title), title, type)
+        val plex = FakeSource(
+            "plex",
+            libs = listOf(lib("plex", "Movies", MediaType.MOVIE), lib("plex", "TV Shows", MediaType.SHOW)),
+            recent = mapOf("Movies" to listOf(item("plex", "m1", tmdb = 1)), "TV Shows" to listOf(item("plex", "s1", type = MediaType.SHOW))),
+        )
+        val silo = FakeSource(
+            "silo",
+            libs = listOf(lib("silo", "movies ", MediaType.MOVIE)),
+            recent = mapOf("movies " to listOf(item("silo", "m1-copy", tmdb = 1), item("silo", "m2"))),
+        )
+        val rows = HomeAggregator().load(listOf(plex, silo)).rows.filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }
+        assertEquals(listOf("Recently added in Movies", "Recently added in TV Shows"), rows.map { it.title })
+        // The same film on both servers shows once.
+        assertEquals(listOf("m1", "m2"), rows.first().items.map { it.ref.itemId })
+    }
+
+
+    @Test
+    fun `hidden libraries get no recently added row`() = runTest {
+        val films = Library(MediaRef(SourceId("plex"), "1"), "Movies", MediaType.MOVIE)
+        val hidden = Library(MediaRef(SourceId("plex"), "2"), "Home videos", MediaType.MOVIE)
+        val plex = FakeSource(
+            "plex",
+            libs = listOf(films, hidden),
+            recent = mapOf("Movies" to listOf(item("plex", "m")), "Home videos" to listOf(item("plex", "h"))),
+        )
+
+        val rows = HomeAggregator().load(listOf(plex), hiddenLibraries = setOf("plex/2")).rows
+            .filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }
+
+        assertEquals(listOf("Recently added in Movies"), rows.map { it.title })
+    }
+}
+
+class CatalogMergeTest {
+    private fun item(source: String, id: String, imdb: String? = null, tmdb: Long? = null) = MediaItem(
+        ref = MediaRef(SourceId(source), id),
+        type = MediaType.MOVIE,
+        title = id,
+        externalIds = ExternalIds(imdb = imdb, tmdb = tmdb),
+    )
+
+    @Test
+    fun copiesOnSeveralServersMergeIntoOneTitle() {
+        val merged = tv.halko.app.data.catalog.CatalogManager.merge(
+            listOf(
+                item("plex", "a", imdb = "tt1"),
+                item("silo", "b", tmdb = 9, imdb = "tt1"), // same film, matched by IMDb
+                item("silo", "c", tmdb = 9), // matched via TMDB through the previous copy
+                item("plex", "d"), // no ids: never merged
+                item("silo", "e"),
+            ),
+        )
+        assertEquals(3, merged.size)
+        assertEquals(listOf("a", "b", "c"), merged[0].copies.map { it.ref.itemId })
+    }
+
+    @Test
+    fun sortTitleIgnoresLeadingArticles() {
+        assertEquals("matrix", tv.halko.app.data.catalog.CatalogDatabase.sortTitle("The Matrix"))
+        assertEquals("beautiful mind", tv.halko.app.data.catalog.CatalogDatabase.sortTitle("A Beautiful Mind"))
+        assertEquals("theodore", tv.halko.app.data.catalog.CatalogDatabase.sortTitle("Theodore"))
+    }
+
+    @Test
+    fun `server rows already on Home by name are left out`() {
+        val a = item("s", "a")
+        val shown = listOf(HomeRow(HomeRow.Kind.FOR_YOU, listOf(a), "Because you watched Heat", "s/foryou:1"))
+        val candidates = listOf(
+            HomeRow(HomeRow.Kind.SERVER, listOf(a), "because you watched heat ", "s/home:1"),
+            HomeRow(HomeRow.Kind.SERVER, listOf(a), "Halloween", "s/home:2"),
+            HomeRow(HomeRow.Kind.SERVER, listOf(a), "Halloween", "p/hub:0"),
+            HomeRow(HomeRow.Kind.SERVER, emptyList(), "Empty", "s/home:3"),
+        )
+        assertEquals(listOf("s/home:2"), HomeAggregator.withoutRepeats(shown, candidates).map { it.id })
+    }
+
+}

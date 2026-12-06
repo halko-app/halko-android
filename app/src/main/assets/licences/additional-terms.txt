@@ -1,0 +1,33 @@
+Halko: additional terms under section 7 of the GNU General Public License
+
+Halko is licensed under the GNU General Public License, version 3 or, at your
+option, any later version. The licence is in the file LICENSE. As its section
+7 allows, the terms below supplement it.
+
+They apply to the material in Halko whose copyright is held by OdinHex and the
+Halko contributors. Work by others that is included in Halko keeps its own
+licence and terms.
+
+1. Keep the notices and the attribution (section 7(b))
+
+Keep the copyright notices, licence notices and author attributions in the
+source files you convey. If a work containing this material has an interactive
+user interface, the Appropriate Legal Notices it displays must keep this
+attribution, legibly:
+
+    Halko, copyright (C) 2026 OdinHex and the Halko contributors
+    https://github.com/halko-app/halko-android
+
+2. Do not misrepresent the origin, and mark changed versions (section 7(c))
+
+You may not misrepresent the origin of this material. A modified version must
+be marked in a reasonable way as different from the original, so that the
+people who use it are not led to think it is Halko as its authors publish it.
+Giving it its own name and icon, and saying in its Appropriate Legal Notices
+that it is a changed version, is one way to do this.
+
+3. No trade mark rights (section 7(e))
+
+No right under trade mark law to use the name Halko, the Halko logo or the
+Halko icon is granted, whether or not they are registered. This does not stop
+you from saying truthfully that your work contains or is based on Halko.

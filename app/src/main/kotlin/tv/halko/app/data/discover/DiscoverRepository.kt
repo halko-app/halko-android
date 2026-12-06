@@ -1,0 +1,355 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.discover
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.data.CryptoBox
+import tv.halko.app.data.SourceRegistry
+import tv.halko.app.discover.DiscoverTitle
+import tv.halko.app.discover.ServiceGenre
+import tv.halko.app.discover.ServiceSort
+import tv.halko.app.discover.StreamingService
+import tv.halko.app.discover.SeerrClient
+import tv.halko.app.discover.TitleDetail
+import tv.halko.app.discover.TmdbClient
+import tv.halko.app.provider.MediaSource
+import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.SyncIdentity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import okhttp3.OkHttpClient
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+/** Discover settings, shared by the household. Keys are stored encrypted. */
+data class DiscoverSettings(
+    val tmdbKey: String? = null,
+    val region: String = defaultRegion(),
+    val seerrUrl: String? = null,
+    val seerrKey: String? = null,
+) {
+    val configured: Boolean get() = !tmdbKey.isNullOrBlank()
+    val canRequest: Boolean get() = !seerrUrl.isNullOrBlank() && !seerrKey.isNullOrBlank()
+
+    companion object {
+        fun defaultRegion(): String = Locale.getDefault().country.takeIf { it.length == 2 } ?: "US"
+    }
+}
+
+data class DiscoverRow(val title: String, val items: List<DiscoverTitle>)
+
+/** Discover's main page: the streaming services to browse, then the rows. */
+data class DiscoverHome(val services: List<StreamingService>, val rows: List<DiscoverRow>)
+
+/** A streaming service in Settings › Discover › Streaming services, in the user's order. */
+data class ServiceChoice(val service: StreamingService, val shown: Boolean)
+
+/**
+ * The saved choice of services: "8,337,!9" keeps that order, "!" marks a hidden one. Services the choice doesn't
+ * mention are added at the end, shown if they're featured; with nothing saved, the featured ones show (or the first
+ * [defaultShown] when none is featured).
+ */
+internal fun applyServiceChoice(available: List<StreamingService>, saved: String?, defaultShown: Int): List<ServiceChoice> {
+    if (saved.isNullOrBlank()) {
+        val anyFeatured = available.any { it.featured }
+        return available.mapIndexed { i, s -> ServiceChoice(s, if (anyFeatured) s.featured else i < defaultShown) }
+    }
+    val byId = available.associateBy { it.id }
+    val listed = saved.split(',').mapNotNull { token ->
+        val hidden = token.startsWith("!")
+        token.removePrefix("!").trim().toIntOrNull()?.let { id -> byId[id]?.let { ServiceChoice(it, !hidden) } }
+    }.distinctBy { it.service.id }
+    return listed + available.filter { s -> listed.none { it.service.id == s.id } }.map { ServiceChoice(it, it.featured) }
+}
+
+internal fun encodeServiceChoice(choices: List<ServiceChoice>): String =
+    choices.joinToString(",") { (if (it.shown) "" else "!") + it.service.id }
+
+/**
+ * Trending and streaming-service rows from TMDB, matched against the user's servers
+ * by TMDB id so titles they already have can be played directly.
+ */
+class DiscoverRepository(
+    private val dataStore: DataStore<Preferences>,
+    private val client: OkHttpClient,
+    private val registry: SourceRegistry,
+    scope: CoroutineScope,
+) {
+    val settings: StateFlow<DiscoverSettings> = dataStore.data.map { p ->
+        DiscoverSettings(
+            tmdbKey = p[TMDB_KEY]?.let(::decrypt),
+            region = p[REGION] ?: DiscoverSettings.defaultRegion(),
+            seerrUrl = p[SEERR_URL],
+            seerrKey = p[SEERR_KEY]?.let(::decrypt),
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, DiscoverSettings())
+
+    /** The saved choice and order of streaming services (see [applyServiceChoice]). */
+    val savedServices: StateFlow<String?> =
+        dataStore.data.map { it[SERVICES] }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    // Discover's main page is cached in parts, so showing or hiding a service only reassembles it.
+    @Volatile private var fixedRows: Pair<Long, List<DiscoverRow>>? = null
+    private val popularOn = ConcurrentHashMap<String, Pair<Long, DiscoverRow>>()
+    @Volatile private var available: Pair<Long, List<StreamingService>>? = null
+    private val pages = ConcurrentHashMap<Int, Pair<Long, List<DiscoverRow>>>()
+    private val localCache = ConcurrentHashMap<String, MediaRef>()
+    private val missing = ConcurrentHashMap.newKeySet<String>()
+
+    private fun tmdb(s: DiscoverSettings = settings.value): TmdbClient? =
+        s.tmdbKey?.let { TmdbClient(client, it, s.region) }
+
+    /** TMDB with the viewer's key, or null without one. */
+    fun tmdbClient(): TmdbClient? = tmdb()
+
+    /** A show's last aired and next episode from TMDB; empty without a TMDB key. */
+    suspend fun airings(tmdbId: Long): List<tv.halko.app.discover.TmdbAiring> = tmdb()?.airings(tmdbId).orEmpty()
+
+    /** Validates the TMDB key (and Seerr, when given) before saving. */
+    suspend fun save(new: DiscoverSettings) {
+        val key = new.tmdbKey?.trim().orEmpty()
+        if (key.isEmpty()) throw ProviderException("Paste your TMDB API key or read access token.")
+        // People say UK; TMDB's code for it is GB.
+        val region = new.region.trim().uppercase().let { if (it == "UK") "GB" else it }.takeIf { it.length == 2 }
+            ?: throw ProviderException("Region is a two-letter country code, e.g. AU.")
+        try {
+            TmdbClient(client, key, region).check()
+        } catch (e: ProviderException) {
+            throw e
+        } catch (e: Exception) {
+            throw ProviderException("Couldn't reach TMDB. Check your connection.", e)
+        }
+        val seerrUrl = new.seerrUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val seerrKey = new.seerrKey?.trim()?.takeIf { it.isNotEmpty() }
+        if (seerrUrl != null && seerrKey != null) SeerrClient(client, seerrUrl, seerrKey).check()
+        dataStore.edit { p ->
+            p[TMDB_KEY] = CryptoBox.encrypt(key)
+            p[REGION] = region
+            if (seerrUrl != null) p[SEERR_URL] = seerrUrl else p.remove(SEERR_URL)
+            if (seerrKey != null) p[SEERR_KEY] = CryptoBox.encrypt(seerrKey) else p.remove(SEERR_KEY)
+        }
+        fixedRows = null
+        popularOn.clear()
+        available = null
+        pages.clear()
+    }
+
+    /** Every service in the region, in the user's order, with whether each is shown. */
+    suspend fun serviceChoices(): List<ServiceChoice> {
+        val api = tmdb() ?: return emptyList()
+        val list = available?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.second
+            ?: api.services(AVAILABLE_SERVICES).also { available = System.currentTimeMillis() to it }
+        return applyServiceChoice(list, savedServices.value, DEFAULT_SERVICES)
+    }
+
+    suspend fun saveServiceChoices(choices: List<ServiceChoice>) {
+        dataStore.edit { it[SERVICES] = encodeServiceChoice(choices) }
+    }
+
+    /** Discover's main page: the chosen services, and rows (one "Popular on …" each for the first few). */
+    suspend fun home(force: Boolean = false): DiscoverHome {
+        val api = tmdb() ?: return DiscoverHome(emptyList(), emptyList())
+        if (force) {
+            fixedRows = null
+            popularOn.clear()
+        }
+        fun fresh(at: Long) = System.currentTimeMillis() - at < CACHE_MS
+        val services = attempt { serviceChoices() }.orEmpty().filter { it.shown }.map { it.service }
+        val rows = coroutineScope {
+            val fixed = async {
+                fixedRows?.takeIf { fresh(it.first) }?.second ?: listOf(
+                    async { DiscoverRow("Trending this week", attempt { api.trending() }.orEmpty()) },
+                    async { DiscoverRow("Popular movies", attempt { api.popular(MediaType.MOVIE) }.orEmpty()) },
+                    async { DiscoverRow("Popular TV", attempt { api.popular(MediaType.SHOW) }.orEmpty()) },
+                    async { DiscoverRow("Coming soon", attempt { api.upcomingMovies() }.orEmpty()) },
+                ).awaitAll().also { fixedRows = System.currentTimeMillis() to it }
+            }
+            // Capped, so the page doesn't grow with every service; each logo opens the rest.
+            val perService = services.take(SERVICE_ROWS).map { service ->
+                val key = "${service.id}:${service.region.orEmpty()}"
+                async {
+                    popularOn[key]?.takeIf { fresh(it.first) }?.second ?: run {
+                        val shows = async { attempt { api.onService(service, MediaType.SHOW) }.orEmpty() }
+                        val movies = async { attempt { api.onService(service, MediaType.MOVIE) }.orEmpty() }
+                        DiscoverRow("Popular on ${service.label}", interleave(shows.await(), movies.await()))
+                    }.also { popularOn[key] = System.currentTimeMillis() to it }
+                }
+            }
+            val general = fixed.await()
+            general.take(1) + perService.awaitAll() + general.drop(1)
+        }.filter { it.items.isNotEmpty() }
+        return DiscoverHome(services, rows)
+    }
+
+    /**
+     * One service's page: trending, popular films and shows, new, top rated and a few genres, films and shows
+     * mixed. Cached like the main page.
+     */
+    suspend fun servicePage(service: StreamingService, force: Boolean = false): List<DiscoverRow> {
+        val api = tmdb() ?: return emptyList()
+        if (!force) pages[service.id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second }
+        val rows = coroutineScope {
+            fun both(title: String, sort: ServiceSort, genre: Int? = null) = async {
+                val shows = async { attempt { api.onService(service, MediaType.SHOW, sort, genre) }.orEmpty() }
+                val movies = async { attempt { api.onService(service, MediaType.MOVIE, sort, genre) }.orEmpty() }
+                DiscoverRow(title, interleave(shows.await(), movies.await()))
+            }
+            fun one(title: String, type: MediaType) = async { DiscoverRow(title, attempt { api.onService(service, type) }.orEmpty()) }
+            listOf(
+                both("Trending on ${service.label}", ServiceSort.TRENDING),
+                one("Popular shows", MediaType.SHOW),
+                one("Popular movies", MediaType.MOVIE),
+                both("New on ${service.label}", ServiceSort.NEWEST),
+                both("Top rated", ServiceSort.TOP_RATED),
+            ) + ServiceGenre.entries.map { both(it.label, ServiceSort.POPULAR, it.tmdbId) }
+        }.awaitAll().filter { it.items.isNotEmpty() }
+        pages[service.id] = System.currentTimeMillis() to rows
+        return rows
+    }
+
+    private val listTitles = ConcurrentHashMap<String, Pair<Long, DiscoverTitle>>()
+
+    /**
+     * "From your lists": titles on the viewer's online lists that no server has, with TMDB's poster and details
+     * (each kept for [CACHE_MS]). Null when there are none or Discover isn't set up.
+     */
+    suspend fun fromYourLists(missing: List<tv.halko.app.core.model.ListedTitle>): DiscoverRow? {
+        val api = tmdb() ?: return null
+        val ids = ListPicks.tmdbIds(missing) { imdb -> attempt { api.imdbToTmdb(imdb) } }
+        val titles = coroutineScope {
+            ids.map { (type, id) ->
+                async {
+                    val key = "${type.name}:$id"
+                    listTitles[key]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.second
+                        ?: attempt { api.detail(type, id).title }?.also { listTitles[key] = System.currentTimeMillis() to it }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        return titles.takeIf { it.isNotEmpty() }?.let { DiscoverRow("From your lists", it) }
+    }
+
+    /** TMDB search; empty when Discover isn't set up. */
+    suspend fun search(query: String): List<DiscoverTitle> = tmdb()?.let { api -> attempt { api.search(query) } }.orEmpty()
+
+    suspend fun detail(type: MediaType, tmdbId: Long): TitleDetail {
+        val api = tmdb() ?: throw ProviderException("Add a TMDB key in Settings › Discover.")
+        return api.detail(type, tmdbId)
+    }
+
+    /** A person's page by TMDB id, or by name for cast from a server; null when Discover isn't set up. */
+    suspend fun person(name: String, tmdbId: Long?): tv.halko.app.discover.PersonDetail? {
+        val api = tmdb() ?: return null
+        val id = tmdbId ?: api.findPerson(name) ?: throw ProviderException("Couldn't find $name on TMDB.")
+        return api.person(id)
+    }
+
+    /** The YouTube trailer for a library title, by its TMDB id; null without Discover or a trailer. */
+    suspend fun trailer(type: MediaType, tmdbId: Long): String? = tmdb()?.let { api -> attempt { api.detail(type, tmdbId).trailerYoutubeId } }
+
+    /** The user's own copy of a title, if any connected server has it. */
+    suspend fun findLocal(title: DiscoverTitle, extra: ExternalIds = ExternalIds()): MediaRef? {
+        val key = "${title.type}:${title.tmdbId}"
+        localCache[key]?.let { return it }
+        if (key in missing && extra.isEmpty) return null
+        val identity = SyncIdentity(title.type, ExternalIds(imdb = extra.imdb, tmdb = title.tmdbId, tvdb = extra.tvdb))
+        val sources = registry.sources.value.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
+        val ref = sources.firstNotNullOfOrNull { attempt { it.findLocal(identity) } }
+        if (ref != null) localCache[key] = ref else missing += key
+        return ref
+    }
+
+    /** Which of [titles] the user has, by "TYPE:tmdbId". Resolved in parallel. */
+    suspend fun localMatches(titles: List<DiscoverTitle>): Map<String, MediaRef> = coroutineScope {
+        titles.distinctBy { "${it.type}:${it.tmdbId}" }
+            .map { t -> async { findLocal(t)?.let { "${t.type}:${t.tmdbId}" to it } } }
+            .awaitAll().filterNotNull().toMap()
+    }
+
+    /** A server that takes requests itself (Silo with requests set up), found again whenever the servers change. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val requestServer: StateFlow<tv.halko.app.provider.MediaSource?> = registry.sources
+        .mapLatest { list -> list.firstOrNull { tv.halko.app.data.attempt { it.canRequest() } == true } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Requests go to a server that takes them (Silo), otherwise to Seerr when it's set up. */
+    val canRequest: Boolean get() = requestServer.value != null || settings.value.canRequest
+
+    suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?) {
+        requestServer.value?.let { return it.request(type, tmdbId, title, year) }
+        val s = settings.value
+        if (!s.canRequest) throw ProviderException("Add your Seerr address and API key in Settings › Discover.")
+        SeerrClient(client, s.seerrUrl!!, s.seerrKey!!).request(type, tmdbId)
+    }
+
+    /** The title's request status from the server or Seerr; null without either, or when it can't be reached. */
+    suspend fun requestStatus(type: MediaType, tmdbId: Long): tv.halko.app.discover.RequestStatus? {
+        requestServer.value?.let { server ->
+            return tv.halko.app.data.attempt { server.requestState(type, tmdbId) }?.let(::statusOf)
+        }
+        val s = settings.value
+        if (!s.canRequest) return null
+        return runCatching { SeerrClient(client, s.seerrUrl!!, s.seerrKey!!).status(type, tmdbId) }.getOrNull()
+    }
+
+    /** The profile's requests on the server that takes them, still to arrive in full; empty with Seerr. */
+    suspend fun myRequests(): List<tv.halko.app.core.model.TitleRequest> =
+        requestServer.value?.let { tv.halko.app.data.attempt { it.myRequests() } }.orEmpty()
+            .filter { it.state != tv.halko.app.core.model.RequestState.AVAILABLE && it.state != tv.halko.app.core.model.RequestState.NONE }
+
+    private fun statusOf(state: tv.halko.app.core.model.RequestState) = when (state) {
+        tv.halko.app.core.model.RequestState.PENDING, tv.halko.app.core.model.RequestState.APPROVED ->
+            tv.halko.app.discover.RequestStatus.REQUESTED
+        tv.halko.app.core.model.RequestState.PROCESSING -> tv.halko.app.discover.RequestStatus.DOWNLOADING
+        tv.halko.app.core.model.RequestState.PARTLY_AVAILABLE -> tv.halko.app.discover.RequestStatus.PARTLY_AVAILABLE
+        tv.halko.app.core.model.RequestState.AVAILABLE -> tv.halko.app.discover.RequestStatus.AVAILABLE
+        else -> tv.halko.app.discover.RequestStatus.NONE
+    }
+
+    private fun decrypt(value: String): String? = runCatching { CryptoBox.decrypt(value) }.getOrNull()
+
+    private fun <T> interleave(a: List<T>, b: List<T>): List<T> {
+        val out = ArrayList<T>(a.size + b.size)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            a.getOrNull(i)?.let(out::add)
+            b.getOrNull(i)?.let(out::add)
+        }
+        return out
+    }
+
+    private suspend inline fun <T> attempt(crossinline block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private companion object {
+        val TMDB_KEY = stringPreferencesKey("discover_tmdb_key")
+        val REGION = stringPreferencesKey("discover_region")
+        val SEERR_URL = stringPreferencesKey("discover_seerr_url")
+        val SEERR_KEY = stringPreferencesKey("discover_seerr_key")
+        const val CACHE_MS = 60 * 60_000L
+        val SERVICES = stringPreferencesKey("discover_services")
+        const val SERVICE_ROWS = 6
+        /** How many of the region's services are offered in Settings, and how many show by default. */
+        const val AVAILABLE_SERVICES = 24
+        const val DEFAULT_SERVICES = 8
+    }
+}

@@ -1,0 +1,168 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.provider.plex
+
+import okhttp3.HttpUrl
+import tv.halko.app.provider.PlaybackMarker
+import tv.halko.app.provider.PlaybackRequest
+import tv.halko.app.provider.PlaybackSession
+import tv.halko.app.provider.PlayerState
+import tv.halko.app.provider.SubtitleTrack
+
+/**
+ * Direct play vs transcode decision and URL building. Codec and container names
+ * follow Plex/ffmpeg naming (h264, hevc, av1, aac, ac3, eac3, dca, truehd, mkv, mp4…).
+ */
+internal object PlexPlayback {
+
+    fun canDirectPlay(media: PlexMedia, request: PlaybackRequest): Boolean {
+        val container = media.container?.lowercase() ?: return false
+        val video = media.videoCodec?.lowercase()
+        val audio = media.audioCodec?.lowercase()
+        val containerOk = container.split(',').any { it in request.containers }
+        val videoOk = video == null || video in request.videoCodecs
+        val audioOk = audio == null || audio in request.audioCodecs || audio in request.audioPassthrough
+        val maxKbps = request.maxBitrateKbps
+        val bitrate = media.bitrate
+        val bitrateOk = maxKbps == null || bitrate == null || bitrate <= maxKbps
+        return containerOk && videoOk && audioOk && bitrateOk
+    }
+
+    /** HLS from Plex's universal transcoder; it direct-streams whatever it can and transcodes the rest. */
+    fun transcodeUrl(
+        base: HttpUrl,
+        ratingKey: String,
+        startMs: Long,
+        sessionId: String,
+        request: PlaybackRequest,
+        clientId: String,
+        token: String,
+        mediaIndex: Int = 0,
+    ): HttpUrl = base.newBuilder()
+        .encodedPath("/video/:/transcode/universal/start.m3u8")
+        .addQueryParameter("path", "/library/metadata/$ratingKey")
+        .addQueryParameter("mediaIndex", mediaIndex.toString())
+        .addQueryParameter("partIndex", "0")
+        .addQueryParameter("protocol", "hls")
+        .addQueryParameter("fastSeek", "1")
+        .addQueryParameter("directPlay", "0")
+        .addQueryParameter("directStream", "1")
+        .addQueryParameter("directStreamAudio", "1")
+        .addQueryParameter("videoQuality", "100")
+        .addQueryParameter("maxVideoBitrate", (request.maxBitrateKbps ?: DEFAULT_MAX_KBPS).toString())
+        .addQueryParameter("subtitles", "auto")
+        .addQueryParameter("offset", (startMs / 1000).toString())
+        .addQueryParameter("session", sessionId)
+        .addQueryParameter("X-Plex-Session-Identifier", sessionId)
+        .addQueryParameter("X-Plex-Client-Identifier", clientId)
+        .addQueryParameter("X-Plex-Product", PLEX_PRODUCT)
+        .addQueryParameter("X-Plex-Platform", "Android")
+        .addQueryParameter("X-Plex-Token", token)
+        .build()
+
+    /** External subtitle files; embedded tracks are exposed by the player itself. */
+    fun sidecarSubtitles(part: PlexPart, base: HttpUrl, token: String): List<SubtitleTrack> =
+        part.streams
+            .filter { it.streamType == 3 && it.key != null }
+            .map { s ->
+                SubtitleTrack(
+                    id = s.id.toString(),
+                    language = s.languageCode,
+                    label = s.displayTitle ?: s.languageCode ?: "Subtitles",
+                    url = base.resolve(s.key!!)!!.newBuilder().addQueryParameter("X-Plex-Token", token).build().toString(),
+                    mimeType = subtitleMime(s.codec),
+                )
+            }
+
+    fun subtitleMime(codec: String?): String? = when (codec?.lowercase()) {
+        "srt", "subrip" -> "application/x-subrip"
+        "ass", "ssa" -> "text/x-ssa"
+        "vtt", "webvtt" -> "text/vtt"
+        "pgs" -> "application/pgs"
+        else -> null
+    }
+
+    fun markers(m: PlexMetadata): List<PlaybackMarker> = m.markers.mapNotNull { marker ->
+        val type = when (marker.type) {
+            "intro" -> PlaybackMarker.Type.INTRO
+            "credits" -> PlaybackMarker.Type.CREDITS
+            else -> return@mapNotNull null
+        }
+        PlaybackMarker(type, marker.startTimeOffset, marker.endTimeOffset).takeIf { it.endMs > it.startMs }
+    }
+
+    /** Chapters in order; an untitled one is "Chapter n". */
+    fun chapters(m: PlexMetadata, image: (String?) -> String?): List<tv.halko.app.provider.Chapter> =
+        m.chapters.sortedBy { it.startTimeOffset }.mapIndexed { i, c ->
+            tv.halko.app.provider.Chapter(
+                title = c.tag?.takeIf { it.isNotBlank() } ?: "Chapter ${i + 1}",
+                startMs = c.startTimeOffset,
+                endMs = c.endTimeOffset,
+                thumb = image(c.thumb),
+            )
+        }
+
+    /** The part's BIF preview index, when Plex has generated one ("Generate video preview thumbnails"). */
+    fun previews(part: PlexPart, base: HttpUrl, token: String): tv.halko.app.provider.SeekPreviews? {
+        val id = part.id ?: return null
+        if (part.indexes?.split(',')?.contains("sd") != true) return null
+        val url = base.newBuilder()
+            .encodedPath("/library/parts/$id/indexes/sd")
+            .addQueryParameter("interval", "10000")
+            .addQueryParameter("X-Plex-Token", token)
+            .build()
+        return tv.halko.app.provider.SeekPreviews.Bif(url.toString())
+    }
+
+    private const val DEFAULT_MAX_KBPS = 40_000
+}
+
+/** Reports playback state to the server's timeline so resume points and "Now Playing" stay current. */
+internal class PlexPlaybackSession(
+    override val url: String,
+    override val isTranscode: Boolean,
+    override val subtitles: List<SubtitleTrack>,
+    override val startPositionMs: Long,
+    private val ratingKey: String,
+    private val sessionId: String,
+    private val report: suspend (path: String, params: Map<String, String>) -> Unit,
+    override val markers: List<PlaybackMarker> = emptyList(),
+    override val chapters: List<tv.halko.app.provider.Chapter> = emptyList(),
+    private val previews: tv.halko.app.provider.SeekPreviews? = null,
+) : PlaybackSession {
+
+    override suspend fun seekPreviews(): tv.halko.app.provider.SeekPreviews? = previews
+
+    // Token travels in the URL; no extra headers needed.
+    override val headers: Map<String, String> = emptyMap()
+
+    override suspend fun reportProgress(positionMs: Long, durationMs: Long, state: PlayerState) {
+        timeline(positionMs, durationMs, state)
+    }
+
+    override suspend fun stop(positionMs: Long, durationMs: Long) {
+        timeline(positionMs, durationMs, PlayerState.STOPPED)
+        if (isTranscode) report("/video/:/transcode/universal/stop", mapOf("session" to sessionId))
+    }
+
+    private suspend fun timeline(positionMs: Long, durationMs: Long, state: PlayerState) {
+        report(
+            "/:/timeline",
+            mapOf(
+                "ratingKey" to ratingKey,
+                "key" to "/library/metadata/$ratingKey",
+                "state" to when (state) {
+                    PlayerState.PLAYING -> "playing"
+                    PlayerState.PAUSED -> "paused"
+                    PlayerState.BUFFERING -> "buffering"
+                    PlayerState.STOPPED -> "stopped"
+                },
+                "time" to positionMs.toString(),
+                "duration" to durationMs.toString(),
+                "X-Plex-Session-Identifier" to sessionId,
+            ),
+        )
+    }
+}

@@ -1,0 +1,87 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.sections
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LibraryPlacerTest {
+    private fun contents(titles: Int = 20, kids: Int = 0, adult: Int = 0, anime: Int = 0, sport: Int = 0) =
+        LibraryContents(titles, kids, adult, anime, sport)
+
+    @Test
+    fun `names pick the section`() {
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Kids Movies", null, null))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Children's TV", null, null))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Family films", null, null))
+        assertEquals(RailSection.ANIME, LibraryPlacer.suggest("ANIME", null, null))
+        assertEquals(RailSection.SPORT, LibraryPlacer.suggest("Sports", null, null))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("World Cinema", null, null))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("International Films", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Adult", null, null))
+    }
+
+    @Test
+    fun `whole words only`() {
+        assertNull(LibraryPlacer.suggest("Skids and Spills", null, null))
+        assertNull(LibraryPlacer.suggest("Movies", null, null))
+    }
+
+    @Test
+    fun `an anime metadata agent picks Anime`() {
+        assertEquals(RailSection.ANIME, LibraryPlacer.suggest("Shows 2", "com.plexapp.agents.hama", null))
+    }
+
+    @Test
+    fun `contents pick the section when most titles agree`() {
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Cartoon box", null, contents(kids = 17)))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Late", null, contents(adult = 18)))
+        assertEquals(RailSection.ANIME, LibraryPlacer.suggest("Series B", null, contents(anime = 16)))
+        assertEquals(RailSection.SPORT, LibraryPlacer.suggest("Matches", null, contents(sport = 20)))
+        assertNull(LibraryPlacer.suggest("Mixed", null, contents(kids = 10)))
+    }
+
+    @Test
+    fun `too few titles say nothing`() {
+        assertNull(LibraryPlacer.suggest("Tiny", null, contents(titles = 5, kids = 5)))
+    }
+
+    @Test
+    fun `the name beats the contents`() {
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Kids", null, contents(adult = 20)))
+    }
+
+    @Test
+    fun `places round trip`() {
+        listOf(Placement.Auto, Placement.Main, Placement.Hidden, Placement.In(RailSection.SPORT)).forEach {
+            assertEquals(it, Placement.decode(it.code))
+        }
+        assertEquals(Placement.Auto, Placement.decode("nonsense"))
+    }
+}
+
+class LibraryContentsTest {
+    @Test
+    fun `counts children's and adult ratings and anime and sport genres`() {
+        val c = LibraryPlacer.contentsOf(listOf(
+            "G" to listOf("Animation"),
+            "TV-Y7" to emptyList(),
+            "NC-17" to listOf("Drama"),
+            null to listOf("Anime", "Action"),
+            "PG-13" to listOf("Sports"),
+            "R" to listOf("Erotic"),
+        ))
+        assertEquals(LibraryContents(titles = 6, kidsRated = 2, adultRated = 2, anime = 1, sport = 1), c)
+    }
+
+    @Test
+    fun `a suggestion says what decided it`() {
+        assertEquals(PlaceReason.NAME, LibraryPlacer.explain("Kids Movies", null, null).reason)
+        assertEquals(PlaceReason.AGENT, LibraryPlacer.explain("Series", "com.plexapp.agents.hama", null).reason)
+        assertEquals(PlaceReason.KIDS_RATINGS, LibraryPlacer.explain("Films", null, LibraryContents(10, 9, 0, 0, 0)).reason)
+        assertEquals(Suggestion(null, PlaceReason.NONE), LibraryPlacer.explain("Films", null, null))
+    }
+}

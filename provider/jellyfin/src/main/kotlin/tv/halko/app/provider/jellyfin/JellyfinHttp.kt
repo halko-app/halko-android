@@ -1,0 +1,164 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.provider.jellyfin
+
+import tv.halko.app.provider.HostContext
+import tv.halko.app.provider.ProviderException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+
+/** Which server: the API is shared, but the sign-in header and some user paths differ. */
+enum class JfFlavour(val label: String) {
+    JELLYFIN("Jellyfin"),
+    EMBY("Emby"),
+}
+
+class JfHttpException(val code: Int, path: String) : IOException("Server returned HTTP $code for $path")
+
+/**
+ * HTTP for one Jellyfin or Emby server. [base] is the server's address (with Emby's `/emby` added); [token] and
+ * [userId] are set once signed in.
+ */
+internal class JellyfinHttp(
+    private val client: OkHttpClient,
+    private val host: HostContext,
+    val flavour: JfFlavour,
+    val base: HttpUrl,
+    val token: String? = null,
+    val userId: String? = null,
+    /** One per signed-in user: Jellyfin signs a device's other sessions out when the same DeviceId signs in. */
+    val deviceId: String = host.clientId,
+) {
+    /** `MediaBrowser Client="Halko", Device="…", DeviceId="…", Version="…", Token="…"`. */
+    fun authorization(): String = buildString {
+        append("MediaBrowser ")
+        append("Client=\"Halko\", ")
+        append("Device=\"${quote(host.deviceName)}\", ")
+        append("DeviceId=\"${quote(deviceId)}\", ")
+        append("Version=\"${quote(host.appVersion)}\"")
+        if (token != null) append(", Token=\"$token\"")
+    }
+
+    /**
+     * Jellyfin reads `Authorization`; Emby reads `X-Emby-Authorization` and `X-Emby-Token`. Players and subtitle
+     * downloads get the same headers.
+     */
+    fun headers(): Map<String, String> = buildMap {
+        when (flavour) {
+            JfFlavour.JELLYFIN -> put("Authorization", authorization())
+            JfFlavour.EMBY -> {
+                put("X-Emby-Authorization", authorization())
+                token?.let { put("X-Emby-Token", it) }
+            }
+        }
+        put("Accept", "application/json")
+    }
+
+    fun url(path: String, params: Map<String, Any?> = emptyMap()): HttpUrl = base.newBuilder().apply {
+        path.trim('/').split('/').filter { it.isNotEmpty() }.forEach { addPathSegment(it) }
+        params.forEach { (k, v) -> if (v != null) addQueryParameter(k, v.toString()) }
+    }.build()
+
+    /** Resolves a server-relative URL (a transcoding or subtitle URL) against the server's address. */
+    fun resolve(relative: String): HttpUrl {
+        if ("://" in relative) return relative.toHttpUrlOrNull() ?: throw ProviderException("The server sent a stream address Halko can't read.")
+        // Relative to the server's own base path (a reverse proxy's /jellyfin), without Emby's /emby.
+        val basePath = base.encodedPath.trimEnd('/').removeSuffix("/emby")
+        val path = basePath + "/" + relative.trimStart('/')
+        return base.newBuilder().encodedPath("/").query(null).build().resolve(path)
+            ?: throw ProviderException("The server sent a stream address Halko can't read.")
+    }
+
+    suspend fun get(path: String, params: Map<String, Any?> = emptyMap()): String = execute(request(url(path, params)).get().build())
+
+    suspend fun post(path: String, params: Map<String, Any?> = emptyMap(), json: String? = null): String =
+        execute(request(url(path, params)).post((json ?: "").toRequestBody(JSON)).build())
+
+    suspend fun delete(path: String, params: Map<String, Any?> = emptyMap()): String = execute(request(url(path, params)).delete().build())
+
+    private fun request(url: HttpUrl) = Request.Builder().url(url).apply {
+        headers().forEach { (k, v) -> addHeaderLenient(k, v) }
+    }
+
+    private fun Request.Builder.addHeaderLenient(name: String, value: String) = apply {
+        // Device names are chosen by people and may hold characters a header can't.
+        header(name, value.filter { it.code in 0x20..0x7e })
+    }
+
+    private suspend fun execute(request: Request): String = runInterruptible(Dispatchers.IO) {
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw JfHttpException(response.code, request.url.encodedPath)
+            response.body.string()
+        }
+    }
+
+    /** Opens the server's live connection at [url] (see [JfLibraryChanges]), with the usual sign-in headers. */
+    fun webSocket(url: HttpUrl, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
+        client.newWebSocket(request(url).build(), listener)
+
+    fun signedIn(token: String, userId: String) = JellyfinHttp(client, host, flavour, base, token, userId, deviceId)
+
+    private fun quote(s: String) = s.replace("\"", "'")
+
+    companion object {
+        private val JSON = "application/json".toMediaType()
+
+        /**
+         * "192.168.1.20:8096", "jellyfin.example.com" or a full URL. Plain HTTP is assumed for bare addresses on a
+         * local network; the default port is 8096. Emby's API lives under `/emby`.
+         */
+        fun parseServerUrl(input: String, flavour: JfFlavour): HttpUrl {
+            val trimmed = input.trim().trimEnd('/')
+            if (trimmed.isEmpty()) throw ProviderException("Enter the server's address.")
+            val withScheme = if ("://" in trimmed) trimmed else "http://$trimmed"
+            val parsed = withScheme.toHttpUrlOrNull() ?: throw ProviderException("That doesn't look like a server address.")
+            val withPort = if (!trimmed.contains("://") && !Regex(":\\d+").containsMatchIn(trimmed.substringBefore('/'))) {
+                parsed.newBuilder().port(8096).build()
+            } else {
+                parsed
+            }
+            val path = withPort.encodedPath.trimEnd('/')
+            return when {
+                flavour == JfFlavour.EMBY && !path.endsWith("/emby") -> withPort.newBuilder().encodedPath("$path/emby").build()
+                else -> withPort.newBuilder().encodedPath(path.ifEmpty { "/" }).build()
+            }
+        }
+    }
+}
+
+/**
+ * Paths that differ between the servers. Jellyfin 10.9+ takes the user as a parameter and has dropped some of the
+ * `/Users/{id}/…` forms; Emby still uses them.
+ */
+internal class JfRoutes(private val flavour: JfFlavour, private val userId: String) {
+    private val jellyfin = flavour == JfFlavour.JELLYFIN
+
+    /** (path, extra parameters) */
+    fun views() = if (jellyfin) "UserViews" to mapOf("userId" to userId) else "Users/$userId/Views" to emptyMap()
+    fun items() = if (jellyfin) "Items" to mapOf("userId" to userId) else "Users/$userId/Items" to emptyMap()
+    fun item(id: String) = if (jellyfin) "Items/$id" to mapOf("userId" to userId) else "Users/$userId/Items/$id" to emptyMap()
+    fun resume() = if (jellyfin) "UserItems/Resume" to mapOf("userId" to userId) else "Users/$userId/Items/Resume" to emptyMap()
+    fun latest() = if (jellyfin) "Items/Latest" to mapOf("userId" to userId) else "Users/$userId/Items/Latest" to emptyMap()
+    fun played(id: String) = if (jellyfin) "UserPlayedItems/$id" to mapOf("userId" to userId) else "Users/$userId/PlayedItems/$id" to emptyMap()
+    fun specialFeatures(id: String) =
+        if (jellyfin) "Items/$id/SpecialFeatures" to mapOf("userId" to userId) else "Users/$userId/Items/$id/SpecialFeatures" to emptyMap()
+    fun localTrailers(id: String) =
+        if (jellyfin) "Items/$id/LocalTrailers" to mapOf("userId" to userId) else "Users/$userId/Items/$id/LocalTrailers" to emptyMap()
+    fun favourite(id: String) =
+        if (jellyfin) "UserFavoriteItems/$id" to mapOf("userId" to userId) else "Users/$userId/FavoriteItems/$id" to emptyMap()
+    fun recommendations() = "Movies/Recommendations" to mapOf((if (jellyfin) "userId" else "UserId") to userId)
+    fun nextUp() = "Shows/NextUp" to mapOf((if (jellyfin) "userId" else "UserId") to userId)
+    fun episodes(seriesId: String) = "Shows/$seriesId/Episodes" to mapOf((if (jellyfin) "userId" else "UserId") to userId)
+    fun similar(id: String) = "Items/$id/Similar" to mapOf((if (jellyfin) "userId" else "UserId") to userId)
+    fun themeSongs(id: String) = "Items/$id/ThemeSongs" to mapOf((if (jellyfin) "userId" else "UserId") to userId)
+    fun playbackInfo(id: String) = "Items/$id/PlaybackInfo" to mapOf((if (jellyfin) "userId" else "UserId") to userId)
+}

@@ -1,0 +1,534 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.tv
+
+import tv.halko.app.ui.common.TitleName
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Theaters
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvCard
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.discover.DiscoverTitle
+import tv.halko.app.discover.StreamingService
+import tv.halko.app.ui.discover.DiscoverDetailState
+import tv.halko.app.ui.discover.DiscoverState
+import tv.halko.app.ui.discover.key
+import tv.halko.app.ui.discover.DiscoverAction
+import tv.halko.app.ui.discover.asPosterItem
+import tv.halko.app.ui.discover.crewLine
+import tv.halko.app.ui.discover.discoverAction
+import tv.halko.app.ui.discover.discoverStatus
+import tv.halko.app.ui.discover.eyebrow
+import tv.halko.app.ui.common.PosterOverlayLayer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+
+@Composable
+fun TvDiscoverScreen(
+    state: DiscoverState,
+    onOpen: (DiscoverTitle) -> Unit,
+    onConfigure: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenService: (StreamingService) -> Unit = {},
+) {
+    when (state) {
+        DiscoverState.Loading -> TvLoading(TvSkeleton.ROWS)
+        DiscoverState.NotConfigured -> TvDiscoverSetupPrompt(onConfigure)
+        is DiscoverState.Failed -> TvMessage("Discover", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
+        // Focus starts on the first service logo, so the page opens at the top.
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, focusHeader = state.services.isNotEmpty()) { first ->
+            item(key = "title") { TvPageTitle("Discover", Modifier.padding(start = TvSafeHorizontal)) }
+            // One logo per streaming service; each opens that service's page.
+            if (state.services.isNotEmpty()) item(key = "services") { ServiceLogoRow(state.services, first, onOpenService) }
+        }
+    }
+}
+
+/** One streaming service's page: its trending, popular, new, top rated and genre rows. */
+@Composable
+fun TvDiscoverServiceScreen(
+    service: StreamingService?,
+    state: DiscoverState,
+    onOpen: (DiscoverTitle) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val name = service?.label ?: "Streaming service"
+    when (state) {
+        DiscoverState.Loading, DiscoverState.NotConfigured -> TvLoading(TvSkeleton.ROWS)
+        is DiscoverState.Failed -> TvMessage(name, state.message, action = "Try again", onAction = onRetry)
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen) { _ ->
+            item(key = "title") {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = TvSafeHorizontal)) {
+                    service?.logo?.let {
+                        AsyncImage(
+                            model = it,
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                    }
+                    TvPageTitle(name)
+                    Spacer(Modifier.width(18.dp))
+                    Text(tv.halko.app.ui.about.Notices.JUSTWATCH, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Discover's rows of posters, under a [header]; focus starts on the first poster. */
+@Composable
+private fun TvDiscoverRows(
+    state: DiscoverState.Ready,
+    onOpen: (DiscoverTitle) -> Unit,
+    /** The header takes the first focus (it uses the requester it's given) rather than the first poster. */
+    focusHeader: Boolean = false,
+    header: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = TvSafeVertical),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        header(first)
+        items(state.rows, key = { it.title }) { row ->
+            Column {
+                Text(
+                    row.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 10.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                ) {
+                    items(row.items, key = { it.key() }) { title ->
+                        TvDiscoverCard(
+                            title = title,
+                            owned = state.local.containsKey(title.key()),
+                            onClick = { onOpen(title) },
+                            modifier = if (!focusHeader && row == state.rows.first() && title == row.items.first()) Modifier.focusRequester(first) else Modifier,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/** The streaming services as a row of logos, with the name under each. */
+@Composable
+private fun ServiceLogoRow(services: List<StreamingService>, first: FocusRequester, onOpenService: (StreamingService) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(services, key = { it.id }) { service ->
+            Column(Modifier.width(ServiceLabelWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+                TvCard(
+                    onClick = { onOpenService(service) },
+                    modifier = (if (service == services.first()) Modifier.focusRequester(first) else Modifier)
+                        .rememberFocus("service:${service.id}")
+                        .size(ServiceTileSize),
+                ) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        if (service.logo != null) {
+                            AsyncImage(model = service.logo, contentDescription = service.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text(service.name.take(1), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        // A service from another region carries its region, e.g. "US".
+                        service.regionLabel?.let { region ->
+                            Text(
+                                region,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                color = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(3.dp)
+                                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    service.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Room for two lines, so names like "Amazon Prime Video" show in full.
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private val ServiceTileSize = 56.dp
+private val ServiceLabelWidth = 92.dp
+
+@Composable
+private fun TvDiscoverSetupPrompt(onConfigure: () -> Unit) {
+    val button = remember { FocusRequester() }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = TvSafeHorizontal, vertical = TvSafeVertical),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        TvPageTitle("Discover what's new everywhere")
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Trending titles and new releases across streaming services. Add a free TMDB API key to turn it on.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onConfigure, modifier = Modifier.focusRequester(button)) { Text("Set up Discover") }
+    }
+    LaunchedEffect(Unit) { runCatching { button.requestFocus() } }
+}
+
+@Composable
+internal fun TvDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.width(LocalPosterWidth.current)) {
+        TvCard(
+            onClick = onClick,
+            modifier = Modifier.rememberFocus("d:${title.type}:${title.tmdbId}").fillMaxWidth().aspectRatio(2f / 3f),
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
+                AsyncImage(model = title.poster, contentDescription = title.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                // Same score badge as library posters (Settings › Appearance).
+                PosterOverlayLayer(title.asPosterItem())
+                if (owned) {
+                    tv.halko.app.ui.common.PosterTick("On your server", modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        TitleName(title.title, title.asPosterItem(), posterTitleStyle(), MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2)
+        title.year?.let {
+            Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun TvDiscoverDetailScreen(
+    state: DiscoverDetailState,
+    message: String?,
+    canRequest: Boolean,
+    onPlay: (MediaRef) -> Unit,
+    onWatchlist: () -> Unit,
+    onRequest: () -> Unit,
+    onOpenLocal: (MediaRef) -> Unit = onPlay,
+    onOpenTitle: (DiscoverTitle) -> Unit = {},
+    onOpenPerson: (tv.halko.app.discover.CastCredit) -> Unit = {},
+    onRetry: () -> Unit = {},
+) {
+    when (state) {
+        DiscoverDetailState.Loading -> TvLoading(TvSkeleton.HERO)
+        is DiscoverDetailState.Failed -> TvMessage("Couldn't open this title", state.message, action = "Try again", onAction = onRetry)
+        is DiscoverDetailState.Ready -> TvDiscoverDetail(state, message, canRequest, onPlay, onWatchlist, onRequest, onOpenLocal, onOpenTitle, onOpenPerson)
+    }
+}
+
+/** Same layout as a library title page: full-bleed hero, then where to watch, cast and similar titles. */
+@Composable
+private fun TvDiscoverDetail(
+    state: DiscoverDetailState.Ready,
+    message: String?,
+    canRequest: Boolean,
+    onPlay: (MediaRef) -> Unit,
+    onWatchlist: () -> Unit,
+    onRequest: () -> Unit,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+    onOpenPerson: (tv.halko.app.discover.CastCredit) -> Unit,
+) {
+    val d = state.detail
+    val background = MaterialTheme.colorScheme.background
+    val colors = MaterialTheme.colorScheme
+    val primary = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val action = discoverAction(d.title.type, state.local, state.status, canRequest)
+    Box(Modifier.fillMaxSize().background(background)) {
+        AsyncImage(model = d.title.backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to background.copy(alpha = 0.95f), 0.5f to background.copy(alpha = 0.6f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.9f to background)))
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = TvSafeVertical),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item {
+                Box(
+                    Modifier
+                        .onFocusChanged { if (it.hasFocus) scope.launch { listState.animateScrollToItem(0) } }
+                        .fillParentMaxWidth()
+                        .heightIn(min = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(start = TvSafeHorizontal, end = TvSafeHorizontal, bottom = 20.dp),
+                    ) {
+                        d.title.poster?.let {
+                            AsyncImage(
+                                model = it,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.width(160.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
+                            )
+                        }
+                        Column(Modifier.widthIn(max = 720.dp)) {
+                            Text(
+                                d.eyebrow(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                letterSpacing = 1.6.sp,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            DiscoverTitleOrLogo(d)
+                            d.tagline?.let {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                    color = colors.onBackground.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                StatusPill(discoverStatus(state.local, state.status), onServer = state.local != null)
+                                d.title.rating?.let {
+                                    Text("TMDB %.1f".format(it), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                                }
+                                d.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                                    Text(it, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                                }
+                            }
+                            d.title.overview?.let {
+                                Spacer(Modifier.height(14.dp))
+                                TvOverview(d.title.title, it, maxLines = 4)
+                            }
+                            d.crewLine()?.let {
+                                Spacer(Modifier.height(8.dp))
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            // One full button for the main action; the rest are icon buttons that show their label on focus.
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val local = state.local
+                                when (action) {
+                                    DiscoverAction.PLAY -> {
+                                        Button(onClick = { onPlay(local!!) }, modifier = Modifier.focusRequester(primary)) {
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Play")
+                                        }
+                                        TvActionButton(Icons.Rounded.Info, "Title page", { onOpenLocal(local!!) })
+                                    }
+                                    DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }, modifier = Modifier.focusRequester(primary)) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Watch on your server")
+                                    }
+                                    DiscoverAction.REQUEST -> Button(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Request")
+                                    }
+                                    DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                                }
+                                val watchlistFirst = action == DiscoverAction.REQUESTED || action == DiscoverAction.NONE
+                                TvActionButton(
+                                    Icons.Rounded.Add,
+                                    "Watchlist",
+                                    onWatchlist,
+                                    modifier = if (watchlistFirst) Modifier.focusRequester(primary) else Modifier,
+                                )
+                                d.trailerYoutubeId?.let { id ->
+                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                    TvActionButton(Icons.Rounded.Theaters, "Trailer", { tv.halko.app.ui.common.openYoutube(context, id) })
+                                }
+                            }
+                            message?.let {
+                                Spacer(Modifier.height(12.dp))
+                                Text(it, color = colors.primary)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = TvSafeHorizontal)) {
+                    Text("Where to watch", style = MaterialTheme.typography.titleMedium, color = colors.onBackground, modifier = Modifier.padding(bottom = 12.dp))
+                    WhereToWatch("Stream", d.watch.subscription)
+                    WhereToWatch("Rent", d.watch.rent)
+                    WhereToWatch("Buy", d.watch.buy)
+                    if (d.watch.subscription.isEmpty() && d.watch.rent.isEmpty() && d.watch.buy.isEmpty()) {
+                        Text("Not available to stream in your region yet.", color = colors.onSurfaceVariant)
+                    }
+                    Text(tv.halko.app.ui.about.Notices.JUSTWATCH, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+            if (d.cast.isNotEmpty()) item {
+                Column {
+                    Text("Cast", style = MaterialTheme.typography.titleMedium, color = colors.onBackground, modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 12.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = TvSafeHorizontal), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        items(d.cast, key = { "${it.personId}:${it.character}" }) { person -> TvCastCard(person, onClick = { onOpenPerson(person) }) }
+                    }
+                }
+            }
+            if (d.recommendations.isNotEmpty()) item {
+                Column {
+                    Text("More like this", style = MaterialTheme.typography.titleMedium, color = colors.onBackground, modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 12.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = TvSafeHorizontal), horizontalArrangement = Arrangement.spacedBy(PosterGap)) {
+                        items(d.recommendations, key = { it.key() }) { title -> TvDiscoverCard(title, owned = false, onClick = { onOpenTitle(title) }) }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(d.title.tmdbId) {
+        runCatching { primary.requestFocus() }
+        listState.scrollToItem(0)
+    }
+}
+
+@Composable
+private fun DiscoverTitleOrLogo(d: tv.halko.app.discover.TitleDetail) {
+    var failed by remember(d.logo) { androidx.compose.runtime.mutableStateOf(false) }
+    val logo = d.logo?.takeUnless { failed }
+    if (logo != null) {
+        AsyncImage(
+            model = logo,
+            contentDescription = d.title.title,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomStart,
+            onError = { failed = true },
+            modifier = Modifier.height(80.dp).widthIn(max = 400.dp).fillMaxWidth(),
+        )
+    } else {
+        Text(d.title.title, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** "On your server", "Requested", "Not on your server": green when it's yours to play. */
+@Composable
+private fun StatusPill(text: String, onServer: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(if (onServer) colors.primary else colors.surfaceVariant, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        if (onServer) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (onServer) colors.onPrimary else colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun TvCastCard(person: tv.halko.app.discover.CastCredit, onClick: () -> Unit) {
+    Column(Modifier.width(120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        TvCard(
+            onClick = onClick,
+            shape = androidx.compose.foundation.shape.CircleShape,
+            modifier = Modifier.rememberFocus("cast:${person.personId}:${person.character}").size(104.dp),
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                if (person.photo != null) {
+                    AsyncImage(model = person.photo, contentDescription = person.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(person.name.split(' ').mapNotNull { it.firstOrNull() }.take(2).joinToString(""), style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(person.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        person.character?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun WhereToWatch(label: String, services: List<StreamingService>) {
+    if (services.isEmpty()) return
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(64.dp))
+        services.take(8).forEach { s ->
+            AsyncImage(
+                model = s.logo,
+                contentDescription = s.name,
+                modifier = Modifier.size(36.dp).padding(end = 6.dp),
+            )
+        }
+    }
+}

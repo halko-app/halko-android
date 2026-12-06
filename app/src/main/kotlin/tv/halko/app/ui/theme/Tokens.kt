@@ -1,0 +1,97 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.theme
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.Typography
+
+/*
+ * Halko's design tokens. TV screens are designed for 4K first and checked at 1080p; both lay out on the same
+ * 960 × 540 dp canvas, so these values are in dp and look the same on either, only sharper at 4K.
+ */
+
+/** Spacing scale. Pick from it rather than inventing new gaps. */
+object Spacing {
+    val xxs = 2.dp
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+    val xxxl = 48.dp
+}
+
+/** Corner radii. */
+object Radius {
+    /** Badges, chips and small labels. */
+    val small = 4.dp
+    /** Cards, tiles and list rows. */
+    val medium = 8.dp
+    /** Panels and side sheets. */
+    val large = 12.dp
+    /** Dialogs. */
+    val dialog = 16.dp
+}
+
+/** How focus looks: a thin accent ring and a small lift, the same on every card. */
+object FocusStyle {
+    val ring = 2.dp
+    const val cardScale = 1.06f
+}
+
+/**
+ * The TV type scale: tighter than the tv-material defaults, with semibold headings, so screens read cleanly at
+ * 4K without the oversized look of the defaults. Body sizes stay sofa-readable.
+ */
+val HalkoTvTypography = Typography(
+    displayLarge = TextStyle(fontSize = 48.sp, lineHeight = 56.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+    displayMedium = TextStyle(fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
+    displaySmall = TextStyle(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
+    headlineLarge = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold),
+    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
+)
+
+/**
+ * The one TV card: artwork tiles for posters, stills, extras, collections and people. Focus gives the accent ring
+ * and [FocusStyle.cardScale] lift, so every row feels the same.
+ */
+@Composable
+fun TvCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    shape: Shape = RoundedCornerShape(Radius.medium),
+    content: @Composable ColumnScope.() -> Unit,
+) = androidx.tv.material3.Card(
+    onClick = onClick,
+    modifier = modifier,
+    onLongClick = onLongClick,
+    shape = CardDefaults.shape(shape),
+    scale = CardDefaults.scale(focusedScale = FocusStyle.cardScale),
+    border = CardDefaults.border(focusedBorder = Border(BorderStroke(FocusStyle.ring, HalkoColors.Focus), shape = shape)),
+    content = content,
+)

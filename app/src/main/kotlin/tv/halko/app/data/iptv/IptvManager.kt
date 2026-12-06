@@ -1,0 +1,409 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.iptv
+
+import android.content.Context
+import tv.halko.app.core.model.Channel
+import tv.halko.app.core.model.Programme
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.AndroidHostContext
+import tv.halko.app.data.ServerNames
+import tv.halko.app.data.SourceStore
+import tv.halko.app.provider.ConfigField
+import tv.halko.app.provider.IptvSource
+import tv.halko.app.provider.ProviderFactory
+import tv.halko.app.provider.SourceConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** Refresh state of one playlist, shown in Settings › Playlists. */
+data class PlaylistStatus(
+    val refreshing: Boolean = false,
+    val channelCount: Int = 0,
+    val programmeCount: Int = 0,
+    val lastRefreshEpochMs: Long? = null,
+    val error: String? = null,
+)
+
+/**
+ * Owns IPTV playlists: saved configs, live [IptvSource]s, and the local channel and
+ * guide database. Playlists refresh on start-up when older than [refreshIntervalMs].
+ */
+class IptvManager(
+    private val context: Context,
+    private val store: SourceStore,
+    private val db: IptvDatabase,
+    factories: List<ProviderFactory<IptvSource>>,
+    private val scope: CoroutineScope,
+    /** Favourites belong to the active Halko profile; playlists are shared. */
+    private val profile: StateFlow<String>,
+) {
+    private val factories = java.util.concurrent.ConcurrentHashMap(factories.associateBy { it.kind })
+
+    private val _factoryList = MutableStateFlow(factories)
+    val factoryList: StateFlow<List<ProviderFactory<IptvSource>>> = _factoryList.asStateFlow()
+
+    private val host = AndroidHostContext(context, ::updateValues)
+    private val lock = Mutex()
+    private val sources = HashMap<SourceId, IptvSource>()
+    private val prefs = context.getSharedPreferences("iptv_refresh", Context.MODE_PRIVATE)
+
+    var refreshIntervalMs: Long = 12 * 60 * 60 * 1000L
+
+    private val _playlists = MutableStateFlow<List<SourceConfig>>(emptyList())
+    val playlists: StateFlow<List<SourceConfig>> = _playlists.asStateFlow()
+
+    /** Completes once the saved playlists are loaded at start-up. */
+    private val loaded = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val _status = MutableStateFlow<Map<SourceId, PlaylistStatus>>(emptyMap())
+    val status: StateFlow<Map<SourceId, PlaylistStatus>> = _status.asStateFlow()
+
+    /** Bumped whenever channels or guide data change, so screens can reload. */
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    private val _dueReminder = MutableStateFlow<Reminder?>(null)
+    /** A reminded programme that's starting now; the UI offers to switch to it. */
+    val dueReminder: StateFlow<Reminder?> = _dueReminder.asStateFlow()
+    private val firedReminders = HashSet<Reminder>()
+
+    /** In-app reminders: checked every 20 s while Halko is open. */
+    private fun watchReminders() {
+        scope.launch {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val all = withContext(Dispatchers.IO) { reminders() }
+                // Programmes that already ended are no longer useful.
+                all.filter { it.endEpochMs < now }.forEach { withContext(Dispatchers.IO) { removeReminder(it) } }
+                val due = all.firstOrNull { it.startEpochMs <= now + REMINDER_LEAD_MS && it.endEpochMs > now && it !in firedReminders }
+                if (due != null && _dueReminder.value == null) {
+                    firedReminders += due
+                    _dueReminder.value = due
+                }
+                kotlinx.coroutines.delay(REMINDER_CHECK_MS)
+            }
+        }
+    }
+
+    /** Closes the reminder prompt; the reminder is removed either way. */
+    fun resolveReminder(reminder: Reminder) {
+        _dueReminder.value = null
+        scope.launch(Dispatchers.IO) { removeReminder(reminder) }
+    }
+
+    fun start() {
+        watchReminders()
+        scope.launch {
+            val saved = lock.withLock {
+                store.load().let { loaded ->
+                    // Playlists saved under their address before are renamed once.
+                    ServerNames.named(loaded).also { if (it != loaded) store.save(it) }
+                }.also { configs ->
+                    _playlists.value = configs
+                    configs.forEach(::activate)
+                }
+            }
+            loaded.complete(Unit)
+            saved.forEach { config ->
+                val last = prefs.getLong(config.id.value, 0L)
+                _status.update { it + (config.id to PlaylistStatus(lastRefreshEpochMs = last.takeIf { t -> t > 0 })) }
+                if (System.currentTimeMillis() - last > refreshIntervalMs) refresh(config.id)
+            }
+        }
+    }
+
+    /**
+     * Refreshes every playlist whose last update is older than [refreshIntervalMs], and waits for any refresh
+     * already running (background updates).
+     */
+    suspend fun refreshDue() {
+        loaded.await()
+        _playlists.value.forEach { config ->
+            val id = config.id
+            val last = prefs.getLong(id.value, 0L)
+            if (System.currentTimeMillis() - last > refreshIntervalMs) refresh(id)
+            _status.first { it[id]?.refreshing != true }
+        }
+    }
+
+    fun factory(kind: String): ProviderFactory<IptvSource>? = factories[kind]
+    fun configFields(kind: String): List<ConfigField> = factories[kind]?.configFields.orEmpty()
+    fun source(id: SourceId): IptvSource? = synchronized(sources) { sources[id] }
+
+    /** Validates [input] with the provider, saves the playlist and downloads it. */
+    suspend fun add(kind: String, input: Map<String, String>): List<SourceConfig> {
+        val factory = factories[kind] ?: error("Unknown playlist type $kind")
+        val configs = factory.configure(input, host)
+        lock.withLock {
+            val ids = configs.map { it.id }.toSet()
+            // Numbered after the playlists already there, so adding one never renames another.
+            val merged = ServerNames.named(_playlists.value.map { old -> configs.firstOrNull { it.id == old.id } ?: old } +
+                configs.filter { c -> _playlists.value.none { it.id == c.id } })
+            store.save(merged)
+            _playlists.value = merged
+            configs.forEach(::activate)
+        }
+        configs.forEach { scope.launch { refresh(it.id) } }
+        return configs
+    }
+
+    /** Names a playlist in Halko; blank goes back to its saved name. */
+    suspend fun rename(id: SourceId, name: String) {
+        val key = tv.halko.app.provider.SourceKeys.CUSTOM_NAME
+        val clean = name.trim().take(MAX_NAME)
+        lock.withLock {
+            val updated = ServerNames.named(_playlists.value.map { c ->
+                if (c.id != id) c else c.copy(values = if (clean.isEmpty()) c.values - key else c.values + (key to clean))
+            })
+            store.save(updated)
+            _playlists.value = updated
+        }
+        _revision.update { it + 1 }
+    }
+
+    suspend fun remove(id: SourceId) {
+        lock.withLock {
+            val remaining = _playlists.value.filterNot { it.id == id }
+            store.save(remaining)
+            _playlists.value = remaining
+            synchronized(sources) { sources.remove(id) }
+        }
+        withContext(Dispatchers.IO) { db.removePlaylist(id) }
+        prefs.edit().remove(id.value).apply()
+        _status.update { it - id }
+        _revision.update { it + 1 }
+    }
+
+    /** Re-downloads channels, then the guide. Safe to call repeatedly; concurrent calls for one playlist are skipped. */
+    suspend fun refresh(id: SourceId) {
+        val source = source(id) ?: return
+        if (_status.value[id]?.refreshing == true) return
+        setStatus(id) { it.copy(refreshing = true, error = null) }
+        try {
+            val catalog = source.load()
+            withContext(Dispatchers.IO) { db.replaceCatalog(id, catalog) }
+            setStatus(id) { it.copy(channelCount = catalog.channels.size) }
+            _revision.update { it + 1 }
+
+            val programmes = importGuide(id, source)
+            val now = System.currentTimeMillis()
+            withContext(Dispatchers.IO) { db.pruneGuide(now - MAX_ARCHIVE_MS) }
+            prefs.edit().putLong(id.value, now).apply()
+            setStatus(id) { it.copy(refreshing = false, programmeCount = programmes, lastRefreshEpochMs = now) }
+            _revision.update { it + 1 }
+        } catch (e: CancellationException) {
+            setStatus(id) { it.copy(refreshing = false) }
+            throw e
+        } catch (e: Exception) {
+            setStatus(id) { it.copy(refreshing = false, error = e.message ?: "Refresh failed") }
+        }
+    }
+
+    /**
+     * SQLite transactions belong to one thread, but the provider parses on its own IO
+     * thread. The download feeds a bounded queue that the transaction thread drains;
+     * if the download fails the transaction rolls back and the previous guide stays.
+     */
+    private suspend fun importGuide(id: SourceId, source: IptvSource): Int {
+        val queue = LinkedBlockingQueue<Any>(QUEUE_CAPACITY)
+        val loader = scope.launch(Dispatchers.IO) {
+            var failure: Throwable? = null
+            try {
+                source.loadEpg({ queue.put(it) }, { epgId, name -> queue.put(ChannelName(epgId, name)) })
+            } catch (t: Throwable) {
+                failure = t
+            } finally {
+                // Never block here: the consumer also watches for this job finishing.
+                queue.offer(failure?.let(::GuideFailed) ?: GuideDone)
+            }
+        }
+        return try {
+            withContext(Dispatchers.IO) {
+                db.replaceGuide(id) { sink, names ->
+                    while (true) {
+                        val next = queue.poll(POLL_MS, TimeUnit.MILLISECONDS)
+                        if (next == null) {
+                            if (loader.isCompleted && queue.isEmpty()) throw IOException("The guide download stopped unexpectedly.")
+                            continue
+                        }
+                        when (next) {
+                            is Programme -> sink(next)
+                            is ChannelName -> names(next.epgId, next.name)
+                            is GuideFailed -> throw next.cause
+                            GuideDone -> break
+                        }
+                    }
+                }
+            }
+        } finally {
+            loader.cancel()
+        }
+    }
+
+    private data class ChannelName(val epgId: String, val name: String)
+    private data class GuideFailed(val cause: Throwable)
+    private data object GuideDone
+
+    fun refreshAll() {
+        _playlists.value.forEach { scope.launch { refresh(it.id) } }
+    }
+
+    // Queries (blocking; call from Dispatchers.IO)
+
+    fun groups() = db.groups()
+
+    fun searchChannels(query: String) = db.searchChannels(query)
+    fun searchProgrammes(query: String) = db.searchProgrammes(query, System.currentTimeMillis())
+
+    /** All groups with the user's order and visibility. */
+    fun groupEntries() = db.groupEntries()
+
+    /** Visible groups in the user's order, for the Live TV sidebar. */
+    fun visibleGroups() = db.groupEntries().filterNot { it.hidden }.map { it.group }
+
+    /** Channels in visible groups only ("All channels"). */
+    fun visibleChannels(): List<Channel> {
+        val hidden = db.groupEntries().filter { it.hidden }.map { it.group.playlist to it.group.id }.toSet()
+        return db.channels().filterNot { (it.playlist to it.groupId) in hidden }
+    }
+
+    fun setGroupHidden(playlist: SourceId, groupId: String, hidden: Boolean) {
+        db.setGroupHidden(playlist, groupId, hidden)
+        _revision.update { it + 1 }
+    }
+
+    fun moveGroup(playlist: SourceId, groupId: String, delta: Int) {
+        db.moveGroup(playlist, groupId, delta)
+        _revision.update { it + 1 }
+    }
+
+    // Channel manager: hide, rename and renumber; every change bumps the revision so lists and the guide reload.
+
+    fun channelsForManager(playlist: SourceId, groupId: String) = db.managerChannels(playlist, groupId)
+    fun allChannelsForManager() = db.managerChannels()
+    fun channelPref(playlist: SourceId, id: String) = db.channelPref(playlist, id)
+    fun hiddenChannelCount(playlist: SourceId, groupId: String) = db.hiddenChannelCount(playlist, groupId)
+
+    fun setChannelHidden(playlist: SourceId, id: String, hidden: Boolean) = changed { db.setChannelHidden(playlist, id, hidden) }
+    fun setChannelName(playlist: SourceId, id: String, name: String?) = changed { db.setChannelName(playlist, id, name) }
+    fun setChannelNumber(playlist: SourceId, id: String, number: Int?) = changed { db.setChannelNumber(playlist, id, number) }
+    fun resetChannel(playlist: SourceId, id: String) = changed { db.resetChannel(playlist, id) }
+
+    private inline fun changed(block: () -> Unit) {
+        block()
+        _revision.update { it + 1 }
+    }
+
+    /** Last 10 channels played, most recent first (per profile). */
+    fun recentChannels(): List<Channel> {
+        val keys = context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE)
+            .getString(profile.value, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+        return keys.mapNotNull { key ->
+            val playlist = key.substringBefore('\t')
+            val id = key.substringAfter('\t')
+            db.channel(SourceId(playlist), id)
+        }
+    }
+
+    /** The channel watched last and the group it was played in (for channel up / down), or null. */
+    fun lastChannel(): Pair<Channel, String?>? {
+        val channel = recentChannels().firstOrNull() ?: return null
+        val group = context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE).getString("group:${profile.value}", null)
+        return channel to group?.takeIf { it.isNotBlank() }
+    }
+
+    /** Forgets every recent channel (and the last channel's group) for this profile. */
+    fun clearRecent() {
+        context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE).edit()
+            .remove(profile.value).remove("group:${profile.value}").apply()
+        _revision.update { it + 1 }
+    }
+
+    fun recordRecent(channel: Channel, groupKey: String? = null) {
+        val prefs = context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE)
+        val key = "${channel.playlist.value}\t${channel.id}"
+        val list = (listOf(key) + prefs.getString(profile.value, null)?.split('\n').orEmpty().filter { it.isNotBlank() && it != key })
+            .take(RECENT_LIMIT)
+        prefs.edit().putString(profile.value, list.joinToString("\n")).putString("group:${profile.value}", groupKey.orEmpty()).apply()
+        _revision.update { it + 1 }
+    }
+
+    fun reminders() = db.reminders(profile.value)
+
+    fun toggleReminder(channel: Channel, programme: Programme): Boolean {
+        val exists = reminders().any { it.playlist == channel.playlist && it.channelId == channel.id && it.startEpochMs == programme.startEpochMs }
+        if (exists) db.removeReminder(profile.value, channel, programme.startEpochMs) else db.addReminder(profile.value, channel, programme)
+        _revision.update { it + 1 }
+        return !exists
+    }
+
+    fun removeReminder(reminder: Reminder) {
+        db.channel(reminder.playlist, reminder.channelId)?.let { db.removeReminder(profile.value, it, reminder.startEpochMs) }
+        _revision.update { it + 1 }
+    }
+    fun channels(playlist: SourceId? = null, groupId: String? = null) = db.channels(playlist, groupId)
+    fun favourites() = db.favourites(profile.value)
+    fun channel(playlist: SourceId, id: String) = db.channel(playlist, id)
+    fun isFavourite(channel: Channel) = db.isFavourite(profile.value, channel)
+
+    /** Screens reload when the profile changes (different favourites). */
+    fun profileChanged() {
+        _revision.update { it + 1 }
+    }
+
+    fun setFavourite(channel: Channel, favourite: Boolean) {
+        db.setFavourite(profile.value, channel, favourite)
+        _revision.update { it + 1 }
+    }
+
+    /** Guide rows for [channels] between [fromMs] and [toMs], keyed by channel. */
+    fun guide(channels: List<Channel>, fromMs: Long, toMs: Long): Map<Channel, List<Programme>> {
+        val result = HashMap<Channel, List<Programme>>()
+        channels.groupBy { it.playlist }.forEach { (playlist, list) ->
+            val byEpg = db.programmes(playlist, list.mapNotNull { it.epgId }.distinct(), fromMs, toMs)
+            list.forEach { ch -> result[ch] = ch.epgId?.let { byEpg[it] }.orEmpty() }
+        }
+        return result
+    }
+
+    private fun setStatus(id: SourceId, change: (PlaylistStatus) -> PlaylistStatus) {
+        _status.update { it + (id to change(it[id] ?: PlaylistStatus())) }
+    }
+
+    private suspend fun updateValues(id: SourceId, values: Map<String, String>) = lock.withLock {
+        val updated = _playlists.value.map { if (it.id == id) it.copy(values = it.values + values) else it }
+        store.save(updated)
+        _playlists.value = updated
+    }
+
+    private fun activate(config: SourceConfig) {
+        val factory = factories[config.factoryKind] ?: return
+        synchronized(sources) { sources[config.id] = factory.create(config, host) }
+    }
+
+    private companion object {
+        /** Keep a week of past guide data for catch-up. */
+        const val MAX_ARCHIVE_MS = 7 * 24 * 60 * 60 * 1000L
+        const val MAX_NAME = 40
+        const val QUEUE_CAPACITY = 5_000
+        const val POLL_MS = 500L
+        const val REMINDER_CHECK_MS = 20_000L
+        const val RECENT_LIMIT = 10
+        const val REMINDER_LEAD_MS = 60_000L
+    }
+}

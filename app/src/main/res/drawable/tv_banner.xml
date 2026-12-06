@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder 16:9 launcher banner for Android TV: the mark and the name. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#FF120F22" android:pathData="M0,0 L320,0 L320,180 L0,180 Z" />
+    <group android:translateX="22" android:translateY="29" android:scaleX="1.9" android:scaleY="1.9">
+        <path android:pathData="M32,6 L54.5,19 L54.5,45 L32,58 L9.5,45 L9.5,19 Z" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="64" android:endY="64"
+                android:startColor="#FFF6A8FF" android:endColor="#FF7C6BFF" />
+        </aapt:attr>
+        </path>
+        <path android:pathData="M23,20 L23,44 M41,20 L41,44 M23,32 L41,32" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="64" android:endY="64"
+                android:startColor="#FFF6A8FF" android:endColor="#FF7C6BFF" />
+        </aapt:attr>
+        </path>
+    </group>
+    <path
+        android:pathData="M164,72 L164,108 M184,72 L184,108 M164,90 L184,90 M193,108 L204,72 L215,108 M197,97 L211,97 M224,72 L224,108 L240,108 M249,72 L249,108 M267,72 L249,93 M256,86 L268,108 M277,90 a13,18 0 1,0 26,0 a13,18 0 1,0 -26,0 Z"
+        android:strokeColor="#FFF1D6FF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

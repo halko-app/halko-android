@@ -1,0 +1,302 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.update
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.provider.Settings
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import tv.halko.app.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.security.MessageDigest
+
+@Serializable
+internal data class GhAsset(
+    val name: String,
+    @SerialName("browser_download_url") val url: String,
+    val size: Long = 0,
+)
+
+@Serializable
+internal data class GhRelease(
+    @SerialName("tag_name") val tag: String,
+    val name: String? = null,
+    val body: String? = null,
+    val prerelease: Boolean = false,
+    val draft: Boolean = false,
+    val assets: List<GhAsset> = emptyList(),
+)
+
+/** A newer release than the installed one. */
+data class AvailableUpdate(
+    val version: String,
+    val notes: String,
+    val prerelease: Boolean,
+    internal val apkUrl: String,
+    internal val apkSize: Long,
+    internal val checksumUrl: String?,
+)
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val update: AvailableUpdate) : UpdateState
+    data class Downloading(val update: AvailableUpdate, val progress: Float) : UpdateState
+    /** Android must allow Halko to install apps before the update can proceed. */
+    data class NeedsPermission(val update: AvailableUpdate) : UpdateState
+    data class Installing(val update: AvailableUpdate) : UpdateState
+    data class Failed(val message: String) : UpdateState
+}
+
+/** True from "a newer version exists" until it's installing: drives the yellow update badge on TV and phone. */
+val UpdateState.updatePending: Boolean
+    get() = this is UpdateState.Available || this is UpdateState.NeedsPermission ||
+        this is UpdateState.Downloading || this is UpdateState.Installing
+
+data class UpdateSettings(val betaChannel: Boolean = false, val autoCheck: Boolean = true)
+
+/**
+ * In-app updates from GitHub Releases: compares release tags with the installed version,
+ * downloads the APK, verifies its SHA-256 checksum, and hands it to the system installer.
+ */
+class Updater(
+    private val context: Context,
+    private val dataStore: DataStore<Preferences>,
+    private val client: OkHttpClient,
+    private val scope: CoroutineScope,
+    private val repo: String = BuildConfig.UPDATE_REPO,
+) {
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    val settings: StateFlow<UpdateSettings> = dataStore.data.map {
+        UpdateSettings(betaChannel = it[BETA] ?: false, autoCheck = it[AUTO] ?: true)
+    }.stateIn(scope, SharingStarted.Eagerly, UpdateSettings())
+
+    val installedVersion: String = BuildConfig.VERSION_NAME
+
+    private val _prompt = MutableStateFlow<AvailableUpdate?>(null)
+    /** Set by the background check so the app can offer the update once. */
+    val prompt: StateFlow<AvailableUpdate?> = _prompt.asStateFlow()
+
+    fun dismissPrompt() {
+        _prompt.value = null
+    }
+
+    suspend fun update(change: (UpdateSettings) -> UpdateSettings) {
+        val next = change(settings.value)
+        dataStore.edit {
+            it[BETA] = next.betaChannel
+            it[AUTO] = next.autoCheck
+        }
+    }
+
+    /** Background check at start-up, when enabled. */
+    fun start() {
+        scope.launch {
+            kotlinx.coroutines.delay(START_DELAY_MS)
+            if (settings.value.autoCheck) check(quiet = true)
+        }
+    }
+
+    /** [quiet] checks don't surface errors (no network at start-up is normal). */
+    suspend fun check(quiet: Boolean = false) {
+        if (_state.value is UpdateState.Downloading || _state.value is UpdateState.Installing) return
+        if (!quiet) _state.value = UpdateState.Checking
+        try {
+            val releases = runInterruptible(Dispatchers.IO) {
+                val request = Request.Builder()
+                    .url("https://api.github.com/repos/$repo/releases?per_page=20")
+                    .header("Accept", "application/vnd.github+json")
+                    .build()
+                client.newCall(request).execute().use { r ->
+                    if (r.code == 404) throw IllegalStateException("No public releases found for $repo.")
+                    if (!r.isSuccessful) throw IllegalStateException("GitHub returned HTTP ${r.code}.")
+                    json.decodeFromString(ListSerializer(GhRelease.serializer()), r.body.string())
+                }
+            }
+            val update = pick(releases, settings.value.betaChannel, versionCode(installedVersion), android.os.Build.SUPPORTED_ABIS.toList())
+            _state.value = update?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
+            if (quiet && update != null) _prompt.value = update
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.value = if (quiet) UpdateState.Idle else UpdateState.Failed(e.message ?: "Couldn't check for updates.")
+        }
+    }
+
+    fun dismiss() {
+        _state.value = UpdateState.Idle
+    }
+
+    /** Downloads, verifies and installs [update]. */
+    fun install(update: AvailableUpdate) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            _state.value = UpdateState.NeedsPermission(update)
+            return
+        }
+        scope.launch {
+            try {
+                val file = download(update)
+                _state.value = UpdateState.Installing(update)
+                runInterruptible(Dispatchers.IO) { commit(file) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = UpdateState.Failed(e.message ?: "The update couldn't be installed.")
+            }
+        }
+    }
+
+    /** Opens Android's "Install unknown apps" page for Halko. */
+    fun permissionIntent(): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    private suspend fun download(update: AvailableUpdate): File = runInterruptible(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "halko-${update.version}.apk")
+        val digest = MessageDigest.getInstance("SHA-256")
+        client.newCall(Request.Builder().url(update.apkUrl).build()).execute().use { r ->
+            if (!r.isSuccessful) throw IllegalStateException("Download failed (HTTP ${r.code}).")
+            val total = r.body.contentLength().takeIf { it > 0 } ?: update.apkSize
+            var read = 0L
+            r.body.byteStream().use { input ->
+                file.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        digest.update(buffer, 0, n)
+                        read += n
+                        if (total > 0) _state.value = UpdateState.Downloading(update, read.toFloat() / total)
+                    }
+                }
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        update.checksumUrl?.let { url ->
+            val expected = client.newCall(Request.Builder().url(url).build()).execute().use { it.body.string() }
+                .trim().substringBefore(' ').lowercase()
+            if (expected != actual) {
+                file.delete()
+                throw IllegalStateException("The download didn't match its checksum; it was discarded.")
+            }
+        }
+        file
+    }
+
+    private fun commit(file: File) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val sessionId = installer.createSession(params)
+        installer.openSession(sessionId).use { session ->
+            session.openWrite("halko.apk", 0, file.length()).use { out ->
+                file.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val intent = Intent(context, InstallResultReceiver::class.java)
+            val pending = PendingIntent.getBroadcast(
+                context, sessionId, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            session.commit(pending.intentSender)
+        }
+    }
+
+    companion object {
+        private val BETA = booleanPreferencesKey("update_beta_channel")
+        private val AUTO = booleanPreferencesKey("update_auto_check")
+        private const val START_DELAY_MS = 20_000L
+
+        /** Same scheme as the build: 1.2.3-beta.4 -> 1020304, 1.2.3 -> 1020399. */
+        fun versionCode(version: String): Long {
+            val v = version.removePrefix("v")
+            val core = v.substringBefore('-').split('.').map { it.toLongOrNull() ?: 0 }
+            val beta = Regex("beta\\.(\\d+)").find(v)?.groupValues?.get(1)?.toLongOrNull()
+            val base = core.getOrElse(0) { 0 } * 10_000 + core.getOrElse(1) { 0 } * 100 + core.getOrElse(2) { 0 }
+            return base * 100 + (beta ?: if (v.contains('-')) 0 else 99)
+        }
+
+        /**
+         * Processor types releases have been built for, as Android names them; APKs end "-<abi>.apk". Releases now
+         * carry only the ARM ones; the x86 names stay so older releases' files are still recognised.
+         */
+        internal val RELEASE_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
+        /**
+         * The APK in a release for this device: the first of [abis] (the device's own, most preferred first) that the
+         * release has a build for. A release without per-processor builds offers its universal APK (no ABI in its
+         * name) to everyone. Null when there's nothing this device can install: the universal APK holds only the
+         * processor types the split ones do, so it's no use to a device none of them suits.
+         */
+        internal fun apkFor(assets: List<GhAsset>, abis: List<String>): GhAsset? {
+            val apks = assets.filter { it.name.startsWith("halko-") && it.name.endsWith(".apk") && "plugin" !in it.name }
+            abis.forEach { abi -> apks.firstOrNull { it.name.endsWith("-$abi.apk") }?.let { return it } }
+            val (split, universal) = apks.partition { apk -> RELEASE_ABIS.any { apk.name.endsWith("-$it.apk") } }
+            return if (split.isEmpty()) universal.firstOrNull() else null
+        }
+
+        /** The newest release on the channel that's newer than [installedCode] and has an APK for this device. */
+        internal fun pick(releases: List<GhRelease>, beta: Boolean, installedCode: Long, abis: List<String> = emptyList()): AvailableUpdate? =
+            releases
+                .filter { !it.draft && (beta || !it.prerelease) }
+                .mapNotNull { r ->
+                    val apk = apkFor(r.assets, abis) ?: return@mapNotNull null
+                    r to apk
+                }
+                .maxByOrNull { (r, _) -> versionCode(r.tag) }
+                ?.takeIf { (r, _) -> versionCode(r.tag) > installedCode }
+                ?.let { (r, apk) ->
+                    AvailableUpdate(
+                        version = r.tag.removePrefix("v"),
+                        notes = r.body?.trim().orEmpty(),
+                        prerelease = r.prerelease,
+                        apkUrl = apk.url,
+                        apkSize = apk.size,
+                        checksumUrl = r.assets.firstOrNull { it.name == apk.name + ".sha256" }?.url,
+                    )
+                }
+    }
+}
+
+/** Receives the installer's result; asks the user to confirm when Android requires it. */
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+            context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+}

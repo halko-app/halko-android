@@ -1,0 +1,285 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.lists
+
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.ListedTitle
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.catalog.MergedTitle
+import tv.halko.app.discover.TmdbClient
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+
+class OnlineListsTest {
+
+    private fun item(id: String, type: MediaType, ids: ExternalIds, title: String = id, year: Int? = null, source: String = "a") =
+        MediaItem(MediaRef(SourceId(source), id), type, title, year = year, externalIds = ids)
+
+    private fun merged(vararg copies: MediaItem) = MergedTitle(copies.first(), copies.toList())
+
+    // ListMatcher
+
+    @Test
+    fun matcherUsesAnyIdAndShowsATitleOnce() {
+        val title = merged(item("x", MediaType.MOVIE, ExternalIds(imdb = "tt1")), item("y", MediaType.MOVIE, ExternalIds(tmdb = 11), source = "b"))
+        val got = ListMatcher.items(
+            listOf(ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 11)), ListedTitle(MediaType.MOVIE, ExternalIds(imdb = "tt1"))),
+            listOf(title),
+            byTitle = false,
+        )
+        assertEquals(listOf("x"), got.items.map { it.ref.itemId })
+        assertEquals(2, got.total)
+        assertTrue(got.missing.isEmpty())
+    }
+
+    @Test
+    fun matcherKeepsListOrderAndReportsMissing() {
+        val one = merged(item("1", MediaType.MOVIE, ExternalIds(tmdb = 1)))
+        val three = merged(item("3", MediaType.MOVIE, ExternalIds(tmdb = 3)))
+        val missing = ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 99))
+        val got = ListMatcher.items(
+            listOf(ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 3)), missing, ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 1))),
+            listOf(one, three),
+            byTitle = false,
+        )
+        assertEquals(listOf("3", "1"), got.items.map { it.ref.itemId })
+        assertEquals(listOf(missing), got.missing)
+    }
+
+    @Test
+    fun matcherByTitleAndYear() {
+        val lotr = merged(item("l", MediaType.MOVIE, ExternalIds(tmdb = 120), "Lord of the Rings - The Fellowship of the Ring", 2002))
+        val listed = listOf(ListedTitle(MediaType.MOVIE, ExternalIds(), "The Lord of the Rings: The Fellowship of the Ring", 2001))
+        assertEquals(1, ListMatcher.items(listed, listOf(lotr), byTitle = true).items.size)
+        assertEquals(0, ListMatcher.items(listed, listOf(lotr), byTitle = false).items.size)
+        val wrongYear = listOf(ListedTitle(MediaType.MOVIE, ExternalIds(), "The Lord of the Rings: The Fellowship of the Ring", 1978))
+        assertEquals(0, ListMatcher.items(wrongYear, listOf(lotr), byTitle = true).items.size)
+    }
+
+    @Test
+    fun typesDontCrossMatch() {
+        val film = merged(item("f", MediaType.MOVIE, ExternalIds(tmdb = 5)))
+        assertTrue(ListMatcher.items(listOf(ListedTitle(MediaType.SHOW, ExternalIds(tmdb = 5))), listOf(film), byTitle = false).items.isEmpty())
+    }
+
+    @Test
+    fun matcherLimitsTheRowButCountsEverything() {
+        val titles = (1..60L).map { merged(item("$it", MediaType.MOVIE, ExternalIds(tmdb = it))) }
+        val got = ListMatcher.items((1..60L).map { ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = it)) }, titles, byTitle = false)
+        assertEquals(50, got.items.size)
+        assertEquals(60, got.matched)
+    }
+
+    // OnlineLists
+
+    private class Fixture(val scope: TestScope) {
+        val saved = MutableStateFlow<List<OnlineList>>(emptyList())
+        var now = 1_000_000L
+        val calls = mutableListOf<String>()
+        var tmdbStatus = 200
+        var tmdbBody = """{"total_pages":1,"results":[{"id":1,"title":"One"},{"id":2,"title":"Two"}]}"""
+        var mdbKey: String? = null
+        var tmdbKey: String? = "0123456789abcdef0123456789abcdef"
+        val catalogue = listOf(
+            MergedTitle(MediaItem(MediaRef(SourceId("a"), "one"), MediaType.MOVIE, "One", externalIds = ExternalIds(tmdb = 1, imdb = "tt0111161")), emptyList()),
+        ).map { it.copy(copies = listOf(it.primary)) }
+
+        val http: OkHttpClient = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+            val request: Request = chain.request()
+            calls += "${request.url.host}${request.url.encodedPath}"
+            val (code, body) = when (request.url.host) {
+                "api.themoviedb.org" -> tmdbStatus to tmdbBody
+                "api.mdblist.com" -> 200 to when (request.url.encodedPath) {
+                    "/lists/official" -> """[{"id":1,"name":"Trending","slug":"trending","items":100}]"""
+                    "/lists/top" -> """[{"id":9,"name":"Great","slug":"great","user_name":"someone","items":50}]"""
+                    "/lists/user" -> """[{"id":7,"name":"Mine","items":3}]"""
+                    else -> """{"movies":[],"shows":[]}"""
+                }
+                else -> 404 to "{}"
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("")
+                .body(body.toResponseBody("application/json".toMediaType())).build()
+        }).build()
+
+        val lists = OnlineLists(
+            lists = saved,
+            update = { change -> saved.update(change) },
+            cacheDir = Files.createTempDirectory("lists").toFile(),
+            catalogue = { catalogue },
+            mdbKey = { mdbKey },
+            traktClientId = { null },
+            traktToken = { null },
+            tmdb = { tmdbKey?.let { TmdbClient(http, it, "AU") } },
+            http = http,
+            scope = scope.backgroundScope,
+            now = { now },
+        )
+    }
+
+    private val topRated = OnlineList("tmdb:movie/top_rated", "Top rated films", ListSource.TMDB, "movie/top_rated", ListOrigin.SUGGESTED)
+
+    @Test
+    fun suggestionsOnlyForServicesThatAreSetUp() = runTest {
+        val f = Fixture(this)
+        val tmdbOnly = f.lists.suggestions()
+        assertEquals(setOf("TMDB"), tmdbOnly.map { it.group }.toSet())
+        assertTrue(tmdbOnly.any { it.list == topRated })
+        f.mdbKey = "key"
+        f.tmdbKey = null
+        val mdb = f.lists.suggestions()
+        assertEquals(setOf("MDBList"), mdb.map { it.group }.toSet())
+        assertEquals(listOf("mdblist:official/trending", "mdblist:id/9"), mdb.map { it.list.id })
+    }
+
+    @Test
+    fun ownListsAreKeptForAFewMinutes() = runTest {
+        val f = Fixture(this)
+        f.mdbKey = "key"
+        assertEquals(listOf("mdblist:id/7"), f.lists.own().map { it.list.id })
+        f.lists.own()
+        assertEquals(1, f.calls.count { it.endsWith("/lists/user") })
+        f.now += 16 * 60_000L
+        f.lists.own()
+        assertEquals(2, f.calls.count { it.endsWith("/lists/user") })
+    }
+
+    @Test
+    fun switchingOnAndOffChangesTheSavedLists() = runTest {
+        val f = Fixture(this)
+        f.lists.setOn(topRated, true)
+        assertEquals(listOf(topRated), f.saved.value)
+        f.lists.setOn(topRated, false)
+        assertTrue(f.saved.value.isEmpty())
+    }
+
+    @Test
+    fun rowsShowWhatTheServersHave() = runTest {
+        val f = Fixture(this)
+        f.lists.setOn(topRated, true)
+        f.lists.refresh(force = true)
+        val row = f.lists.rows(listOf(topRated)).single()
+        assertEquals("online:tmdb:movie/top_rated", row.id)
+        assertEquals("Top rated films", row.title)
+        assertEquals(listOf("one"), row.items.map { it.ref.itemId })
+        assertEquals(mapOf(topRated.id to (1 to 2)), f.lists.matchCounts(listOf(topRated)))
+        assertEquals(listOf(2L), f.lists.missing(listOf(topRated)).map { it.ids.tmdb })
+    }
+
+    @Test
+    fun revisionBumpsWhenTitlesArrive() = runTest {
+        val f = Fixture(this)
+        f.lists.setOn(topRated, true)
+        val before = f.lists.revision.value
+        f.lists.refresh(force = true)
+        assertTrue(f.lists.revision.value > before)
+    }
+
+    @Test
+    fun refreshKeepsOldTitlesWhenFetchFails() = runTest {
+        val f = Fixture(this)
+        f.lists.setOn(topRated, true)
+        f.lists.refresh(force = true)
+        f.tmdbStatus = 500
+        f.lists.refresh(force = true)
+        assertEquals(1, f.lists.rows(listOf(topRated)).single().items.size)
+        assertNotNull(f.lists.status.value[topRated.id]?.error)
+    }
+
+    @Test
+    fun failingListsWaitBeforeTryingAgain() = runTest {
+        val f = Fixture(this)
+        f.tmdbStatus = 500
+        f.saved.value = listOf(topRated)
+        f.lists.refresh()
+        assertEquals(1, f.calls.size)
+        f.lists.refresh()
+        f.lists.rows(listOf(topRated))
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, f.calls.size)
+        f.now += 31 * 60_000L
+        f.lists.refresh()
+        assertEquals(2, f.calls.size)
+        // Refresh now always tries.
+        f.lists.refresh(force = true)
+        assertEquals(3, f.calls.size)
+    }
+
+    @Test
+    fun staleOnlyAfterTwelveHours() = runTest {
+        val f = Fixture(this)
+        f.lists.setOn(topRated, true)
+        f.lists.refresh()
+        assertEquals(1, f.calls.size)
+        f.now += 11 * 3_600_000L
+        f.lists.refresh()
+        assertEquals(1, f.calls.size)
+        f.now += 2 * 3_600_000L
+        f.lists.refresh()
+        assertEquals(2, f.calls.size)
+        assertNull(f.lists.status.value[topRated.id]?.error)
+    }
+
+    @Test
+    fun uploadIsKeptAndNeverRefreshed() = runTest {
+        val f = Fixture(this)
+        val list = f.lists.upload("My picks", "Const,Title\ntt0111161,The Shawshank Redemption\ntt9,Other").getOrThrow()
+        assertEquals(ListSource.IMDB_FILE, list.source)
+        assertEquals(ListOrigin.UPLOAD, list.origin)
+        assertEquals(listOf(list), f.saved.value)
+        f.now += 100 * 3_600_000L
+        f.lists.refresh(force = true)
+        assertTrue(f.calls.isEmpty())
+        assertEquals(listOf("one"), f.lists.rows(listOf(list)).single().items.map { it.ref.itemId })
+        // The same name replaces it rather than adding another.
+        f.lists.upload("My picks", "Const\ntt9").getOrThrow()
+        assertEquals(1, f.saved.value.size)
+        assertTrue(f.lists.rows(f.saved.value).single().items.isEmpty())
+    }
+
+    @Test
+    fun uploadErrorsAreFriendly() = runTest {
+        val f = Fixture(this)
+        assertEquals("That file has no IMDb IDs or titles Halko can read.", f.lists.upload("x", "a,b\n1,2").exceptionOrNull()?.message)
+        assertEquals("The file is larger than 2 MB.", f.lists.upload("x", "Const\n" + "tt1\n".repeat(600_000)).exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun addressErrorsAreFriendly() = runTest {
+        val f = Fixture(this)
+        assertEquals(
+            "Export this list from IMDb and upload the file in the web configuration.",
+            f.lists.addAddress("https://www.imdb.com/list/ls012345678/").exceptionOrNull()?.message,
+        )
+        assertEquals("That isn't an MDBList, Trakt or TMDB list address.", f.lists.addAddress("hello").exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun addressTakesTheListsNameFromTheService() = runTest {
+        val f = Fixture(this)
+        f.tmdbBody = """{"name":"Great films","items":[],"total_pages":1}"""
+        val list = f.lists.addAddress("https://www.themoviedb.org/list/8123-great").getOrThrow()
+        assertEquals("Great films", list.name)
+        assertEquals(ListOrigin.ADDRESS, list.origin)
+        assertEquals(listOf(list), f.saved.value)
+    }
+}

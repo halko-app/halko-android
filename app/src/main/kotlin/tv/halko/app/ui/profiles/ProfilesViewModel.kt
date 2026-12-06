@@ -1,0 +1,112 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.profiles
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import tv.halko.app.AppContainer
+import tv.halko.app.core.model.Profile
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.RemoteProfile
+
+class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
+    private val manager = container.profileManager
+
+    val profiles: StateFlow<List<Profile>> = manager.profiles
+    val active: StateFlow<String> = manager.active
+    val chosen: StateFlow<Boolean> = manager.chosen
+    val loaded: StateFlow<Boolean> = manager.loaded
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    /** Switches profile after checking its PIN. Returns false (and sets [error]) on a wrong PIN. */
+    fun choose(profile: Profile, pin: String?, onDone: () -> Unit = {}) {
+        if (!manager.checkPin(profile, pin.orEmpty())) {
+            _error.value = "That PIN isn't right."
+            return
+        }
+        _error.value = null
+        viewModelScope.launch {
+            container.switchProfile(profile.id)
+            onDone()
+        }
+    }
+
+    fun create(name: String, isKids: Boolean, pin: String?, onDone: () -> Unit) {
+        if (pin != null && pin.isNotEmpty() && (pin.length != 4 || !pin.all { it.isDigit() })) {
+            _error.value = "A PIN is four digits."
+            return
+        }
+        _error.value = null
+        viewModelScope.launch {
+            manager.create(name, isKids, pin)
+            onDone()
+        }
+    }
+
+    fun delete(id: String) {
+        viewModelScope.launch { manager.delete(id) }
+    }
+
+    fun clearError() {
+        _error.value = null
+    }
+}
+
+sealed interface RemoteProfilesState {
+    data object Loading : RemoteProfilesState
+    data class Loaded(val profiles: List<RemoteProfile>) : RemoteProfilesState
+    data class Failed(val message: String) : RemoteProfilesState
+}
+
+/** Lists a server's users/profiles (Plex Home, Silo household) and switches to one. */
+class ServerUsersViewModel(private val container: AppContainer, private val source: SourceId) : ViewModel() {
+    private val _state = MutableStateFlow<RemoteProfilesState>(RemoteProfilesState.Loading)
+    val state: StateFlow<RemoteProfilesState> = _state.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _switching = MutableStateFlow(false)
+    val switching: StateFlow<Boolean> = _switching.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _state.value = try {
+                val list = container.sourceManager.remoteProfiles(source)
+                if (list.isEmpty()) RemoteProfilesState.Failed("This server has no other users or profiles.") else RemoteProfilesState.Loaded(list)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                RemoteProfilesState.Failed(e.message ?: "Couldn't load users.")
+            }
+        }
+    }
+
+    fun switchTo(profile: RemoteProfile, pin: String?, onDone: () -> Unit) {
+        if (_switching.value) return
+        _switching.value = true
+        _error.value = null
+        viewModelScope.launch {
+            try {
+                container.sourceManager.switchRemoteProfile(source, profile.id, pin)
+                onDone()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProviderException) {
+                _error.value = e.message
+            } catch (e: Exception) {
+                _error.value = "Couldn't switch user. Check the server is online."
+            } finally {
+                _switching.value = false
+            }
+        }
+    }
+}

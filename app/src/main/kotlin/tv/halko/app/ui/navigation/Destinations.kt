@@ -1,0 +1,163 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.navigation
+
+import android.net.Uri
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.SportsSoccer
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import tv.halko.app.core.model.MediaRef
+
+enum class TopLevel(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    /** For the library sections below TV Shows: which one. */
+    val section: tv.halko.app.data.sections.RailSection? = null,
+) {
+    HOME("home", "Home", Icons.Rounded.Home),
+    DISCOVER("discover", "Discover", Icons.Rounded.Explore),
+    SEARCH("search", "Search", Icons.Rounded.Search),
+    LIVE_TV("livetv", "Live TV", Icons.Rounded.LiveTv),
+    MOVIES("movies", "Movies", Icons.Rounded.Movie),
+    SHOWS("shows", "TV Shows", Icons.Rounded.Tv),
+    KIDS("section/kids", "Kids", Icons.Rounded.ChildCare, tv.halko.app.data.sections.RailSection.KIDS),
+    ANIME("section/anime", "Anime", Icons.Rounded.AutoAwesome, tv.halko.app.data.sections.RailSection.ANIME),
+    SPORT("section/sport", "Sports", Icons.Rounded.SportsSoccer, tv.halko.app.data.sections.RailSection.SPORT),
+    FOREIGN("section/foreign", "Foreign", Icons.Rounded.Public, tv.halko.app.data.sections.RailSection.FOREIGN),
+    ADULT("section/adult", "Adults", Icons.Rounded.Lock, tv.halko.app.data.sections.RailSection.ADULT),
+    LIBRARY("library", "Library", Icons.Rounded.VideoLibrary),
+    SETTINGS("settings", "Settings", Icons.Rounded.Settings),
+    MORE("more", "More", Icons.Rounded.MoreHoriz),
+
+    ;
+
+    companion object {
+        fun forSection(section: tv.halko.app.data.sections.RailSection): TopLevel = entries.first { it.section == section }
+    }
+}
+
+/** Left rail on TV. Settings is pinned to the bottom of the rail. */
+// Search sits above Home; Home stays the start screen.
+val TvNav = listOf(TopLevel.SEARCH, TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.MOVIES, TopLevel.SHOWS, TopLevel.SETTINGS)
+
+/**
+ * The TV rail with the library sections that are showing ([visible], any order) below TV Shows. A section that's on
+ * screen ([current]) stays while it's open, even if its library has just gone (a server not answering).
+ */
+fun railItems(visible: List<tv.halko.app.data.sections.RailSection>, current: TopLevel? = null): List<TopLevel> {
+    val shown = visible.toSet() + listOfNotNull(current?.section)
+    return TvNav.dropLast(1) + tv.halko.app.data.sections.RailSection.entries.filter { it in shown }.map(TopLevel::forSection) + TopLevel.SETTINGS
+}
+
+/** Bottom bar on phones. "More" holds settings, profiles and sources. Search joins in a later update. */
+val MobileNav = listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.LIBRARY, TopLevel.MORE)
+
+object Routes {
+    const val SOURCES = "sources"
+    const val SERVER_PRIORITY = "sources/priority"
+    const val LIBRARIES = "sources/libraries"
+    const val SETUP = "sources/setup/{kind}"
+    fun setup(kind: String) = "sources/setup/$kind"
+
+    /** Sign-in; [url] carries a server address entered on the setup form. */
+    const val LINK = "sources/link/{kind}?url={url}"
+    fun link(kind: String, url: String? = null) =
+        "sources/link/$kind" + (url?.let { "?url=${Uri.encode(it)}" } ?: "")
+
+    const val PLAYLISTS = "playlists"
+    const val ADD_PLAYLIST = "playlists/add/{kind}"
+    fun addPlaylist(kind: String) = "playlists/add/$kind"
+
+    const val LIVE_SETTINGS = "settings/live"
+    const val LIVE_GROUPS = "settings/live/groups"
+    const val CHANNEL_MANAGER = "settings/live/channels"
+    const val CHANNEL_GROUP = "settings/live/channels/{playlist}/{group}"
+    fun channelGroup(playlist: String, group: String) = "settings/live/channels/${Uri.encode(playlist)}/${Uri.encode(group)}"
+    const val CHANNEL_EDIT = "settings/live/channel/{playlist}/{channel}"
+    fun channelEdit(playlist: String, channel: String) = "settings/live/channel/${Uri.encode(playlist)}/${Uri.encode(channel)}"
+    const val SYNC_SETTINGS = "settings/sync"
+    const val ABOUT = "settings/about"
+    const val NOTICES = "settings/about/notices"
+    const val WEB_CONFIG = "settings/web"
+    const val DISCOVER_SETTINGS = "settings/discover"
+    const val DISCOVER_TITLE = "discover/{type}/{id}"
+    /** One streaming service's page in Discover. Not under `discover/`, which [DISCOVER_TITLE] matches. */
+    const val DISCOVER_SERVICE = "discover-service/{id}"
+    fun discoverService(id: Int) = "discover-service/$id"
+    const val DISCOVER_SERVICES = "settings/discover/services"
+    /** A cast member's page; [tmdb] when known (Discover), otherwise looked up by name (server cast lists). */
+    const val PERSON = "person?name={name}&tmdb={tmdb}"
+    fun person(name: String, tmdbId: Long? = null) = "person?name=${android.net.Uri.encode(name)}&tmdb=${tmdbId ?: -1}"
+    fun discoverTitle(type: tv.halko.app.core.model.MediaType, tmdbId: Long) = "discover/${type.name}/$tmdbId"
+    const val PLAYER_SETTINGS = "settings/player"
+    const val APPEARANCE_SETTINGS = "settings/appearance"
+    const val HOME_ROWS = "settings/appearance/home"
+    /** "Your libraries": new libraries' places to accept or change. */
+    const val LIBRARY_REVIEW = "libraries/review"
+    const val SOURCE_FORM = "sources/form/{kind}"
+    fun sourceForm(kind: String) = "sources/form/$kind"
+    const val PROFILES = "settings/profiles"
+    const val ADD_PROFILE = "settings/profiles/add"
+    const val CHOOSE_PROFILE = "profiles/choose"
+    const val SERVER_USERS = "sources/users/{source}"
+    fun serverUsers(source: String) = "sources/users/${Uri.encode(source)}"
+
+    /** Live channel ([group] enables channel switching) or, with [catchupStart], a catch-up programme. */
+    const val LIVE = "live/{playlist}/{channel}?group={group}&catchup={catchup}"
+    fun live(playlist: String, channel: String, group: String? = null, catchupStart: Long? = null) =
+        "live/${Uri.encode(playlist)}/${Uri.encode(channel)}?group=${Uri.encode(group.orEmpty())}&catchup=${catchupStart ?: -1}"
+
+    const val ITEM = "item/{source}/{id}"
+    fun item(ref: MediaRef) = "item/${Uri.encode(ref.source.value)}/${Uri.encode(ref.itemId)}"
+
+    /** A collection or playlist. */
+    const val GROUP = "group/{source}/{kind}/{id}?library={library}&title={title}"
+    fun group(g: tv.halko.app.core.model.MediaGroup) =
+        "group/${Uri.encode(g.ref.source.value)}/${g.kind.name}/${Uri.encode(g.ref.itemId)}" +
+            "?library=${Uri.encode(g.library.orEmpty())}&title=${Uri.encode(g.title)}"
+
+    /** Reads the arguments of [GROUP]. */
+    fun groupFrom(args: android.os.Bundle?): tv.halko.app.core.model.MediaGroup = tv.halko.app.core.model.MediaGroup(
+        ref = refFrom(args),
+        kind = runCatching { tv.halko.app.core.model.MediaGroup.Kind.valueOf(args?.getString("kind").orEmpty()) }
+            .getOrDefault(tv.halko.app.core.model.MediaGroup.Kind.COLLECTION),
+        title = args?.getString("title").orEmpty(),
+        library = args?.getString("library")?.takeIf { it.isNotEmpty() },
+    )
+
+    const val PLAY = "play/{source}/{id}"
+    fun play(ref: MediaRef) = "play/${Uri.encode(ref.source.value)}/${Uri.encode(ref.itemId)}"
+
+    /** Reads the {source}/{id} arguments of [ITEM] and [PLAY]. */
+    fun refFrom(args: android.os.Bundle?): MediaRef = MediaRef(
+        tv.halko.app.core.model.SourceId(args?.getString("source").orEmpty()),
+        args?.getString("id").orEmpty(),
+    )
+}
+
+/** Switch top-level section, keeping one back stack per section. */
+fun NavController.navigateTopLevel(destination: TopLevel) {
+    navigate(destination.route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}

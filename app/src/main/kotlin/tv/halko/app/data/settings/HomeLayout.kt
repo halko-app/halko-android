@@ -1,0 +1,158 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.settings
+
+/** The kinds of row the home screen can show, in Settings › Appearance › Home screen rows. */
+enum class HomeRowType(
+    val label: String,
+    val detail: String,
+    val shownByDefault: Boolean = true,
+    /** The name in saved layouts; null means the entry's own. */
+    private val savedAs: String? = null,
+) {
+    CONTINUE_WATCHING("Continue watching", "Titles you're part-way through, and the next episode of shows you're watching"),
+    ON_NOW("On now", "What's on your favourite and recent live TV channels"),
+    /** Off unless chosen; saved under a new name so layouts from before drop it too. */
+    RECENTLY_ADDED("Recently added", "One row for each movie and TV library", shownByDefault = false, savedAs = "LIBRARY_ADDED"),
+    WATCHLIST("Watchlist", "Your server and tracking service watchlists"),
+    RECOMMENDED("Recommended", "Suggestions from your servers"),
+    FAVOURITES("Favourites", "Films and shows you've made favourites on your servers"),
+    FOR_YOU("More for you", "Rows picked for your taste by Silo, Jellyfin and Emby"),
+    SERVER_ROWS("Your servers' Home rows", "The rows on Silo's Home and pinned to Plex's Home, such as collections and seasonal picks"),
+    /** One of the viewer's smart lists; each has its own row, named in [HomeRowPref.list]. */
+    SMART_LIST("Smart list", "A row made from your own rules"),
+    /** One of the viewer's online lists; each has its own row, named in [HomeRowPref.list]. */
+    ONLINE_LIST("Online list", "A list from MDBList, Trakt, TMDB, IMDb or Letterboxd"),
+    ;
+
+    val savedName: String get() = savedAs ?: name
+}
+
+data class HomeRowPref(val type: HomeRowType, val shown: Boolean = true, val list: String? = null) {
+    /** Tells rows apart: each smart list and online list has its own. */
+    val key: String get() = list?.let { (if (type == HomeRowType.ONLINE_LIST) ONLINE_PREFIX else LIST_PREFIX) + it } ?: type.name
+
+    companion object {
+        const val LIST_PREFIX = "list:"
+        const val ONLINE_PREFIX = "online:"
+    }
+}
+
+/** Which home rows show, in what order, and whether a featured title sits at the top (and how many take turns). */
+data class HomeLayout(
+    val featured: Boolean = true,
+    val featuredCount: Int = tv.halko.app.data.FeaturedPicks.DEFAULT_COUNT,
+    val rows: List<HomeRowPref> = DEFAULT_ROWS,
+) {
+    val shownRows: List<HomeRowType> get() = rows.filter { it.shown }.map { it.type }
+
+    fun toggled(type: HomeRowType): HomeLayout = toggled(type.name)
+
+    fun toggled(key: String): HomeLayout = copy(rows = rows.map { if (it.key == key) it.copy(shown = !it.shown) else it })
+
+    /** [key] shown or hidden; unlike [toggled], asking twice gives the same layout. */
+    fun withShown(key: String, shown: Boolean): HomeLayout = copy(rows = rows.map { if (it.key == key) it.copy(shown = shown) else it })
+
+    /** Rows in the order of [keys] (unknown and repeated keys are ignored), then any rows [keys] leaves out. */
+    fun reordered(keys: List<String>): HomeLayout {
+        val byKey = rows.associateBy { it.key }
+        val first = keys.distinct().mapNotNull { byKey[it] }
+        return copy(rows = first + rows.filter { it !in first })
+    }
+
+    /** Moves [type] up (negative [delta]) or down, staying within the list. */
+    fun moved(type: HomeRowType, delta: Int): HomeLayout = moved(type.name, delta)
+
+    fun moved(key: String, delta: Int): HomeLayout {
+        val from = rows.indexOfFirst { it.key == key }
+        if (from < 0) return this
+        val to = (from + delta).coerceIn(0, rows.lastIndex)
+        if (to == from) return this
+        val list = rows.toMutableList()
+        list.add(to, list.removeAt(from))
+        return copy(rows = list)
+    }
+
+    /**
+     * The layout with a row for each smart list in [smart] and online list in [online]: rows keep their places, rows of
+     * lists that are gone are left out, and new ones join after the last list, or under Continue watching.
+     */
+    fun withLists(smart: List<String>, online: List<String> = emptyList()): HomeLayout {
+        fun wanted(p: HomeRowPref) = when (p.type) {
+            HomeRowType.SMART_LIST -> p.list in smart
+            HomeRowType.ONLINE_LIST -> p.list in online
+            else -> true
+        }
+        val kept = rows.filter(::wanted).toMutableList()
+        val missing = smart.filter { id -> kept.none { it.type == HomeRowType.SMART_LIST && it.list == id } }.map { HomeRowPref(HomeRowType.SMART_LIST, list = it) } +
+            online.filter { id -> kept.none { it.type == HomeRowType.ONLINE_LIST && it.list == id } }.map { HomeRowPref(HomeRowType.ONLINE_LIST, list = it) }
+        val after = kept.indexOfLast { it.list != null }.takeIf { it >= 0 }
+            ?: kept.indexOfFirst { it.type == HomeRowType.CONTINUE_WATCHING }
+        kept.addAll(after + 1, missing)
+        return copy(rows = kept)
+    }
+
+    /**
+     * These rows, plus the online-list rows of [saved] that aren't shown because their list is switched off, each after
+     * the row it followed, so switching the list on again puts it back where it was.
+     */
+    fun keepingAbsentLists(saved: List<HomeRowPref>): List<HomeRowPref> {
+        val out = rows.toMutableList()
+        saved.forEachIndexed { i, pref ->
+            if (pref.type != HomeRowType.ONLINE_LIST || out.any { it.key == pref.key }) return@forEachIndexed
+            val before = saved.subList(0, i).lastOrNull { prev -> out.any { it.key == prev.key } }
+            out.add(before?.let { b -> out.indexOfFirst { it.key == b.key } + 1 } ?: 0, pref)
+        }
+        return out
+    }
+
+    companion object {
+        /**
+         * Watchlist then Recommended between Continue watching and On now. A saved
+         * order is kept.
+         */
+        val DEFAULT_ROWS = listOf(
+            HomeRowPref(HomeRowType.CONTINUE_WATCHING),
+            HomeRowPref(HomeRowType.WATCHLIST),
+            HomeRowPref(HomeRowType.RECOMMENDED),
+            HomeRowPref(HomeRowType.ON_NOW),
+            HomeRowPref(HomeRowType.RECENTLY_ADDED, shown = false),
+            // Last, where saved layouts from before them get them too.
+            HomeRowPref(HomeRowType.FAVOURITES),
+            HomeRowPref(HomeRowType.FOR_YOU),
+            HomeRowPref(HomeRowType.SERVER_ROWS),
+        )
+
+        /**
+         * What to save as the Home rows after the lists change: new lists' rows get their places now, and rows of lists
+         * switched off keep theirs, so a list switched on again comes back where it was.
+         */
+        fun savedAfterListsChange(saved: List<HomeRowPref>, smart: List<String>, online: List<String>): List<HomeRowPref> =
+            HomeLayout(rows = saved).withLists(smart, online).keepingAbsentLists(saved)
+
+        /** "CONTINUE_WATCHING,!ON_NOW,…": order as listed, "!" marks a hidden row. */
+        fun encode(rows: List<HomeRowPref>): String = rows.joinToString(",") { (if (it.shown) "" else "!") + if (it.list != null) it.key else it.type.savedName }
+
+        /** Unknown names are dropped; row types added in later versions are appended as they are by default. */
+        fun decode(value: String?): List<HomeRowPref> {
+            if (value.isNullOrBlank()) return DEFAULT_ROWS
+            val parsed = value.split(',').mapNotNull { token ->
+                val hidden = token.startsWith("!")
+                val name = token.removePrefix("!").trim()
+                if (name.startsWith(HomeRowPref.ONLINE_PREFIX)) {
+                    return@mapNotNull HomeRowPref(HomeRowType.ONLINE_LIST, !hidden, name.removePrefix(HomeRowPref.ONLINE_PREFIX))
+                }
+                if (name.startsWith(HomeRowPref.LIST_PREFIX)) {
+                    return@mapNotNull HomeRowPref(HomeRowType.SMART_LIST, !hidden, name.removePrefix(HomeRowPref.LIST_PREFIX))
+                }
+                // A row saved under its old name keeps its place but starts from its default again.
+                HomeRowType.entries.firstOrNull { it.savedName == name }?.let { HomeRowPref(it, shown = !hidden) }
+                    ?: HomeRowType.entries.firstOrNull { it.name == name }?.let { HomeRowPref(it, shown = it.shownByDefault) }
+            }.distinctBy { it.key }
+            val missing = HomeRowType.entries.filter { t -> t != HomeRowType.SMART_LIST && t != HomeRowType.ONLINE_LIST && parsed.none { it.type == t } }.map { HomeRowPref(it, shown = it.shownByDefault) }
+            return parsed + missing
+        }
+    }
+}

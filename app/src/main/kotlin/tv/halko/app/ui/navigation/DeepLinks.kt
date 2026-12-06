@@ -1,0 +1,58 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.navigation
+
+import android.net.Uri
+import androidx.navigation.NavController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import tv.halko.app.AppContainer
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.search.VoiceTarget
+
+/**
+ * Links into Halko, from Watch Next cards, launcher search and voice:
+ * - halko://item/<source>/<id>: a title's page;
+ * - halko://channel/<playlist>/<id>: tune in;
+ * - halko://voice/search?q=…: the Search screen with the words filled in;
+ * - halko://voice/play?q=…: play the best match (see [tv.halko.app.data.search.voiceTarget]).
+ */
+object DeepLinks {
+    fun voiceSearch(query: String): Uri = Uri.parse("halko://voice/search?q=${Uri.encode(query)}")
+    fun voicePlay(query: String): Uri = Uri.parse("halko://voice/play?q=${Uri.encode(query)}")
+    fun item(ref: MediaRef): String = "halko://item/${Uri.encode(ref.source.value)}/${Uri.encode(ref.itemId)}"
+    fun channel(playlist: String, id: String): String = "halko://channel/${Uri.encode(playlist)}/${Uri.encode(id)}"
+
+    fun handle(link: Uri, nav: NavController, container: AppContainer, scope: CoroutineScope) {
+        val segments = link.pathSegments
+        when (link.host) {
+            "item" -> if (segments.size >= 2) nav.navigate(Routes.item(MediaRef(SourceId(segments[0]), segments[1])))
+            "channel" -> if (segments.size >= 2) nav.navigate(Routes.live(segments[0], segments[1]))
+            "voice" -> {
+                val q = link.getQueryParameter("q").orEmpty().trim()
+                if (q.isEmpty()) return
+                when (segments.firstOrNull()) {
+                    "search" -> search(q, nav, container)
+                    "play" -> scope.launch {
+                        val target = container.search.voice(q)
+                        android.util.Log.i("Halko", "Voice play: ${target::class.simpleName}")
+                        when (target) {
+                            is VoiceTarget.Play -> nav.navigate(Routes.play(target.ref))
+                            is VoiceTarget.Open -> nav.navigate(Routes.item(target.ref))
+                            is VoiceTarget.Tune -> nav.navigate(Routes.live(target.channel.playlist.value, target.channel.id))
+                            is VoiceTarget.Search -> search(target.query, nav, container)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun search(q: String, nav: NavController, container: AppContainer) {
+        container.pendingSearch.value = q
+        nav.navigateTopLevel(TopLevel.SEARCH)
+    }
+}

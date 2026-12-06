@@ -1,0 +1,84 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app
+
+import tv.halko.app.data.settings.PosterOverlays
+import tv.halko.app.data.settings.LocalPosterOverlays
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.CompositionLocalProvider
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import tv.halko.app.ui.mobile.MobileShell
+import tv.halko.app.ui.profiles.ProfileGate
+import tv.halko.app.ui.theme.HalkoTheme
+import tv.halko.app.ui.tv.TvShell
+
+class MainActivity : ComponentActivity() {
+    /** halko://item/<source>/<id> from Watch Next cards; consumed by the shell. */
+    private var deepLink by mutableStateOf<Uri?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        deepLink = linkFor(intent)
+    }
+
+    /** Watch Next cards and launcher search open a link; voice search and "play …" carry the spoken words. */
+    private fun linkFor(intent: Intent?): Uri? {
+        val query = intent?.getStringExtra(android.app.SearchManager.QUERY)?.trim()
+        return when (intent?.action) {
+            Intent.ACTION_SEARCH -> query?.takeIf { it.isNotEmpty() }?.let(tv.halko.app.ui.navigation.DeepLinks::voiceSearch)
+            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ->
+                query?.takeIf { it.isNotEmpty() }?.let(tv.halko.app.ui.navigation.DeepLinks::voicePlay)
+            else -> intent?.data
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) deepLink = linkFor(intent)
+        val tv = isTelevision()
+        if (!tv) enableEdgeToEdge()
+        setContent {
+            HalkoTheme {
+                val overlays by (application as HalkoApplication).container.settings.posterOverlays
+                    .collectAsStateWithLifecycle(PosterOverlays())
+                CompositionLocalProvider(LocalPosterOverlays provides overlays) {
+                    ProfileGate {
+                        val consume = { deepLink = null }
+                        if (tv) {
+                            // Interface size: a smaller density gives every TV screen more room, text included.
+                            val density = androidx.compose.ui.platform.LocalDensity.current
+                            val scale = overlays.interfaceScale / 100f
+                            CompositionLocalProvider(
+                                androidx.compose.ui.platform.LocalDensity provides
+                                    androidx.compose.ui.unit.Density(density.density * scale, density.fontScale),
+                            ) { TvShell(deepLink, consume) }
+                        } else {
+                            MobileShell(deepLink, consume)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One adaptive APK: pick the TV (D-pad, 10-foot) or phone (touch) experience. */
+fun Context.isTelevision(): Boolean {
+    val uiMode = getSystemService(UiModeManager::class.java)?.currentModeType
+    return uiMode == Configuration.UI_MODE_TYPE_TELEVISION ||
+        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+}

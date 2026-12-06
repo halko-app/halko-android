@@ -1,0 +1,102 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import tv.halko.app.core.model.Profile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.util.UUID
+
+/**
+ * Halko profiles. Each profile has its own media server accounts, MDBList connection
+ * and favourites; IPTV playlists are shared by the household.
+ */
+class ProfileManager(private val dataStore: DataStore<Preferences>) {
+
+    private val _profiles = MutableStateFlow<List<Profile>>(emptyList())
+    val profiles: StateFlow<List<Profile>> = _profiles.asStateFlow()
+
+    private val _active = MutableStateFlow(DEFAULT_ID)
+    val active: StateFlow<String> = _active.asStateFlow()
+
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    /** Whether someone picked a profile this session (drives "Who's watching?"). */
+    private val _chosen = MutableStateFlow(false)
+    val chosen: StateFlow<Boolean> = _chosen.asStateFlow()
+
+    /** Loads profiles, creating the default one on first run. Call before anything profile-scoped. */
+    suspend fun load() {
+        val prefs = dataStore.data.first()
+        val saved = prefs[PROFILES]?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
+        val list = saved.ifEmpty { listOf(Profile(DEFAULT_ID, "Me")) }
+        if (saved.isEmpty()) save(list)
+        _profiles.value = list
+        _active.value = prefs[ACTIVE]?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
+        // One profile without a PIN needs no picker.
+        _chosen.value = list.size == 1 && list.first().pinHash == null
+        _loaded.value = true
+    }
+
+    fun profile(id: String): Profile? = _profiles.value.firstOrNull { it.id == id }
+
+    fun checkPin(profile: Profile, pin: String): Boolean = profile.pinHash == null || profile.pinHash == hash(profile.id, pin)
+
+    suspend fun activate(id: String) {
+        if (profile(id) == null) return
+        _active.value = id
+        _chosen.value = true
+        dataStore.edit { it[ACTIVE] = id }
+    }
+
+    suspend fun create(name: String, isKids: Boolean, pin: String?): Profile {
+        val id = UUID.randomUUID().toString()
+        val profile = Profile(
+            id = id,
+            name = name.trim().ifEmpty { "Profile" },
+            pinHash = pin?.takeIf { it.isNotBlank() }?.let { hash(id, it) },
+            isKids = isKids,
+        )
+        save(_profiles.value + profile)
+        return profile
+    }
+
+    suspend fun delete(id: String) {
+        if (id == _active.value || _profiles.value.size <= 1) return
+        save(_profiles.value.filterNot { it.id == id })
+    }
+
+    private suspend fun save(list: List<Profile>) {
+        _profiles.value = list
+        dataStore.edit { it[PROFILES] = json.encodeToString(serializer, list) }
+    }
+
+    /** Salted with the profile id so equal PINs don't share a hash. */
+    private fun hash(profileId: String, pin: String): String =
+        MessageDigest.getInstance("SHA-256").digest("$profileId:$pin".toByteArray()).joinToString("") { "%02x".format(it) }
+
+    companion object {
+        /** The first profile; its data keeps the pre-profiles storage keys. */
+        const val DEFAULT_ID = "default"
+
+        /** Storage-key suffix for profile-scoped data. */
+        fun scope(profileId: String) = if (profileId == DEFAULT_ID) "" else "@$profileId"
+
+        private val PROFILES = stringPreferencesKey("profiles")
+        private val ACTIVE = stringPreferencesKey("active_profile")
+        private val json = Json { ignoreUnknownKeys = true }
+        private val serializer = ListSerializer(Profile.serializer())
+    }
+}

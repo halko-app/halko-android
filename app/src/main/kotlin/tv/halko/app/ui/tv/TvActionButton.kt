@@ -1,0 +1,172 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.tv
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import tv.halko.app.ui.theme.HalkoColors
+
+/**
+ * A round icon button whose label slides out when it has focus, so a row of actions stays compact. [active] tints
+ * the icon with the accent (on the watchlist, watched, rated).
+ */
+@Composable
+fun TvActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.height(ActionHeight).animateContentSize(),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f),
+            contentColor = if (active) HalkoColors.Primary else MaterialTheme.colorScheme.onBackground,
+            focusedContainerColor = HalkoColors.Focus,
+            focusedContentColor = HalkoColors.OnPrimary,
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(ActionHeight).widthIn(min = ActionHeight).padding(horizontal = 10.dp),
+        ) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
+            AnimatedVisibility(
+                visible = focused,
+                enter = fadeIn() + expandHorizontally(),
+                exit = fadeOut() + shrinkHorizontally(),
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
+            }
+        }
+    }
+}
+
+/** Height of [TvActionButton] and of the full Play button beside it. */
+val ActionHeight = 40.dp
+
+/**
+ * A compact chip for tabs, sorts and filters: tinted when [selected], filled with the accent on focus. [menu] adds
+ * a small arrow for chips that open a list.
+ */
+@Composable
+fun TvChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    menu: Boolean = false,
+    /** A server type whose logo goes before the label (library tabs, "Available on"). */
+    serverKind: String? = null,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(ChipHeight),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) HalkoColors.PrimaryContainer else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+            contentColor = if (selected) HalkoColors.OnPrimaryContainer else MaterialTheme.colorScheme.onBackground,
+            focusedContainerColor = HalkoColors.Focus,
+            focusedContentColor = HalkoColors.OnPrimary,
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(ChipHeight).padding(start = 14.dp, end = if (menu) 8.dp else 14.dp),
+        ) {
+            if (selected && !menu) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+            }
+            serverKind?.let { kind ->
+                tv.halko.app.ui.common.ServerKindLogo(kind)
+                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (menu) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+private val ChipHeight = 32.dp
+
+/**
+ * A library tab: the server type's logo on the left, then the library's name over the server's name. The merged
+ * "All servers" tab has neither, so it's the name alone; every tab in the row is the same height.
+ */
+@Composable
+fun TvLibraryTab(title: String, server: String?, kind: String?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(LibraryTabHeight),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) HalkoColors.PrimaryContainer else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+            contentColor = if (selected) HalkoColors.OnPrimaryContainer else MaterialTheme.colorScheme.onBackground,
+            focusedContainerColor = HalkoColors.Focus,
+            focusedContentColor = HalkoColors.OnPrimary,
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(LibraryTabHeight).padding(horizontal = 14.dp),
+        ) {
+            kind?.let {
+                tv.halko.app.ui.common.ServerKindLogo(it, 28.dp)
+                androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+            }
+            androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+                Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                server?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.72f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val LibraryTabHeight = 44.dp

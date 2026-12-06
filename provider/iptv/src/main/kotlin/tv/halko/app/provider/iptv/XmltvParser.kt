@@ -1,0 +1,143 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.provider.iptv
+
+import tv.halko.app.core.model.Programme
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.BufferedInputStream
+import java.io.InputStream
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.zip.GZIPInputStream
+
+/**
+ * Streaming XMLTV parser. Guides can be hundreds of megabytes, so nothing is kept
+ * in memory: each <programme> is handed to the caller as soon as it closes.
+ */
+object XmltvParser {
+
+    fun parse(
+        input: InputStream,
+        onProgramme: (Programme) -> Unit,
+        onChannelName: (epgId: String, name: String) -> Unit = { _, _ -> },
+    ) {
+        val parser = newParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(maybeGunzip(input), null)
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG) {
+                when (parser.name) {
+                    "channel" -> readChannel(parser, onChannelName)
+                    "programme" -> readProgramme(parser)?.let(onProgramme)
+                }
+            }
+            event = parser.next()
+        }
+    }
+
+    /** Android provides the factory; plain JVMs (tests) fall back to kXML2 directly. */
+    private fun newParser(): XmlPullParser =
+        runCatching { XmlPullParserFactory.newInstance().newPullParser() }.getOrElse {
+            Class.forName("org.kxml2.io.KXmlParser").getDeclaredConstructor().newInstance() as XmlPullParser
+        }
+
+    private fun readChannel(parser: XmlPullParser, onChannelName: (String, String) -> Unit) {
+        val id = parser.getAttributeValue(null, "id").orEmpty()
+        val depth = parser.depth
+        while (!(parser.next() == XmlPullParser.END_TAG && parser.depth == depth)) {
+            if (parser.eventType == XmlPullParser.START_TAG && parser.name == "display-name" && id.isNotEmpty()) {
+                val name = parser.nextText().trim()
+                if (name.isNotEmpty()) onChannelName(id, name)
+            }
+            if (parser.eventType == XmlPullParser.END_DOCUMENT) return
+        }
+    }
+
+    private fun readProgramme(parser: XmlPullParser): Programme? {
+        val channel = parser.getAttributeValue(null, "channel")
+        val start = parser.getAttributeValue(null, "start")?.let(::parseTime)
+        val stop = parser.getAttributeValue(null, "stop")?.let(::parseTime)
+        var title: String? = null
+        var description: String? = null
+        var category: String? = null
+        var episode: String? = null
+        var icon: String? = null
+
+        val depth = parser.depth
+        while (!(parser.next() == XmlPullParser.END_TAG && parser.depth == depth)) {
+            if (parser.eventType == XmlPullParser.END_DOCUMENT) break
+            if (parser.eventType != XmlPullParser.START_TAG) continue
+            when (parser.name) {
+                "title" -> if (title == null) title = parser.nextText().trim()
+                "desc" -> if (description == null) description = parser.nextText().trim()
+                "category" -> if (category == null) category = parser.nextText().trim()
+                "episode-num" -> {
+                    val system = parser.getAttributeValue(null, "system")
+                    val text = parser.nextText().trim()
+                    if (system == "onscreen" || episode == null) episode = episodeLabel(system, text)
+                }
+                "icon" -> if (icon == null) icon = parser.getAttributeValue(null, "src")
+            }
+        }
+        if (channel.isNullOrEmpty() || start == null || title.isNullOrEmpty()) return null
+        // A missing stop time is common in sloppy feeds; the host trims to the next programme.
+        val end = stop ?: (start + DEFAULT_DURATION_MS)
+        if (end <= start) return null
+        return Programme(
+            channelEpgId = channel,
+            startEpochMs = start,
+            endEpochMs = end,
+            title = title,
+            description = description?.takeIf { it.isNotEmpty() },
+            category = category?.takeIf { it.isNotEmpty() },
+            episodeLabel = episode?.takeIf { it.isNotEmpty() },
+            icon = icon,
+        )
+    }
+
+    private val BASE_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+
+    /** XMLTV times: "20261203183000 +1100"; the offset may be missing (UTC) or written "+11:00". */
+    fun parseTime(value: String): Long? {
+        val trimmed = value.trim()
+        if (trimmed.length < 14) return null
+        val local = runCatching { LocalDateTime.parse(trimmed.substring(0, 14), BASE_TIME) }.getOrNull() ?: return null
+        val offsetText = trimmed.substring(14).trim().replace(":", "")
+        val offset = if (offsetText.length == 5 && (offsetText[0] == '+' || offsetText[0] == '-')) {
+            val sign = if (offsetText[0] == '-') -1 else 1
+            val hours = offsetText.substring(1, 3).toIntOrNull() ?: return null
+            val minutes = offsetText.substring(3, 5).toIntOrNull() ?: return null
+            ZoneOffset.ofTotalSeconds(sign * (hours * 3600 + minutes * 60))
+        } else {
+            ZoneOffset.UTC
+        }
+        return local.toInstant(offset).toEpochMilli()
+    }
+
+    /** "xmltv_ns" is zero-based "season.episode.part"; render it as S1 E5. */
+    fun episodeLabel(system: String?, text: String): String {
+        if (system != "xmltv_ns") return text
+        val parts = text.split('.')
+        val season = parts.getOrNull(0)?.trim()?.substringBefore('/')?.toIntOrNull()?.plus(1)
+        val episode = parts.getOrNull(1)?.trim()?.substringBefore('/')?.toIntOrNull()?.plus(1)
+        return listOfNotNull(season?.let { "S$it" }, episode?.let { "E$it" }).joinToString(" ").ifEmpty { text }
+    }
+
+    /** Accepts both plain and gzipped XMLTV (many providers serve .xml.gz). */
+    private fun maybeGunzip(input: InputStream): InputStream {
+        val buffered = if (input.markSupported()) input else BufferedInputStream(input)
+        buffered.mark(2)
+        val b1 = buffered.read()
+        val b2 = buffered.read()
+        buffered.reset()
+        return if (b1 == 0x1f && b2 == 0x8b) GZIPInputStream(buffered) else buffered
+    }
+
+    private const val DEFAULT_DURATION_MS = 60 * 60 * 1000L
+}

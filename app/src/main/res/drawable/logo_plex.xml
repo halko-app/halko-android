@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Plex chevron, after Dashboard Icons (Apache-2.0), in a square frame so it sits at the same size as the other servers' logos; white, tinted where it's drawn. The mark belongs to its owner and is shown only to name that service. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="372"
+    android:viewportHeight="372">
+    <group
+        android:translateX="-70"
+        android:translateY="-70">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M256,70H148l108,186-108,186h108l108-186z" />
+    </group>
+</vector>

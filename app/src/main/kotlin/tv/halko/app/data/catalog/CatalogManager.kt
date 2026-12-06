@@ -1,0 +1,435 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.catalog
+
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import tv.halko.app.data.cinema.CinemaPicks
+import tv.halko.app.data.HomeRow
+import tv.halko.app.data.settings.HomeRowPref
+import tv.halko.app.data.smart.SmartList
+import tv.halko.app.data.smart.SmartListEngine
+import tv.halko.app.ui.library.LibraryFacets
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.data.SourceRegistry
+import tv.halko.app.data.attempt
+import tv.halko.app.provider.BrowseQuery
+import tv.halko.app.provider.MediaSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.withIndex
+import tv.halko.app.data.sections.LibraryLoading
+import tv.halko.app.data.sections.LibraryPlaces
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+
+/** One title in the merged library, with every server copy of it. */
+data class MergedTitle(val primary: MediaItem, val copies: List<MediaItem>) {
+    /** Watched when any copy is. */
+    val watched: Boolean get() = copies.any { it.watchState.watched }
+    val addedAt: Long get() = copies.mapNotNull { it.addedAtEpochMs }.maxOrNull() ?: 0L
+}
+
+/**
+ * Keeps the local catalogue in step with the servers: every library is fully paged
+ * into SQLite at start-up (when older than [STALE_MS]) and whenever servers change.
+ */
+@OptIn(FlowPreview::class)
+class CatalogManager(
+    private val db: CatalogDatabase,
+    private val registry: SourceRegistry,
+    private val scope: CoroutineScope,
+    /** Which libraries are Off ([LibraryLoading]). */
+    private val loading: kotlinx.coroutines.flow.Flow<LibraryLoading> = kotlinx.coroutines.flow.flowOf(LibraryLoading()),
+) {
+    private val lock = Mutex()
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+    private val _revision = MutableStateFlow(0)
+    /** Bumps after each refresh so library screens reload. */
+    val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    private val _hosts = MutableStateFlow(ServerHosts.EMPTY)
+    /** Which servers have each title; refreshed with the catalogue. */
+    val hosts: StateFlow<ServerHosts> = _hosts.asStateFlow()
+
+    @Volatile private var off = LibraryLoading()
+    /** Done once the Off choices are known: nothing is read from a server before that. */
+    private val offKnown = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private var unread: Set<String> = emptySet()
+
+    fun start() {
+        // A library turned Off leaves this profile's lists at once; the catalogue follows when the choice settles,
+        // so stepping through the places doesn't read it again and again.
+        scope.launch {
+            loading.collect { now ->
+                val changed = now.hidden != off.hidden
+                off = now
+                offKnown.complete(Unit)
+                if (changed) _revision.update { it + 1 }
+            }
+        }
+        scope.launch {
+            loading.map { it.unread }.distinctUntilChanged().withIndex()
+                .debounce { if (it.index == 0) 0L else OFF_SETTLE_MS }
+                .collect { apply(it.value) }
+        }
+        // Server badges cost memory in a large library, so they're only built while something shows them (the TV).
+        scope.launch { _hosts.subscriptionCount.map { it > 0 }.distinctUntilChanged().filter { it }.collect { attemptHosts() } }
+        scope.launch {
+            registry.sources.debounce(SETTLE_MS).collect { sources -> refresh(sources, force = false) }
+        }
+        // Servers that report their changes are listened to while they're registered.
+        scope.launch {
+            registry.sources.debounce(SETTLE_MS).collectLatest { sources ->
+                coroutineScope { sources.forEach { source -> launch { listen(source) } } }
+            }
+        }
+    }
+
+    // region Keeping up between full reads (CatalogFreshness)
+
+    /** Servers whose live connection is open: they tell Halko about changes, so they aren't checked. */
+    private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.halko.app.core.model.SourceId>()
+    private val pending = HashMap<tv.halko.app.core.model.SourceId, Pair<Job, CatalogFreshness.Action>>()
+    @Volatile private var lastCheck: Long? = null
+    private var onScreen: Job? = null
+
+    private suspend fun listen(source: MediaSource) {
+        var drops = 0
+        while (true) {
+            val changes = source.libraryChanges() ?: return
+            live += source.id
+            val kind = source.id.value.substringBefore(':')
+            android.util.Log.i("Halko", "Library changes: listening to $kind")
+            // Anything missed while disconnected.
+            settle(source, CatalogFreshness.Action.CHECK)
+            try {
+                changes.collect { change ->
+                    drops = 0
+                    settle(source, CatalogFreshness.action(change))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Dropped: checked like any other server until it reconnects.
+                android.util.Log.i("Halko", "Library changes: $kind connection dropped (${e.javaClass.simpleName})")
+            } finally {
+                live -= source.id
+            }
+            delay(CatalogFreshness.reconnectDelay(drops++))
+        }
+    }
+
+    /** Acts on a server's changes once they settle (a library scan reports many); a removal wins over additions. */
+    private fun settle(source: MediaSource, action: CatalogFreshness.Action) = synchronized(pending) {
+        val previous = pending[source.id]
+        val next = if (previous?.second == CatalogFreshness.Action.REREAD) previous.second else action
+        previous?.first?.cancel()
+        val job = scope.launch {
+            delay(CHANGES_SETTLE_MS)
+            synchronized(pending) { pending.remove(source.id) }
+            when (next) {
+                CatalogFreshness.Action.CHECK -> checkNew(listOf(source))
+                CatalogFreshness.Action.REREAD -> refresh(listOf(source), force = true)
+            }
+        }
+        pending[source.id] = job to next
+    }
+
+    /** Halko is on screen: catch up with anything stale now, then look for new titles every so often. */
+    fun onScreen() {
+        onScreen?.cancel()
+        onScreen = scope.launch {
+            refresh(registry.sources.value, force = false)
+            while (true) {
+                if (CatalogFreshness.checkDue(lastCheck, System.currentTimeMillis())) checkNew(checkedSources())
+                delay(CHECK_TICK_MS)
+            }
+        }
+    }
+
+    fun offScreen() {
+        onScreen?.cancel()
+        onScreen = null
+    }
+
+    /** The background job: full reads that are due, then new titles from servers that don't report them. */
+    suspend fun refreshDue() {
+        refresh(registry.sources.value, force = false)
+        checkNew(checkedSources())
+    }
+
+    private fun checkedSources() = registry.sources.value.filter { it.id !in live }
+
+    /** Adds each library's newest titles the catalogue hasn't got (see [CatalogFreshness.newTitles]). */
+    private suspend fun checkNew(sources: List<MediaSource>) = lock.withLock {
+        offKnown.await()
+        lastCheck = System.currentTimeMillis()
+        for (source in sources) {
+            val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
+            for (library in libraries) {
+                val newest = attempt { source.browse(library.ref, BrowseQuery(sort = BrowseQuery.Sort.ADDED, descending = true)) } ?: continue
+                val known = withContext(Dispatchers.IO) { db.knownIds(source.id, library.ref.itemId, newest.items.map { it.ref.itemId }) }
+                when (val found = CatalogFreshness.newTitles(newest.items, known, pageFull = newest.nextCursor != null)) {
+                    CatalogFreshness.NewTitles.None -> continue
+                    is CatalogFreshness.NewTitles.Add ->
+                        withContext(Dispatchers.IO) { db.addItems(source.id, library.ref.itemId, found.items) }
+                    CatalogFreshness.NewTitles.Reread -> if (!reread(source, library, System.currentTimeMillis())) continue
+                }
+                _revision.update { it + 1 }
+            }
+        }
+        attemptHosts()
+    }
+
+    // endregion
+
+    fun refreshNow() {
+        scope.launch { refresh(registry.sources.value, force = true) }
+    }
+
+    private suspend fun refresh(sources: List<MediaSource>, force: Boolean) = lock.withLock {
+        offKnown.await()
+        _syncing.value = true
+        try {
+            val now = System.currentTimeMillis()
+            for (source in sources) {
+                val last = withContext(Dispatchers.IO) { db.lastSync(source.id) }
+                if (!force && last != null && now - last < STALE_MS) continue
+                val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
+                for (library in libraries) {
+                    if (!reread(source, library, now)) continue
+                    _revision.update { it + 1 }
+                }
+                if (withContext(Dispatchers.IO) { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) }) {
+                    _revision.update { it + 1 }
+                }
+            }
+            attemptHosts()
+        } finally {
+            _syncing.value = false
+        }
+    }
+
+    private fun wanted(library: tv.halko.app.core.model.Library) = LibraryPlaces.keyOf(library) !in off.unread
+
+    /** Drops libraries now Off everywhere and reads any that have come back. */
+    private suspend fun apply(now: Set<String>) = lock.withLock {
+        val back = unread - now
+        unread = now
+        var changed = false
+        withContext(Dispatchers.IO) {
+            now.forEach { if (db.dropLibrary(it.substringBeforeLast('/'), it.substringAfterLast('/'))) changed = true }
+        }
+        for (source in registry.sources.value) {
+            if (back.none { it.startsWith("${source.id.value}/") }) continue
+            for (library in attempt { source.libraries() }.orEmpty().filter { LibraryPlaces.keyOf(it) in back }) {
+                if (reread(source, library, System.currentTimeMillis())) changed = true
+            }
+        }
+        if (changed) {
+            _revision.update { it + 1 }
+            attemptHosts()
+        }
+    }
+
+    /** How many titles one library holds here. */
+    suspend fun libraryCount(source: tv.halko.app.core.model.SourceId, library: String): Int =
+        withContext(Dispatchers.IO) { db.count(source, library) }
+
+    /** How many titles the catalogue holds in all. */
+    suspend fun titleCount(): Int = withContext(Dispatchers.IO) { db.count() }
+
+    /** Reads [library] again in full. If the server fails part-way, what was there before stays. */
+    private suspend fun reread(source: MediaSource, library: tv.halko.app.core.model.Library, now: Long): Boolean {
+        val query = BrowseQuery(withBitrate = library.type == MediaType.MOVIE)
+        withContext(Dispatchers.IO) { db.clearStage() }
+        attempt {
+            CatalogPages.read({ source.browse(library.ref, query, it) }) { batch ->
+                withContext(Dispatchers.IO) { db.stage(source.id, library.ref.itemId, batch) }
+            }
+        } ?: return false
+        withContext(Dispatchers.IO) { db.replaceFromStage(source.id, library.ref.itemId, now) }
+        return true
+    }
+
+    private suspend fun attemptHosts() = withContext(Dispatchers.IO) {
+        if (_hosts.subscriptionCount.value == 0) return@withContext
+        runCatching { db.hosts(off.hidden) }.getOrNull()?.let { _hosts.value = it }
+    }
+
+    /** Whole-catalogue reads, shared between whoever asks for the same thing. */
+    private val reads = SharedRead<Any, List<MergedTitle>>()
+
+    /** The merged library for [type] across the active servers; titles are without overviews and backdrops. */
+    suspend fun merged(type: MediaType): List<MergedTitle> {
+        val ids = registry.sources.value.map { it.id }
+        val hidden = off.hidden
+        return reads.get(Triple(type, ids, hidden), _revision.value) { withContext(Dispatchers.IO) { merge(db.items(type, ids, hidden), ids) } }
+    }
+
+    /** [items] with the overviews and backdrops whole-catalogue reads leave out: for the few that reach a row. */
+    suspend fun hydrate(items: List<MediaItem>): List<MediaItem> =
+        if (items.isEmpty()) items else withContext(Dispatchers.IO) { Hydration.fill(items, db.details(items.map { it.ref })) }
+
+    /** Which titles one library holds. */
+    suspend fun libraryRefs(source: tv.halko.app.core.model.SourceId, library: String): List<tv.halko.app.core.model.MediaRef> =
+        withContext(Dispatchers.IO) { db.libraryRefs(source, library) }
+
+    /** Servers that had no trailer video for any film asked, so films from them don't wait on them again. */
+    private val withoutTrailers = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.halko.app.core.model.SourceId>()
+
+    /**
+     * Up to [count] trailers to run before [film]: trailer videos held by any server for other unwatched films.
+     * Each server is asked about a few films at a time, and whatever has been found when the wait runs out is used.
+     */
+    suspend fun cinemaTrailers(film: MediaItem, count: Int): List<tv.halko.app.core.model.MediaRef> {
+        val ids = registry.sources.value.map { it.id }.filter { it !in withoutTrailers }
+        val films = withContext(Dispatchers.IO) { db.items(MediaType.MOVIE, ids, off.hidden) }
+        val candidates = withContext(Dispatchers.Default) { CinemaPicks.candidates(film, films) }
+        val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, tv.halko.app.core.model.MediaRef>>()
+        withTimeoutOrNull(TRAILER_WAIT_MS) {
+            coroutineScope {
+                for ((id, theirs) in candidates.groupBy { it.ref.source }) {
+                    val source = registry[id] ?: continue
+                    launch {
+                        val asked = theirs.take(TRAILER_TRIES)
+                        var any = false
+                        for (batch in asked.chunked(TRAILER_BATCH)) {
+                            batch.map { c -> async { attempt { source.details(c.ref)?.trailer?.ref }?.let { c.title.lowercase() to it } } }
+                                .awaitAll().filterNotNull().forEach { found += it; any = true }
+                            if (found.size >= count) return@launch
+                        }
+                        if (!any && asked.size == TRAILER_TRIES) withoutTrailers += id
+                    }
+                }
+            }
+        }
+        // One film's trailer once, however many servers have it.
+        return found.toList().distinctBy { it.first }.map { it.second }.shuffled().take(count)
+    }
+
+    /** A Home row for each of [lists], answered from every server's catalogued films and shows. */
+    suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
+        val titles = merged(MediaType.MOVIE) + merged(MediaType.SHOW)
+        val picked = withContext(Dispatchers.Default) { lists.map { it to SmartListEngine.items(it, titles) } }
+        return picked.map { (list, items) -> HomeRow(HomeRow.Kind.SMART, hydrate(items), list.name, HomeRowPref.LIST_PREFIX + list.id) }
+    }
+
+    /** The genres and age ratings in the catalogue, for choosing a smart list's rules. */
+    suspend fun smartChoices(): Pair<List<String>, List<String>> {
+        val items = (merged(MediaType.MOVIE) + merged(MediaType.SHOW)).flatMap { it.copies }
+        return withContext(Dispatchers.Default) {
+            LibraryFacets.of(items).genres to
+                items.mapNotNull { it.contentRating }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+        }
+    }
+
+    /** Playback or a watched change on this device, so lists don't wait for the next refresh. */
+    suspend fun noteProgress(ref: tv.halko.app.core.model.MediaRef, positionMs: Long, durationMs: Long) {
+        if (durationMs <= 0) return
+        when {
+            positionMs >= durationMs * WATCHED_AT -> noteWatched(ref, true)
+            positionMs >= MIN_PROGRESS_MS -> withContext(Dispatchers.IO) { db.setProgress(ref, positionMs) }.also { _revision.update { it + 1 } }
+        }
+    }
+
+    suspend fun noteWatched(ref: tv.halko.app.core.model.MediaRef, watched: Boolean) {
+        withContext(Dispatchers.IO) { db.setWatched(ref, watched) }
+        _revision.update { it + 1 }
+    }
+
+    /** What one library holds, for suggesting its side menu section; null when it holds nothing catalogued yet. */
+    suspend fun libraryContents(source: tv.halko.app.core.model.SourceId, library: String): tv.halko.app.data.sections.LibraryContents? =
+        withContext(Dispatchers.IO) { db.libraryTitles(source, library) }
+            .takeIf { it.isNotEmpty() }
+            ?.let { tv.halko.app.data.sections.LibraryPlacer.contentsOf(it) }
+
+    /**
+     * The merged titles of just [libraries] (a Movies, TV Shows or section screen), copies in server priority order.
+     * A title held in a moved library and an ordinary one still shows in the ordinary library's screen.
+     */
+    suspend fun mergedIn(libraries: List<tv.halko.app.core.model.Library>): List<MergedTitle> {
+        val priority = registry.sources.value.map { it.id }
+        val key = libraries.map { it.ref to it.type } to priority
+        return reads.get(key, _revision.value) {
+            withContext(Dispatchers.IO) { merge(libraries.flatMap { db.libraryItems(it.ref.source, it.ref.itemId, it.type).orEmpty() }, priority) }
+        }
+    }
+
+    /** One server library from the catalogue; null until it has been synced. */
+    suspend fun library(source: tv.halko.app.core.model.SourceId, library: String, type: MediaType): List<MediaItem>? =
+        withContext(Dispatchers.IO) { db.libraryItems(source, library, type) }
+
+    /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
+    suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =
+        withContext(Dispatchers.IO) { db.copies(type, ids, listOf(source)).firstOrNull()?.ref }
+
+    /** Every server copy of [item] (including itself when catalogued), for the details page's server picker. */
+    suspend fun copiesOf(item: MediaItem): List<MediaItem> = withContext(Dispatchers.IO) {
+        val ids = registry.sources.value.map { it.id }
+        val rank = ids.withIndex().associate { (i, id) -> id to i }
+        db.copies(item.type, item.externalIds, ids, off.hidden).sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE }
+    }
+
+    companion object {
+        const val TRAILER_TRIES = 18
+        const val TRAILER_BATCH = 6
+        const val TRAILER_WAIT_MS = 5_000L
+        private const val STALE_MS = 6 * 60 * 60 * 1000L
+        private const val SETTLE_MS = 2_000L
+        /** A server's reported changes are acted on once it has been quiet this long. */
+        private const val CHANGES_SETTLE_MS = 30_000L
+        private const val CHECK_TICK_MS = 60_000L
+        private const val OFF_SETTLE_MS = 4_000L
+        private const val WATCHED_AT = 0.9
+        private const val MIN_PROGRESS_MS = 60_000L
+
+        /**
+         * Groups copies of the same title (same type and a shared IMDb/TMDB/TVDB id); items without ids stay separate.
+         * Each title's copies follow server [priority] (servers it doesn't name last), so the primary copy is the
+         * highest-priority server's.
+         */
+        fun merge(items: List<MediaItem>, priority: List<tv.halko.app.core.model.SourceId> = emptyList()): List<MergedTitle> {
+            val groups = ArrayList<MutableList<MediaItem>>()
+            val byKey = HashMap<String, MutableList<MediaItem>>()
+            for (item in items) {
+                val keys = listOfNotNull(
+                    item.externalIds.imdb?.let { "imdb:$it" },
+                    item.externalIds.tmdb?.let { "tmdb:$it" },
+                    item.externalIds.tvdb?.let { "tvdb:$it" },
+                )
+                val group = keys.firstNotNullOfOrNull { byKey[it] } ?: ArrayList<MediaItem>().also { groups += it }
+                group += item
+                keys.forEach { byKey.putIfAbsent(it, group) }
+            }
+            if (priority.isEmpty()) return groups.map { MergedTitle(it.first(), it) }
+            val rank = priority.withIndex().associate { (i, id) -> id to i }
+            return groups.map { group ->
+                val ordered = if (group.size > 1) group.sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE } else group
+                MergedTitle(ordered.first(), ordered)
+            }
+        }
+    }
+}

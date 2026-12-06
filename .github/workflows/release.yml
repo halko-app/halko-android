@@ -1,0 +1,97 @@
+name: Release
+
+# Push a tag like v1.2.3 or v1.2.3-beta.4. The job waits for the maintainer to approve the "release" environment,
+# which alone holds the signing secrets, and leaves a draft: nothing is public until it's published by hand.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag is a version on main
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || {
+            echo "::error::Tags must look like v1.2.3 or v1.2.3-beta.4"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::The tagged commit isn't on main"; exit 1; }
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # No restored cache: a release is built from the tag and the published dependencies only.
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          cache-disabled: true
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HALKO_KEYSTORE_BASE64 }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::The release environment has no signing key"; exit 1; }
+          (umask 077; echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12")
+          echo "HALKO_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: ./gradlew test :app:testDebugUnitTest --stacktrace
+
+      - name: Build signed release APKs
+        env:
+          HALKO_VERSION: ${{ github.ref_name }}
+          HALKO_UPDATE_REPO: ${{ github.repository }}
+          HALKO_KEYSTORE_PASSWORD: ${{ secrets.HALKO_KEYSTORE_PASSWORD }}
+          HALKO_KEY_ALIAS: ${{ secrets.HALKO_KEY_ALIAS }}
+          HALKO_KEY_PASSWORD: ${{ secrets.HALKO_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.p12"
+
+      - name: Collect files and checksums
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir dist
+          out=app/build/outputs/apk/release
+          for abi in arm64-v8a armeabi-v7a; do
+            cp "$out/app-$abi-release.apk" "dist/halko-$version-$abi.apk"
+          done
+          cp "$out/app-universal-release.apk" "dist/halko-$version.apk"
+          cp LICENSE dist/LICENSE.txt
+          cp ADDITIONAL-TERMS.txt dist/
+          # The notices and the native libraries' source, which the GPL and LGPL parts require beside the APKs.
+          python3 scripts/third_party.py bundle "$RUNNER_TEMP/third-party"
+          cp "$RUNNER_TEMP/third-party/THIRD-PARTY-NOTICES.txt" "$RUNNER_TEMP/third-party/third-party-source.tar.gz" dist/
+          cd dist
+          for f in *; do sha256sum "$f" > "$f.sha256"; done
+          ls -l
+
+      # Before publishing the draft: write the notes.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          flags=(--draft --verify-tag --title "Halko $version" --generate-notes)
+          [[ "$GITHUB_REF_NAME" == *-beta.* ]] && flags+=(--prerelease)
+          # The universal APK goes up first, then the rest.
+          gh release create "$GITHUB_REF_NAME" "dist/halko-$version.apk" "dist/halko-$version.apk.sha256" "${flags[@]}"
+          gh release upload "$GITHUB_REF_NAME" dist/halko-"$version"-*.apk* dist/LICENSE.txt* dist/ADDITIONAL-TERMS.txt* \
+            dist/THIRD-PARTY-NOTICES.txt* dist/third-party-source.tar.gz*

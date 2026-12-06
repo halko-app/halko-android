@@ -1,0 +1,202 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.sync
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import tv.halko.app.data.IntegrationHelp
+import tv.halko.app.data.sync.ServiceSync
+import tv.halko.app.data.sync.SyncDirection
+import tv.halko.app.data.sync.SyncServiceIds
+import tv.halko.app.data.sync.SyncTiming
+import tv.halko.app.provider.SetupHelp
+import tv.halko.app.data.SourceManager
+import tv.halko.app.data.sync.SignInState
+import tv.halko.app.data.sync.SyncManager
+import tv.halko.app.data.sync.SyncSettings
+import tv.halko.app.data.sync.Tracker
+import tv.halko.app.data.sync.TrackerState
+import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.SourceConfig
+import tv.halko.app.ui.common.Integration
+import tv.halko.app.ui.live.SettingRow
+import tv.halko.app.ui.live.TextEdit
+import tv.halko.app.ui.live.logoFor
+import tv.halko.app.ui.live.logoOf
+import tv.halko.app.ui.live.settingsGroup
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+class SyncSettingsViewModel(
+    private val manager: SyncManager,
+    sources: SourceManager,
+) : ViewModel() {
+
+    val settings: StateFlow<SyncSettings> = manager.settings
+    val syncing: StateFlow<Boolean> = manager.syncing
+    val sources: StateFlow<List<SourceConfig>> = sources.configs
+    val signIns: StateFlow<Map<Tracker, SignInState>> = manager.trackers.signIns
+
+    private val _connectError = MutableStateFlow<String?>(null)
+    val connectError: StateFlow<String?> = _connectError.asStateFlow()
+    private val _connecting = MutableStateFlow(false)
+    val connecting: StateFlow<Boolean> = _connecting.asStateFlow()
+
+    private fun connect(apiKey: String) {
+        if (_connecting.value || apiKey.isBlank()) return
+        _connecting.value = true
+        _connectError.value = null
+        viewModelScope.launch {
+            try {
+                manager.connect(apiKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProviderException) {
+                _connectError.value = e.message
+            } catch (e: Exception) {
+                _connectError.value = "Couldn't connect to MDBList."
+            } finally {
+                _connecting.value = false
+            }
+        }
+    }
+
+    fun cancelSignIn(tracker: Tracker) = manager.trackers.cancelSignIn(tracker)
+
+    private fun update(change: (SyncSettings) -> SyncSettings) {
+        viewModelScope.launch { manager.update(change) }
+    }
+
+    fun status(s: SyncSettings, syncing: Boolean): String {
+        if (!s.connected) return "Not connected. Pick a service below."
+        val who = "Connected: " + s.accounts.joinToString { (service, account) -> listOfNotNull(service, account?.let { "($it)" }).joinToString(" ") }
+        if (syncing) return "$who · syncing…"
+        return listOfNotNull(
+            who,
+            s.latestSyncEpochMs?.let { "last sync ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))}" },
+            s.lastResult,
+        ).joinToString(" · ")
+    }
+
+    fun rows(
+        s: SyncSettings,
+        sources: List<SourceConfig>,
+        signIns: Map<Tracker, SignInState>,
+        connecting: Boolean,
+        connectError: String?,
+    ): List<SettingRow> = buildList {
+        if (s.connected) {
+            val section = "Watched sync"
+            add(
+                SettingRow("Sync", SyncTiming.intervalLabel(s.intervalHours), section = section) {
+                    update { it.copy(intervalHours = next(SyncTiming.INTERVAL_HOURS, it.intervalHours)) }
+                },
+            )
+            add(
+                SettingRow("A first sync looks back", SyncTiming.lookbackLabel(s.lookbackDays), section = section) {
+                    update { it.copy(lookbackDays = next(SyncTiming.LOOKBACK_DAYS, it.lookbackDays)) }
+                },
+            )
+            sources.forEach { source ->
+                val on = s.includes(source)
+                add(
+                    SettingRow(
+                        "Sync ${tv.halko.app.ui.sources.shownName(source)}",
+                        if (on) "On" else "Off",
+                        section = section,
+                        sample = logoFor(source.factoryKind),
+                    ) { update { it.copy(sourceOverrides = it.sourceOverrides + (source.id.value to !on)) } },
+                )
+            }
+            add(SettingRow("Sync now", "", section = section) { manager.syncNow() })
+        }
+        add(mdblist(s, connecting, connectError).copy(section = "Services"))
+        Tracker.entries.forEach { add(tracker(it, s, s.trackers[it] ?: TrackerState(), signIns[it]).copy(section = "Services")) }
+    }
+
+    /** What each connected service syncs: watched history's direction, the watchlist and scrobbling. */
+    private fun options(id: String, s: SyncSettings): List<SettingRow> {
+        val o = s.options(id)
+        fun change(edit: (ServiceSync) -> ServiceSync) = update { cur ->
+            val own = cur.options(id)
+            cur.copy(services = cur.services + (id to edit(own)))
+        }
+        return listOf(
+            SettingRow("Watched history", (o.direction ?: SyncDirection.TWO_WAY).label) {
+                change { it.copy(direction = next(SyncDirection.entries, it.direction ?: SyncDirection.TWO_WAY)) }
+            },
+            SettingRow("Watchlist on Home and title pages", if (o.watchlist) "On" else "Off") { change { it.copy(watchlist = !it.watchlist) } },
+            SettingRow("Scrobble what I'm watching", if (o.scrobble != false) "On" else "Off") { change { it.copy(scrobble = it.scrobble == false) } },
+        )
+    }
+
+    /** The steps to connect, one row each. */
+    private fun howTo(help: SetupHelp): SettingRow =
+        settingsGroup("How to connect", help.steps.mapIndexed { i, step -> SettingRow("${i + 1}. $step", "", key = "step$i") })
+
+    private fun mdblist(s: SyncSettings, connecting: Boolean, error: String?): SettingRow {
+        val children = if (s.mdblistConnected) {
+            listOf(SettingRow("Signed in as", s.account.orEmpty())) + options(SyncServiceIds.MDBLIST, s) +
+                SettingRow("Disconnect MDBList", "") { viewModelScope.launch { manager.disconnect() } }
+        } else {
+            listOfNotNull(
+                SettingRow(
+                    "API key",
+                    if (connecting) "Checking…" else "Not set",
+                    edit = TextEdit("", "From mdblist.com › Preferences › API: a string of letters and numbers.", secret = true, onSave = ::connect),
+                ),
+                error?.let { SettingRow(it, "") },
+                howTo(IntegrationHelp.MDBLIST),
+            )
+        }
+        return settingsGroup("MDBList", children, if (s.mdblistConnected) s.account.orEmpty() else "Not connected", logoOf(Integration.MDBLIST))
+    }
+
+    private fun tracker(t: Tracker, s: SyncSettings, state: TrackerState, progress: SignInState?): SettingRow {
+        val accounts = manager.trackers
+        val checking = progress == SignInState.Starting && state.clientId == null
+        val clientId = SettingRow(
+            "App client ID",
+            when {
+                checking -> "Checking…"
+                state.ownClientId != null -> "Set"
+                state.builtInClientId != null -> "Built in"
+                else -> "Not set"
+            },
+            edit = TextEdit(
+                state.ownClientId.orEmpty(),
+                "Register an app at ${t.registerAt} (see How to connect), then enter its Client ID. No secret is needed.",
+            ) { value -> viewModelScope.launch { accounts.setClientId(t, value) } },
+        )
+        val children = buildList {
+            if (state.signedIn) {
+                add(SettingRow("Signed in as", state.account.orEmpty()))
+                addAll(options(t.id, s))
+                add(SettingRow("Sign out of ${t.label}", "") { viewModelScope.launch { accounts.signOut(t) } })
+            } else if (state.clientId != null) {
+                add(SettingRow("Sign in", if (progress == SignInState.Starting) "Getting a code…" else "With a code") { accounts.beginSignIn(t) })
+            }
+            (progress as? SignInState.Failed)?.let { add(SettingRow(it.message, "")) }
+            add(clientId)
+            if (!state.signedIn) add(howTo(t.help))
+        }
+        val value = if (state.signedIn) state.account.orEmpty() else "Not connected"
+        val logo = if (t == Tracker.TRAKT) Integration.TRAKT else Integration.SIMKL
+        return settingsGroup(t.label, children, value, logoOf(logo))
+    }
+
+    private fun <T> next(choices: List<T>, current: T): T = choices[(choices.indexOf(current) + 1) % choices.size]
+
+    companion object {
+        /** Shown under the settings, as the services ask. */
+        const val CREDITS = "${tv.halko.app.ui.about.Notices.TRAKT} ${tv.halko.app.ui.about.Notices.SIMKL}"
+
+    }
+}
