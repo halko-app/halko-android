@@ -26,4 +26,14 @@ class LibraryLoadTest {
         )
         assertTrue(LibraryLoad.warning(93_500, television = true).contains("On this device"))
     }
+
+    @Test
+    fun `a dip just under the line is not clearly under it`() {
+        // 192 MB: the line is 76,800 titles.
+        assertTrue(LibraryLoad.isLarge(80_000, 192))
+        assertFalse(LibraryLoad.isLarge(76_000, 192))
+        assertFalse(LibraryLoad.isWellUnder(76_000, 192))
+        assertFalse(LibraryLoad.isWellUnder(65_000, 192))
+        assertTrue(LibraryLoad.isWellUnder(40_000, 192))
+    }
 }

@@ -6,6 +6,7 @@ package tv.halko.app.provider.jellyfin
 
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.ServerAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import okhttp3.HttpUrl
@@ -127,9 +128,24 @@ internal class JellyfinHttp(
                 parsed
             }
             val path = withPort.encodedPath.trimEnd('/')
+            // A pasted browser address can carry a query or a "#/home" part; neither belongs in a server address.
+            val clean = withPort.newBuilder().query(null).fragment(null)
             return when {
-                flavour == JfFlavour.EMBY && !path.endsWith("/emby") -> withPort.newBuilder().encodedPath("$path/emby").build()
-                else -> withPort.newBuilder().encodedPath(path.ifEmpty { "/" }).build()
+                flavour == JfFlavour.EMBY && !path.endsWith("/emby") -> clean.encodedPath("$path/emby").build()
+                else -> clean.encodedPath(path.ifEmpty { "/" }).build()
+            }
+        }
+
+        /**
+         * The addresses to try for what was pasted, best first: the pasted path, then each shorter one down to the
+         * host (see [ServerAddress]). A server behind a folder keeps it, because the longest path is tried first.
+         */
+        fun serverUrlCandidates(input: String, flavour: JfFlavour): List<HttpUrl> {
+            val first = parseServerUrl(input, flavour)
+            val basePath = first.encodedPath.trimEnd('/').removeSuffix("/emby")
+            return ServerAddress.pathsToTry(basePath).map { p ->
+                val path = if (flavour == JfFlavour.EMBY) p.trimEnd('/') + "/emby" else p
+                first.newBuilder().encodedPath(path).build()
             }
         }
     }

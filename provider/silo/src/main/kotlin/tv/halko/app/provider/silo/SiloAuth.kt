@@ -9,6 +9,7 @@ import tv.halko.app.provider.DeviceCode
 import tv.halko.app.provider.DeviceCodeAuth
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.ServerAddress
 import tv.halko.app.provider.SourceConfig
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -22,17 +23,33 @@ import java.io.IOException
 internal class SiloAuth(
     private val client: OkHttpClient,
     private val host: HostContext,
-    private val base: HttpUrl,
+    pasted: HttpUrl,
 ) : DeviceCodeAuth {
 
-    private val http = SiloHttp(client, host, base)
+    // The address in use: the pasted one, or a shorter one once the server has answered there (see start).
+    private var base: HttpUrl = pasted
+    private var http = SiloHttp(client, host, pasted)
 
     override suspend fun start(): DeviceCode {
-        try {
-            http.get("/api/v2/system/info", emptyMap(), SystemInfo.serializer())
-        } catch (e: IOException) {
-            throw ProviderException("Couldn't reach a Silo server at ${base.toString().trimEnd('/')}.", e)
+        // A copied browser address often has extra on the end: try it, then each shorter path down to the host.
+        var failure: ProviderException? = null
+        var answered = false
+        for (path in ServerAddress.pathsToTry(base.encodedPath)) {
+            val candidate = base.newBuilder().encodedPath(path).build()
+            val candidateHttp = SiloHttp(client, host, candidate)
+            try {
+                candidateHttp.get("/api/v2/system/info", emptyMap(), SystemInfo.serializer())
+                base = candidate
+                http = candidateHttp
+                answered = true
+                break
+            } catch (e: IOException) {
+                val error = ProviderException("Couldn't reach a Silo server at ${candidate.toString().trimEnd('/')}.", e)
+                if (ServerAddress.isUnreachable(e)) throw error
+                failure = failure ?: error
+            }
         }
+        if (!answered) throw failure ?: ProviderException("Couldn't reach a Silo server.")
         val body = SiloJson.encodeToString(
             DeviceStartBody.serializer(),
             // The approval page shows only this name, so it says which app is asking as well as where from.
@@ -106,7 +123,7 @@ internal class SiloAuth(
             val trimmed = input.trim().trimEnd('/')
             if (trimmed.isEmpty()) return null
             val withScheme = if ("://" in trimmed) trimmed else "http://$trimmed"
-            val url = withScheme.toHttpUrlOrNull() ?: return null
+            val url = withScheme.toHttpUrlOrNull()?.newBuilder()?.query(null)?.fragment(null)?.build() ?: return null
             val explicitPort = Regex("^[a-zA-Z]+://[^/]+:\\d+").containsMatchIn(withScheme)
             return if (!explicitPort && url.scheme == "http") url.newBuilder().port(DEFAULT_PORT).build() else url
         }

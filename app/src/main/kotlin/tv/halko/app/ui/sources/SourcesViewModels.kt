@@ -61,7 +61,7 @@ sealed interface LinkState {
     data class ShowCode(val code: String, val url: String) : LinkState
     /** Signed in; waiting for the viewer to pick servers. */
     data class Choose(val offers: List<ServerOffer>, val picked: Set<String> = emptySet()) : LinkState
-    data class Linked(val serverNames: List<String>) : LinkState
+    data class Linked(val serverNames: List<String>, val note: String? = null) : LinkState
     data class Failed(val message: String) : LinkState
 }
 
@@ -141,7 +141,7 @@ class DeviceLinkViewModel(
 
     private suspend fun add(configs: List<SourceConfig>) {
         manager.add(configs)
-        _state.value = LinkState.Linked(configs.map { it.displayName })
+        _state.value = LinkState.Linked(configs.map { it.displayName }, tv.halko.app.provider.ServerAddress.noteFor(input["url"], configs))
     }
 
     private fun noSourcesMessage() = when (kind) {

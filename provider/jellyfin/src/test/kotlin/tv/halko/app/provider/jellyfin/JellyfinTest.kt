@@ -45,6 +45,24 @@ class JellyfinTest {
         assertThrows { JellyfinHttp.parseServerUrl("  ", JfFlavour.JELLYFIN) }
     }
 
+    @Test fun `a pasted browser address loses its query and fragment and gets shorter candidates`() {
+        val pasted = "http://192.168.1.20:8096/web/index.html#!/home.html?x=1"
+        assertEquals("http://192.168.1.20:8096/web/index.html", JellyfinHttp.parseServerUrl(pasted, JfFlavour.JELLYFIN).toString())
+        assertEquals(
+            listOf("http://192.168.1.20:8096/web/index.html", "http://192.168.1.20:8096/web", "http://192.168.1.20:8096/"),
+            JellyfinHttp.serverUrlCandidates(pasted, JfFlavour.JELLYFIN).map { it.toString() },
+        )
+        // A server behind a folder keeps it: that is the longest candidate, tried first.
+        assertEquals(
+            listOf("https://media.example.com/jellyfin", "https://media.example.com/"),
+            JellyfinHttp.serverUrlCandidates("https://media.example.com/jellyfin/", JfFlavour.JELLYFIN).map { it.toString() },
+        )
+        assertEquals(
+            listOf("http://nas:8096/web/emby", "http://nas:8096/emby"),
+            JellyfinHttp.serverUrlCandidates("nas/web", JfFlavour.EMBY).map { it.toString() },
+        )
+    }
+
     @Test fun `server-relative URLs resolve against the base path without Emby's prefix`() {
         val jf = JellyfinHttp(OkHttpClient(), host, JfFlavour.JELLYFIN, "https://h.example/jellyfin".toHttpUrl())
         assertEquals("https://h.example/jellyfin/videos/1/master.m3u8?a=1", jf.resolve("/videos/1/master.m3u8?a=1").toString())
