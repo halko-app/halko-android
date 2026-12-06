@@ -15,6 +15,12 @@ object LibraryLoad {
 
     fun isLarge(titles: Int, memoryClassMb: Int): Boolean = titles > memoryClassMb * TITLES_PER_MB
 
+    /**
+     * Clearly under the line, not just dipping below it while a sync rewrites the catalogue: only then is the
+     * viewer told about large libraries again if they grow back.
+     */
+    fun isWellUnder(titles: Int, memoryClassMb: Int): Boolean = titles < memoryClassMb * TITLES_PER_MB * 0.8
+
     fun warning(titles: Int, television: Boolean): String =
         "Your servers hold ${PlaceChoices.titles(titles)}. On this ${if (television) "device" else "phone"} that can make " +
             "Halko slow or close unexpectedly. Turn off the libraries you don't browse here."

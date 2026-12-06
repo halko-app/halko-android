@@ -126,10 +126,22 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     // "Your libraries" is also where a device is told its libraries are a lot for it.
     val reviewDue = tv.halko.app.data.sections.PlaceChoices.reviewDue(reviewLibs, reviewed, onHome = current == TopLevel.HOME) ||
         (current == TopLevel.HOME && reviewLibs != null && load?.due == true)
+    // What the page would be about, so it opens by itself once for each: never again for the same libraries, even if
+    // marking them reviewed is slow or the page was left early.
+    val pendingReview = buildSet {
+        val all = reviewLibs
+        val done = reviewed
+        if (all != null && done != null) tv.halko.app.data.sections.PlaceChoices.unseen(all, done).forEach { add(it.key) }
+        if (load?.due == true) add(LARGE_LIBRARIES_REVIEW)
+    }
+    var openedFor by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(reviewDue) {
         if (reviewDue) {
             kotlinx.coroutines.delay(REVIEW_DELAY_MS)
-            if (nav.currentDestination?.route == TopLevel.HOME.route) nav.navigate(Routes.LIBRARY_REVIEW)
+            if (nav.currentDestination?.route == TopLevel.HOME.route && !openedFor.containsAll(pendingReview)) {
+                openedFor = openedFor + pendingReview
+                nav.navigate(Routes.LIBRARY_REVIEW)
+            }
         }
     }
     val shellScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1091,6 +1103,7 @@ private fun TvLibraryRoute(
 
 /** A moment on Home before "Your libraries" opens, so it doesn't jump in while Home is still drawing. */
 private const val REVIEW_DELAY_MS = 1_500L
+private const val LARGE_LIBRARIES_REVIEW = "large-libraries"
 
 /** "Your libraries": each new library with the place Halko suggests; leaving the page accepts them. */
 @Composable
@@ -1104,14 +1117,23 @@ private fun TvLibraryReview(onDone: () -> Unit) {
     val load = tv.halko.app.ui.common.largeLibraries()
     // Fixed as the page opens, like the list itself.
     var warning by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(libs, seen, load != null) {
+    LaunchedEffect(libs, seen) {
         val all = libs ?: return@LaunchedEffect
         val reviewed = seen ?: return@LaunchedEffect
-        val size = load ?: return@LaunchedEffect
         if (shownKeys != null) return@LaunchedEffect
-        if (size.large) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
+        // The size count settles a few seconds after a sync; the libraries don't wait for it, or leaving early
+        // would leave them unreviewed and the page would open again.
+        val size = load
+        if (size?.large == true) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
         // Told about large libraries: every library is there to choose from.
-        shownKeys = (if (size.due) all else tv.halko.app.data.sections.PlaceChoices.unseen(all, reviewed)).map { it.key }
+        shownKeys = (if (size?.due == true) all else tv.halko.app.data.sections.PlaceChoices.unseen(all, reviewed)).map { it.key }
+        if (size?.due == true) size.told()
+    }
+    // The count arrived after the page opened: note the warning and that they were told.
+    LaunchedEffect(load?.due, load?.large) {
+        val size = load ?: return@LaunchedEffect
+        if (shownKeys == null) return@LaunchedEffect
+        if (size.large && warning == null) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
         if (size.due) size.told()
     }
     val shown = libs.orEmpty().filter { it.key in shownKeys.orEmpty() }

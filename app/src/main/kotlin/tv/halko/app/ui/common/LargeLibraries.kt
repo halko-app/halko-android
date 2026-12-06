@@ -34,8 +34,10 @@ fun largeLibraries(): LargeLibraries? {
     val count = titles ?: return null
     val answered = told ?: return null
     val large = LibraryLoad.isLarge(count, memory)
-    // Back under the line: say it again if the libraries grow past it another time.
-    LaunchedEffect(large, answered) { if (!large && answered && count > 0) container.settings.setLargeLibrariesTold(false) }
+    // Well under the line: say it again if the libraries grow past it another time. A dip while a sync rewrites
+    // the catalogue doesn't count, or the page would come back every time.
+    val wellUnder = LibraryLoad.isWellUnder(count, memory)
+    LaunchedEffect(wellUnder, answered) { if (wellUnder && answered && count > 0) container.settings.setLargeLibrariesTold(false) }
     return LargeLibraries(count, large, large && !answered) { container.appScope.launch { container.settings.setLargeLibrariesTold(true) } }
 }
 
