@@ -13,6 +13,8 @@ import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.ServerAddress
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -63,21 +65,31 @@ class JellyfinSourceFactory(private val client: OkHttpClient, private val flavou
     }
 
     override suspend fun configure(input: Map<String, String>, host: HostContext): List<SourceConfig> {
-        val base = JellyfinHttp.parseServerUrl(input[JfKeys.URL].orEmpty(), flavour)
+        val candidates = JellyfinHttp.serverUrlCandidates(input[JfKeys.URL].orEmpty(), flavour)
         val username = input[JfKeys.USERNAME]?.trim().orEmpty()
         if (username.isEmpty()) throw ProviderException("Enter your ${flavour.label} username.")
-        val deviceId = deviceId(host.clientId, base.toString(), username)
-        val http = JellyfinHttp(client, host, flavour, base, deviceId = deviceId)
 
-        val info = try {
-            JfJson.decodeFromString(JfPublicInfo.serializer(), http.get("System/Info/Public"))
-        } catch (e: JfHttpException) {
-            throw ProviderException("No ${flavour.label} server answered at $base.", e)
-        } catch (e: IOException) {
-            throw ProviderException("Can't reach $base. Check the address and that the server is running.", e)
-        } catch (e: Exception) {
-            throw ProviderException("No ${flavour.label} server answered at $base.", e)
+        // The pasted address first, then shorter ones: a copied browser address often has extra on the end.
+        var found: Triple<HttpUrl, JellyfinHttp, JfPublicInfo>? = null
+        var failure: ProviderException? = null
+        for (candidate in candidates) {
+            val candidateHttp = JellyfinHttp(client, host, flavour, candidate, deviceId = deviceId(host.clientId, candidate.toString(), username))
+            try {
+                found = Triple(candidate, candidateHttp, JfJson.decodeFromString(JfPublicInfo.serializer(), candidateHttp.get("System/Info/Public")))
+                break
+            } catch (e: JfHttpException) {
+                failure = failure ?: ProviderException("No ${flavour.label} server answered at $candidate.", e)
+            } catch (e: IOException) {
+                if (ServerAddress.isUnreachable(e)) {
+                    throw ProviderException("Can't reach $candidate. Check the address and that the server is running.", e)
+                }
+                failure = failure ?: ProviderException("Can't reach $candidate. Check the address and that the server is running.", e)
+            } catch (e: Exception) {
+                failure = failure ?: ProviderException("No ${flavour.label} server answered at $candidate.", e)
+            }
         }
+        val (base, http, info) = found ?: throw (failure ?: ProviderException("Enter the server's address."))
+        val deviceId = deviceId(host.clientId, base.toString(), username)
         val isEmby = info.productName?.contains("Emby", ignoreCase = true) == true
         if (flavour == JfFlavour.JELLYFIN && isEmby) throw ProviderException("That's an Emby server. Add it as Emby instead.")
         if (flavour == JfFlavour.EMBY && info.productName?.contains("Jellyfin", ignoreCase = true) == true) {
