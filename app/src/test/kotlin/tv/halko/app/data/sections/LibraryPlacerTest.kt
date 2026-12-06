@@ -54,6 +54,36 @@ class LibraryPlacerTest {
     }
 
     @Test
+    fun `names of other languages and places are Foreign, unless they are the viewer's own`() {
+        fun place(name: String, viewer: String = "en") = LibraryPlacer.byName(name, viewer)
+        assertEquals(RailSection.FOREIGN, place("Korean"))
+        assertEquals(RailSection.FOREIGN, place("Japanese Movies"))
+        assertEquals(RailSection.FOREIGN, place("K-Drama"))
+        assertEquals(RailSection.FOREIGN, place("Non-English"))
+        assertEquals(RailSection.FOREIGN, place("French Cinema"))
+        assertEquals(RailSection.FOREIGN, place("Nordic Noir"))
+        assertNull(place("French Cinema", viewer = "fr"))
+        assertNull(place("English"))
+        assertNull(place("British Comedy"))
+        assertNull(place("Movies"))
+    }
+
+    @Test
+    fun `Kids, Anime and Sport words win over a word for somewhere else`() {
+        assertEquals(RailSection.ANIME, LibraryPlacer.byName("Japanese Anime", "en"))
+        assertEquals(RailSection.KIDS, LibraryPlacer.byName("Indian Animations", "en"))
+        assertEquals(RailSection.KIDS, LibraryPlacer.byName("French Kids", "en"))
+        assertEquals(RailSection.SPORT, LibraryPlacer.byName("Spanish Sports", "en"))
+        assertEquals(RailSection.ADULT, LibraryPlacer.byName("Korean Adult", "en"))
+    }
+
+    @Test
+    fun `the same library name on two servers is the same name`() {
+        assertEquals(LibraryPlacer.sameNameKey("Korean  Dramas"), LibraryPlacer.sameNameKey("korean dramas"))
+        assertEquals(LibraryPlacer.sameNameKey("Kids'"), LibraryPlacer.sameNameKey("kids"))
+    }
+
+    @Test
     fun `whole words only`() {
         assertNull(LibraryPlacer.suggest("Skids and Spills", null, null))
         assertNull(LibraryPlacer.suggest("Movies", null, null))
