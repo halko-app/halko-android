@@ -221,6 +221,10 @@ fun TvLinkScreen(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
+                state.note?.let {
+                    Spacer(Modifier.height(12.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = onDone, modifier = Modifier.focusRequester(action)) { Text("Done") }
                 LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
