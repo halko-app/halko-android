@@ -1,0 +1,57 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Leave out server addresses, account names, passwords, tokens and playlist links, and check
+        screenshots and logs for them. For a security problem, don't use this form:
+        [report it privately](https://github.com/halko-app/halko-android/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Halko version
+      description: Shown in Settings › About & updates. If you built it yourself, give the commit.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: A Google TV streamer on Android 14
+    validations:
+      required: true
+  - type: dropdown
+    id: involves
+    attributes:
+      label: What it involves
+      multiple: true
+      options:
+        - Plex
+        - Silo
+        - Jellyfin
+        - Emby
+        - Live TV (Xtream Codes or M3U)
+        - Watch history sync
+        - Discover or requests
+        - Something else
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or screenshots
+      description: Optional. Remove private details first.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you post
+      options:
+        - label: I have removed server addresses, account names, passwords, tokens and playlist links.
+          required: true

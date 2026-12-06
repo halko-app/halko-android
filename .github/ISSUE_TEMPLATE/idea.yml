@@ -1,0 +1,37 @@
+name: Idea
+description: Suggest a feature or a change
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [roadmap](https://halko.tv/#roadmap) shows what is planned. If your idea already has an issue, a thumbs-up
+        there is enough. Halko plays media you add: requests for content, playlists or accounts will be closed.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you do?
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - TV
+        - Phone
+        - Set-up from a browser
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you post
+      options:
+        - label: I have removed server addresses, account names, passwords, tokens and playlist links.
+          required: true

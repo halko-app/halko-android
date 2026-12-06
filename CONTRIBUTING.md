@@ -2,7 +2,8 @@
 
 ## Report a problem or suggest something
 
-Open an issue and say:
+[Open an issue](https://github.com/halko-app/halko-android/issues/new/choose) with the bug or idea form. For a
+problem, say:
 
 - the Halko version and your device;
 - which kind of server or playlist is involved;
