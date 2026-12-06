@@ -26,6 +26,16 @@ object SplashGate {
     var ready by mutableStateOf(false)
         private set
 
+    /**
+     * Whether the system launch screen keeps the window's first frame back. Never on a TV: the app draws its own launch
+     * screen over Home there, and a window that has not drawn cannot take focus. The timer that ends the wait starts
+     * only once the window has focus, so holding the frame left a slow Home on a black screen, where every key press
+     * ended in "not responding". On a phone the system screen is the launch screen: it stays until the gate is released
+     * and the minimum has passed, less the half second the fade takes.
+     */
+    fun holdsFirstFrame(television: Boolean, ready: Boolean, sinceCreatedMs: Long): Boolean =
+        !television && (!ready || sinceCreatedMs < MIN_SHOW_MS - 500)
+
     /** When each step of the launch happened, in ms since the process started; the smoke test reads these lines. */
     fun mark(what: String) {
         android.util.Log.d("LaunchTiming", "$what at ${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()} ms")
