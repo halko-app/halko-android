@@ -6,7 +6,8 @@ package tv.halko.app.ui.common
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +67,7 @@ data class ReorderEntry(
  * On a TV, OK picks a row up, up and down move it, OK puts it down and Back puts it back where it was. Phones get
  * [TouchReorderScreen], made for fingers.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ReorderScreen(
     title: String,
@@ -122,7 +124,10 @@ fun ReorderScreen(
         item {
             Text(title, style = MaterialTheme.typography.headlineMedium)
             Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Press OK on a row to move it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (showToggle) "Press OK on a row to move it. Hold OK to show or hide it." else "Press OK on a row to move it.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(16.dp))
         }
         itemsIndexed(entries, key = { _, e -> e.key }) { index, entry ->
@@ -144,9 +149,11 @@ fun ReorderScreen(
                         else -> false
                     }
                 }
-                .clickable {
-                    carry = if (carried) null else ReorderMoves.pickUp(current, entry.key)
-                }
+                .combinedClickable(
+                    onClick = { carry = if (carried) null else ReorderMoves.pickUp(current, entry.key) },
+                    // Hold OK to show or hide: the button at the end of the line can't be reached with a remote.
+                    onLongClick = if (showToggle && !carried) ({ onToggle(latest) }) else null,
+                )
             ListItem(
                 modifier = rowModifier,
                 colors = if (carried) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer) else ListItemDefaults.colors(),
