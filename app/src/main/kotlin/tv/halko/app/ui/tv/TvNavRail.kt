@@ -7,6 +7,7 @@ package tv.halko.app.ui.tv
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,9 +84,14 @@ fun TvNavRail(
     onProfiles: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val light = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
+    val edge = tv.halko.app.ui.theme.HalkoColors.Border
     val width by animateDpAsState(if (expanded) RailExpandedWidth else RailCollapsedWidth, androidx.compose.animation.core.tween(tv.halko.app.ui.common.Motion.QUICK), label = "railWidth")
     val background by animateColorAsState(
-        if (expanded) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,
+        // A light theme tints the closed menu so it reads as its own bar, and draws a thin edge on both states.
+        if (expanded) MaterialTheme.colorScheme.surface
+        else if (light) tv.halko.app.ui.theme.HalkoColors.SurfaceVariant
+        else MaterialTheme.colorScheme.background,
         androidx.compose.animation.core.tween(tv.halko.app.ui.common.Motion.QUICK),
         label = "railBackground",
     )
@@ -97,6 +103,9 @@ fun TvNavRail(
         modifier = modifier
             .width(width)
             .background(background)
+            .then(
+                if (light) Modifier.drawBehind { drawLine(edge, androidx.compose.ui.geometry.Offset(size.width, 0f), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx()) } else Modifier,
+            )
             .onFocusChanged {
                 expanded = it.hasFocus
                 onFocusChanged(it.hasFocus)

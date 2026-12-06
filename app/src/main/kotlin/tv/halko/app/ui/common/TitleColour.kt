@@ -33,7 +33,7 @@ private val LIGHT_BANDS = listOf(
     5f to Color(0xFFB34700), // orange
     6f to Color(0xFF8F5E00), // amber
     6.8f to Color(0xFF756600), // yellow
-    7.5f to Color(0xFF4F7A00), // lime
+    7.5f to Color(0xFF466D00), // lime
     8.5f to Color(0xFF1B7A3E), // green
 )
 

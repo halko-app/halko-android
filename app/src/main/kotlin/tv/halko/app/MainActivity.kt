@@ -9,6 +9,7 @@ import tv.halko.app.data.settings.LocalPosterOverlays
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import android.app.UiModeManager
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -48,7 +49,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splash.setKeepOnScreenCondition { !tv.halko.app.ui.common.SplashGate.ready }
+        android.os.Handler(mainLooper).postDelayed({ tv.halko.app.ui.common.SplashGate.release() }, tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS)
         if (savedInstanceState == null) deepLink = linkFor(intent)
         val tv = isTelevision()
         if (!tv) enableEdgeToEdge()

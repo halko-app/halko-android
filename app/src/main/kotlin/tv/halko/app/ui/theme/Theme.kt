@@ -120,15 +120,15 @@ object HalkoPalettes {
 
     val Paper = HalkoPalette(
         id = "paper", label = "Paper", description = "The light theme: warm white and ink.", isLight = true,
-        Background = Color(0xFFF6F3EC), Surface = Color(0xFFFFFFFF), SurfaceVariant = Color(0xFFF0ECE3),
-        SurfaceHigh = Color(0xFFE3DED3), Border = Color(0xFFCFC8BA),
+        Background = Color(0xFFF3EDE0), Surface = Color(0xFFFBF8F0), SurfaceVariant = Color(0xFFEBE4D4),
+        SurfaceHigh = Color(0xFFDDD4C0), Border = Color(0xFFC8BCA2),
         OnBackground = Color(0xFF14110D), OnSurfaceVariant = Color(0xFF4A453D),
         Primary = Color(0xFFD9A82E), OnPrimary = Color(0xFF14110D),
         Accent = Color(0xFF6B3FD0), PrimaryContainer = Color(0xFFE8DEFA), OnPrimaryContainer = Color(0xFF2A1470),
-        Error = Color(0xFFB3261E), OnError = Color(0xFFFFFFFF), Live = Color(0xFFD32F2F),
+        Error = Color(0xFFB3261E), OnError = Color(0xFFFBF8F0), Live = Color(0xFFD32F2F),
         Focus = Color(0xFF14110D), OnFocus = Color(0xFFFBF8F2), FocusContainer = Color(0xFF14110D), OnFocusContainer = Color(0xFFFBF8F2),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
-        Tick = Color(0xFF2E7D32), OnTick = Color(0xFFFFFFFF),
+        Tick = Color(0xFF2E7D32), OnTick = Color(0xFFFBF8F0),
     )
 
     val Amethyst = HalkoPalette(

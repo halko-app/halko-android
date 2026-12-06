@@ -371,7 +371,7 @@ private fun ChoiceCard(row: tv.halko.app.ui.live.SettingRow, modifier: Modifier,
             .padding(8.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
     ) {
-        row.preview?.invoke()
+        (row.cardPreview ?: row.preview)?.invoke()
         androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(row.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             if (row.chosen) Icon(Icons.Rounded.Check, contentDescription = "Current", tint = tv.halko.app.ui.theme.HalkoColors.Accent, modifier = Modifier.size(18.dp))

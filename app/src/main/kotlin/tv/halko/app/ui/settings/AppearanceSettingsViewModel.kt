@@ -101,6 +101,7 @@ class AppearanceSettingsViewModel(private val repository: SettingsRepository) : 
                     key = "theme-${p.id}",
                     sample = { tv.halko.app.ui.theme.ThemeSwatches(p) },
                     preview = { tv.halko.app.ui.theme.ThemeMiniature(p, Modifier.fillMaxWidth()) },
+                    cardPreview = { tv.halko.app.ui.theme.ThemePhoneMiniature(p, Modifier.fillMaxWidth()) },
                     chosen = p.id == current.id,
                 ) { update { it.copy(themeId = p.id) } }
             },
