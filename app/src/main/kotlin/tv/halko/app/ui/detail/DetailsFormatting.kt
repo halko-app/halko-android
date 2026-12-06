@@ -76,7 +76,7 @@ fun heroBadges(item: tv.halko.app.core.model.MediaItem, details: TitleDetails?):
     }
     return listOfNotNull(
         item.year?.toString(),
-        item.contentRating,
+        tv.halko.app.ui.common.displayRating(item.contentRating),
         item.runtimeMs?.takeIf {
             it > 0 && item.type != tv.halko.app.core.model.MediaType.SHOW && item.type != tv.halko.app.core.model.MediaType.SEASON
         }?.let(::formatRuntime),

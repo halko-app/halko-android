@@ -99,7 +99,7 @@ fun BoxScope.PosterOverlayLayer(item: MediaItem, compact: Boolean = false, overl
         }
         if (overlays.edition) plain(PosterBadge.EDITION, item.edition)
         if (overlays.showStatus) plain(PosterBadge.SHOW_STATUS, showStatusLabel(item.showStatus))
-        if (overlays.contentRating) plain(PosterBadge.CONTENT_RATING, item.contentRating)
+        if (overlays.contentRating) plain(PosterBadge.CONTENT_RATING, displayRating(item.contentRating))
         // One per line, so several servers stack down the poster's side.
         servers.forEach { s -> add(PosterBadge.SERVER to { ServerBadgeView(s.name, s.type, s.kind, overlays.server, overlays.logos, textSize) }) }
         if (overlays.subtitles && item.subtitles) plain(PosterBadge.SUBTITLES, "CC")
