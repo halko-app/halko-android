@@ -265,6 +265,7 @@ class CatalogManager(
 
     /** Reads [library] again in full. If the server fails part-way, what was there before stays. */
     private suspend fun reread(source: MediaSource, library: tv.halko.app.core.model.Library, now: Long): Boolean {
+        if (safety.paused()) return false
         val query = BrowseQuery(withBitrate = library.type == MediaType.MOVIE)
         withContext(Dispatchers.IO) { db.clearStage() }
         attempt {
@@ -291,6 +292,18 @@ class CatalogManager(
         } catch (e: Exception) {
             android.util.Log.w("CatalogRead", "server badges failed", e)
         }
+    }
+
+    /**
+     * Throws away Halko's copy of every library and reads them again from the servers. For when starts kept closing
+     * (the copy may be what is wrong); leaves light mode first so the read isn't paused.
+     */
+    suspend fun rebuild() {
+        withContext(Dispatchers.IO) { db.clearAll() }
+        reads.clear()
+        safety.tryAgain()
+        _revision.update { it + 1 }
+        refresh(registry.sources.value, force = true)
     }
 
     /** Light mode was left: screens built from the catalogue read it again. */

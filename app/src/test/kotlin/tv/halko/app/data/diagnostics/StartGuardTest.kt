@@ -86,6 +86,35 @@ class StartGuardTest {
     }
 
     @Test
+    fun `reading is not paused after two or three unfinished starts`() {
+        crashingStart()
+        crashingStart()
+        assertFalse(start().paused)
+        crashingStart()
+        start().apply { assertTrue(light); assertFalse(paused) }
+    }
+
+    @Test
+    fun `four unfinished starts pause reading, and it stays paused start after start`() {
+        repeat(4) { crashingStart() }
+        start().apply { assertTrue(light); assertTrue(paused); begin(); finish() }
+        assertTrue(start().paused)
+    }
+
+    @Test
+    fun `an out of memory mark alone does not pause reading`() {
+        start().apply { begin(); crashed(OutOfMemoryError()) }
+        start().apply { assertTrue(light); assertFalse(paused) }
+    }
+
+    @Test
+    fun `trying again or rebuilding ends the pause`() {
+        repeat(4) { crashingStart() }
+        start().apply { assertTrue(paused); tryAgain(); assertFalse(paused); assertFalse(light) }
+        assertFalse(start().paused)
+    }
+
+    @Test
     fun `beginning twice counts once`() {
         start().apply { begin(); begin() }
         assertEquals("1", folder.root.resolve("unfinished-starts").readText())

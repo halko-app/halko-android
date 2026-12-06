@@ -173,7 +173,13 @@ class AppContainer(val app: Application) {
             memoryError = { guard.crashed(OutOfMemoryError()) },
             loaded = guard::finish,
             tryAgain = guard::tryAgain,
+            paused = { guard.paused },
         )
+    }
+
+    /** Clears Halko's copy of the libraries and reads them again (offered after starts keep closing). */
+    fun rebuildLibraryCopy() {
+        appScope.launch { catalog.rebuild() }
     }
 
     /** Leaves light mode: Home builds its catalogue rows again and the next start is an ordinary one. */

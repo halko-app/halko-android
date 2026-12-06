@@ -40,8 +40,16 @@ object LibraryLoad {
     const val LIGHT_WARNING = "Halko closed while loading your libraries. Some Home rows are off. " +
         "Turn off libraries you don't browse on this device."
 
-    fun warning(titles: Int, television: Boolean, light: Boolean = false): String =
-        if (light) LIGHT_WARNING else
+    /** Shown when the "All servers" tab is too big to merge here and the first server's library is shown instead. */
+    const val ALL_SERVERS_TOO_BIG = "All servers is too big to show together on this device, so this is one server's " +
+        "library. Choose another tab for the others."
+
+    /** What the paused state says: starts kept closing, so Halko stopped reading the libraries. */
+    const val PAUSED_WARNING = "Halko closed several times in a row while loading your libraries, so it has stopped " +
+        "reading them. Rebuild its copy of your libraries, or turn off the ones you don't browse on this device."
+
+    fun warning(titles: Int, television: Boolean, light: Boolean = false, paused: Boolean = false): String =
+        if (paused) PAUSED_WARNING else if (light) LIGHT_WARNING else
             "Your servers hold ${PlaceChoices.titles(titles)}. On this ${if (television) "device" else "phone"} that can make " +
                 "Halko slow or close unexpectedly. Turn off the libraries you don't browse here."
 }

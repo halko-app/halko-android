@@ -31,6 +31,9 @@ data class LargeLibraries(
     val told: () -> Unit,
     val light: Boolean = false,
     val tryAgain: () -> Unit = {},
+    /** Starts kept closing: reading the libraries is paused until [rebuild] or [tryAgain]. */
+    val paused: Boolean = false,
+    val rebuild: () -> Unit = {},
 )
 
 /** Null until the count and the viewer's answer are known. */
@@ -57,6 +60,8 @@ fun largeLibraries(): LargeLibraries? {
         return LargeLibraries(
             count, large = true, due = !lightTold, told = { lightTold = true }, light = true,
             tryAgain = { lightTold = true; container.tryAgainAfterLightMode() },
+            paused = container.heapSafety.paused(),
+            rebuild = { lightTold = true; container.rebuildLibraryCopy() },
         )
     }
     return LargeLibraries(count, large, large && !answered, { container.appScope.launch { container.settings.setLargeLibrariesTold(true) } })

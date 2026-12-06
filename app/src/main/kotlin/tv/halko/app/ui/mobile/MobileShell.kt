@@ -106,14 +106,16 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
         androidx.compose.material3.AlertDialog(
             onDismissRequest = load.told,
             title = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.TITLE) },
-            text = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.warning(load.titles, television = false, light = load.light)) },
+            text = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.warning(load.titles, television = false, light = load.light, paused = load.paused)) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { load.told(); nav.navigate(Routes.LIBRARIES) }) {
                     androidx.compose.material3.Text("Choose libraries")
                 }
             },
             dismissButton = {
-                if (load.light) {
+                if (load.paused) {
+                    androidx.compose.material3.TextButton(onClick = load.rebuild) { androidx.compose.material3.Text("Rebuild") }
+                } else if (load.light) {
                     androidx.compose.material3.TextButton(onClick = load.tryAgain) { androidx.compose.material3.Text("Try again") }
                 } else {
                     androidx.compose.material3.TextButton(onClick = load.told) { androidx.compose.material3.Text("Not now") }
