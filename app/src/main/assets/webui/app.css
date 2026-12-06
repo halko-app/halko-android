@@ -3,18 +3,18 @@
 /* Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt */
 
 :root {
-  --bg: #0b0f18;
-  --bg-2: #111726;
-  --glass: rgba(22, 29, 46, 0.72);
-  --glass-edge: rgba(148, 170, 210, 0.14);
-  --text: #e8edf7;
-  --muted: #8e9bb4;
-  --accent: #7cc4fa;
-  --accent-2: #8b8cff;
+  --bg: #0a0908;
+  --bg-2: #12100e;
+  --glass: rgba(23, 21, 19, 0.72);
+  --glass-edge: rgba(251, 248, 242, 0.12);
+  --text: #fbf8f2;
+  --muted: #a19a8e;
+  --accent: #c08cff;
+  --accent-2: #8f5ff0;
   --live: #f2a65a;
   --ok: #5fd3a2;
   --danger: #ff7a85;
-  --field: rgba(10, 14, 24, 0.7);
+  --field: rgba(8, 7, 6, 0.7);
   --radius: 18px;
   --shadow: 0 20px 50px -24px rgba(0, 0, 0, 0.7);
   color-scheme: dark;
@@ -29,8 +29,8 @@
     --glass-edge: rgba(30, 50, 90, 0.10);
     --text: #121826;
     --muted: #5b6780;
-    --accent: #1f7fc7;
-    --accent-2: #5b5fe0;
+    --accent: #6b3fd0;
+    --accent-2: #8f5ff0;
     --live: #c9701f;
     --ok: #1d9b6c;
     --danger: #d63a4a;
@@ -62,8 +62,8 @@ a { color: var(--accent); }
 .aurora {
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
-    radial-gradient(60vmax 40vmax at 85% -10%, rgba(124, 196, 250, 0.16), transparent 60%),
-    radial-gradient(50vmax 40vmax at -10% 110%, rgba(139, 140, 255, 0.14), transparent 60%),
+    radial-gradient(60vmax 40vmax at 85% -10%, rgba(235, 193, 94, 0.07), transparent 60%),
+    radial-gradient(50vmax 40vmax at -10% 110%, rgba(143, 95, 240, 0.10), transparent 60%),
     linear-gradient(180deg, var(--bg), var(--bg-2));
 }
 

@@ -595,7 +595,7 @@ private fun MobileEpisodeRow(episode: MediaItem, onClick: () -> Unit) {
                         .align(Alignment.BottomStart)
                         .fillMaxWidth(progress)
                         .height(3.dp)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(tv.halko.app.ui.theme.HalkoColors.Primary),
                 )
             }
         }
