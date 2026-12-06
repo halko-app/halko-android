@@ -32,6 +32,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import tv.halko.app.ui.common.cardLabel
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
@@ -427,7 +430,8 @@ fun TvPosterCard(
                 .rememberFocus("p:${item.ref.source.value}/${item.ref.itemId}")
                 .followedByBackdrop(backdrop, item)
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f),
+                .aspectRatio(2f / 3f)
+                .semantics { contentDescription = item.cardLabel() },
         ) {
             Box(
                 Modifier
@@ -436,7 +440,7 @@ fun TvPosterCard(
             ) {
                 AsyncImage(
                     model = item.artwork.poster,
-                    contentDescription = item.title,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
