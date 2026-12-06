@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -52,13 +53,21 @@ fun homeViewModel(): HomeViewModel {
                 libs?.filter { it.resolved != tv.halko.app.data.sections.Placement.Main }?.mapTo(HashSet()) { it.key }
             },
             trending = container.onlineLists::trending,
+            warmImages = { urls ->
+                val loader = coil3.SingletonImageLoader.get(container.app)
+                kotlinx.coroutines.coroutineScope {
+                    urls.map { url ->
+                        async { runCatching { loader.execute(coil3.request.ImageRequest.Builder(container.app).data(url).build()) } }
+                    }.forEach { it.await() }
+                }
+            },
             excludedTitles = {
                 container.librarySections.libraries.value.orEmpty()
                     .filter { it.resolved != tv.halko.app.data.sections.Placement.Main }
                     .flatMap { container.catalog.libraryRefs(it.library.ref.source, it.library.ref.itemId) }
                     .toHashSet()
             },
-        ) {
+            onNow = {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val iptv = container.iptvManager
                 val channels = (iptv.favourites() + iptv.recentChannels()).distinctBy { it.playlist to it.id }.take(ON_NOW_LIMIT)
@@ -66,7 +75,8 @@ fun homeViewModel(): HomeViewModel {
                 val guide = iptv.guide(channels, now, now + 1)
                 channels.map { ch -> tv.halko.app.ui.home.OnNowCard(ch, guide[ch]?.firstOrNull { it.isLiveAt(now) }) }
             }
-        }
+            },
+        )
     }
 }
 
