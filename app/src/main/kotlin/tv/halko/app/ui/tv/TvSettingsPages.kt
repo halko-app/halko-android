@@ -80,13 +80,15 @@ fun TvAboutScreen(
         is UpdateState.Failed -> SettingRow("Updates", "Try again", onClick = onCheck)
     }
     val retry = (state as? UpdateState.NeedsPermission)?.let { listOf(SettingRow("Then", "Download and install again") { onInstall(it.update) }) }
+    val crash = tv.halko.app.ui.about.rememberCrashReport()
     TvLiveSettingsScreen(
         title = "About & updates",
         rows = listOf(update) + retry.orEmpty() + listOf(
             SettingRow("Update channel", if (settings.betaChannel) "Beta: new features first" else "Stable", onClick = onToggleBeta),
             SettingRow("Check for updates automatically", if (settings.autoCheck) "On" else "Off", onClick = onToggleAutoCheck),
             SettingRow("Credits and notices", "Legal, privacy, licences  ›", onClick = onNotices),
-        ),
+            SettingRow("Crash report", crash.whenText?.let { "Last crash: $it" } ?: "None recorded"),
+        ) + (if (crash.text != null) listOf(SettingRow("Clear the crash report", "Clear", onClick = crash::clear)) else emptyList()),
         header = {
             Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
                 Text("Halko $version", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
@@ -103,6 +105,7 @@ fun TvAboutScreen(
                     is UpdateState.Installing -> PageNote("Confirm in the dialog Android shows.")
                     else -> Unit
                 }
+                crash.text?.let { PageNote(it.lines().drop(2).joinToString("\n").take(900), Modifier.padding(top = 8.dp)) }
                 PageNote(tv.halko.app.ui.about.Notices.DISCLAIMER, Modifier.padding(top = 8.dp))
             }
         },

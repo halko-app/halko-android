@@ -43,6 +43,12 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // A crash is written to one small file (addresses and keys removed) that Settings > About can show and copy.
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
+        tv.halko.app.data.diagnostics.CrashReporter.install(
+            this,
+            "Halko $version · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+        )
         // The catalogue looks for new titles while Halko is on screen (CatalogFreshness).
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             @Volatile private var started = 0

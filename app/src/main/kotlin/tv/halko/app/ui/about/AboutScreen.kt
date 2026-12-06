@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -107,6 +108,23 @@ fun AboutScreen(
                 supportingContent = { Text("Legal, privacy and open-source licences") },
                 modifier = Modifier.clickable(onClick = onNotices),
             )
+            HorizontalDivider()
+            val crash = rememberCrashReport()
+            ListItem(
+                headlineContent = { Text("Crash report") },
+                supportingContent = { Text(crash.whenText?.let { "Last crash: $it" } ?: "No crash recorded") },
+                trailingContent = crash.text?.let {
+                    { Row { TextButton(onClick = crash::copy) { Text("Copy") }; TextButton(onClick = crash::clear) { Text("Clear") } } }
+                },
+            )
+            crash.text?.let {
+                Text(
+                    "Copy it into a bug report. Addresses and keys are already removed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
             HorizontalDivider()
             Spacer(Modifier.height(16.dp))
             Text(Notices.DISCLAIMER, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
