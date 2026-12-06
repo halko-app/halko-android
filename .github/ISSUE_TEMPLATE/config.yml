@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/halko-app/halko-android/security/advisories/new
+    about: Only the maintainers can read it.
+  - name: Roadmap
+    url: https://halko.tv/#roadmap
+    about: What is built and what is planned.
