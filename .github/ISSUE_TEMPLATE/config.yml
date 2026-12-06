@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/halko-app/halko-android/security/advisories/new
     about: Only the maintainers can read it.
   - name: Roadmap
-    url: https://halko.tv/#roadmap
-    about: What is built and what is planned.
+    url: https://github.com/halko-app/halko-android/issues/34
+    about: What is built, in progress and planned, with an issue for each item.
