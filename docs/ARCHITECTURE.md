@@ -52,6 +52,12 @@ Paths are under `app/src/main/kotlin/`, in the app's package.
 | Setting up from a browser | `data/webui/`, with its pages in `app/src/main/assets/webui/` |
 | In-app updates from releases | `data/update/` |
 | Licences and credits shown in the app | `ui/about/Notices.kt` |
+| Settings and their storage | `data/settings/`, with the screens in `ui/settings/` |
+| Colour themes and shared interface parts | `ui/theme/` |
+| Discover, search and online lists | `data/discover/`, `data/search/`, `data/lists/` |
+| Smart lists (rules that build a list from the library copy) | `data/smart/` |
+| Finding the next or a given episode | `data/series/` |
+| Crash report and the start-up guard | `data/diagnostics/` |
 
 The television and phone interfaces are separate shells over shared view models.
 
@@ -82,7 +88,13 @@ details specific to ExoPlayer.
 - Setting up from a browser is off until it is turned on. It asks for a pairing code, never sends saved secrets
   back, and isn't encrypted yet, so it belongs on a trusted network only. The defences are listed at the top of
   `data/webui/WebUiServer.kt`.
-- A downloaded update is checked against its SHA-256 checksum before Android is asked to install it.
+- A downloaded update is checked against the SHA-256 checksum published beside it (every release has one) before Android
+  is asked to install it. Android also checks that the new version is signed by the same key as the installed one.
+- A very large library can be more than a TV's memory. Libraries are read a page at a time, and the library copy is
+  searched with indexed queries rather than loaded whole. If Halko closes twice in a row while it loads, or runs out of
+  memory, the next start is "light": the Home rows built from the library copy are off, and a notice offers to try again
+  (`data/diagnostics/StartGuard.kt`). The last crash is kept on the device only, with addresses and keys removed, and is
+  shown in Settings > About.
 
 ## Work in the background
 
