@@ -34,6 +34,26 @@ class LibraryPlacerTest {
     }
 
     @Test
+    fun `an adult word anywhere in the name wins over every other section`() {
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Adult Animation", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Animations - Adult", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Indian Adult", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Kids XXX", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Hentai", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("JAV", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("NSFW", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Uncensored", null, null))
+        assertNull(LibraryPlacer.suggest("Javelin", null, null))
+    }
+
+    @Test
+    fun `more adult ratings and genres count`() {
+        listOf("x18", "NC17", "r-18", "R 18", "R18+", "X18+", "nc-17").forEach { assert(LibraryPlacer.isAdultRating(it)) { it } }
+        listOf("18", "tv-ma", "r").forEach { assert(!LibraryPlacer.isAdultRating(it)) { it } }
+        listOf("Porn", "Pornography", "pornographic", "Hentai", "Erotica").forEach { assert(LibraryPlacer.isAdultGenre(it)) { it } }
+    }
+
+    @Test
     fun `whole words only`() {
         assertNull(LibraryPlacer.suggest("Skids and Spills", null, null))
         assertNull(LibraryPlacer.suggest("Movies", null, null))

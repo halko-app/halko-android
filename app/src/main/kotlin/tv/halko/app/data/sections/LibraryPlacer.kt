@@ -32,12 +32,15 @@ data class Suggestion(val section: RailSection?, val reason: PlaceReason)
  * agent), then what it holds. Null means Movies or TV Shows.
  */
 object LibraryPlacer {
+    /** Words that put a library in Adult wherever they sit in its name ("Adult Animation" is Adult, not Kids). */
+    private val ADULT_NAMES = listOf("adult", "adults", "xxx", "18+", "porn", "porno", "pornography", "erotic", "erotica", "nsfw", "hentai", "uncensored", "jav")
+
     private val NAMES: Map<String, RailSection> = buildMap {
         listOf("kids", "kid", "children", "childrens", "family", "cartoons", "cartoon", "animation", "animations", "animated").forEach { put(it, RailSection.KIDS) }
         put("anime", RailSection.ANIME)
         listOf("sport", "sports").forEach { put(it, RailSection.SPORT) }
         listOf("foreign", "world", "international", "indian", "india", "bollywood").forEach { put(it, RailSection.FOREIGN) }
-        listOf("adult", "adults", "xxx", "18+").forEach { put(it, RailSection.ADULT) }
+        ADULT_NAMES.forEach { put(it, RailSection.ADULT) }
     }
 
     private val ANIME_AGENTS = listOf("hama", "anidb", "anilist")
@@ -66,6 +69,7 @@ object LibraryPlacer {
 
     private fun byName(name: String): RailSection? {
         val words = name.lowercase().replace("'", "").replace("’", "").split(Regex("[^a-z0-9+]+")).filter { it.isNotEmpty() }
+        if (words.any { it in ADULT_NAMES }) return RailSection.ADULT
         return words.firstNotNullOfOrNull { NAMES[it] }
     }
 
@@ -80,11 +84,11 @@ object LibraryPlacer {
 
     /** Children's age ratings, as servers report them (US, UK, Australia and similar). */
     private val KIDS_RATINGS = setOf("g", "pg", "tv-y", "tv-y7", "tv-y7-fv", "tv-g", "u", "uc", "pg-8", "p", "c", "all", "0", "6", "7", "kids", "children")
-    private val ADULT_RATINGS = setOf("x", "xxx", "nc-17", "r18", "r18+", "x18+", "adult", "aos")
+    private val ADULT_RATINGS = setOf("x", "xxx", "nc-17", "r18", "r18+", "x18+", "x18", "nc17", "r-18", "r 18", "adult", "aos")
 
     fun isKidsRating(rating: String?): Boolean = rating?.trim()?.lowercase()?.removePrefix("us/")?.removePrefix("gb/")?.removePrefix("au/") in KIDS_RATINGS
     fun isAdultRating(rating: String?): Boolean = rating?.trim()?.lowercase()?.removePrefix("us/")?.removePrefix("gb/")?.removePrefix("au/") in ADULT_RATINGS
-    fun isAdultGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("adult", "erotic", "erotica", "xxx")
+    fun isAdultGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("adult", "erotic", "erotica", "xxx", "porn", "pornography", "pornographic", "hentai")
     fun isAnimeGenre(genre: String): Boolean = genre.trim().equals("anime", ignoreCase = true)
     fun isSportGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("sport", "sports")
 }
