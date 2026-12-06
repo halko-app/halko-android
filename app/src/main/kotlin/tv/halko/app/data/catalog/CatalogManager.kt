@@ -276,17 +276,23 @@ class CatalogManager(
 
     private suspend fun attemptHosts() = withContext(Dispatchers.IO) {
         if (_hosts.subscriptionCount.value == 0) return@withContext
-        runCatching { db.hosts(off.hidden) }.getOrNull()?.let { _hosts.value = it }
+        val start = System.nanoTime()
+        runCatching { db.hosts(off.hidden) }.getOrNull()?.let {
+            _hosts.value = it
+            ReadLog.note("server badges", db.count(), (System.nanoTime() - start) / 1_000_000)
+        }
     }
 
     /** Whole-catalogue reads, shared between whoever asks for the same thing. */
     private val reads = SharedRead<Any, List<MergedTitle>>()
 
     /** The merged library for [type] across the active servers; titles are without overviews and backdrops. */
-    suspend fun merged(type: MediaType): List<MergedTitle> {
+    suspend fun merged(type: MediaType, asker: String = ""): List<MergedTitle> {
         val ids = registry.sources.value.map { it.id }
         val hidden = off.hidden
-        return reads.get(Triple(type, ids, hidden), _revision.value) { withContext(Dispatchers.IO) { merge(db.items(type, ids, hidden), ids) } }
+        return reads.get(Triple(type, ids, hidden), _revision.value) {
+            withContext(Dispatchers.IO) { ReadLog.timed("merged $type for $asker", { it.size }) { merge(db.items(type, ids, hidden), ids) } }
+        }
     }
 
     /** [items] with the overviews and backdrops whole-catalogue reads leave out: for the few that reach a row. */
@@ -295,7 +301,7 @@ class CatalogManager(
 
     /** Which titles one library holds. */
     suspend fun libraryRefs(source: tv.halko.app.core.model.SourceId, library: String): List<tv.halko.app.core.model.MediaRef> =
-        withContext(Dispatchers.IO) { db.libraryRefs(source, library) }
+        withContext(Dispatchers.IO) { ReadLog.timed("library refs", { it.size }) { db.libraryRefs(source, library) } }
 
     /** Servers that had no trailer video for any film asked, so films from them don't wait on them again. */
     private val withoutTrailers = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.halko.app.core.model.SourceId>()
@@ -332,14 +338,14 @@ class CatalogManager(
 
     /** A Home row for each of [lists], answered from every server's catalogued films and shows. */
     suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
-        val titles = merged(MediaType.MOVIE) + merged(MediaType.SHOW)
+        val titles = merged(MediaType.MOVIE, "smart rows") + merged(MediaType.SHOW, "smart rows")
         val picked = withContext(Dispatchers.Default) { lists.map { it to SmartListEngine.items(it, titles) } }
         return picked.map { (list, items) -> HomeRow(HomeRow.Kind.SMART, hydrate(items), list.name, HomeRowPref.LIST_PREFIX + list.id) }
     }
 
     /** The genres and age ratings in the catalogue, for choosing a smart list's rules. */
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
-        val items = (merged(MediaType.MOVIE) + merged(MediaType.SHOW)).flatMap { it.copies }
+        val items = (merged(MediaType.MOVIE, "smart list choices") + merged(MediaType.SHOW, "smart list choices")).flatMap { it.copies }
         return withContext(Dispatchers.Default) {
             LibraryFacets.of(items).genres to
                 items.mapNotNull { it.contentRating }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
@@ -374,7 +380,11 @@ class CatalogManager(
         val priority = registry.sources.value.map { it.id }
         val key = libraries.map { it.ref to it.type } to priority
         return reads.get(key, _revision.value) {
-            withContext(Dispatchers.IO) { merge(libraries.flatMap { db.libraryItems(it.ref.source, it.ref.itemId, it.type).orEmpty() }, priority) }
+            withContext(Dispatchers.IO) {
+                ReadLog.timed("mergedIn ${libraries.size} libraries", { it.size }) {
+                    merge(libraries.flatMap { db.libraryItems(it.ref.source, it.ref.itemId, it.type).orEmpty() }, priority)
+                }
+            }
         }
     }
 

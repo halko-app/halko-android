@@ -54,7 +54,7 @@ class CalendarRepository(
     /** Recently watched shows on [sources], their TMDB airings that fall in the window. */
     private suspend fun fromTmdb(sources: Set<SourceId>, start: LocalDate, end: LocalDate): List<CalendarEntry> = coroutineScope {
         val since = System.currentTimeMillis() - RECENT_MS
-        val shows = catalog.merged(MediaType.SHOW)
+        val shows = catalog.merged(MediaType.SHOW, "calendar")
             .mapNotNull { m -> m.copies.firstOrNull { it.ref.source in sources && it.externalIds.tmdb != null } }
             .filter { (it.watchState.lastWatchedAtEpochMs ?: 0) > since }
             .sortedByDescending { it.watchState.lastWatchedAtEpochMs }
