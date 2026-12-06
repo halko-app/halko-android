@@ -145,6 +145,8 @@ data class PosterOverlays(
     val postersPerRow: Int = DEFAULT_PER_ROW,
     /** The view Movies and TV Shows open on. */
     val defaultLibrarySection: LibrarySection = LibrarySection.RECOMMENDED,
+    /** The colour theme's id (see HalkoPalettes). Per device; an unknown id gives the default theme. */
+    val themeId: String = tv.halko.app.ui.theme.HalkoPalettes.default.id,
     /** Size of the whole TV interface, in percent: smaller fits more on screen. */
     val interfaceScale: Int = DEFAULT_SCALE,
     /** Home and library screens show the focused title's backdrop behind the rows. */

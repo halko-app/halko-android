@@ -49,7 +49,9 @@ object Radius {
 
 /** How focus looks: a thin accent ring and a small lift, the same on every card. */
 object FocusStyle {
-    val ring = 2.dp
+    /** The thickness of the focus ring, from the current theme. */
+    val ring: androidx.compose.ui.unit.Dp
+        @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.FocusRing
     const val cardScale = 1.06f
 }
 

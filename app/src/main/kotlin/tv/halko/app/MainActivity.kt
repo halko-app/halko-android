@@ -23,6 +23,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import tv.halko.app.ui.mobile.MobileShell
 import tv.halko.app.ui.profiles.ProfileGate
+import tv.halko.app.ui.theme.HalkoPalettes
 import tv.halko.app.ui.theme.HalkoTheme
 import tv.halko.app.ui.tv.TvShell
 
@@ -52,9 +53,9 @@ class MainActivity : ComponentActivity() {
         val tv = isTelevision()
         if (!tv) enableEdgeToEdge()
         setContent {
-            HalkoTheme {
-                val overlays by (application as HalkoApplication).container.settings.posterOverlays
-                    .collectAsStateWithLifecycle(PosterOverlays())
+            val overlays by (application as HalkoApplication).container.settings.posterOverlays
+                .collectAsStateWithLifecycle(PosterOverlays())
+            HalkoTheme(HalkoPalettes.byId(overlays.themeId)) {
                 CompositionLocalProvider(LocalPosterOverlays provides overlays) {
                     ProfileGate {
                         val consume = { deepLink = null }

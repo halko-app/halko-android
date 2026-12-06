@@ -162,6 +162,7 @@ private fun RailItem(
 /** Update-ready badge: yellow so it stands out from the rail's neutral icons. */
 @Composable
 private fun UpdateItem(expanded: Boolean, onClick: () -> Unit) {
+    val UpdateYellow = tv.halko.app.ui.theme.HalkoColors.Update
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(RailItemHeight),
@@ -187,7 +188,6 @@ private fun UpdateItem(expanded: Boolean, onClick: () -> Unit) {
     }
 }
 
-private val UpdateYellow = tv.halko.app.ui.theme.HalkoColors.Update
 
 /** The Halko logo; a button that opens the profile popup, with the active profile beside it when open. */
 @Composable
