@@ -73,7 +73,7 @@ class SeekPreviewLoader(private val client: OkHttpClient, private val previews: 
         val decoder = sheets.get(cell.sheet) ?: run {
             val url = p.urls.getOrNull(cell.sheet) ?: return null
             val bytes = download(url)
-            BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)!!.also { sheets.put(cell.sheet, it) }
+            BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false).also { sheets.put(cell.sheet, it) }
         }
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
         return decoder.decodeRegion(Rect(cell.x, cell.y, cell.x + p.width, cell.y + p.height), options)

@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +56,7 @@ enum class Integration(
     LETTERBOXD("Letterboxd", Color(0xFF202830), Color.White, monogram = "LB"),
     SIMKL("Simkl", Color.Black, Color.White, logo = R.drawable.logo_simkl),
     XTREAM("Xtream Codes", Color(0xFF2B3442), Color.White, icon = Icons.Rounded.LiveTv),
-    M3U("M3U playlist", Color(0xFF2B3442), Color.White, icon = Icons.Rounded.PlaylistPlay),
+    M3U("M3U playlist", Color(0xFF2B3442), Color.White, icon = Icons.AutoMirrored.Rounded.PlaylistPlay),
     ;
 
     companion object {

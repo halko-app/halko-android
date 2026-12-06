@@ -591,7 +591,7 @@ fun LiveChannelBrowser(
                 Text("No channels here.", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(8.dp))
             }
             key(browse?.first) {
-                val current = rows.indexOfFirst { it.channel.playlist == playing?.playlist && it.channel.id == playing?.id }
+                val current = rows.indexOfFirst { it.channel.playlist == playing?.playlist && it.channel.id == playing.id }
                 val target = current.coerceAtLeast(0)
                 val state = rememberLazyListState(initialFirstVisibleItemIndex = (target - 3).coerceAtLeast(0))
                 LazyColumn(state = state) {

@@ -92,6 +92,7 @@ data class LibraryUiState(
  * catalogue too once it has synced them, so sorting and filtering are instant and local;
  * before that they page live from the server.
  */
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class LibraryViewModel(
     private val registry: SourceRegistry,
     private val catalog: CatalogManager,
@@ -290,7 +291,6 @@ class LibraryViewModel(
                     val groups = parallel(libraries.map { it.ref.source }.distinct()) { id -> registry[id]?.playlists() }
                     _state.update { it.copy(groups = groups, sectionLoading = false) }
                 }
-                else -> Unit
             }
         }
     }
