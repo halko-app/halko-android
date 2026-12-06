@@ -28,9 +28,9 @@ data class PlayOptions(
     val isDefault: Boolean get() = this == PlayOptions()
 
     companion object {
-        /** Quality choices offered before and during playback. */
+        /** Quality choices offered before and during playback. Default is the standing choice in Settings › Player › Quality. */
         val QUALITIES: List<Pair<Int?, String>> = listOf(
-            null to "Original",
+            null to "Default",
             20_000 to "20 Mbps · 1080p",
             12_000 to "12 Mbps · 1080p",
             8_000 to "8 Mbps · 1080p",
@@ -38,7 +38,7 @@ data class PlayOptions(
             2_000 to "2 Mbps · 480p",
         )
 
-        fun qualityLabel(kbps: Int?): String = QUALITIES.firstOrNull { it.first == kbps }?.second ?: kbps?.let { "${it / 1000} Mbps" } ?: "Original"
+        fun qualityLabel(kbps: Int?): String = QUALITIES.firstOrNull { it.first == kbps }?.second ?: kbps?.let { "${it / 1000} Mbps" } ?: "Default"
 
         /** Language codes from servers ("eng", "en", "English") to the BCP 47 tag Media3 matches on. */
         fun languageTag(language: String?): String? {

@@ -61,7 +61,7 @@ class PrePlayTest {
 
     @Test
     fun `quality label falls back to megabits`() {
-        assertEquals("Original", PlayOptions.qualityLabel(null))
+        assertEquals("Default", PlayOptions.qualityLabel(null))
         assertEquals("8 Mbps · 1080p", PlayOptions.qualityLabel(8_000))
         assertEquals("3 Mbps", PlayOptions.qualityLabel(3_000))
     }

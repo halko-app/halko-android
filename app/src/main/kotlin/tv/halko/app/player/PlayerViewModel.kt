@@ -639,7 +639,13 @@ class PlayerViewModel(
             fellBackToTranscode = true
             val position = player?.currentPosition ?: current.startPositionMs
             endSession()
-            start(request.copy(containers = emptySet(), startPositionMs = position))
+            viewModelScope.launch {
+                if (playerSettings.first().transcodeFallback) {
+                    start(request.copy(containers = emptySet(), startPositionMs = position))
+                } else {
+                    fail("Playback failed (${error.errorCodeName}). Converting is turned off under Settings › Player › Quality.")
+                }
+            }
         } else {
             fail("Playback failed (${error.errorCodeName}).")
         }
@@ -969,7 +975,10 @@ class PlayerViewModel(
                 seriesChecked = true
                 if (routeEpisode(source)) return@launch
             }
-            val playbackRequest = request.copy(audioPassthrough = AudioOutput.passthroughCodecs(app, passthrough))
+            val playbackRequest = QualityPlan.apply(
+                request.copy(audioPassthrough = AudioOutput.passthroughCodecs(app, passthrough)),
+                playerSettings.first(),
+            )
             if (!cinemaConsidered) {
                 cinemaConsidered = true
                 if (startCinema(source, playbackRequest)) return@launch

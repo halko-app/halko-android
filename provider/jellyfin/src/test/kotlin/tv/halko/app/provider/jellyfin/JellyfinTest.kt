@@ -139,6 +139,21 @@ class JellyfinTest {
         audioPassthrough = setOf("dca"),
     )
 
+    @Test fun `a height limit and the quality switches reach the server`() {
+        val limited = request.copy(maxHeight = 1080, allowDirectPlay = false, allowTranscode = false)
+        val profile = JellyfinPlayback.deviceProfile(limited, JfFlavour.JELLYFIN)
+        val height = profile.getValue("CodecProfiles").jsonArray[0].jsonObject.getValue("Conditions").jsonArray[0].jsonObject
+        assertEquals("Height", height.getValue("Property").jsonPrimitive.content)
+        assertEquals("1080", height.getValue("Value").jsonPrimitive.content)
+        val body = JellyfinPlayback.playbackInfoBody(limited, JfFlavour.JELLYFIN, "u1", 0, null)
+        assertEquals("false", body.getValue("EnableDirectPlay").jsonPrimitive.content)
+        assertEquals("false", body.getValue("EnableDirectStream").jsonPrimitive.content)
+        assertEquals("false", body.getValue("EnableTranscoding").jsonPrimitive.content)
+        val normal = JellyfinPlayback.playbackInfoBody(request, JfFlavour.JELLYFIN, "u1", 0, null)
+        assertEquals("true", normal.getValue("EnableDirectPlay").jsonPrimitive.content)
+        assertEquals("true", normal.getValue("EnableTranscoding").jsonPrimitive.content)
+    }
+
     @Test fun `the device profile widens codec names and limits HDR to what the TV shows`() {
         val p = JellyfinPlayback.deviceProfile(request, JfFlavour.JELLYFIN)
         val direct = p.getValue("DirectPlayProfiles").jsonArray[0].jsonObject

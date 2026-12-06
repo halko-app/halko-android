@@ -355,6 +355,9 @@ class SiloSource internal constructor(
         }
         val sessionId = decision.sessionId ?: plan.sessionId
             ?: throw ProviderException("Silo started playback without a session.")
+        if (!request.allowTranscode && plan.delivery == "server_transcode_hls") {
+            throw ProviderException("\"${detail.title}\" can't be played here as it is, and converting is turned off under Settings › Player › Quality.")
+        }
         return SiloAttempt(
             http, body, sessionId, ref.itemId, markers(detail), SiloDetails.chapters(version, mapper::image),
             SiloPlaybackRequests.subtitlePreference(detail),

@@ -64,7 +64,16 @@ class DetailViewModel(
     private val extraRatings: suspend (MediaItem) -> List<tv.halko.app.core.model.Rating> = { emptyList() },
     /** The server a show is being watched on (its series note), if any. */
     private val seriesServer: suspend (MediaItem) -> SourceId? = { null },
+    /** Whether 4K copies may rank first (Settings › Player › Quality › 4K). */
+    allow4kFlow: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true),
 ) : ViewModel() {
+
+    /** The latest value of [allow4kFlow]; read when Play picks a copy. */
+    @Volatile private var allow4k = true
+
+    init {
+        viewModelScope.launch { allow4kFlow.collect { allow4k = it } }
+    }
 
     private val _redirect = MutableStateFlow<MediaRef?>(null)
     /**
@@ -107,6 +116,7 @@ class DetailViewModel(
             priority = registry.sources.value.map { it.id },
             fromStart = fromStart,
             keepOpened = !store[ref].isDefault,
+            allow4k = allow4k,
         )
         val chosen = order.first()
         tv.halko.app.player.PlayFallbacks[chosen] = order.drop(1)

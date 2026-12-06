@@ -19,6 +19,7 @@ import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.MediaSource.Capability
 import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
+import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.sync.Mutex
@@ -342,6 +343,9 @@ class PlexSource internal constructor(
         val startMs = request.startPositionMs ?: meta.viewOffset ?: 0L
         val sessionId = UUID.randomUUID().toString()
         val direct = PlexPlayback.canDirectPlay(media, request)
+        if (!direct && !request.allowTranscode) {
+            throw ProviderException("\"${meta.title}\" can't be played here as it is, and converting is turned off under Settings › Player › Quality.")
+        }
 
         val url = if (direct) {
             base.resolve(part.key)!!.newBuilder().addQueryParameter("X-Plex-Token", token).build()

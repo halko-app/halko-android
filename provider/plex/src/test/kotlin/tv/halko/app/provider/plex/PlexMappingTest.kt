@@ -117,6 +117,24 @@ class PlexMappingTest {
     }
 
     @Test
+    fun aHeightLimitAndTheSwitchesDecideDirectPlay() {
+        val request = PlaybackRequest(
+            videoCodecs = setOf("h264", "hevc"), audioCodecs = setOf("aac"), containers = setOf("mkv"),
+            supportsHdr = false, supportsDolbyVision = false,
+        )
+        val uhd = PlexMedia("mkv", "hevc", "aac", width = 3840, height = 2160)
+        val cinemaCrop = PlexMedia("mkv", "hevc", "aac", width = 3840, height = 1600)
+        val hd = PlexMedia("mkv", "h264", "aac", width = 1920, height = 1080)
+        assertTrue(PlexPlayback.canDirectPlay(uhd, request))
+        assertFalse(PlexPlayback.canDirectPlay(uhd, request.copy(maxHeight = 1080)))
+        assertFalse(PlexPlayback.canDirectPlay(cinemaCrop, request.copy(maxHeight = 1080)))
+        assertTrue(PlexPlayback.canDirectPlay(hd, request.copy(maxHeight = 1080)))
+        assertFalse(PlexPlayback.canDirectPlay(hd, request.copy(allowDirectPlay = false)))
+        assertEquals("1920x1080", PlexPlayback.resolutionFor(1080))
+        assertEquals("854x480", PlexPlayback.resolutionFor(480))
+    }
+
+    @Test
     fun resourcesFilterToServers() {
         val json = """[
           {"name":"Den TV","clientIdentifier":"p1","provides":"player,pubsub-player"},

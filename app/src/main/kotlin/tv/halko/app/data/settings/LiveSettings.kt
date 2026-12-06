@@ -75,6 +75,16 @@ data class PlayerSettings(
     val externalMedia: Boolean = false,
     /** Play live TV channels in another video app. */
     val externalLive: Boolean = false,
+    /** The picture height wanted in lines (2160, 1080, 720, 480); 0 is Auto. */
+    val quality: Int = 0,
+    /** Off keeps 4K out of the choices: a 4K file is converted down to 1080p. */
+    val allow4k: Boolean = true,
+    /** Play files as they are when the device can. */
+    val directPlay: Boolean = true,
+    /** Have the server convert a file this device can't play as it is. */
+    val transcodeFallback: Boolean = true,
+    /** The most the video may use, in kilobits per second; 0 is no limit. */
+    val maxBitrateKbps: Int = 0,
 ) {
     companion object {
         const val MAX_TRAILERS = 3
@@ -110,6 +120,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 ?: d.audioPassthrough,
             externalMedia = p[EXTERNAL_MEDIA] ?: d.externalMedia,
             externalLive = p[EXTERNAL_LIVE] ?: d.externalLive,
+            quality = p[QUALITY] ?: d.quality,
+            allow4k = p[ALLOW_4K] ?: d.allow4k,
+            directPlay = p[DIRECT_PLAY] ?: d.directPlay,
+            transcodeFallback = p[TRANSCODE_FALLBACK] ?: d.transcodeFallback,
+            maxBitrateKbps = p[MAX_BITRATE] ?: d.maxBitrateKbps,
         )
     }
 
@@ -130,6 +145,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[PASSTHROUGH] = next.audioPassthrough.name
             p[EXTERNAL_MEDIA] = next.externalMedia
             p[EXTERNAL_LIVE] = next.externalLive
+            p[QUALITY] = next.quality
+            p[ALLOW_4K] = next.allow4k
+            p[DIRECT_PLAY] = next.directPlay
+            p[TRANSCODE_FALLBACK] = next.transcodeFallback
+            p[MAX_BITRATE] = next.maxBitrateKbps
         }
     }
 
@@ -384,5 +404,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val PASSTHROUGH = androidx.datastore.preferences.core.stringPreferencesKey("player_audio_passthrough")
         val EXTERNAL_MEDIA = androidx.datastore.preferences.core.booleanPreferencesKey("player_external_media")
         val EXTERNAL_LIVE = androidx.datastore.preferences.core.booleanPreferencesKey("player_external_live")
+        val QUALITY = androidx.datastore.preferences.core.intPreferencesKey("player_quality")
+        val ALLOW_4K = booleanPreferencesKey("player_allow_4k")
+        val DIRECT_PLAY = booleanPreferencesKey("player_direct_play")
+        val TRANSCODE_FALLBACK = booleanPreferencesKey("player_transcode_fallback")
+        val MAX_BITRATE = androidx.datastore.preferences.core.intPreferencesKey("player_max_bitrate")
     }
 }

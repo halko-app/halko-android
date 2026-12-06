@@ -42,6 +42,21 @@ class SiloPlaybackTest {
         Json.parseToJsonElement(SiloJson.encodeToString(StartBody.serializer(), body)).jsonObject
 
     @Test
+    fun aHeightLimitAndDirectPlayOffReachThePlan() {
+        val plain = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", request, 0.0, host))
+        assertEquals("auto", plain.getValue("quality_preference").jsonPrimitive.content)
+        assertTrue("original_http" in plain.getValue("client_playback_context").jsonObject.getValue("deliveries").jsonObject)
+
+        val limited = encode(
+            SiloPlaybackRequests.startBody("inst-1", "42", "p1", request.copy(maxHeight = 720, allowDirectPlay = false), 0.0, host),
+        )
+        assertEquals("720p", limited.getValue("quality_preference").jsonPrimitive.content)
+        val deliveries = limited.getValue("client_playback_context").jsonObject.getValue("deliveries").jsonObject
+        assertFalse("original_http" in deliveries)
+        assertTrue("hls" in deliveries)
+    }
+
+    @Test
     fun startBodyCarriesTheFinalizedV3Shape() {
         val json = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", request, 90.0, host))
 
