@@ -57,7 +57,11 @@ object SmartListEngine {
         if (list.decade != null && (released == null || released / 10 * 10 != list.decade)) return null
         if (list.releasedWithinYears != null && (released == null || released <= year - list.releasedWithinYears)) return null
         if (list.minScore != null && (score(title) ?: -1f) < list.minScore) return null
-        if (list.contentRatings.isNotEmpty() && title.copies.none { it.contentRating in list.contentRatings }) return null
+        if (list.contentRatings.isNotEmpty()) {
+            // A rule saved as "au/MA15+" and a title rated "MA 15+" are the same rating.
+            val wanted = list.contentRatings.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it) }.toSet()
+            if (title.copies.none { tv.halko.app.core.model.AgeRatings.facet(it.contentRating) in wanted }) return null
+        }
         if (list.maxMinutes != null) {
             // Films only carry a length; a show matches no length rule.
             val length = title.copies.firstNotNullOfOrNull { it.watchState.durationMs?.takeIf { d -> d > 0 } } ?: return null

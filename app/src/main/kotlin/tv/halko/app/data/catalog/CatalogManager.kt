@@ -410,8 +410,7 @@ class CatalogManager(
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
         val items = (merged(MediaType.MOVIE, "smart list choices") + merged(MediaType.SHOW, "smart list choices")).flatMap { it.copies }
         return withContext(Dispatchers.Default) {
-            LibraryFacets.of(items).genres to
-                items.mapNotNull { it.contentRating }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            LibraryFacets.of(items).let { it.genres to it.ageRatings }
         }
     }
 

@@ -94,6 +94,28 @@ class LibraryChoicesTest {
     }
 
     @Test
+    fun `one rating written two ways is one choice`() {
+        val facets = LibraryFacets.of(
+            listOf(item("A", ageRating = "au/MA15+"), item("B", ageRating = "MA 15+"), item("C", ageRating = "Not Rated"), item("D", ageRating = "G")),
+        )
+        assertEquals(listOf("G", "MA 15+"), facets.ageRatings)
+        val filter = LibraryFilters(ageRating = "MA 15+")
+        assertTrue(filter.matches(item("A", ageRating = "au/MA15+"), now))
+        assertTrue(filter.matches(item("B", ageRating = "MA15+"), now))
+        assertFalse(filter.matches(item("D", ageRating = "G"), now))
+    }
+
+    @Test
+    fun `a remembered rating written the old way still filters`() {
+        assertTrue(LibraryFilters(ageRating = "au/MA15+").matches(item("A", ageRating = "MA 15+"), now))
+    }
+
+    @Test
+    fun `a remembered rating that no longer reads filters nothing`() {
+        assertTrue(LibraryFilters(ageRating = "Not Rated").matches(item("A", ageRating = "PG"), now))
+    }
+
+    @Test
     fun `facets offer only what the library has`() {
         val facets = LibraryFacets.of(
             listOf(
@@ -103,7 +125,8 @@ class LibraryChoicesTest {
                 item("S", MediaType.SHOW, status = "ended"),
             ),
         )
-        assertEquals(listOf("M", "PG"), facets.ageRatings)
+        // Youngest audience first, not most common first.
+        assertEquals(listOf("PG", "M"), facets.ageRatings)
         assertEquals(listOf(QualityFilter.UHD, QualityFilter.FHD), facets.qualities)
         assertTrue(facets.added)
         assertTrue(facets.status)
