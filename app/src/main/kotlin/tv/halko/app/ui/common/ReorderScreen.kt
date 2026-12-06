@@ -77,9 +77,11 @@ fun ReorderScreen(
     showToggle: Boolean = true,
     /** The phone's back arrow. */
     onBack: (() -> Unit)? = null,
+    /** The key of a row to start with already picked up (from a card's menu), or null. */
+    initiallyCarried: String? = null,
 ) {
     if (!LocalContext.current.isTelevision()) {
-        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack)
+        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack, highlight = initiallyCarried)
         return
     }
     val first = remember { FocusRequester() }
@@ -87,6 +89,8 @@ fun ReorderScreen(
     val current by rememberUpdatedState(entries)
     // The row being moved with the remote, and where it came from.
     var carry by remember { mutableStateOf<ReorderMoves.Carry?>(null) }
+    val start = remember { FocusRequester() }
+    var started by remember { mutableStateOf(false) }
     // The row just moved, followed so it doesn't slide off screen with the remote's focus on it.
     var moved by remember { mutableStateOf<Pair<String, Int>?>(null) }
 
@@ -126,7 +130,7 @@ fun ReorderScreen(
             val latest by rememberUpdatedState(entry)
             val rowModifier = Modifier
                 .then(if (carried) Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
-                .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                .then(if (entry.key == initiallyCarried) Modifier.focusRequester(start) else if (index == 0) Modifier.focusRequester(first) else Modifier)
                 .onPreviewKeyEvent { e ->
                     if (!carried) return@onPreviewKeyEvent false
                     when (e.key) {
@@ -170,7 +174,19 @@ fun ReorderScreen(
             HorizontalDivider()
         }
     }
-    LaunchedEffect(entries.isNotEmpty()) { if (entries.isNotEmpty()) runCatching { first.requestFocus() } }
+    LaunchedEffect(entries.isNotEmpty()) {
+        if (entries.isEmpty()) return@LaunchedEffect
+        val index = if (initiallyCarried != null && !started) entries.indexOfFirst { it.key == initiallyCarried } else -1
+        if (index >= 0) {
+            started = true
+            // Show the row, then pick it up and put focus on it, as if the viewer had pressed OK on it here.
+            list.scrollToItem((index + 1).coerceAtLeast(0))
+            carry = ReorderMoves.pickUp(entries, initiallyCarried!!)
+            runCatching { start.requestFocus() }
+        } else {
+            runCatching { first.requestFocus() }
+        }
+    }
 }
 
 /** A row's logo or picture, dimmed while it's hidden; null when it has neither. */

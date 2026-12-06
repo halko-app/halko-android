@@ -121,7 +121,13 @@ object Routes {
     fun discoverTitle(type: tv.halko.app.core.model.MediaType, tmdbId: Long) = "discover/${type.name}/$tmdbId"
     const val PLAYER_SETTINGS = "settings/player"
     const val APPEARANCE_SETTINGS = "settings/appearance"
+    /** Appearance with one list's page already open (from its row's menu on Home). */
+    const val APPEARANCE_OPEN = "settings/appearance?open={open}"
+    fun appearanceOpening(rowKey: String) = "settings/appearance?open=${Uri.encode(rowKey)}"
     const val HOME_ROWS = "settings/appearance/home"
+    /** The same page with one row already picked up, from a card's menu. */
+    const val HOME_ROWS_PICK = "settings/appearance/home?pick={pick}"
+    fun homeRows(pick: String) = "settings/appearance/home?pick=${Uri.encode(pick)}"
     /** "Your libraries": new libraries' places to accept or change. */
     const val LIBRARY_REVIEW = "libraries/review"
     const val SOURCE_FORM = "sources/form/{kind}"

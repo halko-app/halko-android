@@ -72,9 +72,16 @@ fun TouchReorderScreen(
     onMove: (ReorderEntry, Int) -> Unit,
     showToggle: Boolean,
     onBack: (() -> Unit)?,
+    /** A row to scroll into view when the page opens (from a row's menu on Home). */
+    highlight: String? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val list = rememberLazyListState()
+    LaunchedEffect(highlight, entries.isNotEmpty()) {
+        val at = entries.indexOfFirst { it.key == highlight }
+        // After the page's own heading.
+        if (at >= 0) list.scrollToItem(at + 1)
+    }
     val saved by rememberUpdatedState(entries)
     // The order shown while a row is dragged, kept after release until the saved order arrives.
     var preview by remember { mutableStateOf<List<ReorderEntry>?>(null) }
