@@ -25,6 +25,15 @@ class LibraryPlacerTest {
     }
 
     @Test
+    fun `animation libraries go to Kids and Indian ones to Foreign`() {
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animations", null, null))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animations - Movies", null, null))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animations - Series", null, null))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("Indian", null, null))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("Indian - 4K", null, null))
+    }
+
+    @Test
     fun `whole words only`() {
         assertNull(LibraryPlacer.suggest("Skids and Spills", null, null))
         assertNull(LibraryPlacer.suggest("Movies", null, null))

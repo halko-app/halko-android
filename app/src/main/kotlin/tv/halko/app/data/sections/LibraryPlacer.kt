@@ -33,10 +33,10 @@ data class Suggestion(val section: RailSection?, val reason: PlaceReason)
  */
 object LibraryPlacer {
     private val NAMES: Map<String, RailSection> = buildMap {
-        listOf("kids", "kid", "children", "childrens", "family", "cartoons", "cartoon").forEach { put(it, RailSection.KIDS) }
+        listOf("kids", "kid", "children", "childrens", "family", "cartoons", "cartoon", "animation", "animations", "animated").forEach { put(it, RailSection.KIDS) }
         put("anime", RailSection.ANIME)
         listOf("sport", "sports").forEach { put(it, RailSection.SPORT) }
-        listOf("foreign", "world", "international").forEach { put(it, RailSection.FOREIGN) }
+        listOf("foreign", "world", "international", "indian", "india", "bollywood").forEach { put(it, RailSection.FOREIGN) }
         listOf("adult", "adults", "xxx", "18+").forEach { put(it, RailSection.ADULT) }
     }
 
