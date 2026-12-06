@@ -4,7 +4,6 @@
 
 package tv.halko.app.data.catalog
 
-import tv.halko.app.data.lists.ListMatcher
 import tv.halko.app.core.model.Rating
 import android.content.ContentValues
 import android.content.Context
@@ -38,6 +37,7 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
         db.execSQL("CREATE INDEX IF NOT EXISTS item_imdb ON item (type, imdb)")
         db.execSQL("CREATE INDEX IF NOT EXISTS item_tmdb ON item (type, tmdb)")
         db.execSQL("CREATE INDEX IF NOT EXISTS item_tvdb ON item (type, tvdb)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS item_name ON item (type, name_key)")
     }
 
     private fun createItems(db: SQLiteDatabase, table: String) {
@@ -47,7 +47,7 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
                overview TEXT, imdb TEXT, tmdb INTEGER, tvdb INTEGER, watched INTEGER NOT NULL DEFAULT 0,
                position INTEGER NOT NULL DEFAULT 0, duration INTEGER, genres TEXT, rating REAL, content_rating TEXT,
                ratings TEXT, resolution TEXT, edition TEXT, hdr TEXT, audio TEXT, subtitles INTEGER NOT NULL DEFAULT 0,
-               version_count INTEGER, show_status TEXT, unwatched INTEGER, bitrate INTEGER, PRIMARY KEY (source, id))""",
+               version_count INTEGER, show_status TEXT, unwatched INTEGER, bitrate INTEGER, name_key TEXT, PRIMARY KEY (source, id))""",
         )
     }
 
@@ -59,13 +59,25 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
     }
 
     /** The catalog is a cache: after going back to an older build, start it again rather than crash. */
-    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = rebuild(db)
+
+    private fun rebuild(db: SQLiteDatabase) {
         db.execSQL("DROP TABLE IF EXISTS item")
         db.execSQL("DROP TABLE IF EXISTS library_sync")
         onCreate(db)
     }
 
+    /** An upgrade that fails (a full disk while an index is built) starts the cache again rather than stop the app opening. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        try {
+            upgrade(db, oldVersion)
+        } catch (e: android.database.SQLException) {
+            android.util.Log.w("CatalogRead", "upgrade from $oldVersion failed, rebuilding the catalogue", e)
+            rebuild(db)
+        }
+    }
+
+    private fun upgrade(db: SQLiteDatabase, oldVersion: Int) {
         if (oldVersion < 2) {
             // v2: genres, rating and content rating for the library filters. Forget sync times so every library is
             // re-read and the new columns fill in.
@@ -97,8 +109,11 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
             db.execSQL("DELETE FROM library_sync")
         }
         if (oldVersion < 6) {
-            // v6: indexes on the external ids, so a list's titles are looked up instead of the catalogue being read.
+            // v6: a stored name and indexes on it and on the external ids, so a list's titles are looked up instead of
+            // the catalogue being read. Forget sync times so every library is read again and the names fill in.
+            db.execSQL("ALTER TABLE item ADD COLUMN name_key TEXT")
             createIdIndexes(db)
+            db.execSQL("DELETE FROM library_sync")
         }
     }
 
@@ -125,7 +140,7 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
         db.beginTransaction()
         try {
             db.delete("item", "source = ? AND library = ?", arrayOf(source.value, library))
-            db.execSQL("INSERT OR REPLACE INTO item ($EVERY) SELECT $EVERY FROM item_stage")
+            db.execSQL("INSERT OR REPLACE INTO item ($COPIED) SELECT $COPIED FROM item_stage")
             db.delete("item_stage", null, null)
             db.insertWithOnConflict("library_sync", null, ContentValues().apply {
                 put("source", source.value); put("library", library); put("synced_at", now)
@@ -170,7 +185,7 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
             put("ratings", encodeRatings(item.ratings)); put("resolution", item.resolution); put("edition", item.edition)
             put("hdr", item.hdr); put("audio", item.audio); put("subtitles", if (item.subtitles) 1 else 0)
             put("version_count", item.versionCount); put("show_status", item.showStatus); put("unwatched", item.unwatchedCount)
-            put("bitrate", item.bitrateKbps)
+            put("bitrate", item.bitrateKbps); put("name_key", TitleKey.stored(item.title))
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -361,28 +376,27 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
     }
 
     /**
-     * The titles of [type] whose normalised name ([ListMatcher.normalise]) is in [names], found by reading names only,
-     * a row at a time, so nothing but the matches is kept.
+     * The titles of [type] whose stored name ([TitleKey]) is one of [names], looked up through the name index in
+     * batches. Titles read before the name was stored have none and are found after their library is read again.
      */
     fun byNames(type: MediaType, names: Set<String>, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {
-        if (sources.isEmpty() || names.isEmpty()) return emptyList()
-        val placeholders = sources.joinToString(",") { "?" }
-        val keys = ArrayList<Pair<String, String>>()
-        readableDatabase.rawQuery(
-            "SELECT source, id, title FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)}",
-            (listOf(type.name) + sources.map { it.value } + hidden).toTypedArray(),
-        ).use { c ->
-            while (c.moveToNext()) if (ListMatcher.normalise(c.getString(2)) in names) keys += c.getString(0) to c.getString(1)
-        }
-        val found = ArrayList<MediaItem>()
-        for (batch in keys.chunked(MAX_ARGS / 2)) {
-            val clause = batch.joinToString(" OR ") { "(source = ? AND id = ?)" }
+        val wanted = names.filter { it.isNotEmpty() }
+        if (sources.isEmpty() || wanted.isEmpty()) return emptyList()
+        val sourceMarks = sources.joinToString(",") { "?" }
+        val room = (MAX_ARGS - sources.size - hidden.size - 1).coerceAtLeast(1)
+        val found = LinkedHashMap<MediaRef, MediaItem>()
+        for (batch in wanted.chunked(room)) {
+            val args = ArrayList<String>()
+            args += type.name
+            args += batch
+            sources.mapTo(args) { it.value }
+            args += hidden
             readableDatabase.rawQuery(
-                "SELECT $SLIM FROM item WHERE type = ? AND ($clause)",
-                (listOf(type.name) + batch.flatMap { listOf(it.first, it.second) }).toTypedArray(),
-            ).use { c -> found += rows(c, type) }
+                "SELECT $SLIM FROM item WHERE type = ? AND name_key IN (${batch.joinToString(",") { "?" }}) AND source IN ($sourceMarks)${without(hidden)}",
+                args.toTypedArray(),
+            ).use { c -> rows(c, type).forEach { found.putIfAbsent(it.ref, it) } }
         }
-        return found
+        return found.values.toList()
     }
 
     private fun rows(c: Cursor, type: MediaType): List<MediaItem> {
@@ -433,6 +447,7 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
             "duration, genres, rating, content_rating, ratings, resolution, edition, hdr, audio, subtitles, " +
             "version_count, show_status, unwatched, bitrate"
         private const val EVERY = "$SLIM, overview, backdrop, type, library, sort_title"
+        private const val COPIED = "$EVERY, name_key"
         private const val MAX_ARGS = 500
         private val UNTOUCHED = WatchState()
 

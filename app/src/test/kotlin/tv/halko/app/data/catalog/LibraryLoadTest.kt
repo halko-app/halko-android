@@ -41,9 +41,9 @@ class LibraryLoadTest {
     fun `a read fits only when its rows leave the reserve free`() {
         val mb = 1_048_576L
         // 192 MB heap, 40 MB in use, 32 MB kept back: 120 MB for rows, 1.5 KB each, about 83,000 titles.
-        assertTrue(LibraryLoad.fits(80_000, 192 * mb, 40 * mb))
-        assertFalse(LibraryLoad.fits(126_000, 192 * mb, 40 * mb))
-        assertFalse(LibraryLoad.fits(1, 192 * mb, 170 * mb))
-        assertTrue(LibraryLoad.fits(0, 192 * mb, 170 * mb))
+        assertTrue(LibraryLoad.fits(LibraryLoad.bytesFor(80_000), 192 * mb, 40 * mb))
+        assertFalse(LibraryLoad.fits(LibraryLoad.bytesFor(126_000), 192 * mb, 40 * mb))
+        assertFalse(LibraryLoad.fits(LibraryLoad.bytesFor(1), 192 * mb, 170 * mb))
+        assertTrue(LibraryLoad.fits(LibraryLoad.bytesFor(0), 192 * mb, 170 * mb))
     }
 }
