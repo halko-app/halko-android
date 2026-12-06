@@ -4,6 +4,7 @@
 
 package tv.halko.app.data.catalog
 
+import tv.halko.app.data.lists.ListMatcher
 import tv.halko.app.core.model.Rating
 import android.content.ContentValues
 import android.content.Context
@@ -23,12 +24,20 @@ import tv.halko.app.core.model.WatchState
  * sorted and filtered instantly and works while a server is offline.
  * All methods block; call them off the main thread.
  */
-class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db", null, 5) {
+class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db", null, 6) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createItems(db, "item")
         db.execSQL("CREATE INDEX item_type ON item (type, sort_title)")
+        createIdIndexes(db)
         db.execSQL("CREATE TABLE library_sync (source TEXT NOT NULL, library TEXT NOT NULL, synced_at INTEGER NOT NULL, PRIMARY KEY (source, library))")
+    }
+
+    /** Lets a title be found by an external id without reading the whole table. */
+    private fun createIdIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS item_imdb ON item (type, imdb)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS item_tmdb ON item (type, tmdb)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS item_tvdb ON item (type, tvdb)")
     }
 
     private fun createItems(db: SQLiteDatabase, table: String) {
@@ -86,6 +95,10 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
             // v5: film bitrates, for sorting.
             db.execSQL("ALTER TABLE item ADD COLUMN bitrate INTEGER")
             db.execSQL("DELETE FROM library_sync")
+        }
+        if (oldVersion < 6) {
+            // v6: indexes on the external ids, so a list's titles are looked up instead of the catalogue being read.
+            createIdIndexes(db)
         }
     }
 
@@ -300,6 +313,66 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
             "SELECT * FROM item WHERE type = ? AND (${clauses.joinToString(" OR ")}) AND source IN ($placeholders)${without(hidden)}",
             args.toTypedArray(),
         ).use { c -> rows(c, type) }
+    }
+
+    /**
+     * The titles of [type] that have any of the given external ids (slim, as [items]), looked up through the id
+     * indexes in batches. Order is not defined.
+     */
+    fun byExternalIds(
+        type: MediaType,
+        imdb: Collection<String>,
+        tmdb: Collection<Long>,
+        tvdb: Collection<Long>,
+        sources: Collection<SourceId>,
+        hidden: Set<String> = emptySet(),
+    ): List<MediaItem> {
+        if (sources.isEmpty()) return emptyList()
+        val found = LinkedHashMap<MediaRef, MediaItem>()
+        val sourceMarks = sources.joinToString(",") { "?" }
+        val room = MAX_ARGS - sources.size - hidden.size - 1
+        fun look(column: String, values: Collection<Any>) {
+            for (batch in values.chunked(room.coerceAtLeast(1))) {
+                val args = ArrayList<String>()
+                args += type.name
+                batch.mapTo(args) { it.toString() }
+                sources.mapTo(args) { it.value }
+                args += hidden
+                readableDatabase.rawQuery(
+                    "SELECT $SLIM FROM item WHERE type = ? AND $column IN (${batch.joinToString(",") { "?" }}) AND source IN ($sourceMarks)${without(hidden)}",
+                    args.toTypedArray(),
+                ).use { c -> rows(c, type).forEach { found.putIfAbsent(it.ref, it) } }
+            }
+        }
+        look("imdb", imdb.toSet())
+        look("tmdb", tmdb.toSet())
+        look("tvdb", tvdb.toSet())
+        return found.values.toList()
+    }
+
+    /**
+     * The titles of [type] whose normalised name ([ListMatcher.normalise]) is in [names], found by reading names only,
+     * a row at a time, so nothing but the matches is kept.
+     */
+    fun byNames(type: MediaType, names: Set<String>, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {
+        if (sources.isEmpty() || names.isEmpty()) return emptyList()
+        val placeholders = sources.joinToString(",") { "?" }
+        val keys = ArrayList<Pair<String, String>>()
+        readableDatabase.rawQuery(
+            "SELECT source, id, title FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)}",
+            (listOf(type.name) + sources.map { it.value } + hidden).toTypedArray(),
+        ).use { c ->
+            while (c.moveToNext()) if (ListMatcher.normalise(c.getString(2)) in names) keys += c.getString(0) to c.getString(1)
+        }
+        val found = ArrayList<MediaItem>()
+        for (batch in keys.chunked(MAX_ARGS / 2)) {
+            val clause = batch.joinToString(" OR ") { "(source = ? AND id = ?)" }
+            readableDatabase.rawQuery(
+                "SELECT $SLIM FROM item WHERE type = ? AND ($clause)",
+                (listOf(type.name) + batch.flatMap { listOf(it.first, it.second) }).toTypedArray(),
+            ).use { c -> found += rows(c, type) }
+        }
+        return found
     }
 
     private fun rows(c: Cursor, type: MediaType): List<MediaItem> {

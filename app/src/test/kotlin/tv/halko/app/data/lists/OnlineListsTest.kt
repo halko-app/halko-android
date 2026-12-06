@@ -125,7 +125,7 @@ class OnlineListsTest {
             lists = saved,
             update = { change -> saved.update(change) },
             cacheDir = Files.createTempDirectory("lists").toFile(),
-            catalogue = { catalogue },
+            catalogue = { _, _ -> catalogue },
             mdbKey = { mdbKey },
             traktClientId = { null },
             traktToken = { null },

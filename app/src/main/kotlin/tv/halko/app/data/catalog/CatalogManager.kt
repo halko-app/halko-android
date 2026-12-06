@@ -4,6 +4,7 @@
 
 package tv.halko.app.data.catalog
 
+import tv.halko.app.data.lists.ListMatcher
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
@@ -292,6 +293,42 @@ class CatalogManager(
         val hidden = off.hidden
         return reads.get(Triple(type, ids, hidden), _revision.value) {
             withContext(Dispatchers.IO) { ReadLog.timed("merged $type for $asker", { it.size }) { merge(db.items(type, ids, hidden), ids) } }
+        }
+    }
+
+    /**
+     * The merged titles that [listed] could match, and nothing else: found through the id indexes (and by name for a
+     * list matched by title), then widened to every copy of what was found. Memory follows the list, not the catalogue.
+     */
+    suspend fun mergedFor(listed: List<tv.halko.app.core.model.ListedTitle>, byTitle: Boolean, asker: String = ""): List<MergedTitle> {
+        val ids = registry.sources.value.map { it.id }
+        val hidden = off.hidden
+        return withContext(Dispatchers.IO) {
+            ReadLog.timed("merged lookup for $asker", { it.size }) {
+                listed.groupBy { it.type }.flatMap { (type, titles) ->
+                    if (type != MediaType.MOVIE && type != MediaType.SHOW) return@flatMap emptyList()
+                    val first = db.byExternalIds(
+                        type,
+                        titles.mapNotNull { it.ids.imdb },
+                        titles.mapNotNull { it.ids.tmdb },
+                        titles.mapNotNull { it.ids.tvdb },
+                        ids, hidden,
+                    ) + if (byTitle) {
+                        db.byNames(type, titles.mapNotNull { t -> t.title?.let(ListMatcher::normalise) }.toSet(), ids, hidden)
+                    } else emptyList()
+                    // Every other copy of what was found, so a title keeps all its servers.
+                    val widened = db.byExternalIds(
+                        type,
+                        first.mapNotNull { it.externalIds.imdb },
+                        first.mapNotNull { it.externalIds.tmdb },
+                        first.mapNotNull { it.externalIds.tvdb },
+                        ids, hidden,
+                    )
+                    val all = LinkedHashMap<tv.halko.app.core.model.MediaRef, MediaItem>()
+                    (first + widened).forEach { all.putIfAbsent(it.ref, it) }
+                    merge(all.values.sortedBy { it.title.lowercase() }, ids)
+                }
+            }
         }
     }
 
