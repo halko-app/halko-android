@@ -45,6 +45,9 @@ object QualityPlan {
         else -> "${height}p"
     }
 
+    /** What the setting means: a ceiling, so "Up to 1080p"; Auto has none. */
+    fun upToLabel(height: Int): String = if (height <= 0) heightLabel(height) else "Up to ${heightLabel(height)}"
+
     fun bitrateLabel(kbps: Int): String = if (kbps <= 0) "No limit" else "${kbps / 1000} Mbps"
 
     private const val FOUR_K_OFF_HEIGHT = 1080

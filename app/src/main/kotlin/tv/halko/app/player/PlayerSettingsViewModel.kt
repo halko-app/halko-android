@@ -50,19 +50,19 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         SettingRow("Dolby and DTS audio passthrough", s.audioPassthrough.label) {
             update { it.copy(audioPassthrough = AudioPassthrough.entries[(it.audioPassthrough.ordinal + 1) % AudioPassthrough.entries.size]) }
         },
-        tv.halko.app.ui.live.settingsGroup("Quality", qualityRows(s), value = QualityPlan.heightLabel(s.quality)),
+        tv.halko.app.ui.live.settingsGroup("Quality", qualityRows(s), value = QualityPlan.upToLabel(s.quality)),
         tv.halko.app.ui.live.settingsGroup("Subtitles", subtitleRows(s), value = SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize)),
     )
 
     /** Settings › Player › Quality. */
     private fun qualityRows(s: PlayerSettings): List<SettingRow> = listOf(
-        SettingRow("Quality", QualityPlan.heightLabel(s.quality)) {
+        SettingRow("Highest quality", QualityPlan.upToLabel(s.quality)) {
             update { it.copy(quality = next(QualityPlan.HEIGHTS, it.quality)) }
         },
-        SettingRow("4K", if (s.allow4k) "On" else "Off") {
+        SettingRow("Include 4K", if (s.allow4k) "On" else "Off") {
             update { it.copy(allow4k = !it.allow4k) }
         },
-        SettingRow("Play files as they are when possible", if (s.directPlay) "On" else "Off") {
+        SettingRow("Play the original file when possible", if (s.directPlay) "On" else "Off") {
             update { it.copy(directPlay = !it.directPlay) }
         },
         SettingRow("Convert on the server when a file can't play here", if (s.transcodeFallback) "On" else "Off") {

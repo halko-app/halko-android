@@ -58,6 +58,9 @@ class QualityPlanTest {
         assertEquals("Auto", QualityPlan.heightLabel(0))
         assertEquals("4K", QualityPlan.heightLabel(2160))
         assertEquals("1080p", QualityPlan.heightLabel(1080))
+        assertEquals("Auto", QualityPlan.upToLabel(0))
+        assertEquals("Up to 1080p", QualityPlan.upToLabel(1080))
+        assertEquals("Up to 4K", QualityPlan.upToLabel(2160))
         assertEquals("No limit", QualityPlan.bitrateLabel(0))
         assertEquals("12 Mbps", QualityPlan.bitrateLabel(12_000))
     }
