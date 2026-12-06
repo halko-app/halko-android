@@ -54,7 +54,8 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { !tv.halko.app.ui.common.SplashGate.ready }
-        android.os.Handler(mainLooper).postDelayed({ tv.halko.app.ui.common.SplashGate.release() }, tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS)
+        // The system launch screen (phones) is held by this gate; the TV's own timer starts after its first frame.
+        if (!isTelevision()) android.os.Handler(mainLooper).postDelayed({ tv.halko.app.ui.common.SplashGate.release() }, tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS)
         if (savedInstanceState == null) deepLink = linkFor(intent)
         val tv = isTelevision()
         if (!tv) enableEdgeToEdge()

@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,14 +31,25 @@ import tv.halko.app.R
 /**
  * The launch screen on the TV, drawn by the app: Android TV does not show the system launch screen, so the black
  * window would go straight to a half-drawn Home. It uses the default theme's black and the animated logo, stays
- * until [SplashGate] is released (and at least [MIN_SHOW_MS], so the animation can finish), then fades out.
+ * until [SplashGate] is released (and at least [MIN_SHOW_MS], so the animation can finish), then fades out. The window
+ * behind it (splash_window) already shows the dim logo while the app starts.
  */
 @Composable
 fun LaunchSplash(content: @Composable () -> Unit) {
     var minimumPassed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    // Time counts from when the window is actually on screen and focused, not from when the app started: a slow
+    // start (or the system's own window animation) must not use the splash up before anyone can see it.
+    val onScreen = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(onScreen) {
+        if (!onScreen) return@LaunchedEffect
+        withFrameNanos { }
         delay(MIN_SHOW_MS)
         minimumPassed = true
+    }
+    LaunchedEffect(onScreen) {
+        if (!onScreen) return@LaunchedEffect
+        delay(SplashGate.MAX_WAIT_MS)
+        SplashGate.release()
     }
     Box(Modifier.fillMaxSize()) {
         content()
@@ -46,10 +58,11 @@ fun LaunchSplash(content: @Composable () -> Unit) {
             exit = fadeOut(tween(Motion.QUICK * 2)),
         ) {
             Box(Modifier.fillMaxSize().background(Color(0xFF080706)), contentAlignment = Alignment.Center) {
+                // Same size and place as the logo in the window behind, so the hand-over does not jump.
                 AndroidView(
                     factory = { context ->
                         ImageView(context).apply {
-                            setImageResource(R.drawable.splash_logo_animated)
+                            setImageResource(R.drawable.splash_logo_tv)
                             (drawable as? Animatable)?.start()
                         }
                     },
@@ -60,4 +73,4 @@ fun LaunchSplash(content: @Composable () -> Unit) {
     }
 }
 
-private const val MIN_SHOW_MS = 900L
+private const val MIN_SHOW_MS = 800L

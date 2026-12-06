@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window behind everything while the app starts: the default theme's black and the logo, so a TV (which has no
+     system launch screen) shows something at once. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/halko_background" />
+    <item android:width="260dp" android:height="260dp" android:gravity="center" android:drawable="@drawable/splash_logo_dim" />
+</layer-list>

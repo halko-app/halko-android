@@ -7,6 +7,7 @@
     </style>
     <!-- The first frames: the default theme's black with the logo, until Home is drawn (see SplashGate). -->
     <style name="Theme.Halko.Splash" parent="Theme.SplashScreen">
+        <item name="android:windowBackground">@drawable/splash_window</item>
         <item name="windowSplashScreenBackground">@color/halko_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo_animated</item>
         <item name="windowSplashScreenAnimationDuration">800</item>
