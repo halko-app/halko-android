@@ -3,42 +3,26 @@
 /* Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt */
 
 :root {
-  --bg: #0b0f18;
-  --bg-2: #111726;
-  --glass: rgba(22, 29, 46, 0.72);
-  --glass-edge: rgba(148, 170, 210, 0.14);
-  --text: #e8edf7;
-  --muted: #8e9bb4;
-  --accent: #7cc4fa;
-  --accent-2: #8b8cff;
+  --bg: #080706;
+  --bg-2: #12100e;
+  --glass: rgba(23, 21, 19, 0.72);
+  --glass-edge: rgba(251, 248, 242, 0.12);
+  --text: #fbf8f2;
+  --muted: #a19a8e;
+  --accent: #c08cff;
+  --accent-2: #8f5ff0;
+  --on-accent: #14110d;
   --live: #f2a65a;
   --ok: #5fd3a2;
   --danger: #ff7a85;
-  --field: rgba(10, 14, 24, 0.7);
+  --field: rgba(8, 7, 6, 0.7);
   --radius: 18px;
   --shadow: 0 20px 50px -24px rgba(0, 0, 0, 0.7);
   color-scheme: dark;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f3f6fb;
-    --bg-2: #e9eef7;
-    --glass: rgba(255, 255, 255, 0.78);
-    --glass-edge: rgba(30, 50, 90, 0.10);
-    --text: #121826;
-    --muted: #5b6780;
-    --accent: #1f7fc7;
-    --accent-2: #5b5fe0;
-    --live: #c9701f;
-    --ok: #1d9b6c;
-    --danger: #d63a4a;
-    --field: rgba(255, 255, 255, 0.9);
-    --shadow: 0 20px 40px -28px rgba(20, 40, 80, 0.35);
-    color-scheme: light;
-  }
-}
+/* The colours above are the default theme. The page replaces them with the app's current theme (see applyTheme in app.js). */
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
@@ -62,8 +46,8 @@ a { color: var(--accent); }
 .aurora {
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
-    radial-gradient(60vmax 40vmax at 85% -10%, rgba(124, 196, 250, 0.16), transparent 60%),
-    radial-gradient(50vmax 40vmax at -10% 110%, rgba(139, 140, 255, 0.14), transparent 60%),
+    radial-gradient(60vmax 40vmax at 85% -10%, rgba(235, 193, 94, 0.07), transparent 60%),
+    radial-gradient(50vmax 40vmax at -10% 110%, rgba(143, 95, 240, 0.10), transparent 60%),
     linear-gradient(180deg, var(--bg), var(--bg-2));
 }
 
@@ -87,7 +71,7 @@ a { color: var(--accent); }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #08101c; border: 0;
+  color: var(--on-accent); border: 0;
 }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.danger { color: var(--danger); }
@@ -133,6 +117,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px c
 }
 .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 1.25rem; padding: 0 10px 26px; }
 .brand img { width: 34px; height: 34px; }
+.brand img.wm { width: auto; height: 17px; }
 nav { display: grid; gap: 4px; }
 nav a {
   display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px;
@@ -234,7 +219,7 @@ nav a.active { color: var(--text); background: linear-gradient(90deg, color-mix(
 
 .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .tabs button { font: inherit; font-weight: 550; border: 1px solid var(--glass-edge); background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 16px; cursor: pointer; }
-.tabs button.on { color: #08101c; background: var(--accent); border-color: var(--accent); }
+.tabs button.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 
 .link-code { text-align: center; padding: 18px; border-radius: 14px; background: var(--field); margin-top: 6px; }
 .choose-servers { display: grid; gap: 10px; margin: 12px 0; text-align: left; }
@@ -263,7 +248,7 @@ h3.group { font-size: .8rem; font-weight: 650; text-transform: uppercase; letter
 .switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--field); border: 1px solid var(--glass-edge); transition: background .2s; cursor: pointer; }
 .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform .2s, background .2s; }
 .switch input:checked + span { background: var(--accent); border-color: var(--accent); }
-.switch input:checked + span::after { transform: translateX(20px); background: #08101c; }
+.switch input:checked + span::after { transform: translateX(20px); background: var(--on-accent); }
 .switch input:focus-visible + span { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 .stepper { display: inline-flex; align-items: center; gap: 4px; background: var(--field); border-radius: 12px; padding: 3px; }
 .stepper button { font: inherit; width: 32px; height: 32px; border: 0; border-radius: 9px; background: transparent; color: var(--text); cursor: pointer; font-size: 1.1rem; }
@@ -314,7 +299,7 @@ details.help { margin: 0 0 14px; font-size: .9rem; }
 details.help summary { cursor: pointer; color: var(--muted); }
 details.help ol { margin: 8px 0 6px 1.2em; padding: 0; display: grid; gap: 4px; }
 details.help + details.help summary::after { content: ' (requests)'; }
-p.err { color: #ff8a80; }
+p.err { color: var(--danger); }
 
 /* Fold-away sections: server priority, a server's libraries. */
 details.fold summary { cursor: pointer; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; list-style: none; }

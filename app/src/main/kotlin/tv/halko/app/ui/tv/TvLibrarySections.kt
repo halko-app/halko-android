@@ -88,7 +88,7 @@ private fun SectionTab(label: String, selected: Boolean, onClick: () -> Unit) {
             containerColor = Color.Transparent,
             contentColor = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
             focusedContainerColor = HalkoColors.Focus,
-            focusedContentColor = HalkoColors.OnPrimary,
+            focusedContentColor = HalkoColors.OnFocus,
         ),
     ) {
         Column(

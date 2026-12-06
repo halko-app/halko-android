@@ -6,12 +6,14 @@ package tv.halko.app.ui.mobile
 
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
+import tv.halko.app.ui.common.LocalBottomBarInset
 import tv.halko.app.ui.theme.HalkoColors
 import tv.halko.app.data.update.updatePending
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -117,7 +119,21 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     Scaffold(
         bottomBar = {
             if (current != null) {
-                NavigationBar {
+                // The bar floats: rounded on every side, with a gap to the screen's edges and the system bar.
+                val shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
+                androidx.compose.material3.Surface(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+                    shape = shape,
+                    color = tv.halko.app.ui.theme.LocalHalkoPalette.current.Menu,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, HalkoColors.Border),
+                    shadowElevation = 6.dp,
+                ) {
+                NavigationBar(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+                ) {
                     tv.halko.app.ui.navigation.mobileNavItems(hasPlaylists, current).forEach { item ->
                         NavigationBarItem(
                             selected = item == current,
@@ -135,9 +151,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         )
                     }
                 }
+                }
             }
         },
     ) { padding ->
+        androidx.compose.runtime.CompositionLocalProvider(LocalBottomBarInset provides padding.calculateBottomPadding()) {
         NavHost(
             navController = nav,
             startDestination = TopLevel.HOME.route,
@@ -146,7 +164,8 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             exitTransition = { tv.halko.app.ui.common.ScreenExit },
             popEnterTransition = { tv.halko.app.ui.common.ScreenEnter },
             popExitTransition = { tv.halko.app.ui.common.ScreenExit },
-            modifier = Modifier.padding(padding),
+            // The bar floats over the content, so only the top is reserved; lists add the bar's height at their end.
+            modifier = Modifier.padding(top = padding.calculateTopPadding()),
         ) {
             composable(TopLevel.HOME.route) {
                 val vm = homeViewModel()
@@ -361,7 +380,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val onlineVm = tv.halko.app.ui.onlineListsViewModel()
                 val online by onlineVm.state.collectAsStateWithLifecycle()
                 MobileLiveSettingsScreen(
-                    rows = vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays),
+                    rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays),
                     onBack = { nav.popBackStack() },
                     title = "Appearance",
                 )
@@ -720,6 +739,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     media = vm,
                 )
             }
+        }
         }
         val updater = appContainer().updater
         val pendingUpdate by updater.prompt.collectAsStateWithLifecycle()

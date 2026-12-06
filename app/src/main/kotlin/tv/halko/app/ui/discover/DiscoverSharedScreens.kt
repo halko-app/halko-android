@@ -175,7 +175,7 @@ fun MobileDiscoverScreen(state: DiscoverState, onOpen: (DiscoverTitle) -> Unit, 
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = onRetry) { Text("Try again") }
         }
-        is DiscoverState.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        is DiscoverState.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             items(state.rows, key = { it.title }) { row ->
                 Column {
                     Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))

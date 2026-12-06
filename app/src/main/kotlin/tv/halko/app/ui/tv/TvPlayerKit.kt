@@ -40,7 +40,7 @@ import androidx.tv.material3.Text
  */
 
 /** Background of player side panels: nearly opaque so text stays readable over any picture. */
-val PlayerPanelBackground = Color(0xF20E1116)
+val PlayerPanelBackground = Color(0xF2080706)
 
 /** A panel down the right-hand side of the player (tracks, chapters, sync, channels, options). */
 @Composable

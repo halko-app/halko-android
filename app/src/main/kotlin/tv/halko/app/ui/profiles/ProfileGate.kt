@@ -24,7 +24,10 @@ fun ProfileGate(content: @Composable () -> Unit) {
     val error by vm.error.collectAsStateWithLifecycle()
     when {
         !loaded -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-        !chosen -> WhoIsWatchingScreen(profiles, error, onChoose = { p, pin -> vm.choose(p, pin) }, onClearError = vm::clearError)
+        !chosen -> {
+            androidx.compose.runtime.LaunchedEffect(Unit) { tv.halko.app.ui.common.SplashGate.release() }
+            WhoIsWatchingScreen(profiles, error, onChoose = { p, pin -> vm.choose(p, pin) }, onClearError = vm::clearError)
+        }
         else -> content()
     }
 }

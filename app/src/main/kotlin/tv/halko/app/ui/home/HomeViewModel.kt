@@ -7,6 +7,7 @@ package tv.halko.app.ui.home
 import tv.halko.app.data.attempt
 import tv.halko.app.data.smart.SmartList
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import tv.halko.app.core.model.Channel
@@ -99,6 +100,12 @@ class HomeViewModel(
     }
 
     init {
+        // Once Home has something to show, give it a moment to draw, then let the launch screen go.
+        viewModelScope.launch {
+            _state.first { s -> s !is HomeUiState.Loading }
+            kotlinx.coroutines.delay(250)
+            tv.halko.app.ui.common.SplashGate.release()
+        }
         viewModelScope.launch {
             val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
             val allLists = combine(smartLists, onlineLists, hiddenLibraries) { smart, online, hidden -> Triple(smart, online, hidden) }

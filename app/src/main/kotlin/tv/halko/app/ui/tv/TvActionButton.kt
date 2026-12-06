@@ -58,7 +58,7 @@ fun TvActionButton(
             containerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f),
             contentColor = if (active) HalkoColors.Primary else MaterialTheme.colorScheme.onBackground,
             focusedContainerColor = HalkoColors.Focus,
-            focusedContentColor = HalkoColors.OnPrimary,
+            focusedContentColor = HalkoColors.OnFocus,
         ),
     ) {
         Row(
@@ -103,7 +103,7 @@ fun TvChip(
             containerColor = if (selected) HalkoColors.PrimaryContainer else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
             contentColor = if (selected) HalkoColors.OnPrimaryContainer else MaterialTheme.colorScheme.onBackground,
             focusedContainerColor = HalkoColors.Focus,
-            focusedContentColor = HalkoColors.OnPrimary,
+            focusedContentColor = HalkoColors.OnFocus,
         ),
     ) {
         Row(
@@ -143,7 +143,7 @@ fun TvLibraryTab(title: String, server: String?, kind: String?, selected: Boolea
             containerColor = if (selected) HalkoColors.PrimaryContainer else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
             contentColor = if (selected) HalkoColors.OnPrimaryContainer else MaterialTheme.colorScheme.onBackground,
             focusedContainerColor = HalkoColors.Focus,
-            focusedContentColor = HalkoColors.OnPrimary,
+            focusedContentColor = HalkoColors.OnFocus,
         ),
     ) {
         Row(

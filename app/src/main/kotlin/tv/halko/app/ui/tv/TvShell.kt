@@ -522,7 +522,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val sideMenu = vm.sideMenuRow(placedLibs.orEmpty(), sectionModes) { section, mode ->
                         shellScope.launch { container.libraryPlaces.setSection(section, mode) }
                     }
-                    TvLiveSettingsScreen(rows = vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays), title = "Appearance")
+                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays), title = "Appearance")
                 }
                 composable(Routes.LIBRARY_REVIEW) {
                     TvLibraryReview(onDone = { nav.popBackStack() })
@@ -1049,7 +1049,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 onProfiles = { showProfiles = true },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .padding(start = RailGap, top = RailGap, bottom = RailGap),
             )
         }
     }

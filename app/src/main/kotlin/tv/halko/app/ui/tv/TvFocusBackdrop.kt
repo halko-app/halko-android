@@ -84,7 +84,7 @@ private fun BackdropLayer(backdrop: FocusBackdrop) {
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopEnd,
-                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).fillMaxHeight(0.8f).alpha(0.55f),
+                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).fillMaxHeight(0.8f).alpha(if (tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight) 0.9f else 0.55f),
                 )
                 Box(
                     Modifier.fillMaxSize().background(

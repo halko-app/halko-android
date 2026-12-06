@@ -16,7 +16,7 @@ import tv.halko.app.data.settings.PosterOverlays
 
 /**
  * The colour for each band of scores, lowest first, with the score it starts at. Light shades, so a name stays
- * readable on the dark background and over a backdrop.
+ * readable on the dark background and over a backdrop; a light theme uses [LIGHT_BANDS].
  */
 private val BANDS = listOf(
     0f to Color(0xFFFF8585), // red
@@ -27,15 +27,26 @@ private val BANDS = listOf(
     8.5f to Color(0xFF4FE38C), // green
 )
 
+/** The same bands in deep shades, for a light theme. */
+private val LIGHT_BANDS = listOf(
+    0f to Color(0xFFC62828), // red
+    5f to Color(0xFFB34700), // orange
+    6f to Color(0xFF8F5E00), // amber
+    6.8f to Color(0xFF756600), // yellow
+    7.5f to Color(0xFF466D00), // lime
+    8.5f to Color(0xFF1B7A3E), // green
+)
+
 /** The best of a title's scores out of 10; null when it has none. */
 fun highestScore(item: MediaItem): Float? = item.ratings.maxOfOrNull { it.outOfTen }
 
 /** The colour of the band a score out of 10 falls in. */
-fun scoreTitleColour(score: Float): Color = BANDS.last { score >= it.first || it.first == 0f }.second
+fun scoreTitleColour(score: Float, light: Boolean = false): Color =
+    (if (light) LIGHT_BANDS else BANDS).last { score >= it.first || it.first == 0f }.second
 
 /** The colour for [item]'s name, or null to leave it as it is. */
-fun PosterOverlays.titleColourFor(item: MediaItem): Color? =
-    if (titleColours) highestScore(item)?.let(::scoreTitleColour) else null
+fun PosterOverlays.titleColourFor(item: MediaItem, light: Boolean = false): Color? =
+    if (titleColours) highestScore(item)?.let { scoreTitleColour(it, light) } else null
 
 /** A title's name under its card, in its score's colour; [plain] without one. */
 @Composable
@@ -48,7 +59,7 @@ fun TitleName(
     minLines: Int = 1,
     maxLines: Int = 1,
 ) {
-    val colour = LocalPosterOverlays.current.titleColourFor(item) ?: plain
+    val colour = LocalPosterOverlays.current.titleColourFor(item, tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight) ?: plain
     BasicText(
         text = text,
         style = style.copy(color = colour),
