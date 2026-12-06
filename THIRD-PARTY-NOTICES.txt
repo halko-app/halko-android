@@ -183,8 +183,8 @@ Exact versions
   com.google.guava:failureaccess:1.0.2
   com.google.guava:guava:33.3.1-android
   com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
-  com.squareup.okhttp3:okhttp-android:5.5.0
-  com.squareup.okhttp3:okhttp:5.5.0
+  com.squareup.okhttp3:okhttp-android:5.5.1
+  com.squareup.okhttp3:okhttp:5.5.1
   com.squareup.okio:okio-jvm:3.18.1
   com.squareup.okio:okio:3.18.1
   io.coil-kt.coil3:coil-android:3.6.3
