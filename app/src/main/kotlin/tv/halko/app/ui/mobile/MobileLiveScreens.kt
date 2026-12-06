@@ -105,7 +105,7 @@ fun MobileLiveTvScreen(
                 FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
             items(state.rows, key = { "${it.channel.playlist.value}/${it.channel.id}" }) { row ->
                 Row(
                     Modifier

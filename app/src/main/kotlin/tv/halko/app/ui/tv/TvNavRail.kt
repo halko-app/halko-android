@@ -7,6 +7,8 @@ package tv.halko.app.ui.tv
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +53,10 @@ import androidx.tv.material3.Text
 import tv.halko.app.ui.navigation.TopLevel
 
 val RailCollapsedWidth = 44.dp
+
+/** The menu floats: this gap keeps it off the screen's top, bottom and left edges. */
+val RailGap = 10.dp
+private val RailShape = RoundedCornerShape(18.dp)
 private val RailExpandedWidth = 176.dp
 private val RailItemHeight = 36.dp
 private val RailIconSize = 20.dp
@@ -60,7 +66,7 @@ private val RailIconSize = 20.dp
  * already keeps clear of the screen edge, so content tucks [RailContentOverlap] under it and the gap stays small.
  */
 internal val RailContentOverlap = 16.dp
-val RailContentStart = RailCollapsedWidth - RailContentOverlap
+val RailContentStart = RailCollapsedWidth + RailGap - RailContentOverlap
 
 /**
  * Collapsed: icons only. Focused: expands over the content with labels.
@@ -88,10 +94,8 @@ fun TvNavRail(
     val edge = tv.halko.app.ui.theme.HalkoColors.Border
     val width by animateDpAsState(if (expanded) RailExpandedWidth else RailCollapsedWidth, androidx.compose.animation.core.tween(tv.halko.app.ui.common.Motion.QUICK), label = "railWidth")
     val background by animateColorAsState(
-        // A light theme tints the closed menu so it reads as its own bar, and draws a thin edge on both states.
-        if (expanded) MaterialTheme.colorScheme.surface
-        else if (light) tv.halko.app.ui.theme.HalkoColors.SurfaceVariant
-        else MaterialTheme.colorScheme.background,
+        // A raised panel in every theme, so its rounded shape reads against the page.
+        tv.halko.app.ui.theme.LocalHalkoPalette.current.let { if (expanded) it.MenuOpen else it.Menu },
         androidx.compose.animation.core.tween(tv.halko.app.ui.common.Motion.QUICK),
         label = "railBackground",
     )
@@ -102,10 +106,9 @@ fun TvNavRail(
     Column(
         modifier = modifier
             .width(width)
-            .background(background)
-            .then(
-                if (light) Modifier.drawBehind { drawLine(edge, androidx.compose.ui.geometry.Offset(size.width, 0f), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx()) } else Modifier,
-            )
+            .clip(RailShape)
+            .background(background, RailShape)
+            .border(1.dp, edge, RailShape)
             .onFocusChanged {
                 expanded = it.hasFocus
                 onFocusChanged(it.hasFocus)
@@ -113,11 +116,12 @@ fun TvNavRail(
             // Entering from the content always lands on the current section, not the nearest icon.
             .focusProperties { onEnter = { runCatching { focusRequester.requestFocus() } } }
             .focusGroup()
-            .padding(horizontal = 4.dp, vertical = 20.dp),
+            .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        // The logo sits at the top and Settings at the bottom, near the edges; the sections are grouped between them.
         Wordmark(expanded, profileName, onProfiles)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.weight(1f))
         main.forEach { item ->
             RailItem(item, item == selected, expanded, focusRequester, onSelect)
         }

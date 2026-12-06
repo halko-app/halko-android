@@ -60,7 +60,13 @@ data class HalkoPalette(
     val OnTick: Color,
     /** Thickness of the focus ring. */
     val FocusRing: androidx.compose.ui.unit.Dp = 2.dp,
-)
+) {
+    /** The floating menus (TV side menu, phone bottom bar): a step off the page in this theme's own ramp, so they stand out. */
+    val Menu: Color get() = if (isLight) SurfaceHigh else SurfaceVariant
+
+    /** The TV side menu while open: one step further. */
+    val MenuOpen: Color get() = SurfaceHigh
+}
 
 /** The themes, in the order they are shown. The first is the default and the fallback. */
 object HalkoPalettes {
