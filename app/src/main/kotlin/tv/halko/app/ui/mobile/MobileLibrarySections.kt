@@ -73,7 +73,7 @@ internal fun MobileShelves(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit
         state.shelves.isEmpty() && state.sectionLoading -> Message("Loading…")
         state.shelves.isEmpty() -> Message("Nothing to recommend yet. Your servers may still be indexing.")
         else -> LazyColumn(
-            contentPadding = PaddingValues(vertical = 8.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + tv.halko.app.ui.common.LocalBottomBarInset.current),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -99,7 +99,7 @@ internal fun MobileGroupGrid(state: LibraryUiState, onOpen: (MediaGroup) -> Unit
         state.groups.isEmpty() -> Message("No $noun yet.")
         else -> LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 104.dp),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
@@ -137,7 +137,7 @@ internal fun MobileCategoryGrid(state: LibraryUiState, onOpen: (String) -> Unit)
         state.categories.isEmpty() -> Message("No genres on these titles yet.")
         else -> LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 160.dp),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
@@ -183,7 +183,7 @@ fun MobileGroupScreen(group: MediaGroup, state: GroupState, onBack: () -> Unit, 
             }
             is GroupState.Loaded -> if (state.items.isEmpty()) Message("Nothing in here yet.") else LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 92.dp),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),

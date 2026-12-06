@@ -1048,7 +1048,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 onProfiles = { showProfiles = true },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .padding(start = RailGap, top = RailGap, bottom = RailGap),
             )
         }
     }

@@ -112,7 +112,7 @@ private fun MobileHomeBody(
                 else "Start watching something and it will appear here.",
             )
         } else LazyColumn(
-            contentPadding = PaddingValues(vertical = 16.dp),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current),
             verticalArrangement = Arrangement.spacedBy(24.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -303,7 +303,8 @@ private fun MobileWelcome(onAddSource: () -> Unit) {
 
 @Composable
 fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boolean = false) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    // Unlike the other screens, Settings stops at the top of the bottom bar instead of scrolling under it.
+    LazyColumn(Modifier.fillMaxSize().padding(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
         item {
             Text(
                 "Settings",

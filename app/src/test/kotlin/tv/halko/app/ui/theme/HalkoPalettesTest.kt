@@ -61,6 +61,9 @@ class HalkoPalettesTest {
             assertTrue("$name text on gold", contrast(p.OnPrimary, p.Primary) >= 4.5)
             assertTrue("$name text on the update badge", contrast(p.OnUpdate, p.Update) >= 4.5)
             assertTrue("$name text on a chosen item", contrast(p.OnPrimaryContainer, p.PrimaryContainer) >= 4.5)
+            assertTrue("$name menu stands out from the page", contrast(p.Menu, p.Background) >= 1.12)
+            assertTrue("$name open menu stands out from the page", contrast(p.MenuOpen, p.Background) >= 1.12)
+            assertTrue("$name text on the open menu", contrast(p.OnBackground, p.MenuOpen) >= 7.0)
             assertTrue("$name purple on the background", contrast(p.Accent, p.Background) >= 3.0)
         }
     }
