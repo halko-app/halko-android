@@ -53,7 +53,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        splash.setKeepOnScreenCondition { !tv.halko.app.ui.common.SplashGate.ready }
+        val created = android.os.SystemClock.uptimeMillis()
+        splash.setKeepOnScreenCondition {
+            // Phones: the system screen has been up since the process started, so most of the minimum is already spent.
+            !tv.halko.app.ui.common.SplashGate.ready ||
+                android.os.SystemClock.uptimeMillis() - created < tv.halko.app.ui.common.SplashGate.MIN_SHOW_MS - 500
+        }
+        // The system launch screen fades into Home instead of cutting (Android 12 and later).
+        splash.setOnExitAnimationListener { view ->
+            view.view.animate().alpha(0f).setDuration(tv.halko.app.ui.common.SplashGate.FADE_OUT_MS.toLong())
+                .withEndAction { view.remove() }.start()
+        }
         // The system launch screen (phones) is held by this gate; the TV's own timer starts after its first frame.
         if (!isTelevision()) android.os.Handler(mainLooper).postDelayed({ tv.halko.app.ui.common.SplashGate.release() }, tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS)
         if (savedInstanceState == null) deepLink = linkFor(intent)

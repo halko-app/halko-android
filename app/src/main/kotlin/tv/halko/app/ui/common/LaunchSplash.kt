@@ -31,19 +31,22 @@ import tv.halko.app.R
 /**
  * The launch screen on the TV, drawn by the app: Android TV does not show the system launch screen, so the black
  * window would go straight to a half-drawn Home. It uses the default theme's black and the animated logo, stays
- * until [SplashGate] is released (and at least [MIN_SHOW_MS], so the animation can finish), then fades out. The window
+ * until [SplashGate] is released (and at least [SplashGate.MIN_SHOW_MS], so the animation can finish), then fades out. The window
  * behind it (splash_window) already shows the dim logo while the app starts.
  */
 @Composable
 fun LaunchSplash(content: @Composable () -> Unit) {
     var minimumPassed by remember { mutableStateOf(false) }
+    var logo by remember { mutableStateOf<ImageView?>(null) }
     // Time counts from when the window is actually on screen and focused, not from when the app started: a slow
     // start (or the system's own window animation) must not use the splash up before anyone can see it.
     val onScreen = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(onScreen) {
         if (!onScreen) return@LaunchedEffect
         withFrameNanos { }
-        delay(MIN_SHOW_MS)
+        // The H lights up now, while it can be seen (until then the logo sits dim, as in the window behind).
+        (logo?.drawable as? Animatable)?.start()
+        delay(SplashGate.MIN_SHOW_MS)
         minimumPassed = true
     }
     LaunchedEffect(onScreen) {
@@ -55,7 +58,7 @@ fun LaunchSplash(content: @Composable () -> Unit) {
         content()
         AnimatedVisibility(
             visible = !(SplashGate.ready && minimumPassed),
-            exit = fadeOut(tween(Motion.QUICK * 2)),
+            exit = fadeOut(tween(SplashGate.FADE_OUT_MS)),
         ) {
             Box(Modifier.fillMaxSize().background(Color(0xFF080706)), contentAlignment = Alignment.Center) {
                 // Same size and place as the logo in the window behind, so the hand-over does not jump.
@@ -63,7 +66,7 @@ fun LaunchSplash(content: @Composable () -> Unit) {
                     factory = { context ->
                         ImageView(context).apply {
                             setImageResource(R.drawable.splash_logo_tv)
-                            (drawable as? Animatable)?.start()
+                            logo = this
                         }
                     },
                     modifier = Modifier.size(260.dp),
@@ -73,4 +76,3 @@ fun LaunchSplash(content: @Composable () -> Unit) {
     }
 }
 
-private const val MIN_SHOW_MS = 800L
