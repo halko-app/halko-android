@@ -118,6 +118,8 @@ fun PlayerScreen(
                         view.resizeMode = ASPECT_MODES[aspect].second
                         SubtitleStyles.apply(view.subtitleView, playerPrefs, serverSubtitleStyle)
                     },
+                    // The player outlives this screen; a view left attached keeps the old activity alive.
+                    onRelease = { it.player = null },
                     modifier = Modifier.fillMaxSize(),
                 )
                 PlayerControls(
