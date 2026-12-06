@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -70,6 +71,14 @@ class IptvManager(
 
     /** Completes once the saved playlists are loaded at start-up. */
     private val loaded = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val _hasLoaded = MutableStateFlow(false)
+
+    /**
+     * Whether Live TV has anything to show: at least one playlist. True until the saved playlists have loaded, so the
+     * menu doesn't drop Live TV for a moment at start-up.
+     */
+    val hasPlaylists: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(_playlists, _hasLoaded) { list, done -> !done || list.isNotEmpty() }
+        .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
     private val _status = MutableStateFlow<Map<SourceId, PlaylistStatus>>(emptyMap())
     val status: StateFlow<Map<SourceId, PlaylistStatus>> = _status.asStateFlow()
 
@@ -118,6 +127,7 @@ class IptvManager(
                     configs.forEach(::activate)
                 }
             }
+            _hasLoaded.value = true
             loaded.complete(Unit)
             saved.forEach { config ->
                 val last = prefs.getLong(config.id.value, 0L)

@@ -97,6 +97,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     }
     val entry by nav.currentBackStackEntryAsState()
     val current = MobileNav.firstOrNull { it.route == entry?.destination?.route }
+    val hasPlaylists by appContainer().iptvManager.hasPlaylists.collectAsStateWithLifecycle()
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
     val updatePending = updateState.updatePending
 
@@ -133,7 +134,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
                 ) {
-                    MobileNav.forEach { item ->
+                    tv.halko.app.ui.navigation.mobileNavItems(hasPlaylists, current).forEach { item ->
                         NavigationBarItem(
                             selected = item == current,
                             onClick = { nav.navigateTopLevel(item) },
