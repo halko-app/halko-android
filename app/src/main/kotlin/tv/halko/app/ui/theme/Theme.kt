@@ -21,25 +21,35 @@ import androidx.tv.material3.darkColorScheme as tvDarkColorScheme
  * outside a Surface) made some screens unreadable on the dark background.
  */
 object HalkoColors {
-    val Background = Color(0xFF0E1116)
-    val Surface = Color(0xFF171B22)
-    val SurfaceVariant = Color(0xFF222833)
-    val SurfaceHigh = Color(0xFF2A3140)
-    val Border = Color(0xFF2E3542)
-    val Primary = Color(0xFF7CC4FA)
-    val OnPrimary = Color(0xFF00213A)
-    val PrimaryContainer = Color(0xFF1C4466)
-    val OnPrimaryContainer = Color(0xFFD3EBFF)
-    val OnBackground = Color(0xFFE8ECF2)
-    val OnSurfaceVariant = Color(0xFFA9B3C1)
+    // Black and white lead, each as a ramp of tones: warm black to ivory. Purple and gold are the accents.
+    val Background = Color(0xFF080706)
+    val Surface = Color(0xFF171513)
+    val SurfaceVariant = Color(0xFF201E1B)
+    val SurfaceHigh = Color(0xFF2C2A27)
+    val Border = Color(0xFF3A3733)
+    val OnBackground = Color(0xFFFBF8F2)
+    val OnSurfaceVariant = Color(0xFFCFC9BF)
+
+    /** The gold flourish: progress, ratings, badges and labels. Always paired with [OnPrimary] text. */
+    val Primary = Color(0xFFEBC15E)
+    val OnPrimary = Color(0xFF14110D)
+
+    /** Purple, for what is on or chosen: toggles, selected chips and rows, links. */
+    val Accent = Color(0xFFC08CFF)
+    val PrimaryContainer = Color(0xFF2C2140)
+    val OnPrimaryContainer = Color(0xFFF1E8FF)
+
     val Error = Color(0xFFFF8A80)
     val OnError = Color(0xFF3B0907)
     val Live = Color(0xFFE5484D)
 
-    /** Focus ring / focused fill: the brightest accent, always paired with [OnPrimary] text. */
-    val Focus = Primary
+    /** Focus ring and the focused fill of buttons: ivory, always paired with [OnPrimary] text. */
+    val Focus = OnBackground
+    /** A focused list row: a lift of the surface, with the focus ring, so rows stay calm. */
+    val FocusContainer = Color(0xFF34312D)
+    val OnFocusContainer = OnBackground
     /** Update-available badge (TV rail, phone nav bar and settings). */
-    val Update = Color(0xFFFFC83D)
+    val Update = Color(0xFFF2C14E)
     val OnUpdate = Color(0xFF1A1400)
     /** The small tick on posters: watched, or in your library (Discover). */
     val Tick = Color(0xFF3FB950)
@@ -50,11 +60,11 @@ object HalkoColors {
 fun HalkoTheme(content: @Composable () -> Unit) {
     val c = HalkoColors
     val m3 = m3DarkColorScheme(
-        primary = c.Primary,
+        primary = c.Accent,
         onPrimary = c.OnPrimary,
         primaryContainer = c.PrimaryContainer,
         onPrimaryContainer = c.OnPrimaryContainer,
-        secondary = c.Primary,
+        secondary = c.Accent,
         onSecondary = c.OnPrimary,
         secondaryContainer = c.PrimaryContainer,
         onSecondaryContainer = c.OnPrimaryContainer,
@@ -81,11 +91,11 @@ fun HalkoTheme(content: @Composable () -> Unit) {
         outlineVariant = c.Border,
     )
     val tv = tvDarkColorScheme(
-        primary = c.Primary,
+        primary = c.Accent,
         onPrimary = c.OnPrimary,
         primaryContainer = c.PrimaryContainer,
         onPrimaryContainer = c.OnPrimaryContainer,
-        secondary = c.Primary,
+        secondary = c.Accent,
         onSecondary = c.OnPrimary,
         secondaryContainer = c.PrimaryContainer,
         onSecondaryContainer = c.OnPrimaryContainer,

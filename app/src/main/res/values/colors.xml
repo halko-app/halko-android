@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="halko_background">#FF0E1116</color>
-    <color name="halko_primary">#FF7CC4FA</color>
+    <color name="halko_background">#FF080706</color>
+    <color name="halko_primary">#FFEBC15E</color>
     <color name="ic_launcher_background">#FF0B0A12</color>
 </resources>

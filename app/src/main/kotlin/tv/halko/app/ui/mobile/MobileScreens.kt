@@ -234,7 +234,7 @@ private fun MobileWideCard(
             )
             progress?.takeIf { it > 0f }?.let {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(it).height(3.dp).background(MaterialTheme.colorScheme.primary))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(it).height(3.dp).background(tv.halko.app.ui.theme.HalkoColors.Primary))
             }
         }
         Spacer(Modifier.height(6.dp))
