@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** A live channel and what's on it now, for the home screen's "On now" row. */
@@ -98,6 +99,14 @@ class HomeViewModel(
 
     private val refreshes = MutableStateFlow(0)
 
+    /**
+     * The watchlist from a sync service, matched against the servers. On a large library the first match reads the
+     * whole library and can take minutes, so Home waits a few seconds, shows the rest, and loads again when it arrives.
+     */
+    private val externalWatchlist = SlowStep<List<MediaItem>>(
+        viewModelScope, WATCHLIST_WAIT_MS, emptyList(),
+    ) { refreshes.update { it + 1 } }
+
     /** Reload rows, e.g. when returning from the player with new progress. */
     fun refresh() {
         refreshes.value++
@@ -130,7 +139,7 @@ class HomeViewModel(
                 if (_state.value !is HomeUiState.Content) _state.value = HomeUiState.Loading
                 val content = aggregator.load(
                     sources,
-                    extraWatchlist = { syncManager?.watchlistItems(sources).orEmpty() },
+                    extraWatchlist = { externalWatchlist.get { syncManager?.watchlistItems(sources).orEmpty() } },
                     // Recently added rows are off by default; once the section placements are known, new titles feed
                     // the featured title and, if chosen, those rows, from Movies and TV Shows libraries only.
                     recentlyAdded = (layout.featured || HomeRowType.RECENTLY_ADDED in layout.shownRows) && hidden != null,
@@ -194,6 +203,8 @@ class HomeViewModel(
 
     companion object {
         private const val CATALOGUE_SETTLE_MS = 3_000L
+        /** The longest Home waits for the watchlist to be matched against the servers before it shows the rest. */
+        private const val WATCHLIST_WAIT_MS = 3_000L
         /** The longest the launch screen waits for the first pictures once the rows are there. */
         private const val WARM_IMAGES_MS = 2_000L
 
