@@ -18,6 +18,8 @@ class ReadBudget(
     private val note: (String) -> Unit = { Log.w("CatalogRead", it) },
     /** True in light mode: no whole read goes ahead. */
     private val blocked: () -> Boolean = { false },
+    /** Lets go of results kept for reuse, which they can be read again; called before a collection when the heap is short. */
+    private val dropCached: () -> Unit = {},
 ) {
     private var held = 0L
 
@@ -51,6 +53,7 @@ class ReadBudget(
     private fun room(cost: Long, asker: String): Boolean {
         if (blocked()) return false
         if (LibraryLoad.fits(cost, maxBytes(), usedBytes() + held)) return true
+        dropCached()
         collect()
         if (LibraryLoad.fits(cost, maxBytes(), usedBytes() + held)) return true
         note("skipped $asker: ${cost / LibraryLoad.BYTES_PER_ROW} rows won't fit in the free heap")

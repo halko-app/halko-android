@@ -17,11 +17,15 @@ class ReadBudgetTest {
     private var garbage = 0L
     private val notes = mutableListOf<String>()
 
+    private var cached = 0L
+    private var dropped = 0
+
     private fun budget() = ReadBudget(
         maxBytes = { 192 * mb },
         usedBytes = { used },
         collect = { collected++; used -= garbage; garbage = 0 },
         note = { notes += it },
+        dropCached = { dropped++; used -= cached; cached = 0 },
     )
 
     @Test
@@ -73,5 +77,26 @@ class ReadBudgetTest {
         assertTrue(budget.fits(60_000, "probe"))
         assertTrue(budget.fits(60_000, "probe"))
         assertTrue(budget.claim(60_000, "real") != null)
+    }
+
+    @Test
+    fun `results kept for reuse are let go before giving up`() {
+        used = 150 * mb
+        cached = 100 * mb
+        assertEquals("done", budget().reading(50_000, "test") { "done" })
+        assertEquals(1, dropped)
+    }
+
+    @Test
+    fun `nothing is let go when the read fits`() {
+        assertEquals("done", budget().reading(50_000, "test") { "done" })
+        assertEquals(0, dropped)
+    }
+
+    @Test
+    fun `light mode skips every read`() {
+        val blocked = ReadBudget(maxBytes = { 192 * mb }, usedBytes = { 10 * mb }, collect = {}, note = { notes += it }, blocked = { true })
+        assertNull(blocked.reading(10, "test") { "done" })
+        assertFalse(blocked.fits(10, "test"))
     }
 }

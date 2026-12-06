@@ -23,12 +23,13 @@ import tv.halko.app.core.model.WatchState
  * sorted and filtered instantly and works while a server is offline.
  * All methods block; call them off the main thread.
  */
-class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db", null, 6) {
+class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db", null, 7) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createItems(db, "item")
         db.execSQL("CREATE INDEX item_type ON item (type, sort_title)")
         createIdIndexes(db)
+        createNameIndex(db)
         db.execSQL("CREATE TABLE library_sync (source TEXT NOT NULL, library TEXT NOT NULL, synced_at INTEGER NOT NULL, PRIMARY KEY (source, library))")
     }
 
@@ -37,6 +38,10 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
         db.execSQL("CREATE INDEX IF NOT EXISTS item_imdb ON item (type, imdb)")
         db.execSQL("CREATE INDEX IF NOT EXISTS item_tmdb ON item (type, tmdb)")
         db.execSQL("CREATE INDEX IF NOT EXISTS item_tvdb ON item (type, tvdb)")
+    }
+
+    /** Lets a title be found by its stored name ([TitleKey]) without reading the whole table. */
+    private fun createNameIndex(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX IF NOT EXISTS item_name ON item (type, name_key)")
     }
 
@@ -109,10 +114,14 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
             db.execSQL("DELETE FROM library_sync")
         }
         if (oldVersion < 6) {
-            // v6: a stored name and indexes on it and on the external ids, so a list's titles are looked up instead of
-            // the catalogue being read. Forget sync times so every library is read again and the names fill in.
-            db.execSQL("ALTER TABLE item ADD COLUMN name_key TEXT")
+            // v6: indexes on the external ids, so a list's titles are looked up instead of the catalogue being read.
             createIdIndexes(db)
+        }
+        if (oldVersion < 7) {
+            // v7: a stored name, indexed, for lists matched by title. Forget sync times so every library is read
+            // again and the names fill in.
+            db.execSQL("ALTER TABLE item ADD COLUMN name_key TEXT")
+            createNameIndex(db)
             db.execSQL("DELETE FROM library_sync")
         }
     }

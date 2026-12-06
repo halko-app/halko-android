@@ -301,7 +301,7 @@ class CatalogManager(
     /** Whole-catalogue reads, shared between whoever asks for the same thing. */
     private val reads = SharedRead<Any, List<MergedTitle>>()
 
-    private val budget = ReadBudget(blocked = safety.light)
+    private val budget = ReadBudget(blocked = safety.light, dropCached = { reads.clear() })
 
     /** Whether a screen can read all of [libraries] at once. */
     suspend fun canReadAll(libraries: List<tv.halko.app.core.model.Library>): Boolean =

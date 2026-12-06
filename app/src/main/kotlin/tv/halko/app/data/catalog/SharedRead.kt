@@ -15,8 +15,11 @@ import java.lang.ref.SoftReference
  */
 class SharedRead<K : Any, V : Any> {
     private val gate = Mutex()
-    private val held = HashMap<K, SoftReference<V>>()
+    private val held = java.util.concurrent.ConcurrentHashMap<K, SoftReference<V>>()
     private var at = 0
+
+    /** Lets go of what is held, e.g. when the heap is short: the next asker reads it again. */
+    fun clear() = held.clear()
 
     suspend fun get(key: K, revision: Int, read: suspend () -> V): V = gate.withLock {
         if (revision != at) {
