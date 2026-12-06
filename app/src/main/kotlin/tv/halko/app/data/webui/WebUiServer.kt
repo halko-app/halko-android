@@ -123,6 +123,8 @@ internal class WebUiServer(
                 put("device", deviceName())
                 put("version", BuildConfig.VERSION_NAME)
             })
+            // The app's current theme as the page's CSS variables, so the set-up page matches the app (also before pairing).
+            path == "/api/theme" && method == Method.GET -> return ok(WebTheme.json(runBlocking { c.settings.posterOverlays.first() }.themeId))
             path == "/api/pair" && method == Method.POST -> {
                 val code = body(s)["code"]?.jsonPrimitive?.content.orEmpty()
                 return when (val r = manager.pair(code)) {

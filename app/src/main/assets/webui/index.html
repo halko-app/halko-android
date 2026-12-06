@@ -6,10 +6,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="dark">
   <title>Halko</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
+  <script>
+    // Apply the last theme at once, so the page does not flash the default before app.js has fetched the current one.
+    try { const t = JSON.parse(localStorage.getItem('halko-theme') || 'null'); if (t) { for (const k in t.vars) document.documentElement.style.setProperty(k, t.vars[k]); document.documentElement.style.colorScheme = t.light ? 'light' : 'dark'; } } catch (e) {}
+  </script>
   <script src="app.js" defer></script>
 </head>
 <body>
