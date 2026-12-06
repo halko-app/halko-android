@@ -97,7 +97,14 @@ android {
 
     // Compress the FFmpeg libraries inside the APK (they're unpacked on install). Stored uncompressed they'd add
     // ~40 MB to every download and in-app update.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    // The universal APK would otherwise also carry the libraries' x86 and x86_64 builds (about 12 MB), which the
+    // ARM-only choice above is meant to leave out.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += setOf("lib/x86/**", "lib/x86_64/**")
+        }
+    }
 
     buildFeatures {
         compose = true
