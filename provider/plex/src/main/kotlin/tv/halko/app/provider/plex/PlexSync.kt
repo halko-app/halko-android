@@ -65,15 +65,13 @@ internal class PlexSync(
                 "show" -> TYPE_EPISODE
                 else -> continue
             }
-            val items = fetch(
-                "/library/sections/${section.key}/all",
-                mapOf("type" to type, "includeGuids" to "1", "lastViewedAt>>" to since),
-            ).metadata
-            for (m in items) {
-                if ((m.viewCount ?: 0) <= 0) continue
-                val identity = identityOf(m)?.takeIf { it.isUsable } ?: continue
-                val at = m.lastViewedAt?.times(1000) ?: continue
-                plays += LocalPlay(MediaRef(source, m.ratingKey), identity, at)
+            forEachPage(fetch, "/library/sections/${section.key}/all", mapOf("type" to type, "includeGuids" to "1", "lastViewedAt>>" to since)) { items ->
+                for (m in items) {
+                    if ((m.viewCount ?: 0) <= 0) continue
+                    val identity = identityOf(m)?.takeIf { it.isUsable } ?: continue
+                    val at = m.lastViewedAt?.times(1000) ?: continue
+                    plays += LocalPlay(MediaRef(source, m.ratingKey), identity, at)
+                }
             }
         }
         return plays
@@ -109,9 +107,11 @@ internal class PlexSync(
                 "show" -> TYPE_SHOW to shows
                 else -> continue
             }
-            fetch("/library/sections/${section.key}/all", mapOf("type" to type, "includeGuids" to "1")).metadata.forEach { m ->
-                keysOf(PlexMapper.externalIds(m.guids.map { it.id })).forEach { key -> target.putIfAbsent(key, m.ratingKey) }
-                if (type == TYPE_SHOW) showIds.putIfAbsent(m.ratingKey, PlexMapper.externalIds(m.guids.map { it.id }))
+            forEachPage(fetch, "/library/sections/${section.key}/all", mapOf("type" to type, "includeGuids" to "1")) { items ->
+                items.forEach { m ->
+                    keysOf(PlexMapper.externalIds(m.guids.map { it.id })).forEach { key -> target.putIfAbsent(key, m.ratingKey) }
+                    if (type == TYPE_SHOW) showIds.putIfAbsent(m.ratingKey, PlexMapper.externalIds(m.guids.map { it.id }))
+                }
             }
         }
         Index(System.currentTimeMillis(), movies, shows).also { index = it }
@@ -122,6 +122,34 @@ internal class PlexSync(
         private const val TYPE_SHOW = "2"
         private const val TYPE_EPISODE = "4"
         private const val INDEX_TTL_MS = 60 * 60 * 1000L
+
+        /** Titles per request. A whole library in one reply can be over 100 MB for a big server, more than a TV's heap. */
+        internal const val PAGE_SIZE = 500
+
+        /**
+         * Reads [path] a page at a time and hands each page to [onPage], so only one page is in memory at once.
+         * Stops at the server's total, or at the first short or empty page when it gives no total.
+         */
+        internal suspend fun forEachPage(
+            fetch: suspend (path: String, params: Map<String, String>) -> PlexContainer,
+            path: String,
+            params: Map<String, String>,
+            pageSize: Int = PAGE_SIZE,
+            onPage: suspend (List<PlexMetadata>) -> Unit,
+        ) {
+            var offset = 0
+            while (true) {
+                val page = fetch(
+                    path,
+                    params + mapOf("X-Plex-Container-Start" to offset.toString(), "X-Plex-Container-Size" to pageSize.toString()),
+                )
+                if (page.metadata.isEmpty()) return
+                onPage(page.metadata)
+                offset += page.metadata.size
+                val total = page.totalSize
+                if (if (total != null) offset >= total else page.metadata.size < pageSize) return
+            }
+        }
 
         fun keysOf(ids: ExternalIds): List<String> = listOfNotNull(
             ids.imdb?.let { "imdb:$it" },
