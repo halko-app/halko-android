@@ -55,6 +55,20 @@ class TitleColourTest {
     }
 
     @Test
+    fun `every deep colour reads clearly on the light theme`() {
+        val paper = tv.halko.app.ui.theme.HalkoPalettes.byId("paper")
+        assertTrue(paper.isLight)
+        for (tenth in 0..100) {
+            val c = scoreTitleColour(tenth / 10f, light = true)
+            for (bg in listOf(paper.Background, paper.Surface)) {
+                val contrast = (bg.luminance() + 0.05f) / (c.luminance() + 0.05f)
+                assertTrue("score ${tenth / 10f} on $bg: $contrast", contrast >= 4.5f)
+            }
+        }
+        assertEquals(6, (0..100).map { scoreTitleColour(it / 10f, light = true) }.distinct().size)
+    }
+
+    @Test
     fun `on unless switched off, and plain without a score`() {
         val rated = item(Rating(Rating.Source.IMDB, 8f))
         assertEquals(scoreTitleColour(8f), PosterOverlays().titleColourFor(rated))

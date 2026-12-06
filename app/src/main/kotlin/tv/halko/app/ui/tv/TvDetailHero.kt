@@ -429,7 +429,7 @@ private fun OptionChip(title: String, value: String, onClick: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f),
             contentColor = MaterialTheme.colorScheme.onBackground,
             focusedContainerColor = tv.halko.app.ui.theme.HalkoColors.Focus,
-            focusedContentColor = tv.halko.app.ui.theme.HalkoColors.OnPrimary,
+            focusedContentColor = tv.halko.app.ui.theme.HalkoColors.OnFocus,
         ),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 260.dp)) {
