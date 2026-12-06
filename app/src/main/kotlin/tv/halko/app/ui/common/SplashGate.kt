@@ -18,7 +18,7 @@ object SplashGate {
     /** The least time the launch screen stays once it can be seen: long enough to read the logo and see the H light up. */
     const val MIN_SHOW_MS = 4_000L
     /** How long the launch screen takes to fade away into Home, rather than cutting. */
-    const val FADE_OUT_MS = 600
+    const val FADE_OUT_MS = 1000
     const val MAX_WAIT_MS = 6_000L
 
     var ready by mutableStateOf(false)
