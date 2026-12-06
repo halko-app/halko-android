@@ -10,8 +10,6 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.LocalPlay
 import tv.halko.app.provider.SyncIdentity
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -22,19 +20,18 @@ internal class PlexSync(
     private val source: SourceId,
     private val fetch: suspend (path: String, params: Map<String, String>) -> PlexContainer,
     private val sections: suspend () -> List<PlexDirectory>,
+    /**
+     * Halko's own catalogue of this server's libraries, searched by id (the host's `findInCatalog`). Plex has no
+     * lookup by id of its own, and reading every title from the server to build one is over 100 MB on a big
+     * library, so the titles Halko already holds are used. Null when a title isn't catalogued yet.
+     */
+    private val catalog: suspend (MediaType, ExternalIds) -> MediaRef?,
 ) {
     /** Show ids by show ratingKey: episodes are identified by their show's ids. */
     private val showIds = ConcurrentHashMap<String, ExternalIds>()
 
-    private val indexLock = Mutex()
-    private var index: Index? = null
-
-    private class Index(
-        val builtAt: Long,
-        val movies: Map<String, String>,
-        val shows: Map<String, String>,
-        val episodes: ConcurrentHashMap<String, Map<Pair<Int, Int>, String>> = ConcurrentHashMap(),
-    )
+    /** Season and episode numbers to ratingKey, by show ratingKey, read once per show. */
+    private val episodes = ConcurrentHashMap<String, Map<Pair<Int, Int>, String>>()
 
     suspend fun identity(ratingKey: String): SyncIdentity? {
         val m = fetch("/library/metadata/$ratingKey", mapOf("includeGuids" to "1")).metadata.firstOrNull() ?: return null
@@ -77,51 +74,28 @@ internal class PlexSync(
         return plays
     }
 
-    suspend fun findLocal(identity: SyncIdentity): MediaRef? {
-        val idx = index()
-        return when (identity.type) {
-            MediaType.MOVIE -> keysOf(identity.ids).firstNotNullOfOrNull { idx.movies[it] }?.let { MediaRef(source, it) }
-            MediaType.SHOW -> keysOf(identity.ids).firstNotNullOfOrNull { idx.shows[it] }?.let { MediaRef(source, it) }
-            MediaType.EPISODE -> {
-                val show = keysOf(identity.ids).firstNotNullOfOrNull { idx.shows[it] } ?: return null
-                val season = identity.season ?: return null
-                val episode = identity.episode ?: return null
-                val leaves = idx.episodes[show] ?: fetch("/library/metadata/$show/allLeaves", emptyMap()).metadata
+    suspend fun findLocal(identity: SyncIdentity): MediaRef? = when (identity.type) {
+        MediaType.MOVIE, MediaType.SHOW -> catalog(identity.type, identity.ids)
+        MediaType.EPISODE -> {
+            val show = catalog(MediaType.SHOW, identity.ids)?.itemId
+            val season = identity.season
+            val episode = identity.episode
+            if (show == null || season == null || episode == null) {
+                null
+            } else {
+                val leaves = episodes[show] ?: fetch("/library/metadata/$show/allLeaves", emptyMap()).metadata
                     .mapNotNull { e -> if (e.parentIndex != null && e.index != null) (e.parentIndex to e.index) to e.ratingKey else null }
                     .toMap()
-                    .also { idx.episodes[show] = it }
+                    .also { episodes[show] = it }
                 leaves[season to episode]?.let { MediaRef(source, it) }
             }
-            else -> null
         }
-    }
-
-    /** id → ratingKey for every movie and show; rebuilt at most hourly. */
-    private suspend fun index(): Index = indexLock.withLock {
-        index?.takeIf { System.currentTimeMillis() - it.builtAt < INDEX_TTL_MS }?.let { return@withLock it }
-        val movies = HashMap<String, String>()
-        val shows = HashMap<String, String>()
-        for (section in sections()) {
-            val (type, target) = when (section.type) {
-                "movie" -> TYPE_MOVIE to movies
-                "show" -> TYPE_SHOW to shows
-                else -> continue
-            }
-            forEachPage(fetch, "/library/sections/${section.key}/all", mapOf("type" to type, "includeGuids" to "1")) { items ->
-                items.forEach { m ->
-                    keysOf(PlexMapper.externalIds(m.guids.map { it.id })).forEach { key -> target.putIfAbsent(key, m.ratingKey) }
-                    if (type == TYPE_SHOW) showIds.putIfAbsent(m.ratingKey, PlexMapper.externalIds(m.guids.map { it.id }))
-                }
-            }
-        }
-        Index(System.currentTimeMillis(), movies, shows).also { index = it }
+        else -> null
     }
 
     companion object {
         private const val TYPE_MOVIE = "1"
-        private const val TYPE_SHOW = "2"
         private const val TYPE_EPISODE = "4"
-        private const val INDEX_TTL_MS = 60 * 60 * 1000L
 
         /** Titles per request. A whole library in one reply can be over 100 MB for a big server, more than a TV's heap. */
         internal const val PAGE_SIZE = 500
@@ -150,11 +124,5 @@ internal class PlexSync(
                 if (if (total != null) offset >= total else page.metadata.size < pageSize) return
             }
         }
-
-        fun keysOf(ids: ExternalIds): List<String> = listOfNotNull(
-            ids.imdb?.let { "imdb:$it" },
-            ids.tmdb?.let { "tmdb:$it" },
-            ids.tvdb?.let { "tvdb:$it" },
-        )
     }
 }
