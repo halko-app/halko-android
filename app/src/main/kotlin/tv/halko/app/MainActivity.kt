@@ -54,18 +54,25 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         val created = android.os.SystemClock.uptimeMillis()
+        val television = isTelevision()
         splash.setKeepOnScreenCondition {
-            // Phones: the system screen has been up since the process started, so most of the minimum is already spent.
-            !tv.halko.app.ui.common.SplashGate.ready ||
-                android.os.SystemClock.uptimeMillis() - created < tv.halko.app.ui.common.SplashGate.MIN_SHOW_MS - 500
+            tv.halko.app.ui.common.SplashGate.holdsFirstFrame(
+                television,
+                tv.halko.app.ui.common.SplashGate.ready,
+                android.os.SystemClock.uptimeMillis() - created,
+            )
         }
         // The system launch screen fades into Home instead of cutting (Android 12 and later).
         splash.setOnExitAnimationListener { view ->
             view.view.animate().alpha(0f).setDuration(tv.halko.app.ui.common.SplashGate.FADE_OUT_MS.toLong())
                 .withEndAction { view.remove() }.start()
         }
-        // The system launch screen (phones) is held by this gate; the TV's own timer starts after its first frame.
-        if (!isTelevision()) android.os.Handler(mainLooper).postDelayed({ tv.halko.app.ui.common.SplashGate.release() }, tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS)
+        // The system launch screen (phones) is held by this gate, and it ends at the cap. The TV's own timer starts after its
+        // first frame; this one is a last resort in case that frame never gets the window's focus.
+        android.os.Handler(mainLooper).postDelayed(
+            { tv.halko.app.ui.common.SplashGate.release() },
+            if (television) tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS * 2 else tv.halko.app.ui.common.SplashGate.MAX_WAIT_MS,
+        )
         if (savedInstanceState == null) deepLink = linkFor(intent)
         val tv = isTelevision()
         if (!tv) enableEdgeToEdge()
