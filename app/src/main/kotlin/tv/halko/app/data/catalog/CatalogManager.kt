@@ -38,6 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -229,24 +230,35 @@ class CatalogManager(
             val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
             for (library in libraries) {
                 val newest = attempt { source.browse(library.ref, BrowseQuery(sort = BrowseQuery.Sort.ADDED, descending = true)) } ?: continue
-                val known = withContext(Dispatchers.IO) { db.knownIds(source.id, library.ref.itemId, newest.items.map { it.ref.itemId }) }
-                when (val found = CatalogFreshness.newTitles(newest.items, known, pageFull = newest.nextCursor != null)) {
-                    CatalogFreshness.NewTitles.None -> continue
+                val known = guarded("new titles check", rows = null) { db.knownIds(source.id, library.ref.itemId, newest.items.map { it.ref.itemId }) } ?: continue
+                val wrote = when (val found = CatalogFreshness.newTitles(newest.items, known, pageFull = newest.nextCursor != null)) {
+                    CatalogFreshness.NewTitles.None -> false
                     is CatalogFreshness.NewTitles.Add ->
-                        withContext(Dispatchers.IO) { db.addItems(source.id, library.ref.itemId, found.items) }
-                    CatalogFreshness.NewTitles.Reread -> if (!reread(source, library, System.currentTimeMillis())) continue
+                        writeAndTell("new titles") { db.addItems(source.id, library.ref.itemId, found.items); true }
+                    CatalogFreshness.NewTitles.Reread -> reread(source, library, System.currentTimeMillis())
                 }
-                changed = true
-                _revision.update { it + 1 }
+                if (wrote) changed = true
             }
         }
         regroupIfDue(changed)
     }
 
-    /** After a round of reads that changed the catalogue: merged titles brought up to date, screens told. */
-    private suspend fun regroupAndTell() {
+    /**
+     * After a round of reads that changed the catalogue: merged titles brought up to date, screens told. Not stopped
+     * between the two, as in [writeAndTell].
+     */
+    private suspend fun regroupAndTell() = withContext(NonCancellable) {
         regroup()
         _revision.update { it + 1 }
+    }
+
+    /**
+     * Runs [write] (true when it changed which titles exist) and, when it did, tells the screens, as one step that a
+     * stopped round doesn't split: stopped between the two, screens would keep keys the write took away, with nothing
+     * to make them read again. A write that fails is logged ([guarded]). Whether it changed anything.
+     */
+    private suspend fun writeAndTell(what: String, write: () -> Boolean): Boolean = withContext(NonCancellable) {
+        (guarded(what, rows = null, job = write) == true).also { wrote -> if (wrote) _revision.update { it + 1 } }
     }
 
     // endregion
@@ -268,18 +280,14 @@ class CatalogManager(
             val now = System.currentTimeMillis()
             var changed = false
             for (source in sources) {
-                val last = withContext(Dispatchers.IO) { db.lastSync(source.id) }
-                if (!force && last != null && now - last < STALE_MS) continue
+                // 0 for a server never read; a database that can't say leaves the server for the next round.
+                val last = guarded("last read", rows = null) { db.lastSync(source.id) ?: 0L } ?: continue
+                if (!force && now - last < STALE_MS) continue
                 val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
                 for (library in libraries) {
-                    if (!reread(source, library, now)) continue
-                    changed = true
-                    _revision.update { it + 1 }
+                    if (reread(source, library, now)) changed = true
                 }
-                if (withContext(Dispatchers.IO) { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) }) {
-                    changed = true
-                    _revision.update { it + 1 }
-                }
+                if (writeAndTell("dropped libraries") { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) }) changed = true
             }
             regroupIfDue(changed)
         } finally {
@@ -299,8 +307,8 @@ class CatalogManager(
         val back = unread - now
         unread = now
         var changed = false
-        withContext(Dispatchers.IO) {
-            now.forEach { if (db.dropLibrary(it.substringBeforeLast('/'), it.substringAfterLast('/'))) changed = true }
+        for (key in now) {
+            if (guarded("library turned off", rows = null) { db.dropLibrary(key.substringBeforeLast('/'), key.substringAfterLast('/')) } == true) changed = true
         }
         for (source in registry.sources.value) {
             if (back.none { it.startsWith("${source.id.value}/") }) continue
@@ -313,27 +321,36 @@ class CatalogManager(
 
     /** How many titles one library holds here. */
     suspend fun libraryCount(source: tv.halko.app.core.model.SourceId, library: String): Int =
-        withContext(Dispatchers.IO) { db.count(source, library) }
+        read("library count", 0) { db.count(source, library) }
 
     /** How many titles the catalogue holds in all. */
-    suspend fun titleCount(): Int = withContext(Dispatchers.IO) { db.count() }
+    suspend fun titleCount(): Int = read("title count", 0) { db.count() }
 
-    /** Reads [library] again in full. If the server fails part-way, what was there before stays. */
+    /**
+     * One read for a screen ([what], for the log) through [guarded], or [otherwise] when it fails: the screen shows less
+     * (nothing, or what it would show before the catalogue is read) rather than Halko closing.
+     */
+    private suspend fun <T> read(what: String, otherwise: T, job: () -> T): T = guarded(what, rows = null, job = job) ?: otherwise
+
+    /**
+     * Reads [library] again in full, and tells the screens when it is in. If the server or the database fails part-way
+     * (a full disk), what was there before stays, and the library is read again in a later round.
+     */
     private suspend fun reread(source: MediaSource, library: tv.halko.app.core.model.Library, now: Long): Boolean {
         if (safety.paused()) return false
         val query = BrowseQuery(withBitrate = library.type == MediaType.MOVIE)
-        withContext(Dispatchers.IO) { db.clearStage() }
+        guarded("library read", rows = null) { db.clearStage() } ?: return false
         attempt {
             CatalogPages.read({ source.browse(library.ref, query, it) }) { batch ->
                 withContext(Dispatchers.IO) { db.stage(source.id, library.ref.itemId, batch) }
             }
         } ?: return false
-        withContext(Dispatchers.IO) { db.replaceFromStage(source.id, library.ref.itemId, now) }
-        return true
+        // Every row is given a new row id, which one library's screen uses as its keys.
+        return writeAndTell("library write") { db.replaceFromStage(source.id, library.ref.itemId, now); true }
     }
 
     /**
-     * Runs one long catalogue job ([what], for the log) off the main thread, timed, and notes it with the rows [rows]
+     * Runs one catalogue job ([what], for the log) off the main thread, timed, and notes it with the rows [rows]
      * counts (the whole catalogue unless told otherwise; null for a job not worth noting). Null when it failed: a
      * database error is logged, an out-of-memory error marks the next start for light mode. Neither reaches the caller.
      */
@@ -386,8 +403,9 @@ class CatalogManager(
      * (the copy may be what is wrong); leaves light mode first so the read isn't paused.
      */
     suspend fun rebuild() {
-        // Not while a refresh is writing: it would be left holding half a library the clear just emptied.
-        lock.withLock { withContext(Dispatchers.IO) { db.clearAll() } }
+        // Not while a refresh is writing: it would be left holding half a library the clear just emptied. A clear that
+        // fails (a full disk) changes nothing, so light mode and paused reads stay as they were.
+        lock.withLock { guarded("rebuild", rows = null) { db.clearAll() } } ?: return
         safety.tryAgain()
         _revision.update { it + 1 }
         refresh(registry.sources.value, force = true)
@@ -421,7 +439,7 @@ class CatalogManager(
         if (safety.light()) return emptyList()
         val ids = registry.sources.value.map { it.id }
         val hidden = off.hidden
-        return withContext(Dispatchers.IO) {
+        return read("merged lookup", emptyList()) {
             ReadLog.timed("merged lookup for $asker", { it.size }) {
                 listed.groupBy { it.type }.flatMap { (type, titles) ->
                     if (type != MediaType.MOVIE && type != MediaType.SHOW) return@flatMap emptyList()
@@ -444,11 +462,11 @@ class CatalogManager(
 
     /** [items] with the overviews and backdrops whole-catalogue reads leave out: for the few that reach a row. */
     suspend fun hydrate(items: List<MediaItem>): List<MediaItem> =
-        if (items.isEmpty()) items else withContext(Dispatchers.IO) { Hydration.fill(items, db.details(items.map { it.ref })) }
+        if (items.isEmpty()) items else read("details", items) { Hydration.fill(items, db.details(items.map { it.ref })) }
 
     /** Which titles one library holds. */
     suspend fun libraryRefs(source: tv.halko.app.core.model.SourceId, library: String): List<tv.halko.app.core.model.MediaRef> =
-        withContext(Dispatchers.IO) { ReadLog.timed("library refs", { it.size }) { db.libraryRefs(source, library) } }
+        read("library refs", emptyList()) { ReadLog.timed("library refs", { it.size }) { db.libraryRefs(source, library) } }
 
     /** Servers that had no trailer video for any film asked, so films from them don't wait on them again. */
     private val withoutTrailers = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.halko.app.core.model.SourceId>()
@@ -461,7 +479,7 @@ class CatalogManager(
         val ids = registry.sources.value.map { it.id }.filter { it !in withoutTrailers }
         if (!upToDate()) return emptyList()
         val genres = CatalogDerived.genreKeys(film.genres).map { it.first }.toSet()
-        val films = withContext(Dispatchers.IO) { db.unwatchedFilms(ids, off.hidden, genres, TRAILER_SAMPLE) }
+        val films = read("trailer films", emptyList()) { db.unwatchedFilms(ids, off.hidden, genres, TRAILER_SAMPLE) }
         val candidates = withContext(Dispatchers.Default) { CinemaPicks.candidates(film, films) }
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, tv.halko.app.core.model.MediaRef>>()
         withTimeoutOrNull(TRAILER_WAIT_MS) {
@@ -485,15 +503,18 @@ class CatalogManager(
         return found.toList().distinctBy { it.first }.map { it.second }.shuffled().take(count)
     }
 
-    /** A Home row for each of [lists], answered from every server's catalogued films and shows. */
+    /**
+     * A Home row for each of [lists], answered from every server's catalogued films and shows. None in light mode, or
+     * when the pass fails (running out of memory marks the next start for light mode).
+     */
     suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
-        if (lists.isEmpty() || !upToDate()) return emptyList()
+        if (lists.isEmpty() || safety.light() || !upToDate()) return emptyList()
         val ids = registry.sources.value.map { it.id }
         val hidden = off.hidden
         val now = System.currentTimeMillis()
         // One pass over the catalogue for every list, holding only each list's best titles so far.
         val pickers = lists.map { SmartListEngine.Picker(it, now) }
-        withContext(Dispatchers.IO) {
+        read("smart rows", null) {
             for (type in listOf(MediaType.MOVIE, MediaType.SHOW)) {
                 val start = System.nanoTime()
                 var titles = 0
@@ -503,7 +524,7 @@ class CatalogManager(
                 }
                 ReadLog.note("smart rows $type", titles, (System.nanoTime() - start) / 1_000_000)
             }
-        }
+        } ?: return emptyList()
         return lists.zip(pickers).map { (list, picker) -> HomeRow(HomeRow.Kind.SMART, hydrate(picker.result()), list.name, HomeRowPref.LIST_PREFIX + list.id) }
     }
 
@@ -511,7 +532,7 @@ class CatalogManager(
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
         if (!upToDate()) return emptyList<String>() to emptyList()
         val ids = registry.sources.value.map { it.id }
-        return withContext(Dispatchers.IO) { db.choices(ids, off.hidden) }
+        return read("smart list choices", emptyList<String>() to emptyList()) { db.choices(ids, off.hidden) }
     }
 
     /**
@@ -521,27 +542,31 @@ class CatalogManager(
     suspend fun recentShows(sources: Set<tv.halko.app.core.model.SourceId>, since: Long, limit: Int): List<MediaItem> {
         if (safety.light()) return emptyList()
         val ids = registry.sources.value.map { it.id }.filter { it in sources }
-        return withContext(Dispatchers.IO) { db.recentShows(ids, off.hidden, since, limit) }
+        return read("recent shows", emptyList()) { db.recentShows(ids, off.hidden, since, limit) }
     }
 
-    /** Playback or a watched change on this device, so lists don't wait for the next refresh. */
+    /**
+     * Playback or a watched change on this device, so lists don't wait for the next refresh. A mark that can't be written
+     * waits for the next read of its library.
+     */
     suspend fun noteProgress(ref: tv.halko.app.core.model.MediaRef, positionMs: Long, durationMs: Long) {
         if (durationMs <= 0) return
         when {
             positionMs >= durationMs * WATCHED_AT -> noteWatched(ref, true)
-            positionMs >= MIN_PROGRESS_MS -> withContext(Dispatchers.IO) { db.setProgress(ref, positionMs) }.also { _watched.update { it + 1 } }
+            positionMs >= MIN_PROGRESS_MS ->
+                if (guarded("progress", rows = null) { db.setProgress(ref, positionMs) } != null) _watched.update { it + 1 }
         }
     }
 
+    /** A watched mark made on this device, as [noteProgress]. */
     suspend fun noteWatched(ref: tv.halko.app.core.model.MediaRef, watched: Boolean) {
-        withContext(Dispatchers.IO) { db.setWatched(ref, watched) }
-        _watched.update { it + 1 }
+        if (guarded("watched", rows = null) { db.setWatched(ref, watched) } != null) _watched.update { it + 1 }
     }
 
     /** What one library holds, for suggesting its side menu section; null when it holds nothing catalogued yet. */
     suspend fun libraryContents(source: tv.halko.app.core.model.SourceId, library: String): tv.halko.app.data.sections.LibraryContents? {
         if (!upToDate()) return null
-        return withContext(Dispatchers.IO) { db.libraryContents(source, library) }
+        return read("library contents", null) { db.libraryContents(source, library) }
     }
 
     /**
@@ -555,36 +580,40 @@ class CatalogManager(
         merged = merged,
     )
 
-    /** Whether one library has been read into the catalogue yet (until then its screen pages from the server). */
+    /**
+     * Whether one library has been read into the catalogue yet (until then its screen pages from the server, as it does
+     * when the catalogue can't be read).
+     */
     suspend fun synced(library: tv.halko.app.core.model.Library): Boolean =
-        withContext(Dispatchers.IO) { db.synced(library.ref.source, library.ref.itemId) }
+        read("library read check", false) { db.synced(library.ref.source, library.ref.itemId) }
 
     /** [scope]'s titles in order, as keys: a few bytes a title, whatever the library's size. */
     suspend fun spine(scope: TitleScope, filters: tv.halko.app.ui.library.LibraryFilters, sort: tv.halko.app.ui.library.SortChoice, limit: Int? = null): Spine =
-        withContext(Dispatchers.IO) { ReadLog.timed("spine ${sort.sort} ${scope.libraries.size} libraries", { it.size }) { db.spine(scope, filters, sort, limit = limit) } }
+        read("spine", Spine.EMPTY) { ReadLog.timed("spine ${sort.sort} ${scope.libraries.size} libraries", { it.size }) { db.spine(scope, filters, sort, limit = limit) } }
 
     /** The titles behind some of a spine's keys. */
-    suspend fun window(scope: TitleScope, keys: Collection<Long>): Map<Long, MergedTitle> = withContext(Dispatchers.IO) { db.window(scope, keys) }
+    suspend fun window(scope: TitleScope, keys: Collection<Long>): Map<Long, MergedTitle> = read("window", emptyMap()) { db.window(scope, keys) }
 
     /** [scope]'s filter values and genre tiles. */
-    suspend fun facets(scope: TitleScope): Pair<tv.halko.app.ui.library.LibraryFacets, List<tv.halko.app.ui.library.Category>> = withContext(Dispatchers.IO) {
-        val start = System.nanoTime()
-        db.facets(scope).also { ReadLog.note("facets ${scope.libraries.size} libraries", ReadLog.ALWAYS, (System.nanoTime() - start) / 1_000_000) }
-    }
+    suspend fun facets(scope: TitleScope): Pair<tv.halko.app.ui.library.LibraryFacets, List<tv.halko.app.ui.library.Category>> =
+        read("facets", tv.halko.app.ui.library.LibraryFacets() to emptyList()) {
+            val start = System.nanoTime()
+            db.facets(scope).also { ReadLog.note("facets ${scope.libraries.size} libraries", ReadLog.ALWAYS, (System.nanoTime() - start) / 1_000_000) }
+        }
 
     /**
      * Rows built from [scope]'s titles (Recently added, Top rated, the biggest [genres] and so on) in one pass that
-     * holds only each row's best. Empty in light mode.
+     * holds only each row's best. Empty in light mode, or when the pass fails.
      */
     suspend fun builtRows(scope: TitleScope, genres: List<String>): List<tv.halko.app.core.model.Shelf> {
         if (safety.light()) return emptyList()
         val picker = tv.halko.app.ui.library.LibraryShelves.Picker(genres)
-        withContext(Dispatchers.IO) {
+        read("built rows", null) {
             val start = System.nanoTime()
             var titles = 0
             db.forEachTitle(scope) { titles++; picker.offer(tv.halko.app.ui.library.LibraryViewModel.combined(it)) }
             ReadLog.note("built rows", titles, (System.nanoTime() - start) / 1_000_000)
-        }
+        } ?: return emptyList()
         return picker.rows().map { it.copy(items = hydrate(it.items)) }
     }
 
@@ -597,24 +626,24 @@ class CatalogManager(
 
     /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =
-        withContext(Dispatchers.IO) { db.copies(type, ids, listOf(source)).firstOrNull()?.ref }
+        read("find", null) { db.copies(type, ids, listOf(source)).firstOrNull()?.ref }
 
     /**
      * Which of [tmdbIds] the servers have, each with the highest-priority server's copy, read from the catalogue's id
      * index in one query rather than by asking each server. Titles in libraries that are Off or not read yet aren't
-     * found. Null in light mode, when the catalogue may not be filled.
+     * found. Null in light mode, when the catalogue may not be filled, and when it can't be read.
      */
     suspend fun owned(type: MediaType, tmdbIds: Collection<Long>): Map<Long, tv.halko.app.core.model.MediaRef>? {
         if (safety.light()) return null
         if (tmdbIds.isEmpty() || (type != MediaType.MOVIE && type != MediaType.SHOW)) return emptyMap()
         val priority = registry.sources.value.map { it.id }
-        return withContext(Dispatchers.IO) {
+        return read("owned", null) {
             ownedCopies(db.byExternalIds(type, emptyList(), tmdbIds, emptyList(), priority, off.hidden), tmdbIds, priority)
         }
     }
 
     /** Every server copy of [item] (including itself when catalogued), for the details page's server picker. */
-    suspend fun copiesOf(item: MediaItem): List<MediaItem> = withContext(Dispatchers.IO) {
+    suspend fun copiesOf(item: MediaItem): List<MediaItem> = read("copies", emptyList()) {
         val ids = registry.sources.value.map { it.id }
         val rank = ids.withIndex().associate { (i, id) -> id to i }
         db.copies(item.type, item.externalIds, ids, off.hidden).sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE }
