@@ -248,7 +248,7 @@ async function loadDashboard() {
   renderHistory(d.recent);
   const sync = d.sync;
   $('#sync-state').textContent = sync.connected
-    ? [`${sync.services} connected`, sync.scrobble ? 'scrobbling on' : '', `synced ${fmtAgo(sync.lastSync)}`].filter(Boolean).join(' · ')
+    ? [sync.services ? `${sync.services} connected` : 'Connected', sync.scrobble ? 'scrobbling on' : '', `synced ${fmtAgo(sync.lastSync)}`].filter(Boolean).join(' · ')
     : '';
   pollTimer = setTimeout(() => loadDashboard().catch(() => {}), 4000);
 }
@@ -383,9 +383,14 @@ document.addEventListener('click', (e) => {
 /** How many recent items show before "Show all": enough to scan, short enough not to bury the page. */
 const HISTORY_SHOWN = 8;
 let historyAll = false;
+let historyDrawn = '';
 
 function renderHistory(items) {
   const ul = $('#history');
+  // The page polls every few seconds: draw again only when the list or the button's state changed, or the focused button is replaced.
+  const drawn = historyAll + '|' + JSON.stringify(items);
+  if (drawn === historyDrawn) return;
+  historyDrawn = drawn;
   if (!items.length) {
     ul.replaceChildren(h('li', { class: 'empty', text: 'Nothing watched yet.' }));
     return;
@@ -395,7 +400,7 @@ function renderHistory(items) {
     const live = r.kind === 'live';
     // The same colours and words as the chart's legend, not a code of letters.
     return h('li', null,
-      h('span', { class: 'sw ' + (live ? 'live' : 'media'), title: live ? 'Live TV' : 'Movies & TV' }),
+      h('span', { class: 'sw ' + (live ? 'live' : 'media'), 'aria-hidden': 'true' }),
       h('div', { class: 'meta' },
         h('div', { class: 't', text: r.subtitle ? `${r.subtitle} · ${r.title}` : r.title }),
         h('div', { class: 's', text: `${live ? 'Live TV' : 'Movies & TV'} · ${fmtWhen(r.startedAtEpochMs)}` })),
