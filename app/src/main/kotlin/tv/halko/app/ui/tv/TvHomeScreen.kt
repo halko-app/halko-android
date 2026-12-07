@@ -261,7 +261,7 @@ private fun TvFeatured(
             Spacer(Modifier.height(8.dp))
             val meta = listOfNotNull(
                 item.year?.toString(),
-                item.contentRating,
+                tv.halko.app.ui.common.displayRating(item.contentRating, tv.halko.app.ui.common.LocalCountry.current),
                 item.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() },
             ).joinToString("  ·  ")
             if (meta.isNotEmpty()) {
