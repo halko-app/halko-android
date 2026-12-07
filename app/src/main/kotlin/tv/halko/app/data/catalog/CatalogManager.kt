@@ -229,11 +229,11 @@ class CatalogManager(
             val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
             for (library in libraries) {
                 val newest = attempt { source.browse(library.ref, BrowseQuery(sort = BrowseQuery.Sort.ADDED, descending = true)) } ?: continue
-                val known = withContext(Dispatchers.IO) { db.knownIds(source.id, library.ref.itemId, newest.items.map { it.ref.itemId }) }
+                val known = guarded("new titles check", rows = null) { db.knownIds(source.id, library.ref.itemId, newest.items.map { it.ref.itemId }) } ?: continue
                 when (val found = CatalogFreshness.newTitles(newest.items, known, pageFull = newest.nextCursor != null)) {
                     CatalogFreshness.NewTitles.None -> continue
                     is CatalogFreshness.NewTitles.Add ->
-                        withContext(Dispatchers.IO) { db.addItems(source.id, library.ref.itemId, found.items) }
+                        if (guarded("new titles", rows = null) { db.addItems(source.id, library.ref.itemId, found.items) } == null) continue
                     CatalogFreshness.NewTitles.Reread -> if (!reread(source, library, System.currentTimeMillis())) continue
                 }
                 changed = true
@@ -268,15 +268,16 @@ class CatalogManager(
             val now = System.currentTimeMillis()
             var changed = false
             for (source in sources) {
-                val last = withContext(Dispatchers.IO) { db.lastSync(source.id) }
-                if (!force && last != null && now - last < STALE_MS) continue
+                // 0 for a server never read; a database that can't say leaves the server for the next round.
+                val last = guarded("last read", rows = null) { db.lastSync(source.id) ?: 0L } ?: continue
+                if (!force && now - last < STALE_MS) continue
                 val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
                 for (library in libraries) {
                     if (!reread(source, library, now)) continue
                     changed = true
                     _revision.update { it + 1 }
                 }
-                if (withContext(Dispatchers.IO) { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) }) {
+                if (guarded("dropped libraries", rows = null) { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) } == true) {
                     changed = true
                     _revision.update { it + 1 }
                 }
@@ -299,8 +300,8 @@ class CatalogManager(
         val back = unread - now
         unread = now
         var changed = false
-        withContext(Dispatchers.IO) {
-            now.forEach { if (db.dropLibrary(it.substringBeforeLast('/'), it.substringAfterLast('/'))) changed = true }
+        for (key in now) {
+            if (guarded("library turned off", rows = null) { db.dropLibrary(key.substringBeforeLast('/'), key.substringAfterLast('/')) } == true) changed = true
         }
         for (source in registry.sources.value) {
             if (back.none { it.startsWith("${source.id.value}/") }) continue
@@ -318,22 +319,24 @@ class CatalogManager(
     /** How many titles the catalogue holds in all. */
     suspend fun titleCount(): Int = withContext(Dispatchers.IO) { db.count() }
 
-    /** Reads [library] again in full. If the server fails part-way, what was there before stays. */
+    /**
+     * Reads [library] again in full. If the server or the database fails part-way (a full disk), what was there before
+     * stays, and the library is read again in a later round.
+     */
     private suspend fun reread(source: MediaSource, library: tv.halko.app.core.model.Library, now: Long): Boolean {
         if (safety.paused()) return false
         val query = BrowseQuery(withBitrate = library.type == MediaType.MOVIE)
-        withContext(Dispatchers.IO) { db.clearStage() }
+        guarded("library read", rows = null) { db.clearStage() } ?: return false
         attempt {
             CatalogPages.read({ source.browse(library.ref, query, it) }) { batch ->
                 withContext(Dispatchers.IO) { db.stage(source.id, library.ref.itemId, batch) }
             }
         } ?: return false
-        withContext(Dispatchers.IO) { db.replaceFromStage(source.id, library.ref.itemId, now) }
-        return true
+        return guarded("library write", rows = null) { db.replaceFromStage(source.id, library.ref.itemId, now) } != null
     }
 
     /**
-     * Runs one long catalogue job ([what], for the log) off the main thread, timed, and notes it with the rows [rows]
+     * Runs one catalogue job ([what], for the log) off the main thread, timed, and notes it with the rows [rows]
      * counts (the whole catalogue unless told otherwise; null for a job not worth noting). Null when it failed: a
      * database error is logged, an out-of-memory error marks the next start for light mode. Neither reaches the caller.
      */
@@ -524,18 +527,22 @@ class CatalogManager(
         return withContext(Dispatchers.IO) { db.recentShows(ids, off.hidden, since, limit) }
     }
 
-    /** Playback or a watched change on this device, so lists don't wait for the next refresh. */
+    /**
+     * Playback or a watched change on this device, so lists don't wait for the next refresh. A mark that can't be written
+     * waits for the next read of its library.
+     */
     suspend fun noteProgress(ref: tv.halko.app.core.model.MediaRef, positionMs: Long, durationMs: Long) {
         if (durationMs <= 0) return
         when {
             positionMs >= durationMs * WATCHED_AT -> noteWatched(ref, true)
-            positionMs >= MIN_PROGRESS_MS -> withContext(Dispatchers.IO) { db.setProgress(ref, positionMs) }.also { _watched.update { it + 1 } }
+            positionMs >= MIN_PROGRESS_MS ->
+                if (guarded("progress", rows = null) { db.setProgress(ref, positionMs) } != null) _watched.update { it + 1 }
         }
     }
 
+    /** A watched mark made on this device, as [noteProgress]. */
     suspend fun noteWatched(ref: tv.halko.app.core.model.MediaRef, watched: Boolean) {
-        withContext(Dispatchers.IO) { db.setWatched(ref, watched) }
-        _watched.update { it + 1 }
+        if (guarded("watched", rows = null) { db.setWatched(ref, watched) } != null) _watched.update { it + 1 }
     }
 
     /** What one library holds, for suggesting its side menu section; null when it holds nothing catalogued yet. */

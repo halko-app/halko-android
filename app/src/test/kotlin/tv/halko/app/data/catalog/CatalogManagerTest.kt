@@ -1,0 +1,179 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.catalog
+
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tv.halko.app.core.model.Library
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.Page
+import tv.halko.app.data.SourceRegistry
+import tv.halko.app.data.catalog.CatalogStoreTest.Companion.A
+import tv.halko.app.data.catalog.CatalogStoreTest.Companion.film
+import tv.halko.app.data.catalog.CatalogStoreTest.Companion.read
+import tv.halko.app.data.sections.LibraryLoading
+import tv.halko.app.provider.BrowseQuery
+import tv.halko.app.provider.MediaSource
+import tv.halko.app.provider.PlaybackRequest
+import tv.halko.app.provider.PlaybackSession
+import java.util.Collections
+import java.util.concurrent.ConcurrentLinkedQueue
+
+/**
+ * The catalogue's keeper when the database fails part-way (a full disk, a scratch table that couldn't be made): the
+ * failure is logged and the round carries on, rather than closing Halko on every start.
+ */
+class CatalogManagerTest {
+    private val jdbc = JdbcCatalogSql()
+    private val sql = Failing(jdbc)
+    private val store = CatalogStores.fresh(jdbc).let { CatalogStore { sql } }
+
+    @After fun close() = jdbc.close()
+
+    /** [CatalogSql] whose statements starting with [failing] throw [error], as SQLite does when the disk is full. */
+    private class Failing(private val db: JdbcCatalogSql) : CatalogSql {
+        @Volatile var failing: String? = null
+        @Volatile var error: () -> Throwable = { RuntimeException("database or disk is full") }
+        /** Statements that failed, in order. */
+        val failed = ConcurrentLinkedQueue<String>()
+
+        private fun check(statement: String) {
+            val start = failing ?: return
+            if (statement.startsWith(start)) {
+                failed += statement
+                throw error()
+            }
+        }
+
+        override fun exec(sql: String, args: List<Any?>) = check(sql).let { db.exec(sql, args) }
+        override fun change(sql: String, args: List<Any?>): Int = check(sql).let { db.change(sql, args) }
+        override fun <T> query(sql: String, args: List<String>, read: (CatalogSql.Rows) -> T): T = check(sql).let { db.query(sql, args, read) }
+        override fun numbers(sql: String, args: List<String>): LongArray = check(sql).let { db.numbers(sql, args) }
+        override fun <T> transaction(block: () -> T): T = db.transaction(block)
+    }
+
+    /** A server with one film library, which holds [titles]. */
+    private class Server(private val titles: List<MediaItem>) : MediaSource {
+        override val id = A
+        override val capabilities = emptySet<MediaSource.Capability>()
+        override suspend fun libraries() = listOf(Library(MediaRef(A, "films"), "Films", MediaType.MOVIE))
+        override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page(titles)
+        override suspend fun item(ref: MediaRef): MediaItem = error("unused")
+        override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
+        override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
+    }
+
+    /**
+     * Starts a manager over a server holding one new film, runs [body] with statements starting with [failing] failing,
+     * and returns what reached the app's crash handler.
+     */
+    private fun crashes(
+        failing: String,
+        safety: HeapSafety = HeapSafety.NONE,
+        loading: Flow<LibraryLoading> = flowOf(LibraryLoading()),
+        body: suspend (CatalogManager) -> Unit,
+    ): List<Throwable> = runBlocking {
+        val crashes = Collections.synchronizedList(ArrayList<Throwable>())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> crashes += e })
+        val registry = SourceRegistry().apply { register(Server(listOf(film(A, "2", "New")))) }
+        val manager = CatalogManager(store, registry, scope, loading, safety)
+        sql.failing = failing
+        try {
+            manager.start()
+            body(manager)
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+        crashes.toList()
+    }
+
+    /** A round of reads in which [step] fails ends normally, and the next round reads the library. */
+    private fun roundSurvives(step: String) {
+        store.read(A, "films", film(A, "1", "Old"), at = 0L)
+        val crashes = crashes(step) { manager ->
+            manager.refreshDue()
+            assertTrue("$step was not tried", sql.failed.isNotEmpty())
+            assertEquals(false, manager.syncing.value)
+            sql.failing = null
+            manager.refreshDue()
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+        assertEquals(listOf("2"), store.libraryRefs(A, "films").map { it.itemId })
+    }
+
+    @Test fun `a scratch table that can't be emptied or is missing`() = roundSurvives("DELETE FROM item_stage")
+
+    @Test fun `a library that can't be written into the scratch table`() = roundSurvives("INSERT OR REPLACE INTO item_stage")
+
+    @Test fun `a library that can't be swapped in`() = roundSurvives("INSERT OR REPLACE INTO item (")
+
+    @Test fun `when a server was last read can't be found`() = roundSurvives("SELECT MIN(synced_at)")
+
+    @Test fun `libraries a server dropped can't be looked up`() = roundSurvives("SELECT DISTINCT library FROM library_sync")
+
+    @Test fun `the titles a library already holds can't be looked up`() = roundSurvives("SELECT id FROM item WHERE source = ? AND library = ? AND id IN")
+
+    @Test
+    fun `new titles that can't be added are added next time`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        val crashes = crashes("SELECT gid FROM item WHERE source = ? AND id = ?") { manager ->
+            manager.refreshDue()
+            assertTrue(sql.failed.isNotEmpty())
+            sql.failing = null
+            manager.refreshDue()
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+        assertEquals(setOf("1", "2"), store.libraryRefs(A, "films").map { it.itemId }.toSet())
+    }
+
+    @Test
+    fun `running out of memory while a library is swapped in marks the next start for light mode`() {
+        store.read(A, "films", film(A, "1", "Old"), at = 0L)
+        var marked = false
+        sql.error = { OutOfMemoryError("made up") }
+        val crashes = crashes("INSERT OR REPLACE INTO item (", HeapSafety(memoryError = { marked = true })) { it.refreshDue() }
+        assertEquals(emptyList<Throwable>(), crashes)
+        assertTrue(marked)
+    }
+
+    @Test
+    fun `a library turned off that can't be dropped stays until next time`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        val crashes = crashes("DELETE FROM item WHERE source = ?", loading = flowOf(LibraryLoading(unread = setOf("a/films")))) { manager ->
+            withTimeout(5_000) { while (sql.failed.isEmpty()) delay(10) }
+            // Waits for the drop to finish: rounds take turns.
+            manager.refreshDue()
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+        assertEquals(listOf("1"), store.libraryRefs(A, "films").map { it.itemId })
+    }
+
+    @Test
+    fun `watching that can't be noted is left for the next read`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        val crashes = crashes("UPDATE item SET") { manager ->
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 120_000, durationMs = 6_000_000)
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 5_900_000, durationMs = 6_000_000)
+            manager.noteWatched(MediaRef(A, "1"), watched = false)
+            assertEquals(3, sql.failed.count { it.startsWith("UPDATE item SET position") || it.startsWith("UPDATE item SET watched") })
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+}
