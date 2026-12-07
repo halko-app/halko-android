@@ -470,7 +470,7 @@ class LibraryViewModel(
             }
             cursor = page.nextCursor
             endReached = page.nextCursor == null
-            _state.update { it.copy(grid = it.grid.copy(live = it.grid.live + page.items), loading = false) }
+            _state.update { it.copy(grid = it.grid.withLivePage(page.items), loading = false) }
         }
     }
 
