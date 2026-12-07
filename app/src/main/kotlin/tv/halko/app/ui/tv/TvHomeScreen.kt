@@ -155,6 +155,15 @@ private fun TvHomeRows(
     // Set once Home has given its first focus, or the viewer has pressed a key on it. Focus the system gives a card
     // by itself while Home waits doesn't count, so the featured title still takes it when it arrives.
     val firstFocusDone = remember { booleanArrayOf(false) }
+    // The featured titles can take many seconds on a large catalogue; Home waits for them only briefly, so the remote
+    // always has something to act on.
+    var waitedOut by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(state.featuredPending) {
+        if (state.featuredPending) {
+            kotlinx.coroutines.delay(FEATURED_FOCUS_WAIT_MS)
+            waitedOut = true
+        }
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
@@ -201,10 +210,11 @@ private fun TvHomeRows(
             }
         }
     }
-    // Home starts on the featured title. The rows can arrive first, so until it is chosen Home gives no focus: a card
+    // Home starts on the featured title. The rows can arrive first, so for a moment Home gives no focus (after
+    // [FEATURED_FOCUS_WAIT_MS] it starts on the first card instead, and keeps it): a card
     // focused meanwhile would lose it to the featured title's Play button seconds later, and OK would play that film.
-    LaunchedEffect(hasFeatured, state.featuredPending) {
-        val target = homeFirstFocus(hasFeatured, state.featuredPending, firstFocusDone[0])
+    LaunchedEffect(hasFeatured, state.featuredPending, waitedOut) {
+        val target = homeFirstFocus(hasFeatured, state.featuredPending && !waitedOut, firstFocusDone[0])
         if (target == HomeFirstFocus.NONE) return@LaunchedEffect
         if (target == HomeFirstFocus.FEATURED) listState.scrollToItem(0)
         // A row added in this frame may not be attached yet: try again once on the next frame.
@@ -218,6 +228,9 @@ private fun TvHomeRows(
         if (placed) firstFocusDone[0] = true
     }
 }
+
+/** How long Home holds first focus back for featured titles still being chosen, before it starts on the first card. */
+internal const val FEATURED_FOCUS_WAIT_MS = 2_000L
 
 /** Where Home puts focus when it opens or its content changes. */
 internal enum class HomeFirstFocus { FEATURED, FIRST_ROW, NONE }

@@ -45,4 +45,15 @@ class HomeFirstFocusTest {
         assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = true, featuredPending = false, done = true))
         assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = false, featuredPending = false, done = true))
     }
+
+    @Test
+    fun `after a short wait it starts on the first card and keeps it when the featured title arrives`() {
+        // The wait is over: the screen passes pending as false, so the first card is focused and marked done.
+        val steps = listOf(
+            homeFirstFocus(hasFeatured = false, featuredPending = false, done = false),
+            homeFirstFocus(hasFeatured = true, featuredPending = false, done = true),
+        )
+        assertEquals(listOf(HomeFirstFocus.FIRST_ROW, HomeFirstFocus.NONE), steps)
+        assertEquals(2_000L, FEATURED_FOCUS_WAIT_MS)
+    }
 }
