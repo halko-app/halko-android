@@ -99,6 +99,17 @@ class HomeViewModel(
 
     private val refreshes = MutableStateFlow(0)
 
+    /** What the last full load produced, so a change to the rows' order or visibility can show at once. */
+    private class Pass(
+        val content: HomeContent,
+        val onNow: List<OnNowCard>,
+        val smart: List<HomeRow>,
+        val online: List<HomeRow>,
+        val featured: List<MediaItem>,
+    )
+
+    @Volatile private var lastPass: Pass? = null
+
     /**
      * The watchlist from a sync service, matched against the servers. On a large library the first match reads the
      * whole library and can take minutes, so Home waits a few seconds, shows the rest, and loads again when it arrives.
@@ -123,6 +134,16 @@ class HomeViewModel(
             }
             kotlinx.coroutines.delay(150)
             tv.halko.app.ui.common.SplashGate.release()
+        }
+        // Hiding, showing or moving a row: draw it again from what is already loaded, without waiting for the servers.
+        // The full load that follows fills in anything the change needs that wasn't loaded.
+        viewModelScope.launch {
+            layout.collect { changed ->
+                val pass = lastPass ?: return@collect
+                if (_state.value !is HomeUiState.Content) return@collect
+                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured)
+                    .takeUnless { it.isEmpty }?.let { _state.value = it }
+            }
         }
         viewModelScope.launch {
             val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
@@ -160,6 +181,7 @@ class HomeViewModel(
                 val onlineShown = if (light || onlineWanted.isEmpty()) emptyList() else guarded { onlineRows(onlineWanted) }.orEmpty()
                 val featuredTitles = if (light) emptyList() else guarded { featured(content, layout, hidden != null) }.orEmpty()
                 _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles)
+                lastPass = Pass(content, live, smart, onlineShown, featuredTitles)
                 // Home got through the reads that closed the app before: this start counts as good.
                 safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()
