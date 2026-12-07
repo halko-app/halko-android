@@ -40,6 +40,17 @@ class MainActivity : ComponentActivity() {
         deepLink = linkFor(intent)
     }
 
+    /** While the TV's launch screen shows, keys don't reach the Home underneath it; Back leaves the app. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        when (tv.halko.app.ui.common.SplashGate.keyWhileShowing(tv.halko.app.ui.common.SplashGate.showing, event.keyCode)) {
+            tv.halko.app.ui.common.SplashGate.SplashKey.PASS -> super.dispatchKeyEvent(event)
+            tv.halko.app.ui.common.SplashGate.SplashKey.SWALLOW -> true
+            tv.halko.app.ui.common.SplashGate.SplashKey.LEAVE -> {
+                if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) finish()
+                true
+            }
+        }
+
     /** Watch Next cards and launcher search open a link; voice search and "play …" carry the spoken words. */
     private fun linkFor(intent: Intent?): Uri? {
         val query = intent?.getStringExtra(android.app.SearchManager.QUERY)?.trim()

@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.common
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,5 +31,46 @@ class SplashGateTest {
         val minimum = SplashGate.MIN_SHOW_MS - 500
         assertTrue(SplashGate.holdsFirstFrame(television = false, ready = true, sinceCreatedMs = minimum - 1))
         assertFalse(SplashGate.holdsFirstFrame(television = false, ready = true, sinceCreatedMs = minimum))
+    }
+
+    @Test
+    fun keysThatActOnHomeAreSwallowedWhileTheLaunchScreenShows() {
+        // OK, the D-pad, Menu and Play/Pause would act on a Home the viewer can't see yet.
+        for (key in listOf(
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+            android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        )) {
+            assertEquals(SplashGate.SplashKey.SWALLOW, SplashGate.keyWhileShowing(showing = true, keyCode = key))
+        }
+    }
+
+    @Test
+    fun backLeavesTheAppWhileTheLaunchScreenShows() {
+        // Back would otherwise move focus somewhere unseen on Home, and the viewer would have to press it again.
+        assertEquals(
+            SplashGate.SplashKey.LEAVE,
+            SplashGate.keyWhileShowing(showing = true, keyCode = android.view.KeyEvent.KEYCODE_BACK),
+        )
+    }
+
+    @Test
+    fun volumeKeysStillReachTheSystem() {
+        for (key in listOf(
+            android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+            android.view.KeyEvent.KEYCODE_VOLUME_MUTE, android.view.KeyEvent.KEYCODE_MUTE,
+        )) {
+            assertEquals(SplashGate.SplashKey.PASS, SplashGate.keyWhileShowing(showing = true, keyCode = key))
+        }
+    }
+
+    @Test
+    fun everyKeyPassesOnceTheLaunchScreenHasGone() {
+        for (key in listOf(
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_BACK,
+            android.view.KeyEvent.KEYCODE_VOLUME_UP,
+        )) {
+            assertEquals(SplashGate.SplashKey.PASS, SplashGate.keyWhileShowing(showing = false, keyCode = key))
+        }
     }
 }

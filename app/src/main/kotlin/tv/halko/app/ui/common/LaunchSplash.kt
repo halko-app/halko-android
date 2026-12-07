@@ -60,6 +60,8 @@ fun LaunchSplash(content: @Composable () -> Unit) {
             visible = !(SplashGate.ready && minimumPassed),
             exit = fadeOut(tween(SplashGate.FADE_OUT_MS)),
         ) {
+            // Keys are held back from Home until the fade has finished (MainActivity reads this).
+            androidx.compose.runtime.DisposableEffect(Unit) { SplashGate.showing = true; onDispose { SplashGate.showing = false } }
             Box(Modifier.fillMaxSize().background(Color(0xFF080706)), contentAlignment = Alignment.Center) {
                 // Same size and place as the logo in the window behind, so the hand-over does not jump.
                 AndroidView(
