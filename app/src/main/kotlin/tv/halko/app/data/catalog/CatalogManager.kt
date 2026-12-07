@@ -38,6 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -230,23 +231,34 @@ class CatalogManager(
             for (library in libraries) {
                 val newest = attempt { source.browse(library.ref, BrowseQuery(sort = BrowseQuery.Sort.ADDED, descending = true)) } ?: continue
                 val known = guarded("new titles check", rows = null) { db.knownIds(source.id, library.ref.itemId, newest.items.map { it.ref.itemId }) } ?: continue
-                when (val found = CatalogFreshness.newTitles(newest.items, known, pageFull = newest.nextCursor != null)) {
-                    CatalogFreshness.NewTitles.None -> continue
+                val wrote = when (val found = CatalogFreshness.newTitles(newest.items, known, pageFull = newest.nextCursor != null)) {
+                    CatalogFreshness.NewTitles.None -> false
                     is CatalogFreshness.NewTitles.Add ->
-                        if (guarded("new titles", rows = null) { db.addItems(source.id, library.ref.itemId, found.items) } == null) continue
-                    CatalogFreshness.NewTitles.Reread -> if (!reread(source, library, System.currentTimeMillis())) continue
+                        writeAndTell("new titles") { db.addItems(source.id, library.ref.itemId, found.items); true }
+                    CatalogFreshness.NewTitles.Reread -> reread(source, library, System.currentTimeMillis())
                 }
-                changed = true
-                _revision.update { it + 1 }
+                if (wrote) changed = true
             }
         }
         regroupIfDue(changed)
     }
 
-    /** After a round of reads that changed the catalogue: merged titles brought up to date, screens told. */
-    private suspend fun regroupAndTell() {
+    /**
+     * After a round of reads that changed the catalogue: merged titles brought up to date, screens told. Not stopped
+     * between the two, as in [writeAndTell].
+     */
+    private suspend fun regroupAndTell() = withContext(NonCancellable) {
         regroup()
         _revision.update { it + 1 }
+    }
+
+    /**
+     * Runs [write] (true when it changed which titles exist) and, when it did, tells the screens, as one step that a
+     * stopped round doesn't split: stopped between the two, screens would keep keys the write took away, with nothing
+     * to make them read again. A write that fails is logged ([guarded]). Whether it changed anything.
+     */
+    private suspend fun writeAndTell(what: String, write: () -> Boolean): Boolean = withContext(NonCancellable) {
+        (guarded(what, rows = null, job = write) == true).also { wrote -> if (wrote) _revision.update { it + 1 } }
     }
 
     // endregion
@@ -273,14 +285,9 @@ class CatalogManager(
                 if (!force && now - last < STALE_MS) continue
                 val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
                 for (library in libraries) {
-                    if (!reread(source, library, now)) continue
-                    changed = true
-                    _revision.update { it + 1 }
+                    if (reread(source, library, now)) changed = true
                 }
-                if (guarded("dropped libraries", rows = null) { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) } == true) {
-                    changed = true
-                    _revision.update { it + 1 }
-                }
+                if (writeAndTell("dropped libraries") { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) }) changed = true
             }
             regroupIfDue(changed)
         } finally {
@@ -320,8 +327,8 @@ class CatalogManager(
     suspend fun titleCount(): Int = withContext(Dispatchers.IO) { db.count() }
 
     /**
-     * Reads [library] again in full. If the server or the database fails part-way (a full disk), what was there before
-     * stays, and the library is read again in a later round.
+     * Reads [library] again in full, and tells the screens when it is in. If the server or the database fails part-way
+     * (a full disk), what was there before stays, and the library is read again in a later round.
      */
     private suspend fun reread(source: MediaSource, library: tv.halko.app.core.model.Library, now: Long): Boolean {
         if (safety.paused()) return false
@@ -332,7 +339,8 @@ class CatalogManager(
                 withContext(Dispatchers.IO) { db.stage(source.id, library.ref.itemId, batch) }
             }
         } ?: return false
-        return guarded("library write", rows = null) { db.replaceFromStage(source.id, library.ref.itemId, now) } != null
+        // Every row is given a new row id, which one library's screen uses as its keys.
+        return writeAndTell("library write") { db.replaceFromStage(source.id, library.ref.itemId, now); true }
     }
 
     /**

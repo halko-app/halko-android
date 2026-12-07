@@ -35,6 +35,7 @@ import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The catalogue's keeper when the database fails part-way (a full disk, a scratch table that couldn't be made): the
@@ -53,8 +54,11 @@ class CatalogManagerTest {
         @Volatile var error: () -> Throwable = { RuntimeException("database or disk is full") }
         /** Statements that failed, in order. */
         val failed = ConcurrentLinkedQueue<String>()
+        /** Told of each statement before it runs. */
+        @Volatile var before: (String) -> Unit = {}
 
         private fun check(statement: String) {
+            before(statement)
             val start = failing ?: return
             if (statement.startsWith(start)) {
                 failed += statement
@@ -70,7 +74,7 @@ class CatalogManagerTest {
     }
 
     /** A server with one film library, which holds [titles]. */
-    private class Server(private val titles: List<MediaItem>) : MediaSource {
+    private class Server(private val titles: List<MediaItem> = listOf(film(A, "2", "New"))) : MediaSource {
         override val id = A
         override val capabilities = emptySet<MediaSource.Capability>()
         override suspend fun libraries() = listOf(Library(MediaRef(A, "films"), "Films", MediaType.MOVIE))
@@ -85,14 +89,15 @@ class CatalogManagerTest {
      * and returns what reached the app's crash handler.
      */
     private fun crashes(
-        failing: String,
+        failing: String?,
         safety: HeapSafety = HeapSafety.NONE,
         loading: Flow<LibraryLoading> = flowOf(LibraryLoading()),
+        server: Server = Server(),
         body: suspend (CatalogManager) -> Unit,
     ): List<Throwable> = runBlocking {
         val crashes = Collections.synchronizedList(ArrayList<Throwable>())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> crashes += e })
-        val registry = SourceRegistry().apply { register(Server(listOf(film(A, "2", "New")))) }
+        val registry = SourceRegistry().apply { register(server) }
         val manager = CatalogManager(store, registry, scope, loading, safety)
         sql.failing = failing
         try {
@@ -173,6 +178,30 @@ class CatalogManagerTest {
             manager.noteProgress(MediaRef(A, "1"), positionMs = 5_900_000, durationMs = 6_000_000)
             manager.noteWatched(MediaRef(A, "1"), watched = false)
             assertEquals(3, sql.failed.count { it.startsWith("UPDATE item SET position") || it.startsWith("UPDATE item SET watched") })
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun `a round stopped just after a library is written still tells the screens`() {
+        // Numbered already, so nothing waits for a regroup that would move the screens on anyway.
+        store.read(A, "films", film(A, "1", "Kept"), at = 0L)
+        store.regroup()
+        val crashes = crashes(failing = null, server = Server(listOf(film(A, "1", "Kept")))) { manager ->
+            val told = AtomicInteger(-1)
+            sql.before = { statement ->
+                // The last step of the write: Halko leaves the screen at this moment, which stops the round.
+                if (statement.startsWith("INSERT OR REPLACE INTO library_sync")) {
+                    told.set(manager.revision.value)
+                    manager.offScreen()
+                }
+            }
+            manager.onScreen()
+            withTimeout(5_000) { while (told.get() < 0) delay(10) }
+            sql.before = {}
+            // Waits for the stopped round to let go: rounds take turns. The library is fresh, so this one reads nothing.
+            manager.refreshDue()
+            assertTrue("the library's new row ids were never announced", manager.revision.value > told.get())
         }
         assertEquals(emptyList<Throwable>(), crashes)
     }
