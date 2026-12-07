@@ -47,6 +47,7 @@ internal class PlexSync(
 
     private suspend fun identityOf(m: PlexMetadata): SyncIdentity? = when (m.type) {
         "movie" -> SyncIdentity(MediaType.MOVIE, PlexMapper.externalIds(m.guids.map { it.id }))
+        "show" -> SyncIdentity(MediaType.SHOW, PlexMapper.externalIds(m.guids.map { it.id }))
         "episode" -> {
             val show = m.grandparentRatingKey?.let { showIdsFor(it) } ?: ExternalIds()
             SyncIdentity(MediaType.EPISODE, show, m.parentIndex, m.index)
