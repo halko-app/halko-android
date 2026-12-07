@@ -71,8 +71,10 @@ import tv.halko.app.data.attempt
 import tv.halko.app.player.PlayOptionsStore
 import tv.halko.app.ui.common.MenuAction
 import tv.halko.app.ui.common.MenuFacts
+import tv.halko.app.ui.common.MenuFailure
 import tv.halko.app.ui.common.MenuToggle
 import tv.halko.app.ui.common.mediaMenuChoices
+import tv.halko.app.ui.common.menuErrorText
 import tv.halko.app.ui.common.playFromEntries
 import tv.halko.app.ui.detail.formatTimestamp
 import tv.halko.app.ui.home.HomeRowContext
@@ -229,7 +231,7 @@ fun TvMediaMenuHost(
 
     // One action at a time: Shuffle and the next-episode lookup can take a few seconds, and a second press would
     // start the player twice.
-    fun choose(block: suspend () -> Unit) {
+    fun choose(action: MenuAction? = null, block: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = null
@@ -240,7 +242,7 @@ fun TvMediaMenuHost(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = (e as? MenuFailure)?.message ?: e.message ?: "That didn't work. Try again."
+                error = menuErrorText(action, e)
             } finally {
                 busy = false
             }
@@ -336,7 +338,7 @@ fun TvMediaMenuHost(
                                         error = null
                                         pickingCopy = true
                                     } else {
-                                        choose { run(choice.action) }
+                                        choose(choice.action) { run(choice.action) }
                                     }
                                 },
                                 leadingContent = { Icon(menuIcon(choice.action, item.watchState.watched, watchlist, favourite), contentDescription = null, modifier = Modifier.size(22.dp)) },
@@ -393,9 +395,6 @@ private suspend fun focusSoon(requester: FocusRequester) {
         androidx.compose.runtime.withFrameNanos { }
     }
 }
-
-/** A failure the menu explains in its own words. */
-private class MenuFailure(message: String) : Exception(message)
 
 private const val NOTHING_TO_PLAY = "There's nothing to play here yet."
 

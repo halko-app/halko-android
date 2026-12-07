@@ -170,4 +170,12 @@ class MediaMenuChoicesTest {
         assertTrue(mediaMenuChoices(f).first().playKeyHint)
         assertTrue(!mediaMenuChoices(f.copy(continueRow = false)).first().playKeyHint)
     }
+
+    @Test
+    fun aServersOwnErrorTextNeverReachesTheMenu() {
+        val raw = IllegalStateException("progress_updated_at is required")
+        assertEquals("Couldn't remove it from Continue watching. Try again.", menuErrorText(REMOVE_CONTINUE, raw))
+        assertEquals("That didn't work. Try again.", menuErrorText(WATCHED, raw))
+        assertEquals("There's nothing to play here yet.", menuErrorText(PLAY, MenuFailure("There's nothing to play here yet.")))
+    }
 }
