@@ -85,4 +85,12 @@ class UpdaterTest {
         // Releases from before the split builds have only the universal APK, whatever the processor.
         assertEquals("halko-0.2.0.apk", Updater.apkFor(listOf(asset("halko-0.2.0.apk")), listOf("x86_64"))?.name)
     }
+
+    @Test
+    fun onlyThisAppIsInstalledAsAnUpdate() {
+        assertNull(Updater.notThisApp(own = "tv.halko.app", downloaded = "tv.halko.app"))
+        // Another app offered as the update, or a file Android can't read as an app: refused, with a reason.
+        assertTrue(Updater.notThisApp(own = "tv.halko.app", downloaded = "com.example.other")!!.isNotBlank())
+        assertTrue(Updater.notThisApp(own = "tv.halko.app", downloaded = null)!!.isNotBlank())
+    }
 }

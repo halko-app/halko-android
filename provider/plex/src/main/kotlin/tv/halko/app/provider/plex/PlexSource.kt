@@ -20,7 +20,10 @@ import tv.halko.app.provider.MediaSource.Capability
 import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.SignInExpiredException
+import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.decodeReply
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,6 +59,7 @@ class PlexSource internal constructor(
     @Volatile private var token: String = config.values.getValue(PlexKeys.SERVER_TOKEN)
     @Volatile private var connection: HttpUrl? = null
     private val resolveLock = Mutex()
+    private val tokenLock = Mutex()
 
     // region Connection
 
@@ -91,7 +95,7 @@ class PlexSource internal constructor(
     private suspend fun fetch(path: String, params: Map<String, String> = emptyMap()): Pair<PlexMapper, PlexContainer> {
         val base = base()
         val body = send(base, path, params)
-        return PlexMapper(id, base, token, sizes) to PlexJson.decodeFromString(PlexEnvelope.serializer(), body).container
+        return PlexMapper(id, base, token, sizes) to PlexJson.decodeReply(PlexEnvelope.serializer(), body, config.displayName).container
     }
 
     /** GET [path] for its side effect (timeline, scrobble); the body is ignored. */
@@ -101,18 +105,60 @@ class PlexSource internal constructor(
 
     /** On a network failure the connection is re-resolved on the next call. */
     private suspend fun send(base: HttpUrl, path: String, params: Map<String, String>): String {
-        val url = base.resolve(path)!!.newBuilder().apply {
+        val url = base.resolve(RequestPaths.checked(path))!!.newBuilder().apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         return try {
-            http.get(url, token)
+            authorised { http.get(url, it) }
         } catch (e: PlexHttpException) {
+            throw e
+        } catch (e: ProviderException) {
             throw e
         } catch (e: IOException) {
             connection = null
             throw e
         }
     }
+
+    /**
+     * Runs [call] with the server token. A server can stop accepting a token (a share changed, the device was
+     * signed out): on a 401 a fresh token is read from plex.tv once and the call repeated. If that doesn't help,
+     * the viewer is asked to sign in again rather than shown the bare refusal.
+     */
+    private suspend fun <T> authorised(call: suspend (String) -> T): T {
+        val used = token
+        try {
+            return call(used)
+        } catch (e: PlexHttpException) {
+            if (e.code != 401) throw e
+        }
+        renewToken(stale = used)
+        try {
+            return call(token)
+        } catch (e: PlexHttpException) {
+            if (e.code == 401) throw signInExpired()
+            throw e
+        }
+    }
+
+    private suspend fun renewToken(stale: String) = tokenLock.withLock {
+        if (token != stale) return@withLock // another call already renewed it
+        val account = accountToken ?: throw signInExpired()
+        val resources = try {
+            http.resources(account)
+        } catch (e: PlexHttpException) {
+            if (e.code == 401) throw signInExpired()
+            throw e
+        }
+        val fresh = resources.firstOrNull { it.clientIdentifier == machineId }?.accessToken
+        if (fresh == null || fresh == stale) throw signInExpired()
+        token = fresh
+        host.updateSecrets(id, mapOf(PlexKeys.SERVER_TOKEN to fresh))
+    }
+
+    private fun signInExpired() = SignInExpiredException(
+        "Your Plex sign-in for \"${config.displayName}\" has expired. Remove the server and add it again to sign in.",
+    )
 
     // endregion
 
@@ -216,20 +262,21 @@ class PlexSource internal constructor(
             .addQueryParameter("identifier", "com.plexapp.plugins.library")
             .addQueryParameter("rating", (rating?.coerceIn(1, 10) ?: -1).toString())
             .build()
-        http.put(url, token)
+        authorised { http.put(url, it) }
     }
 
     override suspend fun themeMusic(ref: MediaRef): String? {
         val base = base()
-        val m = PlexJson.decodeFromString(PlexEnvelope.serializer(), send(base, "/library/metadata/${ref.itemId}", emptyMap()))
+        val m = PlexJson.decodeReply(PlexEnvelope.serializer(), send(base, "/library/metadata/${ref.itemId}", emptyMap()), config.displayName)
             .container.metadata.firstOrNull() ?: return null
         val path = m.theme ?: m.parentTheme ?: m.grandparentTheme ?: return null
         return base.resolve(path)?.newBuilder()?.addQueryParameter("X-Plex-Token", token)?.build()?.toString()
     }
 
-    override suspend fun hideFromContinueWatching(ref: MediaRef) {
+    override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
         val url = base().resolve("/actions/removeFromContinueWatching")!!.newBuilder().addQueryParameter("ratingKey", ref.itemId).build()
-        http.put(url, token)
+        authorised { http.put(url, it) }
+        return true
     }
 
     /** The hubs pinned to Plex's Home for the movie and TV libraries, in Plex's order. */
@@ -306,15 +353,13 @@ class PlexSource internal constructor(
         return children(MediaRef(id, season))
     }
 
-    /** The episode [offset] places from [ref] in the show's running order. */
+    /** The episode [offset] places from [ref] in the show's running order (see the companion's [neighbour]). */
     private suspend fun neighbour(ref: MediaRef, offset: Int): MediaItem? {
         val (_, c) = fetch("/library/metadata/${ref.itemId}")
         val episode = c.metadata.firstOrNull()?.takeIf { it.type == "episode" } ?: return null
         val show = episode.grandparentRatingKey ?: return null
         val (mapper, leaves) = fetch("/library/metadata/$show/allLeaves")
-        val ordered = leaves.metadata.sortedWith(compareBy({ it.parentIndex ?: 0 }, { it.index ?: 0 }))
-        val at = ordered.indexOfFirst { it.ratingKey == ref.itemId }
-        return ordered.getOrNull(at + offset)?.takeIf { at >= 0 }?.let(mapper::item)
+        return neighbour(leaves.metadata, ref.itemId, offset)?.let(mapper::item)
     }
 
     // region Watch sync
@@ -353,7 +398,7 @@ class PlexSource internal constructor(
         val url = if (direct) {
             base.resolve(part.key)!!.newBuilder().addQueryParameter("X-Plex-Token", token).build()
         } else {
-            PlexPlayback.transcodeUrl(base, ref.itemId, startMs, sessionId, request, http.clientId, token, mediaIndex)
+            PlexPlayback.transcodeUrl(base, ref.itemId, startMs, sessionId, request, http.clientId, token, mediaIndex, media)
         }
         val subtitles = if (direct) PlexPlayback.sidecarSubtitles(part, base, token) else emptyList()
 
@@ -374,6 +419,18 @@ class PlexSource internal constructor(
     // endregion
 
     internal companion object {
+        /**
+         * The episode [offset] places from [key] in the show's running order. Specials (season 0) stay out of the
+         * walk through the seasons and are walked among themselves, as on the other servers.
+         */
+        fun neighbour(leaves: List<PlexMetadata>, key: String, offset: Int): PlexMetadata? {
+            val current = leaves.firstOrNull { it.ratingKey == key } ?: return null
+            val special = (current.parentIndex ?: 0) == 0
+            val ordered = leaves.filter { ((it.parentIndex ?: 0) == 0) == special }
+                .sortedWith(compareBy({ it.parentIndex ?: 0 }, { it.index ?: 0 }))
+            return ordered.getOrNull(ordered.indexOf(current) + offset)
+        }
+
         /**
          * Home hubs other than the ones Halko builds itself: continue watching, on deck and in progress (Continue
          * watching), recently added (one row per library) and playlists.

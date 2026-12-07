@@ -6,6 +6,8 @@ package tv.halko.app
 
 import android.app.Application
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import tv.halko.app.data.HomeAggregator
 import tv.halko.app.data.ProfileManager
@@ -24,6 +26,7 @@ import tv.halko.app.provider.jellyfin.JellyfinSourceFactory
 import tv.halko.app.provider.jellyfin.JfFlavour
 import tv.halko.app.provider.plex.PlexSourceFactory
 import tv.halko.app.provider.silo.SiloSourceFactory
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,8 +38,16 @@ import java.util.concurrent.TimeUnit
 
 private val Context.settingsStore by preferencesDataStore(
     name = "halko",
+    // A settings file that can't be read starts again empty, rather than closing Halko at every start.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
     produceMigrations = { listOf(tv.halko.app.data.settings.HomeOrderUpgrade) },
 )
+
+/**
+ * For [AppContainer.appScope]: a failure in background work goes to [record] instead of closing Halko. Without it a
+ * failure in start-up's first steps would close Halko at every start.
+ */
+internal fun backgroundFailures(record: (Throwable) -> Unit) = CoroutineExceptionHandler { _, e -> record(e) }
 
 class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
     val container: AppContainer by lazy { AppContainer(this) }
@@ -69,7 +80,7 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
                 if (--started == 0) container.catalog.offScreen()
             }
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = startGuard.begin()
-            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = container.updater.onForeground()
             override fun onActivityPaused(activity: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
@@ -104,7 +115,12 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
 
 /** Manual dependency container. Swap for Hilt once the graph grows. */
 class AppContainer(val app: Application) {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + backgroundFailures { e ->
+            // Addresses and keys are taken out, as in a crash report.
+            runCatching { android.util.Log.w("Halko", tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
+        },
+    )
 
     /** Completes once profiles, servers, playlists and sync have started (see [HalkoApplication.onCreate]). */
     val started = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -164,7 +180,12 @@ class AppContainer(val app: Application) {
 
     /** Watched, watchlist and Continue Watching actions shared by every screen that shows titles. */
     // Called later, once the catalogue below exists.
-    val mediaActions = MediaActions(sourceRegistry, syncManager) { ref, watched -> catalog.noteWatched(ref, watched) }
+    val mediaActions = MediaActions(
+        sourceRegistry,
+        syncManager,
+        onWatched = { ref, watched -> catalog.noteWatched(ref, watched) },
+        continueCopies = homeAggregator::continueCopies,
+    )
     val themeMusic = tv.halko.app.data.ThemeMusic(app)
 
     /** The viewer's country: age ratings, Discover's services and release dates follow it. */
@@ -209,6 +230,7 @@ class AppContainer(val app: Application) {
         sourceManager.onReplaced = { old, new ->
             libraryPlaces.renameServer(old.value, new.value)
             seriesNotes.renameServer(old.value, new.value)
+            settings.updateSmartLists { tv.halko.app.data.smart.SmartList.renameServer(it, old.value, new.value) }
         }
     }
 
@@ -253,6 +275,15 @@ class AppContainer(val app: Application) {
     /** A query from "Search for … on Halko", waiting for the Search screen to take it. */
     val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
+
+/**
+ * Waits for [AppContainer.started], so a screen or a link doesn't take the empty server list of the first moments for
+ * having none. Gives up after [timeoutMs], so a store that never answers can't hold start-up; false then.
+ */
+internal suspend fun awaitStartUp(started: kotlinx.coroutines.Deferred<Unit>, timeoutMs: Long = START_UP_WAIT_MS): Boolean =
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { started.await() } != null
+
+private const val START_UP_WAIT_MS = 5_000L
 
 /** How long Halko running without closing counts as a start that got through loading. */
 private const val GOOD_START_MS = 90_000L

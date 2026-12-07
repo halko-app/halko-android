@@ -5,6 +5,7 @@
 package tv.halko.app.provider.plex
 
 import tv.halko.app.provider.HostContext
+import tv.halko.app.provider.decodeReply
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.builtins.ListSerializer
@@ -71,7 +72,7 @@ internal class PlexHttp(
             .addQueryParameter("includeHttps", "1")
             .addQueryParameter("includeRelay", "1")
             .build()
-        return PlexJson.decodeFromString(ListSerializer(PlexResource.serializer()), get(url, accountToken))
+        return PlexJson.decodeReply(ListSerializer(PlexResource.serializer()), get(url, accountToken), "Plex")
     }
 
     private suspend fun execute(client: OkHttpClient, request: Request): String =

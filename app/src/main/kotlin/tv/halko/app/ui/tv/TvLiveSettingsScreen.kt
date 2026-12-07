@@ -135,7 +135,8 @@ fun TvLiveSettingsScreen(
                         }
                     }
                 },
-                headlineContent = { Text(row.title, style = MaterialTheme.typography.labelLarge) },
+                headlineContent = { Text(row.title) },
+                headlineStyle = MaterialTheme.typography.labelLarge,
                 supportingContent = row.detail?.let { detail -> { Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1) } },
                 leadingContent = row.sample?.let { sample -> { androidx.compose.foundation.layout.Box(Modifier.widthIn(min = 56.dp), contentAlignment = Alignment.CenterStart) { sample() } } },
                 trailingContent = {
@@ -143,11 +144,11 @@ fun TvLiveSettingsScreen(
                         if (row.children != null) listOf(row.value, "›").filter { it.isNotEmpty() }.joinToString("  ") else row.value,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        // A theme whose focused row is a solid fill (Strong, Paper, Amethyst) shows the value in the row's
-                        // own text colour; on a lifted row (Ivory, Gilt…) the value stays purple.
-                        color = androidx.tv.material3.LocalContentColor.current.let { c ->
-                            val solid = c == HalkoColors.OnFocusContainer && c != HalkoColors.OnBackground
-                            if (solid) c else MaterialTheme.colorScheme.primary
+                        // On the focused row the value takes the row's own text colour; elsewhere it is purple.
+                        color = if (tv.halko.app.ui.theme.LocalListRowFocused.current) {
+                            androidx.tv.material3.LocalContentColor.current
+                        } else {
+                            MaterialTheme.colorScheme.primary
                         },
                         maxLines = 1,
                     )

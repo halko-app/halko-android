@@ -8,7 +8,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.MediaSource
@@ -58,6 +60,13 @@ data class HomeContent(
  */
 class HomeAggregator {
 
+    /** For each Continue watching card of the last load, the same title's entries on other servers, merged into it. */
+    @Volatile
+    private var onDeckCopies: Map<MediaRef, List<MediaItem>> = emptyMap()
+
+    /** The other servers' entries behind the Continue watching card [ref], so taking it off reaches every copy. */
+    fun continueCopies(ref: MediaRef): List<MediaItem> = onDeckCopies[ref].orEmpty()
+
     /** [extraWatchlist] adds watchlist titles from a sync service (MDBList), merged with the servers'. */
     suspend fun load(
         sources: List<MediaSource>,
@@ -72,6 +81,8 @@ class HomeAggregator {
         serverRows: Boolean = true,
         /** Libraries ("server/library") the viewer hid from browsing: no recently-added row for them. */
         hiddenLibraries: Set<String> = emptySet(),
+        /** The external ids of the given shows, as far as they're known: matches one episode's entries across servers. */
+        showIds: suspend (Set<MediaRef>) -> Map<MediaRef, ExternalIds> = { emptyMap() },
     ): HomeContent = coroutineScope {
         val recent = async { if (recentlyAdded) recentRows(sources, hiddenLibraries) else Gathered(emptyList(), emptySet()) to emptyList<HomeRow>() }
         val onDeck = async { gather(sources, Capability.ON_DECK) { it.onDeck() } }
@@ -97,6 +108,8 @@ class HomeAggregator {
         }
 
         val d = onDeck.await()
+        val deck = groupOnDeck(d.lists, knownShowIds(d.lists, showIds))
+        onDeckCopies = deck.filter { it.size > 1 }.associate { it.first().ref to it.drop(1) }
         val w = watchlist.await()
         val r = recommended.await()
         val f = favourites.await()
@@ -104,17 +117,18 @@ class HomeAggregator {
         val recommendedItems = dedupe(interleave(r.lists))
 
         val own = listOf(
-            HomeRow(HomeRow.Kind.CONTINUE_WATCHING, mergeOnDeck(d.lists)),
+            HomeRow(HomeRow.Kind.CONTINUE_WATCHING, deck.map { it.first() }),
             HomeRow(HomeRow.Kind.WATCHLIST, dedupe(interleave(w.lists + listOf(external.await())))),
             HomeRow(HomeRow.Kind.FAVOURITES, dedupe(interleave(f.lists))),
             HomeRow(HomeRow.Kind.RECOMMENDED, recommendedItems),
         ).filter { it.items.isNotEmpty() } + recentRows +
             forYou.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.FOR_YOU, shelf.items, shelf.title, "${source.value}/${shelf.id}") }
         HomeContent(
-            rows = withScoresFromOtherRows(own) + withoutRepeats(
+            // Home is a list keyed by row id, so a server that sends two rows with one id gives one row.
+            rows = (withScoresFromOtherRows(own) + withoutRepeats(
                 own,
                 server.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.SERVER, shelf.items, shelf.title, "${source.value}/${shelf.id}", shelf.groups) },
-            ),
+            )).distinctBy { it.id },
             failedSources = d.failed + w.failed + r.failed + f.failed + recentGathered.failed,
         )
     }
@@ -209,9 +223,46 @@ class HomeAggregator {
             }
         }
 
-        /** Most recently watched first, across all servers. */
-        fun mergeOnDeck(perSource: List<List<MediaItem>>): List<MediaItem> =
-            dedupe(perSource.flatten().sortedByDescending { it.watchState.lastWatchedAtEpochMs ?: 0L })
+        private suspend fun knownShowIds(
+            perSource: List<List<MediaItem>>,
+            showIds: suspend (Set<MediaRef>) -> Map<MediaRef, ExternalIds>,
+        ): Map<MediaRef, ExternalIds> {
+            val shows = perSource.flatten().filter { it.type == MediaType.EPISODE }.mapNotNullTo(HashSet()) { it.showRef }
+            if (shows.isEmpty()) return emptyMap()
+            return try {
+                showIds(shows)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyMap()
+            }
+        }
+
+        /**
+         * Continue watching across all servers, most recently watched first: each card with the same title's entries
+         * on other servers after it. An episode matches by its own ids or, when [showIds] knows both shows, by its
+         * show's ids with the same season and episode numbers.
+         */
+        fun groupOnDeck(perSource: List<List<MediaItem>>, showIds: Map<MediaRef, ExternalIds> = emptyMap()): List<List<MediaItem>> {
+            val groups = ArrayList<MutableList<MediaItem>>()
+            for (item in perSource.flatten().sortedByDescending { it.watchState.lastWatchedAtEpochMs ?: 0L }) {
+                val group = groups.firstOrNull { g -> g.any { sameTitle(it, item) || sameEpisode(it, item, showIds) } }
+                if (group != null) group += item else groups += mutableListOf(item)
+            }
+            return groups
+        }
+
+        private fun sameEpisode(a: MediaItem, b: MediaItem, showIds: Map<MediaRef, ExternalIds>): Boolean {
+            if (a.type != MediaType.EPISODE || b.type != MediaType.EPISODE) return false
+            if (a.seasonNumber == null || a.episodeNumber == null) return false
+            if (a.seasonNumber != b.seasonNumber || a.episodeNumber != b.episodeNumber) return false
+            val first = a.showRef?.let(showIds::get) ?: return false
+            val second = b.showRef?.let(showIds::get) ?: return false
+            return first.matches(second)
+        }
+
+        private fun sameTitle(a: MediaItem, b: MediaItem): Boolean =
+            a.type == b.type && a.seasonNumber == b.seasonNumber && a.episodeNumber == b.episodeNumber && a.externalIds.matches(b.externalIds)
 
         /** Round-robin so no single server dominates the start of a row. */
         fun interleave(perSource: List<List<MediaItem>>): List<MediaItem> {
@@ -229,12 +280,7 @@ class HomeAggregator {
         fun dedupe(items: List<MediaItem>): List<MediaItem> {
             val kept = ArrayList<MediaItem>(items.size)
             for (item in items) {
-                val duplicate = kept.any { k ->
-                    k.type == item.type &&
-                        k.seasonNumber == item.seasonNumber &&
-                        k.episodeNumber == item.episodeNumber &&
-                        k.externalIds.matches(item.externalIds)
-                }
+                val duplicate = kept.any { sameTitle(it, item) }
                 if (!duplicate) kept += item
             }
             return kept

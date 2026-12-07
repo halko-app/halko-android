@@ -214,6 +214,13 @@ fun MobilePlaylistsScreen(
     }
 }
 
+/** Saves a form's typed values, leaving out the [secret] fields' keys, which come back empty. */
+internal fun formValuesSaver(secret: Set<String>) =
+    androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>, HashMap<String, String>>(
+        save = { values -> HashMap(values.filterKeys { it !in secret }) },
+        restore = { saved -> mutableStateMapOf<String, String>().apply { putAll(saved) } },
+    )
+
 @Composable
 fun MobileAddPlaylistScreen(
     title: String,
@@ -225,7 +232,10 @@ fun MobileAddPlaylistScreen(
     submitLabel: String = "Add playlist",
     help: tv.halko.app.provider.SetupHelp? = null,
 ) {
-    val values = remember { mutableStateMapOf<String, String>() }
+    // Kept if Android stops Halko while the viewer is away (copying a password, say); secret fields are never saved.
+    val values = androidx.compose.runtime.saveable.rememberSaveable(
+        saver = formValuesSaver(fields.filter { it.kind == ConfigField.Kind.SECRET }.mapTo(HashSet()) { it.key }),
+    ) { mutableStateMapOf<String, String>() }
     val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
     LaunchedEffect(state) { if (state == AddPlaylistState.Added) onDone() }
 

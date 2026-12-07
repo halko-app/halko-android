@@ -20,6 +20,7 @@ import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.plex.PlexSourceFactory
 import tv.halko.app.provider.silo.SiloSourceFactory
+import java.io.IOException
 
 class SourcesViewModel(private val manager: SourceManager) : ViewModel() {
     val sources: StateFlow<List<SourceConfig>> = manager.configs
@@ -34,13 +35,8 @@ class SourcesViewModel(private val manager: SourceManager) : ViewModel() {
 
     /** Moves a server up (negative [delta]) or down the priority list. */
     fun move(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) {
-        val ids = manager.configs.value.map { it.id }.toMutableList()
-        val from = ids.indexOfFirst { it.value == entry.key }
-        if (from < 0) return
-        val to = (from + delta).coerceIn(0, ids.lastIndex)
-        if (to == from) return
-        ids.add(to, ids.removeAt(from))
-        viewModelScope.launch { manager.reorder(ids) }
+        // Worked out under the manager's lock, so a second press before the first is saved moves on from it.
+        viewModelScope.launch { manager.move(SourceId(entry.key), delta) }
     }
 }
 
@@ -97,13 +93,14 @@ class DeviceLinkViewModel(
                 _state.value = LinkState.Starting
                 var code = auth.start()
                 _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl)
+                val drops = PollDrops()
                 while (true) {
                     if (System.currentTimeMillis() >= code.expiresAtEpochMs) {
                         code = auth.start()
                         _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl)
                     }
                     delay(code.pollIntervalMs)
-                    val configs = auth.poll(code) ?: continue
+                    val configs = drops.poll { auth.poll(code) } ?: continue
                     if (configs.isEmpty()) {
                         _state.value = LinkState.Failed(noSourcesMessage())
                     } else {
@@ -131,12 +128,20 @@ class DeviceLinkViewModel(
         if (s is LinkState.Choose) s.copy(picked = if (id in s.picked) s.picked - id else s.picked + id) else s
     }
 
-    /** Adds the ticked servers. */
+    /** Adds the ticked servers. A second tap while they are being added does nothing. */
     fun confirm() {
         val choice = _state.value as? LinkState.Choose ?: return
         val configs = ServerOffers.chosen(choice.offers, choice.picked)
-        if (configs.isEmpty()) return
-        job = viewModelScope.launch { add(configs) }
+        if (configs.isEmpty() || job?.isActive == true) return
+        job = viewModelScope.launch {
+            try {
+                add(configs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = LinkState.Failed("Couldn't save the servers. Try again.")
+            }
+        }
     }
 
     private suspend fun add(configs: List<SourceConfig>) {
@@ -147,6 +152,23 @@ class DeviceLinkViewModel(
     private fun noSourcesMessage() = when (kind) {
         PlexSourceFactory.KIND -> "Signed in, but no Plex Media Servers are available on this account."
         else -> "Signed in, but nothing was found to add."
+    }
+}
+
+/**
+ * Polls for a sign-in that the viewer is approving, often in a browser on another device. A dropped connection reads as
+ * "not yet" until [limit] come in a row; a refusal ([ProviderException]) still ends the sign-in at once.
+ */
+internal class PollDrops(private val limit: Int = 3) {
+    private var inARow = 0
+
+    suspend fun <T> poll(block: suspend () -> T?): T? = try {
+        block().also { inARow = 0 }
+    } catch (e: ProviderException) {
+        throw e
+    } catch (e: IOException) {
+        if (++inARow >= limit) throw e
+        null
     }
 }
 

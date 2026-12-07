@@ -37,4 +37,20 @@ class ServerOrderTest {
         val result = ServerOrder.replaced(saved, SourceId("b"), listOf(cfg("b2")))
         assertEquals(listOf("a", "b2", "c"), result.map { it.id.value })
     }
+
+    @Test
+    fun `moving a server applies to the order it is given, so two quick moves add up`() {
+        val saved = listOf(cfg("a"), cfg("b"), cfg("c"))
+        val once = ServerOrder.moved(saved, SourceId("a"), 1)
+        assertEquals(listOf("b", "a", "c"), ids(once))
+        assertEquals(listOf("b", "c", "a"), ids(ServerOrder.moved(once, SourceId("a"), 1)))
+    }
+
+    @Test
+    fun `a move past either end or of an unknown server changes nothing`() {
+        val saved = listOf(cfg("a"), cfg("b"))
+        assertEquals(listOf("a", "b"), ids(ServerOrder.moved(saved, SourceId("a"), -1)))
+        assertEquals(listOf("a", "b"), ids(ServerOrder.moved(saved, SourceId("b"), 3)))
+        assertEquals(listOf("a", "b"), ids(ServerOrder.moved(saved, SourceId("x"), 1)))
+    }
 }

@@ -35,7 +35,10 @@ data class HalkoPalette(
     val Border: Color,
     val OnBackground: Color,
     val OnSurfaceVariant: Color,
-    /** The gold flourish: progress, ratings, badges and labels. Always paired with [OnPrimary] text. */
+    /**
+     * The gold flourish: progress, ratings, badges and labels, and the text and bar of a focused list row. As a fill it is
+     * always paired with [OnPrimary] text; as text it sits only on the page, a panel or a focused row's fill.
+     */
     val Primary: Color,
     val OnPrimary: Color,
     /** Purple, for what is on or chosen: toggles, selected chips and rows, links. */
@@ -49,9 +52,12 @@ data class HalkoPalette(
     val Focus: Color,
     /** Text and icons on the [Focus] fill. */
     val OnFocus: Color,
-    /** A focused list row: a lift of the surface, with the focus ring, so rows stay calm. */
+    /** A focused list row's fill: a lighter step off the page (a dark purple in Amethyst, ink in Paper). No ring. */
     val FocusContainer: Color,
+    /** A focused list row's text, semibold: the theme's gold (a brighter gold in Paper, black in Strong). */
     val OnFocusContainer: Color,
+    /** The 4 dp bar inset on the left of a focused list row: the theme's gold, or lilac in Amethyst. */
+    val FocusBar: Color,
     /** Update-available badge (TV rail, phone nav bar and settings). */
     val Update: Color,
     val OnUpdate: Color,
@@ -60,7 +66,17 @@ data class HalkoPalette(
     val OnTick: Color,
     /** Thickness of the focus ring. */
     val FocusRing: androidx.compose.ui.unit.Dp = 2.dp,
+    /** A focused list row keeps the focus ring instead of the bar: the high-contrast theme, whose rows were already solid. */
+    val RowFocusRing: Boolean = false,
 ) {
+    /** How a focused list row looks in this theme. */
+    val RowFocus: RowFocusLook get() = RowFocusLook(
+        fill = FocusContainer,
+        text = OnFocusContainer,
+        bar = if (RowFocusRing) null else FocusBar,
+        ring = RowFocusRing,
+    )
+
     /** The floating menus (TV side menu, phone bottom bar): a step off the page in this theme's own ramp, so they stand out. */
     val Menu: Color get() = if (isLight) SurfaceHigh else SurfaceVariant
 
@@ -79,7 +95,8 @@ object HalkoPalettes {
         Primary = Color(0xFFEBC15E), OnPrimary = Color(0xFF14110D),
         Accent = Color(0xFFC08CFF), PrimaryContainer = Color(0xFF2C2140), OnPrimaryContainer = Color(0xFFF1E8FF),
         Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
-        Focus = Color(0xFFFBF8F2), OnFocus = Color(0xFF14110D), FocusContainer = Color(0xFF34312D), OnFocusContainer = Color(0xFFFBF8F2),
+        Focus = Color(0xFFFBF8F2), OnFocus = Color(0xFF14110D), FocusContainer = Color(0xFF3E3A35), OnFocusContainer = Color(0xFFEBC15E),
+        FocusBar = Color(0xFFEBC15E),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
     )
@@ -92,7 +109,8 @@ object HalkoPalettes {
         Primary = Color(0xFFF0C040), OnPrimary = Color(0xFF000000),
         Accent = Color(0xFFB58CFF), PrimaryContainer = Color(0xFF1D1432), OnPrimaryContainer = Color(0xFFF1E8FF),
         Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
-        Focus = Color(0xFFFFFFFF), OnFocus = Color(0xFF000000), FocusContainer = Color(0xFF1F1F1F), OnFocusContainer = Color(0xFFFFFFFF),
+        Focus = Color(0xFFFFFFFF), OnFocus = Color(0xFF000000), FocusContainer = Color(0xFF2A2A2A), OnFocusContainer = Color(0xFFF0C040),
+        FocusBar = Color(0xFFF0C040),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
     )
@@ -105,7 +123,8 @@ object HalkoPalettes {
         Primary = Color(0xFFD8B66C), OnPrimary = Color(0xFF18161C),
         Accent = Color(0xFFBBA3EC), PrimaryContainer = Color(0xFF3A3151), OnPrimaryContainer = Color(0xFFF1E8FF),
         Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
-        Focus = Color(0xFFD9D2C6), OnFocus = Color(0xFF1B1914), FocusContainer = Color(0xFF403F48), OnFocusContainer = Color(0xFFF3EEE5),
+        Focus = Color(0xFFD9D2C6), OnFocus = Color(0xFF1B1914), FocusContainer = Color(0xFF4A4853), OnFocusContainer = Color(0xFFD8B66C),
+        FocusBar = Color(0xFFD8B66C),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
     )
@@ -119,9 +138,10 @@ object HalkoPalettes {
         Accent = Color(0xFFCDA4FF), PrimaryContainer = Color(0xFF3A2270), OnPrimaryContainer = Color(0xFFF4EAFF),
         Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
         Focus = Color(0xFFFFFFFF), OnFocus = Color(0xFF000000), FocusContainer = Color(0xFFFFFFFF), OnFocusContainer = Color(0xFF000000),
+        FocusBar = Color(0xFFFFD033),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
-        FocusRing = 4.dp,
+        FocusRing = 4.dp, RowFocusRing = true,
     )
 
     val Paper = HalkoPalette(
@@ -132,7 +152,8 @@ object HalkoPalettes {
         Primary = Color(0xFFA87D00), OnPrimary = Color(0xFF14110D),
         Accent = Color(0xFF6B3FD0), PrimaryContainer = Color(0xFFE8DEFA), OnPrimaryContainer = Color(0xFF2A1470),
         Error = Color(0xFFB3261E), OnError = Color(0xFFFBF8F0), Live = Color(0xFFD32F2F),
-        Focus = Color(0xFF14110D), OnFocus = Color(0xFFFBF8F2), FocusContainer = Color(0xFF14110D), OnFocusContainer = Color(0xFFFBF8F2),
+        Focus = Color(0xFF14110D), OnFocus = Color(0xFFFBF8F2), FocusContainer = Color(0xFF14110D), OnFocusContainer = Color(0xFFF2C14E),
+        FocusBar = Color(0xFFF2C14E),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF2E7D32), OnTick = Color(0xFFFBF8F0),
     )
@@ -145,7 +166,8 @@ object HalkoPalettes {
         Primary = Color(0xFFE6BE55), OnPrimary = Color(0xFF120A22),
         Accent = Color(0xFFC7A5FF), PrimaryContainer = Color(0xFF33225C), OnPrimaryContainer = Color(0xFFF1E8FF),
         Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
-        Focus = Color(0xFFC7A5FF), OnFocus = Color(0xFF120A22), FocusContainer = Color(0xFFC7A5FF), OnFocusContainer = Color(0xFF120A22),
+        Focus = Color(0xFFC7A5FF), OnFocus = Color(0xFF120A22), FocusContainer = Color(0xFF3F2D66), OnFocusContainer = Color(0xFFE6BE55),
+        FocusBar = Color(0xFFC7A5FF),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
     )
@@ -158,7 +180,8 @@ object HalkoPalettes {
         Primary = Color(0xFFF0BF3E), OnPrimary = Color(0xFF1A1100),
         Accent = Color(0xFFC08CFF), PrimaryContainer = Color(0xFF2C2140), OnPrimaryContainer = Color(0xFFF1E8FF),
         Error = Color(0xFFFF8A80), OnError = Color(0xFF3B0907), Live = Color(0xFFE5484D),
-        Focus = Color(0xFFF2C14E), OnFocus = Color(0xFF1A1100), FocusContainer = Color(0xFF3A3326), OnFocusContainer = Color(0xFFFFF6DC),
+        Focus = Color(0xFFF2C14E), OnFocus = Color(0xFF1A1100), FocusContainer = Color(0xFF443C2E), OnFocusContainer = Color(0xFFF0BF3E),
+        FocusBar = Color(0xFFF0BF3E),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF3FB950), OnTick = Color(0xFF04210B),
     )
@@ -169,6 +192,13 @@ object HalkoPalettes {
     /** The theme with this id; an unknown or missing id gives the default. */
     fun byId(id: String?): HalkoPalette = all.firstOrNull { it.id == id } ?: default
 }
+
+/**
+ * How a focused list row looks: its [fill] and [text], and either a [bar] inset on the left or, in the high-contrast
+ * theme, the focus [ring] (and no bar).
+ */
+@androidx.compose.runtime.Immutable
+data class RowFocusLook(val fill: Color, val text: Color, val bar: Color?, val ring: Boolean)
 
 val LocalHalkoPalette = androidx.compose.runtime.staticCompositionLocalOf { HalkoPalettes.default }
 

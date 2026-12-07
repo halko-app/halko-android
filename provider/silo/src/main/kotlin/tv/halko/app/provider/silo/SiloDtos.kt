@@ -158,6 +158,8 @@ internal data class CatalogItem(
     val positionSeconds: Double? = null,
     val durationSeconds: Double? = null,
     val progressUpdatedAt: String? = null,
+    /** On a Continue Watching card: in_progress, or next_up for a show's next episode shown in that row. */
+    val itemSource: String? = null,
     val addedAt: String? = null,
     val contentRating: String? = null,
     val imdbId: String? = null,
@@ -405,9 +407,9 @@ internal data class ThemeAudioFormat(val container: String, val audioCodec: Stri
 @Serializable
 internal data class ThemePlayback(val url: String)
 
-/** dismissHomeItem body for Continue Watching. */
+/** dismissHomeItem body: the card's progress time for Continue Watching, its show for Next Up. */
 @Serializable
-internal data class ContinueDismissal(val progressUpdatedAt: String? = null)
+internal data class HomeDismissal(val progressUpdatedAt: String? = null, val seriesId: String? = null)
 
 /** getCalendar: the window's days, ascending; days without events are absent. */
 @Serializable

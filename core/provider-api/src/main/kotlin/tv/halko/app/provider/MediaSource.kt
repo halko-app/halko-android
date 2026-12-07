@@ -108,8 +108,11 @@ interface MediaSource {
     /** The profile's requests, newest first. */
     suspend fun myRequests(): List<tv.halko.app.core.model.TitleRequest> = emptyList()
 
-    /** Takes a title off Continue Watching until it's played again. */
-    suspend fun hideFromContinueWatching(ref: MediaRef) {}
+    /**
+     * Takes a title off Continue Watching until it's played again. True when the server was asked to take it off;
+     * false when there was nothing there to take off, so the caller can say so rather than pass in silence.
+     */
+    suspend fun hideFromContinueWatching(ref: MediaRef): Boolean = false
 
     /**
      * A playable URL for the title's theme tune, or null when it has none. Episodes and seasons give their show's.

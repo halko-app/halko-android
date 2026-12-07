@@ -180,3 +180,17 @@ fun NavController.navigateTopLevel(destination: TopLevel) {
         restoreState = true
     }
 }
+
+/**
+ * After a profile switch: Home, with every section's back stack dropped, the saved ones included, so no screen, search or
+ * view model from the last profile comes back when a section is opened again.
+ */
+fun NavController.startAfresh() {
+    val home = graph.findStartDestination().id
+    popBackStack(home, inclusive = false)
+    // Clearing a saved back stack also clears its screens' view models. Sections first: a stack saved under Home may
+    // belong to one of them.
+    TopLevel.entries.mapNotNull { graph.findNode(it.route)?.id }.filter { it != home }.forEach { clearBackStack(it) }
+    // Clearing Home's own saved stack takes Home with it, so put a new one back.
+    if (clearBackStack(home)) navigate(TopLevel.HOME.route)
+}

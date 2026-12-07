@@ -12,6 +12,7 @@ import tv.halko.app.AppContainer
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.search.VoiceTarget
+import tv.halko.app.provider.RequestPaths
 
 /**
  * Links into Halko, from Watch Next cards, launcher search and voice:
@@ -28,22 +29,30 @@ object DeepLinks {
 
     fun handle(link: Uri, nav: NavController, container: AppContainer, scope: CoroutineScope) {
         val segments = link.pathSegments
-        when (link.host) {
-            "item" -> if (segments.size >= 2) nav.navigate(Routes.item(MediaRef(SourceId(segments[0]), segments[1])))
-            "channel" -> if (segments.size >= 2) nav.navigate(Routes.live(segments[0], segments[1]))
-            "voice" -> {
-                val q = link.getQueryParameter("q").orEmpty().trim()
-                if (q.isEmpty()) return
-                when (segments.firstOrNull()) {
-                    "search" -> search(q, nav, container)
-                    "play" -> scope.launch {
-                        val target = container.search.voice(q)
-                        android.util.Log.i("Halko", "Voice play: ${target::class.simpleName}")
-                        when (target) {
-                            is VoiceTarget.Play -> nav.navigate(Routes.play(target.ref))
-                            is VoiceTarget.Open -> nav.navigate(Routes.item(target.ref))
-                            is VoiceTarget.Tune -> nav.navigate(Routes.live(target.channel.playlist.value, target.channel.id))
-                            is VoiceTarget.Search -> search(target.query, nav, container)
+        // A link can open Halko from cold, before the saved servers are read: a title's page would then say its server
+        // is gone, and "play …" would find nothing and fall back to Search. Wait for start-up first (briefly).
+        scope.launch {
+            tv.halko.app.awaitStartUp(container.started)
+            when (link.host) {
+                // Any app can send this link, and the id goes into a request to the server: it must be just an id.
+                "item" -> if (segments.size >= 2 && RequestPaths.isSafeId(segments[1])) {
+                    nav.navigate(Routes.item(MediaRef(SourceId(segments[0]), segments[1])))
+                }
+                "channel" -> if (segments.size >= 2) nav.navigate(Routes.live(segments[0], segments[1]))
+                "voice" -> {
+                    val q = link.getQueryParameter("q").orEmpty().trim()
+                    if (q.isEmpty()) return@launch
+                    when (segments.firstOrNull()) {
+                        "search" -> search(q, nav, container)
+                        "play" -> {
+                            val target = container.search.voice(q)
+                            android.util.Log.i("Halko", "Voice play: ${target::class.simpleName}")
+                            when (target) {
+                                is VoiceTarget.Play -> nav.navigate(Routes.play(target.ref))
+                                is VoiceTarget.Open -> nav.navigate(Routes.item(target.ref))
+                                is VoiceTarget.Tune -> nav.navigate(Routes.live(target.channel.playlist.value, target.channel.id))
+                                is VoiceTarget.Search -> search(target.query, nav, container)
+                            }
                         }
                     }
                 }

@@ -19,17 +19,29 @@ internal object PlayerTracks {
      * The [index]-th audio track in stream order, the same order the server lists them. When that track's language
      * disagrees with [language] (the stream was remuxed or transcoded), the first track in that language instead.
      */
-    fun audioOverride(tracks: Tracks, index: Int, language: String?): TrackSelectionOverride? {
-        val all = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    fun audioOverride(tracks: Tracks, index: Int, language: String?): TrackSelectionOverride? =
+        override(tracks, C.TRACK_TYPE_AUDIO, index, language)
+
+    /** The [index]-th subtitle track, found the same way as [audioOverride]; an untagged track is found by place alone. */
+    fun textOverride(tracks: Tracks, index: Int, language: String?): TrackSelectionOverride? =
+        override(tracks, C.TRACK_TYPE_TEXT, index, language)
+
+    private fun override(tracks: Tracks, type: Int, index: Int, language: String?): TrackSelectionOverride? {
+        val all = tracks.groups.filter { it.type == type }
             .flatMap { group -> (0 until group.length).map { group to it } }
-        val byIndex = all.getOrNull(index)
-        val chosen = when {
-            byIndex == null -> null
-            language == null -> byIndex
-            matches(byIndex.first.getTrackFormat(byIndex.second).language, language) -> byIndex
-            else -> null
-        } ?: language?.let { lang -> all.firstOrNull { (g, i) -> matches(g.getTrackFormat(i).language, lang) } }
-        return chosen?.let { (group, i) -> TrackSelectionOverride(group.mediaTrackGroup, i) }
+        val chosen = pick(all.map { (g, i) -> g.getTrackFormat(i).language }, index, language) ?: return null
+        val (group, i) = all[chosen]
+        return TrackSelectionOverride(group.mediaTrackGroup, i)
+    }
+
+    /**
+     * Where the [index]-th of the server's tracks sits among a stream's tracks, given each one's language: at [index]
+     * when its language agrees with [language] (or no language was given), otherwise the first track in [language].
+     */
+    fun pick(languages: List<String?>, index: Int, language: String?): Int? {
+        val atIndex = languages.getOrNull(index)
+        if (index in languages.indices && (language == null || matches(atIndex, language))) return index
+        return language?.let { lang -> languages.indexOfFirst { matches(it, lang) }.takeIf { it >= 0 } }
     }
 
     /** The subtitle tracks this device can show, each with what a [SubtitlePreference] weighs. */

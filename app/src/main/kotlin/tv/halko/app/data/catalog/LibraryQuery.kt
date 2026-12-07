@@ -86,11 +86,20 @@ internal object LibraryQuery {
     /**
      * The rows in [scope], for the item table (or alias) [t]; its arguments follow. Every row a library holds, whatever
      * type its server gave it, as the library screens always showed them (it also lets SQLite use the library index).
+     * [byKey] keeps the library index out, for reads that look rows up by row id or merged-title number: through it,
+     * SQLite would visit every row in scope to find a few.
      */
-    fun where(scope: TitleScope, t: String = ""): Pair<String, List<String>> {
-        val libraries = scope.libraries.joinToString(" OR ") { "(${t}source = ? AND ${t}library = ?)" }
+    fun where(scope: TitleScope, t: String = "", byKey: Boolean = false): Pair<String, List<String>> {
+        val p = if (byKey) "+" else ""
+        val libraries = scope.libraries.joinToString(" OR ") { "($p${t}source = ? AND $p${t}library = ?)" }
         return "($libraries)" to scope.libraries.flatMap { (s, l) -> listOf(s.value, l) }
     }
+
+    /**
+     * Every type a title can have, as SQL: naming them lets a look-up by merged-title number use the (type, gid) index,
+     * which a scope (all types) can't. A row of any other type isn't shown anyway.
+     */
+    val ALL_TYPES: String = MediaType.entries.joinToString(",", "(", ")") { "'${it.name}'" }
 
     /** Each copy's place in [priority], as SQL; its arguments follow. */
     private fun rank(priority: List<SourceId>): Pair<String, List<String>> =

@@ -160,7 +160,7 @@ fun SearchScreen(
                 val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
                 val now = System.currentTimeMillis()
                 Section("In the guide", pad) {
-                    items(results.programmes, key = { (ch, p) -> "${ch.playlist.value}/${ch.id}/${p.startEpochMs}" }) { (channel, programme) ->
+                    items(results.programmes, key = ::guideRowKey) { (channel, programme) ->
                         val whenText = if (programme.isLiveAt(now)) "On now" else format.format(Date(programme.startEpochMs))
                         WideCard(channel.logo, programme.title, "$whenText · ${channel.name}", "epg:${channel.playlist.value}/${channel.id}/${programme.startEpochMs}") { onPlayChannel(channel) }
                     }

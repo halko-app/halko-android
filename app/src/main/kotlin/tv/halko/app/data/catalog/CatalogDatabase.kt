@@ -75,7 +75,8 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
             }
     }
 
-    private class AndroidCatalogSql(val db: SQLiteDatabase) : CatalogSql {
+    /** [CatalogSql] on Android's SQLite; the IPTV guide import uses it too. */
+    internal class AndroidCatalogSql(val db: SQLiteDatabase) : CatalogSql {
         override fun exec(sql: String, args: List<Any?>) {
             if (args.isEmpty()) db.execSQL(sql) else db.execSQL(sql, args.toTypedArray())
         }

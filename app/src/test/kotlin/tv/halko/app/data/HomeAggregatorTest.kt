@@ -42,8 +42,10 @@ class HomeAggregatorTest {
         private val libs: List<Library> = emptyList(),
         private val recent: Map<String, List<MediaItem>> = emptyMap(),
         private val home: List<Shelf> = emptyList(),
+        private val forYou: List<Shelf> = emptyList(),
     ) : MediaSource {
         override suspend fun homeRows(): List<Shelf> = home
+        override suspend fun forYouRows(): List<Shelf> = forYou
         override val id = SourceId(name)
         override val capabilities = setOf(MediaSource.Capability.ON_DECK, MediaSource.Capability.WATCHLIST)
         override suspend fun libraries(): List<Library> = libs
@@ -66,6 +68,52 @@ class HomeAggregatorTest {
 
         // "a" and "a2" share tmdb=1; the more recently watched copy (silo) wins.
         assertEquals(listOf("b", "a2"), onDeck.map { it.ref.itemId })
+    }
+
+    private fun episode(source: String, id: String, show: String, season: Int, number: Int, watchedAt: Long, ids: ExternalIds = ExternalIds()) =
+        MediaItem(
+            ref = MediaRef(SourceId(source), id),
+            type = MediaType.EPISODE,
+            title = "Pilot",
+            externalIds = ids,
+            watchState = WatchState(lastWatchedAtEpochMs = watchedAt),
+            showRef = MediaRef(SourceId(source), show),
+            seasonNumber = season,
+            episodeNumber = number,
+        )
+
+    @Test
+    fun anEpisodeOnTwoServersIsOneCardMatchedByItsShow() = runTest {
+        // One server's card has no ids of its own: the episode is matched through its show's ids.
+        val silo = FakeSource("silo", deck = listOf(episode("silo", "e1", "s1", 1, 1, watchedAt = 200)))
+        val plex = FakeSource(
+            "plex",
+            deck = listOf(
+                episode("plex", "101", "77", 1, 1, watchedAt = 300, ids = ExternalIds(tvdb = 9001)),
+                episode("plex", "102", "77", 1, 2, watchedAt = 100, ids = ExternalIds(tvdb = 9002)),
+            ),
+        )
+        val shows = mapOf(MediaRef(SourceId("silo"), "s1") to ExternalIds(tvdb = 500), MediaRef(SourceId("plex"), "77") to ExternalIds(tvdb = 500))
+        val aggregator = HomeAggregator()
+
+        val content = aggregator.load(listOf(silo, plex), showIds = { refs -> shows.filterKeys { it in refs } })
+        val onDeck = content.rows.single { it.kind == HomeRow.Kind.CONTINUE_WATCHING }.items
+
+        // The most recent progress wins; another episode of the show stays its own card.
+        assertEquals(listOf("101", "102"), onDeck.map { it.ref.itemId })
+        assertEquals(listOf("e1"), aggregator.continueCopies(MediaRef(SourceId("plex"), "101")).map { it.ref.itemId })
+        assertEquals(emptyList<MediaItem>(), aggregator.continueCopies(MediaRef(SourceId("plex"), "102")))
+    }
+
+    @Test
+    fun episodesOfShowsWithoutKnownIdsStaySeparate() = runTest {
+        val silo = FakeSource("silo", deck = listOf(episode("silo", "e1", "s1", 1, 1, watchedAt = 200)))
+        val plex = FakeSource("plex", deck = listOf(episode("plex", "101", "77", 1, 1, watchedAt = 300, ids = ExternalIds(tvdb = 9001))))
+
+        val content = HomeAggregator().load(listOf(silo, plex))
+        val onDeck = content.rows.single { it.kind == HomeRow.Kind.CONTINUE_WATCHING }.items
+
+        assertEquals(listOf("101", "e1"), onDeck.map { it.ref.itemId })
     }
 
     @Test
@@ -166,6 +214,22 @@ class HomeAggregatorTest {
             .filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }
 
         assertEquals(listOf("Recently added in Movies"), rows.map { it.title })
+    }
+
+    @Test
+    fun twoRowsFromOneServerWithOneIdGiveOneRow() = runTest {
+        val silo = FakeSource(
+            "silo",
+            forYou = listOf(
+                Shelf("foryou:1", "Because you watched Trinity", listOf(item("silo", "x"))),
+                Shelf("foryou:1", "Because you liked Trinity", listOf(item("silo", "y"))),
+            ),
+        )
+
+        val rows = HomeAggregator().load(listOf(silo)).rows
+
+        assertEquals(rows.map { it.id }.distinct(), rows.map { it.id })
+        assertEquals(listOf("Because you watched Trinity"), rows.filter { it.kind == HomeRow.Kind.FOR_YOU }.map { it.title })
     }
 }
 

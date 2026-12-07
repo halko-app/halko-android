@@ -105,6 +105,7 @@ fun TvSourcesScreen(
             ),
             value = if (sources.size > 1) "Priority ${index + 1} · ${kindLabel(source.factoryKind)}" else kindLabel(source.factoryKind),
             sample = tv.halko.app.ui.live.logoFor(source.factoryKind),
+            key = "server:${source.id.value}",
         )
     }
     TvLiveSettingsScreen(

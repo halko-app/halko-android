@@ -45,4 +45,29 @@ object SplashGate {
         if (!ready) mark("release")
         ready = true
     }
+
+    /** The TV's launch screen is on screen, fading out included. Set by [LaunchSplash]; never on a phone. */
+    @Volatile
+    var showing = false
+
+    /** What a key press does while the TV's launch screen is up. */
+    enum class SplashKey { PASS, SWALLOW }
+
+    /**
+     * Home sits under the launch screen with focus already given, so a key pressed then would act on something the
+     * viewer can't see (OK would play a film). Those keys are dropped, Back included: a run of Back presses while Halko
+     * starts must not close it without the leave confirmation Home asks for. The volume keys still reach the system.
+     */
+    fun keyWhileShowing(showing: Boolean, keyCode: Int): SplashKey = when {
+        !showing -> SplashKey.PASS
+        keyCode in SYSTEM_KEYS -> SplashKey.PASS
+        else -> SplashKey.SWALLOW
+    }
+
+    private val SYSTEM_KEYS = setOf(
+        android.view.KeyEvent.KEYCODE_VOLUME_UP,
+        android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+        android.view.KeyEvent.KEYCODE_VOLUME_MUTE,
+        android.view.KeyEvent.KEYCODE_MUTE,
+    )
 }

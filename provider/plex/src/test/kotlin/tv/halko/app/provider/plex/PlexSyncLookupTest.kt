@@ -89,4 +89,28 @@ class PlexSyncLookupTest {
         assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = 9, episode = 9)))
         assertEquals(listOf("/library/metadata/s1/allLeaves", "/library/metadata/s1/allLeaves"), calls.fetched)
     }
+    @Test
+    fun aShowIsIdentifiedByItsOwnIds() = runBlocking {
+        val s = PlexSync(
+            source = den,
+            fetch = { _, _ ->
+                PlexContainer(
+                    size = 1,
+                    metadata = listOf(
+                        PlexMetadata(
+                            ratingKey = "s1",
+                            type = "show",
+                            guids = listOf(PlexGuid("imdb://tt1351440"), PlexGuid("tvdb://84071")),
+                        ),
+                    ),
+                )
+            },
+            sections = { emptyList() },
+            catalog = { _, _ -> null },
+        )
+        assertEquals(
+            SyncIdentity(MediaType.SHOW, ExternalIds(imdb = "tt1351440", tvdb = 84071)),
+            s.identity("s1"),
+        )
+    }
 }

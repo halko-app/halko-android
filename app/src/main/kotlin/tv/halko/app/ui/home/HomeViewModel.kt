@@ -55,6 +55,11 @@ sealed interface HomeUiState {
         val failedSourceCount: Int,
         /** Titles that take turns in the featured spot; empty when it's switched off. */
         val featured: List<MediaItem> = emptyList(),
+        /**
+         * The rows came first and the featured titles are still being chosen. The featured title is where Home starts,
+         * so the TV waits for it before putting focus anywhere.
+         */
+        val featuredPending: Boolean = false,
     ) : HomeUiState {
         val isEmpty: Boolean get() = sections.isEmpty() && featured.isEmpty()
     }
@@ -93,6 +98,13 @@ class HomeViewModel(
     private val warmImages: suspend (List<String>) -> Unit = {},
     /** Light mode skips the rows built from the catalogue; an out-of-memory error in one is noted for the next start. */
     private val safety: tv.halko.app.data.catalog.HeapSafety = tv.halko.app.data.catalog.HeapSafety.NONE,
+    /**
+     * Returns once the saved servers have been read at start-up (or the wait has given up). Until then the server list is
+     * empty, which is not the same as having none.
+     */
+    private val serversRead: suspend () -> Unit = {},
+    /** The catalogue's external ids for the given shows, so one episode on several servers is one Continue watching card. */
+    private val showIds: suspend (Set<MediaRef>) -> Map<MediaRef, tv.halko.app.core.model.ExternalIds> = { emptyMap() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -143,18 +155,21 @@ class HomeViewModel(
             layout.collect { changed ->
                 val pass = lastPass ?: return@collect
                 if (_state.value !is HomeUiState.Content) return@collect
+                val pending = (_state.value as? HomeUiState.Content)?.featuredPending == true
                 arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending)
-                    .takeUnless { it.isEmpty }?.let { _state.value = it }
+                    .takeUnless { it.isEmpty }?.let { _state.value = it.copy(featuredPending = pending && changed.featured) }
             }
         }
         viewModelScope.launch {
+            // Home stays loading (under the launch screen) until it can tell an empty server list from no servers.
+            serversRead()
             val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
             val allLists = combine(smartLists, onlineLists, hiddenLibraries) { smart, online, hidden -> Triple(smart, online, hidden) }
             combine(registry.sources, refreshes, layout, allLists, catalogue) { sources, _, layout, lists, _ ->
                 Triple(sources, layout, lists)
             }.collectLatest { (sources, layout, both) ->
                 val (lists, online, hidden) = both
-                val live = if (HomeRowType.ON_NOW in layout.shownRows) runCatching { onNow() }.getOrDefault(emptyList()) else emptyList()
+                val live = if (HomeRowType.ON_NOW in layout.shownRows) tv.halko.app.provider.runCatchingCancellable { onNow() }.getOrDefault(emptyList()) else emptyList()
                 if (sources.isEmpty() && live.isEmpty()) {
                     _state.value = HomeUiState.NoSources
                     return@collectLatest
@@ -162,7 +177,12 @@ class HomeViewModel(
                 if (_state.value !is HomeUiState.Content) _state.value = HomeUiState.Loading
                 val content = aggregator.load(
                     sources,
-                    extraWatchlist = { externalWatchlist.get { syncManager?.watchlistItems(sources).orEmpty() } },
+                    // Keyed by the servers and the profile's sync settings, so a switch never picks up the last profile's match.
+                    extraWatchlist = {
+                        externalWatchlist.get(sources.map { it.id } to syncManager?.settings?.value) {
+                            syncManager?.watchlistItems(sources).orEmpty()
+                        }
+                    },
                     // Recently added rows are off by default; once the section placements are known, new titles feed
                     // the featured title and, if chosen, those rows, from Movies and TV Shows libraries only.
                     recentlyAdded = (layout.featured || HomeRowType.RECENTLY_ADDED in layout.shownRows) && hidden != null,
@@ -170,12 +190,14 @@ class HomeViewModel(
                     forYouRows = HomeRowType.FOR_YOU in layout.shownRows,
                     serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                     hiddenLibraries = hidden.orEmpty(),
+                    showIds = showIds,
                 )
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
                 // empty Home waits, so it isn't taken for having nothing.)
                 if (_state.value !is HomeUiState.Content) {
-                    arrange(content, layout, live, emptyList(), emptyList()).takeUnless { it.isEmpty }?.let { _state.value = it }
+                    arrange(content, layout, live, emptyList(), emptyList()).takeUnless { it.isEmpty }
+                        ?.let { _state.value = it.copy(featuredPending = layout.featured) }
                 }
                 val wanted = lists.filter { list -> layout.rows.any { it.list == list.id && it.shown } }
                 val smart = if (light || wanted.isEmpty()) emptyList() else guarded { smartRows(wanted) }.orEmpty()
@@ -189,6 +211,7 @@ class HomeViewModel(
                 val featuredTitles = excluded?.takeIf { layout.featured }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
                 val trendingShown = if (wantsTrending) trendingRow(hot, discover = guarded { discoverReady() } == true) else null
                 _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown)
+                    .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = hidden != null))
                 lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown)
                 // Home got through the reads that closed the app before: this start counts as good.
                 safety.loaded()
@@ -239,6 +262,13 @@ class HomeViewModel(
         fun trendingRow(items: List<MediaItem>, discover: Boolean): HomeRow? =
             if (items.size < TRENDING_MINIMUM) null
             else HomeRow(HomeRow.Kind.TRENDING, items.take(tv.halko.app.data.lists.ListMatcher.ROW_LIMIT), opensDiscover = discover)
+
+        /**
+         * Whether the featured titles are still to come after a full pass: they are chosen only once it is known which
+         * libraries sit outside Movies and TV Shows ([placementsKnown]), and not at all while Home is kept light.
+         */
+        fun featuredStillPending(featuredOn: Boolean, light: Boolean, placementsKnown: Boolean): Boolean =
+            featuredOn && !light && !placementsKnown
 
         /** Puts the loaded rows in the user's order, leaving out hidden and empty ones. */
         fun arrange(

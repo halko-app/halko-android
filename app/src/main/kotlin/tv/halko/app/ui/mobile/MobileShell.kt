@@ -82,6 +82,7 @@ import tv.halko.app.ui.navigation.MobileNav
 import tv.halko.app.ui.navigation.Routes
 import tv.halko.app.ui.navigation.TopLevel
 import tv.halko.app.ui.navigation.navigateTopLevel
+import tv.halko.app.ui.navigation.startAfresh
 
 /** Phone layout: bottom navigation, hidden on detail screens. */
 @Composable
@@ -205,7 +206,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     state = state,
                     onOpenItem = { nav.navigate(Routes.item(it)) },
                     onAddSource = { nav.navigate(Routes.SOURCES) },
-                    onPlay = { nav.navigate(Routes.play(it)) },
+                    onPlay = { nav.navigate(Routes.play(it)) { launchSingleTop = true } },
                     onOpenChannel = { nav.navigate(Routes.live(it.playlist.value, it.id)) },
                     onOpenGroup = { nav.navigate(Routes.group(it)) },
                     onOpenDiscover = { nav.navigateTopLevel(TopLevel.DISCOVER) },
@@ -250,7 +251,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     state = state,
                     message = message,
                     canRequest = vm.canRequest,
-                    onPlay = { ref -> nav.navigate(Routes.play(ref)) },
+                    onPlay = { ref -> nav.navigate(Routes.play(ref)) { launchSingleTop = true } },
                     onWatchlist = vm::addToWatchlist,
                     onRequest = vm::request,
                     onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
@@ -406,6 +407,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onResult = { vm.onExternalDone() },
                     onMissing = vm::onExternalMissing,
                 )
+                LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onForeground() }
                 PlayerScreen(
                     state = state,
                     isTelevision = false,
@@ -526,7 +528,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 WhoIsWatchingScreen(
                     profiles = profiles,
                     error = error,
-                    onChoose = { profile, pin -> vm.choose(profile, pin) { nav.popBackStack(TopLevel.HOME.route, inclusive = false) } },
+                    onChoose = { profile, pin -> vm.choose(profile, pin) { nav.startAfresh() } },
                     onClearError = vm::clearError,
                 )
             }
@@ -667,10 +669,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     servers = servers,
                     libraries = libraries,
                     warning = load?.takeIf { it.large }?.let { tv.halko.app.data.catalog.LibraryLoad.warning(it.titles, television = false, light = it.light) },
-                    onLoaded = { library, on ->
-                        val place = if (on) tv.halko.app.data.sections.Placement.Auto else tv.halko.app.data.sections.Placement.Off
-                        container.appScope.launch { container.libraryPlaces.setPlace(library.key, place) }
-                    },
+                    onLoaded = { library, on -> container.appScope.launch { container.libraryPlaces.setLoaded(library.key, on) } },
                     onBack = { nav.popBackStack() },
                 )
             }
@@ -746,7 +745,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 MobileDetailScreen(
                     state = state,
                     onBack = { nav.popBackStack() },
-                    onPlay = { nav.navigate(Routes.play(vm.playTarget(it))) },
+                    onPlay = { nav.navigate(Routes.play(vm.playTarget(it))) { launchSingleTop = true } },
                     onOpenItem = { nav.navigate(Routes.item(it)) },
                     onToggleWatched = vm::toggleWatched,
                     onRetry = vm::load,

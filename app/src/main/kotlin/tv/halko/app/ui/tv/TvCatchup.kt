@@ -125,8 +125,9 @@ fun LiveCatchupPanel(
                 color = Color.White.copy(alpha = 0.7f),
             )
             else -> {
-                val days = programmes.groupBy { dayLabel(it.startEpochMs) }
-                val target = programmes.indexOfFirst { it.startEpochMs == playing?.startEpochMs }.coerceAtLeast(0)
+                val rows = remember(programmes) { catchupRows(programmes) }
+                val days = rows.groupBy { dayLabel(it.startEpochMs) }
+                val target = rows.indexOfFirst { it.startEpochMs == playing?.startEpochMs }.coerceAtLeast(0)
                 val state = rememberLazyListState()
                 LazyColumn(state = state) {
                     days.forEach { (day, list) ->
@@ -134,7 +135,7 @@ fun LiveCatchupPanel(
                             Text(day, style = MaterialTheme.typography.labelLarge, color = HalkoColors.Primary, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 8.dp))
                         }
                         items(list, key = { it.startEpochMs }) { p ->
-                            val isTarget = programmes.indexOf(p) == target
+                            val isTarget = rows.indexOf(p) == target
                             ListItem(
                                 selected = p.startEpochMs == playing?.startEpochMs,
                                 onClick = { onPick(p) },
@@ -154,10 +155,10 @@ fun LiveCatchupPanel(
                         }
                     }
                 }
-                LaunchedEffect(programmes) {
+                LaunchedEffect(rows) {
                     // Bring the starting row on screen (day headers sit between rows) before focusing it.
-                    val index = days.entries.takeWhile { (_, list) -> programmes[target] !in list }.sumOf { it.value.size + 1 } +
-                        1 + (days.entries.first { programmes[target] in it.value }.value.indexOf(programmes[target]))
+                    val index = days.entries.takeWhile { (_, list) -> rows[target] !in list }.sumOf { it.value.size + 1 } +
+                        1 + (days.entries.first { rows[target] in it.value }.value.indexOf(rows[target]))
                     runCatching { state.scrollToItem((index - 2).coerceAtLeast(0)) }
                     runCatching { first.requestFocus() }
                 }
@@ -167,6 +168,12 @@ fun LiveCatchupPanel(
 }
 
 private val TIME = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+
+/**
+ * The archive's rows, one for each start time. A channel can't show two programmes at once, so a second one at the
+ * same time is a repeat (a playlist that lists two guides for one channel, or a guide that lists a programme twice).
+ */
+internal fun catchupRows(programmes: List<Programme>): List<Programme> = programmes.distinctBy { it.startEpochMs }
 
 /** "Today", "Yesterday", or the weekday and date. */
 internal fun dayLabel(epochMs: Long, now: Long = System.currentTimeMillis()): String {

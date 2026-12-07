@@ -62,14 +62,18 @@ fun openedGroups(rows: List<SettingRow>, path: List<String>): List<SettingRow> {
     return found
 }
 
-/** Related settings tucked into one row that opens them as a sub-page. */
+/**
+ * Related settings tucked into one row that opens them as a sub-page. Give a [key] when two groups on a page can share
+ * a title (two playlists left unnamed), so each opens its own page.
+ */
 fun settingsGroup(
     title: String,
     children: List<SettingRow>,
     value: String = "",
     sample: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     note: String? = null,
-): SettingRow = SettingRow(title, value, children = children, sample = sample, note = note)
+    key: String = title,
+): SettingRow = SettingRow(title, value, children = children, sample = sample, key = key, note = note)
 
 /** The integration's logo as a settings row's [SettingRow.sample]; null when the kind has none. */
 fun logoFor(kind: String): (@androidx.compose.runtime.Composable () -> Unit)? =

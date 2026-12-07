@@ -53,7 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import tv.halko.app.ui.theme.ListItem
-import tv.halko.app.ui.theme.halkoSurfaceBorder
+import tv.halko.app.ui.theme.listRowFocus
+import tv.halko.app.ui.theme.listRowSecondary
+import tv.halko.app.ui.theme.listRowSurfaceBorder
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.text.font.FontWeight
+import tv.halko.app.ui.theme.onMenuKey
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
@@ -91,6 +96,7 @@ fun TvLiveTvScreen(
     onAddPlaylist: () -> Unit,
     onToggleReminder: (Channel, Programme) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {},
+    onHideChannel: (Channel) -> Unit = {},
 ) {
     // The clock for progress bars and the guide's "now" line.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -113,7 +119,9 @@ fun TvLiveTvScreen(
         return
     }
 
-    val grid = state.settings.guideGrid
+    // "Open the guide here" from the list shows the guide until Back, without changing the layout setting.
+    var guideHere by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val grid = state.settings.guideGrid || guideHere
     var groupsOpen by remember { mutableStateOf(false) }
     var groupsHadFocus by remember { mutableStateOf(false) }
     var gridFocusTick by remember { mutableStateOf(0) }
@@ -123,8 +131,55 @@ fun TvLiveTvScreen(
         groupsHadFocus = false
         gridFocusTick++
     }
+    // The channel a menu sends focus to (the guide opened on it, or the one after a hidden channel), until the focus
+    // lands there; else the one watched last.
+    var menuFocusKey by remember { mutableStateOf<String?>(null) }
+    // The channel "Open the guide here" was chosen on: Back to the list returns the focus to it.
+    var guideOpenedOn by remember { mutableStateOf<String?>(null) }
+    var listFocusTick by remember { mutableStateOf(0) }
+    var groupFocusTick by remember { mutableStateOf(0) }
+    val focusKey = menuFocusKey ?: state.currentKey
+    // Another group: its own channel watched last takes the focus, not one a menu chose in the group before.
+    LaunchedEffect(state.selected.key) { menuFocusKey = null }
+    var menu by remember { mutableStateOf<LiveMenuTarget?>(null) }
+    menu?.let { target ->
+        TvLiveMenu(
+            target = target,
+            now = now,
+            reminders = state.reminders,
+            onDismiss = { menu = null },
+            onPlay = onPlay,
+            onPlayFromStart = onPlayCatchup,
+            onToggleFavourite = onToggleFavourite,
+            onToggleReminder = onToggleReminder,
+            onOpenGuide = { channel ->
+                menuFocusKey = tv.halko.app.ui.live.channelKey(channel)
+                guideOpenedOn = menuFocusKey
+                guideHere = true
+            },
+            onHide = { channel ->
+                // Focus moves to the next channel (the previous one at the end) before this one leaves the list.
+                val i = state.rows.indexOfFirst { it.channel == channel }
+                val next = state.rows.getOrNull(i + 1) ?: state.rows.getOrNull(i - 1)
+                if (next != null) {
+                    menuFocusKey = tv.halko.app.ui.live.channelKey(next.channel)
+                    if (grid) gridFocusTick++ else listFocusTick++
+                } else {
+                    // The only channel here: once it goes, only the groups can take the focus, so open them.
+                    if (grid) groupsOpen = true
+                    groupFocusTick++
+                }
+                onHideChannel(channel)
+            },
+        )
+    }
+    androidx.activity.compose.BackHandler(enabled = guideHere && !state.settings.guideGrid) {
+        menuFocusKey = guideOpenedOn
+        guideHere = false
+    }
     androidx.activity.compose.BackHandler(enabled = grid && groupsOpen) { closeGroups() }
     LaunchedEffect(groupsOpen) { if (groupsOpen) runCatching { selectedGroupFocus.requestFocus() } }
+    LaunchedEffect(groupFocusTick) { if (groupFocusTick > 0) focusSoon(selectedGroupFocus) }
 
     // The guide keeps a small left inset of its own, so it starts clear of the rail it tucks under.
     Row(Modifier.fillMaxSize().padding(start = RailContentOverlap, top = TvSafeVertical, bottom = TvSafeVertical)) {
@@ -158,7 +213,9 @@ fun TvLiveTvScreen(
                             onSelectGroup(group)
                             if (grid) closeGroups()
                         },
-                        headlineContent = { Text(group.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        headlineContent = { Text(group.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        headlineStyle = MaterialTheme.typography.labelLarge,
+                        opensBeside = true,
                         modifier = (if (selected) Modifier.focusRequester(selectedGroupFocus) else Modifier)
                             .onFocusChanged { if (it.isFocused && group.key != state.selected.key) onSelectGroup(group) }
                             .onPreviewKeyEvent { e ->
@@ -190,7 +247,9 @@ fun TvLiveTvScreen(
                 earliestMs = state.windowStartMs,
                 onPlayLive = onPlay,
                 onPlayCatchup = onPlayCatchup,
-                onToggleFavourite = onToggleFavourite,
+                onOpenMenu = { row, programme ->
+                    menu = if (programme == null) LiveMenuTarget.ChannelMenu(row, inGuide = true) else LiveMenuTarget.ProgrammeMenu(row, programme)
+                },
                 reminders = state.reminders,
                 onToggleReminder = onToggleReminder,
                 now = now,
@@ -199,19 +258,33 @@ fun TvLiveTvScreen(
                 focusTick = gridFocusTick,
                 groupsOpen = groupsOpen,
                 currentKey = state.currentKey,
+                focusKey = focusKey,
+                onFocusUsed = { menuFocusKey = null },
             )
             return@Row
         }
         // The list starts on the channel being watched, as the guide does.
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val currentFocus = remember { FocusRequester() }
-        val currentIndex = state.rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == state.currentKey }
+        val currentIndex = state.rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == focusKey }
+        // Once the focus is where a menu sent it, the channel watched last leads again.
+        fun focusCurrent() {
+            val landed = runCatching { currentFocus.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
+            if (landed) menuFocusKey = null
+        }
         LaunchedEffect(state.currentKey, state.rows.isNotEmpty()) {
             if (currentIndex >= 0) {
                 listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
                 androidx.compose.runtime.withFrameNanos { }
-                runCatching { currentFocus.requestFocus() }
+                focusCurrent()
             }
+        }
+        // A menu moved focus (a channel hidden): only scroll when that channel is off screen.
+        LaunchedEffect(listFocusTick) {
+            if (listFocusTick == 0 || currentIndex < 0) return@LaunchedEffect
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == currentIndex }) listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
+            androidx.compose.runtime.withFrameNanos { }
+            focusCurrent()
         }
         LazyColumn(
             state = listState,
@@ -225,7 +298,7 @@ fun TvLiveTvScreen(
                     now,
                     showNumber = state.settings.showChannelNumbers,
                     onClick = { onPlay(row.channel) },
-                    onLongClick = { onToggleFavourite(row.channel) },
+                    onLongClick = { menu = LiveMenuTarget.ChannelMenu(row, inGuide = false) },
                     modifier = if (index == currentIndex) Modifier.focusRequester(currentFocus) else Modifier,
                 )
             }
@@ -236,6 +309,10 @@ fun TvLiveTvScreen(
 @Composable
 private fun TvChannelRow(row: LiveChannelRow, now: Long, showNumber: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val rowFocus = tv.halko.app.ui.theme.LocalHalkoPalette.current.RowFocus
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    // A list row: the shared focused-row look, without the grow, since the row spans the screen.
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -243,17 +320,24 @@ private fun TvChannelRow(row: LiveChannelRow, now: Long, showNumber: Boolean, on
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = colors.surface,
-            focusedContainerColor = colors.surfaceVariant,
+            contentColor = colors.onSurface,
+            focusedContainerColor = rowFocus.fill,
+            focusedContentColor = rowFocus.text,
+            pressedContainerColor = rowFocus.fill,
+            pressedContentColor = rowFocus.text,
         ),
-        border = halkoSurfaceBorder(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
-        modifier = modifier.fillMaxWidth().height(50.dp),
+        border = listRowSurfaceBorder(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
+        interactionSource = interactionSource,
+        modifier = modifier.onMenuKey(onLongClick).listRowFocus(focused, grow = false).fillMaxWidth().height(50.dp),
     ) {
+        val text = androidx.tv.material3.LocalContentColor.current
+        val secondary = listRowSecondary(focused)
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showNumber) {
                 Text(
                     row.channel.number?.toString() ?: "",
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
+                    color = secondary,
                     maxLines = 1,
                     modifier = Modifier.width(36.dp),
                 )
@@ -268,12 +352,19 @@ private fun TvChannelRow(row: LiveChannelRow, now: Long, showNumber: Boolean, on
             Column(Modifier.fillMaxWidth(0.34f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (row.favourite) {
-                        Icon(Icons.Rounded.Star, contentDescription = "Favourite", tint = colors.primary, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Rounded.Star, contentDescription = "Favourite", tint = if (focused) text else colors.primary, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(row.channel.name, style = MaterialTheme.typography.labelLarge, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        row.channel.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (focused) FontWeight.SemiBold else null,
+                        color = text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (row.channel.catchupDays > 0) CatchupLabel(row.channel.catchupDays)
+                if (row.channel.catchupDays > 0) CatchupLabel(row.channel.catchupDays, color = if (focused) text else colors.primary)
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
@@ -281,24 +372,24 @@ private fun TvChannelRow(row: LiveChannelRow, now: Long, showNumber: Boolean, on
                 Text(
                     current?.title ?: "No programme information",
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (current != null) colors.onSurface else colors.onSurfaceVariant,
+                    color = if (current != null) text else secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (current != null) {
                     Spacer(Modifier.height(4.dp))
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(colors.border, RoundedCornerShape(1.dp))) {
-                        Box(Modifier.fillMaxWidth(current.progressAt(now)).height(2.dp).background(colors.primary, RoundedCornerShape(1.dp)))
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (focused) text.copy(alpha = 0.25f) else colors.border, RoundedCornerShape(1.dp))) {
+                        Box(Modifier.fillMaxWidth(current.progressAt(now)).height(2.dp).background(if (focused) text else colors.primary, RoundedCornerShape(1.dp)))
                     }
                 }
                 row.next?.let {
                     Spacer(Modifier.height(3.dp))
-                    Text("Next: ${it.title}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Next: ${it.title}", style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             row.now?.let {
                 Spacer(Modifier.width(12.dp))
-                Text(it.timeRange(), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Text(it.timeRange(), style = MaterialTheme.typography.labelSmall, color = secondary)
             }
         }
     }
@@ -342,6 +433,7 @@ fun TvPlaylistsScreen(
             ),
             value = "${playlistKindLabel(playlist.factoryKind)} · $summary",
             sample = tv.halko.app.ui.live.logoFor(playlist.factoryKind),
+            key = "playlist:${playlist.id.value}",
         )
     }
     TvLiveSettingsScreen(

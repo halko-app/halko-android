@@ -605,6 +605,7 @@ internal class SiloPlaybackSession(
     }
 
     override suspend fun stop(positionMs: Long, durationMs: Long) {
+        if (leftNearTheStart(positionMs, durationMs)) clearResumePoint()
         val body = StopBody(
             installationId = attempt.start.installationId,
             stopId = UUID.randomUUID().toString(),
@@ -614,7 +615,31 @@ internal class SiloPlaybackSession(
         http.send("DELETE", "/api/v2/playback/${attempt.sessionId}", SiloJson.encodeToString(StopBody.serializer(), body))
     }
 
+    /**
+     * Silo keeps no progress for a stop in the first part of a title (5 % unless its settings say otherwise), so a
+     * play started from the beginning and left there would leave the resume point from before in place.
+     */
+    private fun leftNearTheStart(positionMs: Long, durationMs: Long): Boolean {
+        val runtime = durationMs.takeIf { it > 0 } ?: this.durationMs ?: return false
+        val floor = runtime * RESUME_FLOOR
+        return (attempt.start.startPosition ?: 0.0) * 1000 < floor && positionMs < floor
+    }
+
+    /** Clears the stored resume point before the stop; a server without the call keeps it, as before. */
+    private suspend fun clearResumePoint() {
+        if (attempt.contentId.isEmpty()) return
+        try {
+            http.send("DELETE", "/api/v2/progress/${attempt.contentId}/position")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The stop still goes.
+        }
+    }
+
     private companion object {
+        /** Under this share of the runtime, Silo's default settings keep no resume point. */
+        const val RESUME_FLOOR = 0.05
         /** The protocol bounds a recovery chain at 8 attempts and 16 remembered keys. */
         const val MAX_RECOVERIES = 8
         const val MAX_ATTEMPTED_KEYS = 16

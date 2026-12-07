@@ -13,12 +13,17 @@ import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.PlaybackMarker
 import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.SignInExpiredException
 import tv.halko.app.core.model.MediaRef
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -69,6 +74,13 @@ class JellyfinTest {
         val emby = JellyfinHttp(OkHttpClient(), host, JfFlavour.EMBY, "http://h:8096/emby".toHttpUrl())
         assertEquals("http://h:8096/emby/videos/1/master.m3u8", emby.resolve("/emby/videos/1/master.m3u8").toString())
         assertEquals("http://h:8096/Videos/1/stream.srt", emby.resolve("/Videos/1/stream.srt").toString())
+    }
+
+    @Test fun `an item id can't climb out of its request path`() {
+        val jf = JellyfinHttp(OkHttpClient(), host, JfFlavour.JELLYFIN, "http://192.168.1.20:8096/".toHttpUrl())
+        assertEquals("http://192.168.1.20:8096/Items/abc", jf.url("Items/abc").toString())
+        assertThrows { jf.url("Items/../../System/Info") }
+        assertThrows { jf.url("Items/%2e%2e/System/Info") }
     }
 
     @Test fun `each server reads its own sign-in header`() {
@@ -239,6 +251,33 @@ class JellyfinTest {
         assertFalse(JellyfinPlayback.reencodesVideo(src("/videos/1/master.m3u8?TranscodeReasons=AudioCodecNotSupported")))
         assertFalse(JellyfinPlayback.reencodesVideo(src("/videos/1/master.m3u8?TranscodeReasons=VideoCodecNotSupported", direct = true)))
         assertFalse(JellyfinPlayback.reencodesVideo(src(null)))
+    }
+
+    @Test fun `a saved sign-in the server refuses asks to sign in again, naming the server`() = runBlocking {
+        val refusing = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401).message("x")
+                .body("".toResponseBody(null)).build()
+        }.build()
+        for (flavour in JfFlavour.entries) {
+            val signedIn = JellyfinHttp(refusing, host, flavour, "http://192.168.1.20:8096/".toHttpUrl(), "tok", "u1", name = "Den")
+            val e = try {
+                signedIn.get("UserViews")
+                null
+            } catch (e: java.io.IOException) {
+                e
+            }
+            assertTrue("$e", e is SignInExpiredException)
+            assertTrue("$e", e!!.message!!.contains("${flavour.label} sign-in for \"Den\" has expired"))
+        }
+        // Before signing in, a 401 is a wrong password, not an expired sign-in.
+        val signingIn = JellyfinHttp(refusing, host, JfFlavour.JELLYFIN, "http://192.168.1.20:8096/".toHttpUrl())
+        val e = try {
+            signingIn.post("Users/AuthenticateByName")
+            null
+        } catch (e: java.io.IOException) {
+            e
+        }
+        assertTrue("$e", e is JfHttpException && e.code == 401)
     }
 
     private fun assertThrows(block: () -> Unit) {

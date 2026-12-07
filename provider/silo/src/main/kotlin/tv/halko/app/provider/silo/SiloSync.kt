@@ -46,7 +46,9 @@ internal class SiloSync(
     suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> {
         val plays = ArrayList<LocalPlay>()
         var cursor: String? = null
-        for (pageNumber in 0 until MAX_PAGES) {
+        val seen = HashSet<String>()
+        // To the last sync however far back that is: stopping early would leave plays that are never sent.
+        while (true) {
             val params = buildMap {
                 put("limit", PAGE_SIZE.toString())
                 cursor?.let { put("cursor", it) }
@@ -61,7 +63,8 @@ internal class SiloSync(
                 play(card, at)?.let(plays::add)
             }
             cursor = page.page?.takeIf { it.hasMore }?.nextCursor
-            if (older || cursor == null) break
+            // A cursor seen before would go round for ever.
+            if (older || cursor == null || !seen.add(cursor)) break
         }
         return plays
     }
@@ -72,7 +75,13 @@ internal class SiloSync(
             "movie" -> SyncIdentity(MediaType.MOVIE, ids)
             // An episode watch comes as its series card; the episode's numbers come from the episode itself.
             "series" -> {
-                val episode = runCatching { item(MediaRef(source, card.watch.mediaItemId)) }.getOrNull() ?: return null
+                // Only an episode the server no longer has is skipped. Any other failure fails the read, so the sync
+                // doesn't move past a play it couldn't send.
+                val episode = try {
+                    item(MediaRef(source, card.watch.mediaItemId))
+                } catch (e: SiloHttpException) {
+                    if (e.code == 404) return null else throw e
+                }
                 SyncIdentity(MediaType.EPISODE, ids, episode.seasonNumber, episode.episodeNumber)
             }
             else -> return null
@@ -87,18 +96,37 @@ internal class SiloSync(
             if (show == null || identity.season == null || identity.episode == null) {
                 null
             } else {
-                val season = children(show).firstOrNull { it.seasonNumber == identity.season }
-                season?.let { s -> children(s.ref).firstOrNull { it.episodeNumber == identity.episode }?.ref }
+                val season = numbered(show) { it.seasonNumber }[identity.season]
+                season?.let { s -> numbered(s) { it.episodeNumber }[identity.episode] }
             }
         }
         else -> null
     }
 
-    /** What MDBList knows a title by: a film's own ids, or an episode's series ids with its numbers. */
+    private class Numbered(val refs: Map<Int, MediaRef>, val readAt: Long)
+
+    private val numbered = java.util.concurrent.ConcurrentHashMap<MediaRef, Numbered>()
+
+    /**
+     * A show's seasons or a season's episodes by number. A sync looks up many episodes of the same show in a row, so
+     * the lists are kept for [NUMBERS_KEPT_MS] rather than read again for each one.
+     */
+    private suspend fun numbered(parent: MediaRef, number: (MediaItem) -> Int?): Map<Int, MediaRef> {
+        val now = System.currentTimeMillis()
+        numbered[parent]?.takeIf { now - it.readAt < NUMBERS_KEPT_MS }?.let { return it.refs }
+        // Reversed so that, as before, the first child with a number is the one found.
+        val refs = children(parent).reversed().mapNotNull { c -> number(c)?.let { it to c.ref } }.toMap()
+        numbered.values.removeIf { now - it.readAt >= NUMBERS_KEPT_MS }
+        numbered[parent] = Numbered(refs, now)
+        return refs
+    }
+
+    /** What MDBList knows a title by: a film's or series' own ids, or an episode's series ids with its numbers. */
     suspend fun identity(ref: MediaRef): SyncIdentity? {
         val detail = http.get("/api/v2/catalog/items/${ref.itemId}", emptyMap(), CatalogItem.serializer())
         return when (detail.type) {
             "movie" -> SyncIdentity(MediaType.MOVIE, SiloMapper.externalIds(detail.imdbId, detail.tmdbId, detail.tvdbId))
+            "series" -> SyncIdentity(MediaType.SHOW, SiloMapper.externalIds(detail.imdbId, detail.tmdbId, detail.tvdbId))
             "episode" -> {
                 val series = detail.seriesId ?: return null
                 val show = http.get("/api/v2/catalog/items/$series", emptyMap(), CatalogItem.serializer())
@@ -115,6 +143,7 @@ internal class SiloSync(
 
     private companion object {
         const val PAGE_SIZE = 100
-        const val MAX_PAGES = 20
+        /** How long seasons and episodes are kept for sync lookups; one added since is found after this. */
+        const val NUMBERS_KEPT_MS = 10 * 60_000L
     }
 }

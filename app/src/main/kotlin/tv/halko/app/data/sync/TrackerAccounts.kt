@@ -43,6 +43,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.AEADBadTagException
 
 /** A tracking service signed in to with a code. [registerAt] is where an app's client ID comes from. */
 enum class Tracker(val id: String, val label: String, val registerAt: String, val help: SetupHelp) {
@@ -82,6 +83,8 @@ class TrackerAccounts(
     private val profile: StateFlow<String>,
     private val client: OkHttpClient,
     private val scope: CoroutineScope,
+    /** Opens a sealed sign-in; replaced in tests. */
+    private val open: (String) -> String = CryptoBox::decrypt,
     private val onSignedIn: suspend () -> Unit,
 ) {
     private class Keys(tracker: Tracker, profileId: String) {
@@ -262,7 +265,17 @@ class TrackerAccounts(
     private suspend fun accessToken(tracker: Tracker, profileId: String): String = refreshing.withLock {
         val p = dataStore.data.first()
         val signedOut = "Sign in to ${tracker.label} again."
-        val tokens = tokens(p, tracker, profileId) ?: throw SignInExpiredException(signedOut)
+        val stored = storedTokens(p, tracker, profileId)
+        val tokens = stored.getOrNull() ?: run {
+            // Settings restored onto another device keep the sealed sign-in but not the device key that opens it:
+            // sign out, so the service no longer shows as signed in and isn't tried again. Any other failure to
+            // open it may pass, so the sign-in is kept.
+            if (stored.exceptionOrNull() is AEADBadTagException) {
+                forget(tracker, profileId)
+                show(tracker, SignInState.Failed(signedOut))
+            }
+            throw SignInExpiredException(signedOut)
+        }
         val expires = tokens.expiresAtEpochMs ?: return@withLock tokens.access
         if (expires - System.currentTimeMillis() > REFRESH_EARLY_MS) return@withLock tokens.access
         val clientId = read(p, profileId).getValue(tracker).clientId ?: throw SignInExpiredException(signedOut)
@@ -295,12 +308,16 @@ class TrackerAccounts(
         services.clear()
     }
 
-    private fun tokens(p: Preferences, tracker: Tracker, profileId: String): ServiceTokens? {
-        val sealed = p[Keys(tracker, profileId).tokens] ?: return null
+    private fun tokens(p: Preferences, tracker: Tracker, profileId: String): ServiceTokens? =
+        storedTokens(p, tracker, profileId).getOrNull()
+
+    /** The stored sign-in (null inside when there is none), or why it couldn't be opened. */
+    private fun storedTokens(p: Preferences, tracker: Tracker, profileId: String): Result<ServiceTokens?> {
+        val sealed = p[Keys(tracker, profileId).tokens] ?: return Result.success(null)
         return runCatching {
-            val stored = json.decodeFromString(StoredTokens.serializer(), CryptoBox.decrypt(sealed))
+            val stored = json.decodeFromString(StoredTokens.serializer(), open(sealed))
             ServiceTokens(stored.access, stored.refresh, stored.expiresAt)
-        }.getOrNull()
+        }
     }
 
     private fun seal(tokens: ServiceTokens): String =

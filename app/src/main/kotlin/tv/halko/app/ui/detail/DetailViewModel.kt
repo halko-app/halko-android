@@ -17,6 +17,7 @@ import tv.halko.app.data.attempt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -133,9 +134,20 @@ class DetailViewModel(
         return chosen
     }
 
-    /** Called on every resume so progress from the player shows straight away. */
+    private var loadJob: kotlinx.coroutines.Job? = null
+
+    /** Writes one load step's fields into the page as it is now, so a step never puts back anything changed meanwhile. */
+    private inline fun step(change: (DetailState.Loaded) -> DetailState.Loaded) {
+        _state.update { (it as? DetailState.Loaded)?.let(change) ?: it }
+    }
+
+    /**
+     * Called on every resume so progress from the player shows straight away. A new load replaces one still running,
+     * so an older answer never overwrites a newer one.
+     */
     fun load() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val source = registry[ref.source]
             if (source == null) {
                 _state.value = DetailState.Failed("This server is no longer available.")
@@ -152,7 +164,7 @@ class DetailViewModel(
                 emptyList()
             }
             val previous = _state.value as? DetailState.Loaded
-            var loaded = DetailState.Loaded(
+            _state.value = DetailState.Loaded(
                 item, children, previous?.details, previous?.servers.orEmpty(), previous?.related.orEmpty(),
                 upNext = previous?.upNext,
                 selectedSeason = previous?.selectedSeason,
@@ -161,7 +173,6 @@ class DetailViewModel(
                 nextEpisode = previous?.nextEpisode,
                 collections = previous?.collections.orEmpty(),
             )
-            _state.value = loaded
             when (item.type) {
                 MediaType.SHOW -> {
                     val upNext = attempt { source.upNext(ref) }
@@ -173,42 +184,40 @@ class DetailViewModel(
                     val episodes = season?.let { attempt { source.children(it) } }.orEmpty()
                     seasonCache.clear()
                     if (season != null) seasonCache[season] = episodes
-                    loaded = loaded.copy(upNext = upNext, selectedSeason = season, seasonEpisodes = episodes)
-                    _state.value = loaded
+                    step {
+                        // A season picked while this loaded stays picked.
+                        if (it.selectedSeason != previous?.selectedSeason) it.copy(upNext = upNext)
+                        else it.copy(upNext = upNext, selectedSeason = season, seasonEpisodes = episodes)
+                    }
                 }
-                MediaType.SEASON -> {
-                    loaded = loaded.copy(upNext = tv.halko.app.core.model.upNextEpisode(children))
-                    _state.value = loaded
-                }
+                MediaType.SEASON -> step { it.copy(upNext = tv.halko.app.core.model.upNextEpisode(children)) }
                 MediaType.EPISODE -> {
-                    loaded = loaded.copy(
-                        previousEpisode = attempt { source.previousEpisode(ref) },
-                        nextEpisode = attempt { source.nextEpisode(ref) },
-                    )
-                    _state.value = loaded
+                    val before = attempt { source.previousEpisode(ref) }
+                    val after = attempt { source.nextEpisode(ref) }
+                    step { it.copy(previousEpisode = before, nextEpisode = after) }
                 }
                 else -> Unit
             }
-            loaded = loaded.copy(servers = serversFor(item))
-            _state.value = loaded
-            loaded = loaded.copy(details = withTrailer(item, attempt { source.details(ref) } ?: previous?.details, previous?.details?.trailer))
-            _state.value = loaded
+            val servers = serversFor(item)
+            step { it.copy(servers = servers) }
+            var details = withTrailer(item, attempt { source.details(ref) } ?: previous?.details, previous?.details?.trailer)
+            step { it.copy(details = details) }
             // Fill in the scores the server doesn't have (Metacritic, Letterboxd, Trakt…), keeping its own first.
             if (item.type == MediaType.MOVIE || item.type == MediaType.SHOW) {
                 val more = attempt { extraRatings(item) }.orEmpty()
-                val own = loaded.details?.ratings.orEmpty()
+                val own = details?.ratings.orEmpty()
                 val added = more.filter { r -> own.none { it.source == r.source } }
                 if (added.isNotEmpty()) {
-                    val details = loaded.details ?: tv.halko.app.core.model.TitleDetails()
-                    loaded = loaded.copy(details = details.copy(ratings = (own + added).sortedBy { it.source.ordinal }))
-                    _state.value = loaded
+                    details = (details ?: TitleDetails()).copy(ratings = (own + added).sortedBy { it.source.ordinal })
+                    step { it.copy(details = details) }
                 }
             }
             // Related rows don't change while the page is open; fetch them once.
             if (previous?.related.isNullOrEmpty() && (item.type == MediaType.MOVIE || item.type == MediaType.SHOW)) {
-                loaded = loaded.copy(related = attempt { source.related(ref) }.orEmpty())
-                _state.value = loaded
-                _state.value = loaded.copy(collections = attempt { source.itemCollections(ref) }.orEmpty())
+                val related = attempt { source.related(ref) }.orEmpty()
+                step { it.copy(related = related) }
+                val collections = attempt { source.itemCollections(ref) }.orEmpty()
+                step { it.copy(collections = collections) }
             }
         }
     }

@@ -95,6 +95,7 @@ import tv.halko.app.ui.navigation.TopLevel
 import tv.halko.app.ui.navigation.TvNav
 import tv.halko.app.ui.navigation.railItems
 import tv.halko.app.ui.navigation.navigateTopLevel
+import tv.halko.app.ui.navigation.startAfresh
 
 /**
  * TV layout: a collapsing icon rail on the left (expands with labels when focused). On any screen deeper than a
@@ -163,9 +164,12 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
     }
 
-    // Back from content on a top-level screen moves focus to the rail.
-    // With the rail focused, Back falls through (Home exits, other sections pop to Home).
-    BackHandler(enabled = showRail && !railFocused) { runCatching { railFocus.requestFocus() } }
+    // Back from content on a top-level screen moves focus to the rail. With the rail focused, Back falls through: other
+    // sections pop to Home, and on Home (or any screen with nothing under it) it asks before leaving the app. The
+    // navigation host takes Back only when there is a screen to go back to, so these never compete.
+    val back = shellBack(hasPreviousScreen = nav.previousBackStackEntry != null, railShown = showRail, railFocused = railFocused)
+    BackHandler(enabled = back == ShellBack.FOCUS_RAIL) { runCatching { railFocus.requestFocus() } }
+    TvLeaveGuard(enabled = back == ShellBack.ASK_TO_LEAVE)
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
     val updateReady = updateState.updatePending
@@ -350,7 +354,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         state = state,
                         message = message,
                         canRequest = vm.canRequest,
-                        onPlay = { ref -> nav.navigate(Routes.play(ref)) },
+                        onPlay = { ref -> nav.navigate(Routes.play(ref)) { launchSingleTop = true } },
                         onWatchlist = vm::addToWatchlist,
                         onRequest = vm::request,
                         onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
@@ -428,6 +432,10 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
                         onToggleReminder = vm::toggleReminder,
                         onRefresh = vm::refresh,
+                        onHideChannel = { channel ->
+                            vm.hideChannel(channel)
+                            toast = tv.halko.app.ui.live.CHANNEL_HIDDEN_MESSAGE
+                        },
                     )
                 }
                 composable(TopLevel.MOVIES.route) {
@@ -679,7 +687,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     WhoIsWatchingScreen(
                         profiles = profiles,
                         error = error,
-                        onChoose = { profile, pin -> vm.choose(profile, pin) { nav.popBackStack(TopLevel.HOME.route, inclusive = false) } },
+                        onChoose = { profile, pin -> vm.choose(profile, pin) { nav.startAfresh() } },
                         onClearError = vm::clearError,
                     )
                 }
@@ -867,7 +875,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             onOpenItem = { nav.navigate(Routes.item(it)) },
                             onRetry = vm::reload,
                             onShuffle = {
-                                groupScope.launch { mediaActions.shuffle(vm.group)?.let { nav.navigate(Routes.play(it)) } }
+                                groupScope.launch { mediaActions.shuffle(vm.group)?.let { nav.navigate(Routes.play(it)) { launchSingleTop = true } } }
                             },
                         )
                     }
@@ -888,7 +896,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         redirect?.let { to -> nav.navigate(Routes.item(to)) { popUpTo(Routes.ITEM) { inclusive = true } } }
                     }
                     val changes by mediaActions.changes.collectAsStateWithLifecycle()
-                    LaunchedEffect(changes) { if (changes > 0) vm.load() }
+                    // Reload only when a change happens while the page is shown; on opening, the resume load covers it.
+                    var seenChanges by remember { mutableStateOf(changes) }
+                    LaunchedEffect(changes) {
+                        if (changes != seenChanges) {
+                            seenChanges = changes
+                            vm.load()
+                        }
+                    }
                     val playOptions by vm.playOptions.collectAsStateWithLifecycle()
                     // Watchlist state for the title page's button: checked on open and after any change.
                     val shown = (state as? tv.halko.app.ui.detail.DetailState.Loaded)?.item
@@ -932,7 +947,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         state = state,
                         onPlay = {
                             tv.halko.app.player.PlayQueue.clear()
-                            nav.navigate(Routes.play(vm.playTarget(it)))
+                            // A second press before the player is up would open a second one on top of it.
+                            nav.navigate(Routes.play(vm.playTarget(it))) { launchSingleTop = true }
                         },
                         onOpenItem = { nav.navigate(Routes.item(it)) },
                         onToggleWatched = vm::toggleWatched,
@@ -946,7 +962,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onRate = shown?.takeIf(mediaActions::canRate)?.let { { ratingOpen = true } },
                         onShuffle = shown?.takeIf { it.type == MediaType.SHOW || it.type == MediaType.SEASON }?.let { item ->
                             {
-                                detailScope.launch { mediaActions.shuffle(item)?.let { nav.navigate(Routes.play(it)) } }
+                                detailScope.launch { mediaActions.shuffle(item)?.let { nav.navigate(Routes.play(it)) { launchSingleTop = true } } }
                             }
                         },
                         onOpenGroup = { nav.navigate(Routes.group(it)) },
@@ -1072,7 +1088,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 onChoose = { profile, pin ->
                     profilesVm.choose(profile, pin) {
                         showProfiles = false
-                        nav.navigateTopLevel(TopLevel.HOME)
+                        nav.startAfresh()
                     }
                 },
                 onAdd = {

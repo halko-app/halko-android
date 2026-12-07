@@ -55,6 +55,8 @@ fun homeViewModel(): HomeViewModel {
             discoverReady = { container.onlineLists.hasDiscover() },
             trending = container.onlineLists::trending,
             safety = container.heapSafety,
+            serversRead = { tv.halko.app.awaitStartUp(container.started) },
+            showIds = container.catalog::externalIds,
             warmImages = { urls ->
                 val loader = coil3.SingletonImageLoader.get(container.app)
                 kotlinx.coroutines.coroutineScope {
@@ -101,7 +103,7 @@ fun libraryViewModel(scope: tv.halko.app.data.sections.LibraryScope): LibraryVie
             libraries = container.librarySections.librariesIn(scope),
             sourceName = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.let { tv.halko.app.ui.sources.serverName(it) } ?: id.value },
             sourceKind = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.factoryKind },
-            defaultSection = { container.settings.posterOverlays.first().defaultLibrarySection },
+            defaultSection = container.settings.posterOverlays.map { it.defaultLibrarySection },
             sorts = tv.halko.app.ui.library.PrefsSortMemory(container.app),
             calendarRepo = container.calendar,
         )

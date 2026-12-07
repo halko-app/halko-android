@@ -18,6 +18,7 @@ import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -51,18 +52,27 @@ class M3uSource internal constructor(
 
     override suspend fun loadEpg(onProgramme: (Programme) -> Unit, onChannelName: (String, String) -> Unit) {
         val urls = configuredEpg.ifEmpty { advertisedEpg.ifEmpty { load().epgUrls } }
-        var lastError: IOException? = null
+        // A failure in the app's own handling (storing a programme) ends the import; only a guide's own fault is skipped.
+        val programme = { p: Programme -> try { onProgramme(p) } catch (e: Exception) { throw HostFailure(e) } }
+        val name = { id: String, n: String -> try { onChannelName(id, n) } catch (e: Exception) { throw HostFailure(e) } }
+        var lastError: Exception? = null
         var loaded = 0
         for (epg in urls) {
             try {
-                http.open(epg) { response -> XmltvParser.parse(response.body.byteStream(), onProgramme, onChannelName) }
+                http.open(epg) { response -> XmltvParser.parse(response.body.byteStream(), programme, name) }
                 loaded++
-            } catch (e: IOException) {
+            } catch (e: HostFailure) {
+                throw e.cause
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 lastError = e // one bad guide shouldn't stop the others
             }
         }
         if (loaded == 0 && lastError != null) throw lastError
     }
+
+    private class HostFailure(override val cause: Exception) : RuntimeException(cause)
 
     override fun liveUrl(channel: Channel): String = channel.url ?: channel.id
 

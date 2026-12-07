@@ -32,7 +32,8 @@ import tv.halko.app.R
  * The launch screen on the TV, drawn by the app: Android TV does not show the system launch screen, so the black
  * window would go straight to a half-drawn Home. It uses the default theme's black and the animated logo, stays
  * until [SplashGate] is released (and at least [SplashGate.MIN_SHOW_MS], so the animation can finish), then fades out. The window
- * behind it (splash_window) already shows the dim logo while the app starts.
+ * behind it (splash_window) already shows the dim logo while the app starts. A faint stream of clouds ([SplashClouds])
+ * fades in behind the logo; it takes no part in the timing.
  */
 @Composable
 fun LaunchSplash(content: @Composable () -> Unit) {
@@ -60,7 +61,10 @@ fun LaunchSplash(content: @Composable () -> Unit) {
             visible = !(SplashGate.ready && minimumPassed),
             exit = fadeOut(tween(SplashGate.FADE_OUT_MS)),
         ) {
-            Box(Modifier.fillMaxSize().background(Color(0xFF080706)), contentAlignment = Alignment.Center) {
+            // Keys are held back from Home until the fade has finished (MainActivity reads this).
+            androidx.compose.runtime.DisposableEffect(Unit) { SplashGate.showing = true; onDispose { SplashGate.showing = false } }
+            Box(Modifier.fillMaxSize().background(LAUNCH_BLACK), contentAlignment = Alignment.Center) {
+                SplashClouds(LAUNCH_BLACK, Modifier.fillMaxSize())
                 // Same size and place as the logo in the window behind, so the hand-over does not jump.
                 AndroidView(
                     factory = { context ->
@@ -76,3 +80,5 @@ fun LaunchSplash(content: @Composable () -> Unit) {
     }
 }
 
+/** The default theme's black, the same as the window behind (halko_background). */
+private val LAUNCH_BLACK = Color(0xFF080706)
