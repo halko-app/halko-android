@@ -21,4 +21,11 @@ class BufferBudgetTest {
     @Test fun `a large heap is capped`() {
         assertEquals(128 * mb.toInt(), readAheadBytes(1024 * mb))
     }
+
+    @Test fun `the edges of the range`() {
+        // 96 MB is where a third reaches the floor; 384 MB is where it reaches the cap.
+        assertEquals(32 * mb.toInt(), readAheadBytes(96 * mb))
+        assertEquals(128 * mb.toInt(), readAheadBytes(384 * mb))
+        assertEquals(128 * mb.toInt() - 1, readAheadBytes(384 * mb - 3))
+    }
 }

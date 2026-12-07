@@ -551,13 +551,11 @@ class LivePlayerViewModel(
     /** Builds ExoPlayer with the user's buffer size and decoder preference. */
     private fun buildPlayer(settings: LiveSettings, passthrough: tv.halko.app.player.AudioPassthrough): ExoPlayer {
         val (minMs, maxMs) = BUFFERS[settings.bufferLevel.coerceIn(0, BUFFERS.lastIndex)]
-        val loadControl = if (settings.bufferLevel == 0) {
-            DefaultLoadControl()
-        } else {
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(minMs, maxMs, START_BUFFER_MS, REBUFFER_MS)
-                .build()
-        }
+        // The read-ahead is capped to the app's memory here too, as for films and shows (tv.halko.app.player.readAheadBytes).
+        val loadControl = DefaultLoadControl.Builder()
+            .apply { if (settings.bufferLevel != 0) setBufferDurationsMs(minMs, maxMs, START_BUFFER_MS, REBUFFER_MS) }
+            .setTargetBufferBytes(tv.halko.app.player.readAheadBytes(Runtime.getRuntime().maxMemory()))
+            .build()
         // Adds the FFmpeg audio decoders (Dolby, DTS, MPEG-2 audio on IPTV channels) behind the device's own.
         val renderers = tv.halko.app.player.HalkoRenderersFactory(app, passthrough).apply {
             if (settings.preferSoftwareDecoder) {
