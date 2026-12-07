@@ -220,7 +220,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
                     n++
                     last = c.long(ridAt)
                     val type = MediaType.entries.firstOrNull { it.name == c.string(typeAt) } ?: continue
-                    val item = item(c, type, columns, pool)
+                    val item = item(c, type, columns, pool) ?: continue
                     each(MergedTitle(item, listOf(item)))
                 }
                 n
@@ -238,7 +238,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             return sql.query("SELECT $SLIM, gid FROM item WHERE $where AND $condition ORDER BY gid$limit", args + extra) { c ->
                 val columns = columnsOf(c)
                 val gidAt = columns.getValue("gid")
-                buildList { while (c.next()) add(c.long(gidAt) to item(c, type, columns, pool)) }
+                buildList { while (c.next()) item(c, type, columns, pool)?.let { add(c.long(gidAt) to it) } }
             }
         }
         fun emit(group: List<MediaItem>) {
@@ -545,7 +545,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             val columns = columnsOf(c)
             val gidAt = columns.getValue("gid")
             val pool = ValuePool()
-            buildList { while (c.next()) add(c.longOrNull(gidAt) to item(c, MediaType.SHOW, columns, pool)) }
+            buildList { while (c.next()) item(c, MediaType.SHOW, columns, pool)?.let { add(c.longOrNull(gidAt) to it) } }
         }
         // In order of each title's newest watch; a title not yet numbered stands alone.
         return copies.withIndex()
@@ -613,7 +613,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
                         else -> c.long(gidAt)
                     }
                     val type = MediaType.entries.firstOrNull { it.name == c.string(typeAt) } ?: continue
-                    rows += Triple(key, rowid, item(c, type, columns, pool))
+                    rows += Triple(key, rowid, item(c, type, columns, pool) ?: continue)
                 }
             }
         }
@@ -773,13 +773,16 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     private fun rows(c: CatalogSql.Rows, type: MediaType): List<MediaItem> {
         val columns = columnsOf(c)
         val pool = ValuePool()
-        return buildList { while (c.next()) add(item(c, type, columns, pool)) }
+        return buildList { while (c.next()) item(c, type, columns, pool)?.let(::add) }
     }
 
     private fun columnsOf(c: CatalogSql.Rows): Map<String, Int> = HashMap<String, Int>().also { m -> c.columns.forEachIndexed { i, name -> m[name] = i } }
 
-    /** One row; columns the query left out read as absent. */
-    private fun item(c: CatalogSql.Rows, type: MediaType, columns: Map<String, Int>, pool: ValuePool): MediaItem {
+    /**
+     * One row; columns the query left out read as absent. Null for a row missing its server, id or title, which is
+     * skipped: one bad row shouldn't cost the rest of the read.
+     */
+    private fun item(c: CatalogSql.Rows, type: MediaType, columns: Map<String, Int>, pool: ValuePool): MediaItem? {
         fun at(name: String) = columns[name]?.takeUnless { c.isNull(it) }
         fun dbl(name: String) = at(name)?.let { c.double(it) }
         fun str(name: String) = at(name)?.let { c.string(it) }
@@ -788,10 +791,13 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         val position = long("position") ?: 0
         val duration = long("duration")
         val lastWatched = long("last_watched")
+        val source = str("source") ?: return null
+        val id = str("id") ?: return null
+        val title = str("title") ?: return null
         return MediaItem(
-            ref = MediaRef(pool.source(str("source")!!), str("id")!!),
+            ref = MediaRef(pool.source(source), id),
             type = type,
-            title = str("title")!!,
+            title = title,
             year = long("year")?.toInt(),
             overview = str("overview"),
             artwork = Artwork(poster = str("poster"), backdrop = str("backdrop")),
