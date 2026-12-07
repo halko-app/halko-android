@@ -80,7 +80,7 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
                 if (--started == 0) container.catalog.offScreen()
             }
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = startGuard.begin()
-            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = container.updater.onForeground()
             override fun onActivityPaused(activity: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
@@ -230,6 +230,7 @@ class AppContainer(val app: Application) {
         sourceManager.onReplaced = { old, new ->
             libraryPlaces.renameServer(old.value, new.value)
             seriesNotes.renameServer(old.value, new.value)
+            settings.updateSmartLists { tv.halko.app.data.smart.SmartList.renameServer(it, old.value, new.value) }
         }
     }
 

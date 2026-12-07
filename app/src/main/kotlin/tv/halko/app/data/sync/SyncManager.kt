@@ -261,16 +261,20 @@ class SyncManager(
         val syncing = linked(s, profileId).filter { s.options(it.id).direction != SyncDirection.OFF }
         val services = syncing.filter { !onlyIfDue || s.isDue(it.id, now) }
         if (services.isEmpty()) return@withLock
+        // Taken once: a profile switch mid-run swaps the registry for the other profile's servers and server users.
+        val sources = syncedSources(s)
         _syncing.value = true
         try {
-            val results = services.map { link ->
+            val results = services.mapNotNull { link ->
+                // The run belongs to the profile it started for; after a switch, the rest of it stops.
+                if (profile.value != profileId) return@mapNotNull null
                 val startedAt = System.currentTimeMillis()
                 val last = link.tracker?.let { s.trackers.getValue(it).lastSyncEpochMs } ?: s.lastSyncEpochMs.takeIf { link.tracker == null }
                 val result = try {
                     // A first sync looks back as far as chosen (a month unless changed) rather than a whole history.
                     val since = last?.minus(OVERLAP_MS)
                         ?: if (s.lookbackDays == 0) 0L else startedAt - s.lookbackDays * 24 * 60 * 60_000L
-                    syncWith(link.service, s, k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
+                    syncWith(link.service, sources, k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
                         if (link.tracker == null) dataStore.edit { p -> p[k.lastSync] = startedAt }
                         else trackers.synced(link.tracker, profileId, startedAt)
                     }
@@ -291,14 +295,15 @@ class SyncManager(
         Unit
     }
 
-    private suspend fun syncWith(service: SyncService, s: SyncSettings, k: Keys, since: Long, direction: SyncDirection): String {
+    private suspend fun syncWith(service: SyncService, sources: List<MediaSource>, k: Keys, since: Long, direction: SyncDirection): String {
         var pushed = 0
         var pulled = 0
-        val sources = syncedSources(s)
         val pushAllowed = direction.pushes
         val pullAllowed = direction.pulls
 
-        val localPlays = if (pushAllowed) sources.flatMap { src -> attempt { src.watchedSince(since) }.orEmpty() } else emptyList()
+        // A server that can't be read fails the sync rather than being passed over: the sync time then stays put, so
+        // its plays are read again next time instead of being skipped for good.
+        val localPlays = if (pushAllowed) sources.flatMap { src -> src.watchedSince(since) } else emptyList()
         if (localPlays.isNotEmpty()) {
             val plays = SyncEchoes.restore(localPlays.map { SyncEntry(it.identity, it.watchedAtEpochMs) }, echoes(k))
             service.pushWatched(plays.distinctBy { it.identity })

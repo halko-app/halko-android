@@ -71,6 +71,10 @@ data class SmartList(
         fun decode(value: String?): List<SmartList> =
             value?.let { runCatching { json.decodeFromString(ListSerializer(serializer()), it) }.getOrNull() }.orEmpty()
 
+        /** [lists] with those kept to server [old] kept to [new] instead, for a server whose id has changed. */
+        fun renameServer(lists: List<SmartList>, old: String, new: String): List<SmartList> =
+            lists.map { if (it.server == old) it.copy(server = new) else it }
+
         /** [wanted], numbered when another list already has it. */
         fun uniqueName(wanted: String, others: List<SmartList>): String {
             val taken = others.mapTo(HashSet()) { it.name.lowercase() }

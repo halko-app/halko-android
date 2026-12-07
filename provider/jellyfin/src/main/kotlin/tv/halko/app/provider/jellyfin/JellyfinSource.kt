@@ -356,28 +356,48 @@ class JellyfinSource internal constructor(
             else -> null
         }?.takeIf { it.isUsable }
 
+    /**
+     * Every play since [sinceEpochMs], read a page at a time, newest first. A lookup that fails throws rather than
+     * dropping the play, so the sync fails and reads it again next time; only a series the server no longer has is
+     * skipped.
+     */
     override suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> {
-        val played = items(
-            routes.items(),
-            mapOf(
-                "Recursive" to true,
-                "IncludeItemTypes" to "Movie,Episode",
-                "Filters" to "IsPlayed",
-                "SortBy" to "DatePlayed",
-                "SortOrder" to "Descending",
-                "Limit" to 500,
-                "Fields" to "ProviderIds$userDataFields",
-                "EnableUserData" to true,
-                "EnableImages" to false,
-            ),
-        ).items
+        val pageSize = 100
         val shows = HashMap<String, tv.halko.app.core.model.ExternalIds>()
-        return played.mapNotNull { item ->
-            val at = JellyfinMapper.epochMs(item.userData?.lastPlayed) ?: return@mapNotNull null
-            if (at < sinceEpochMs) return@mapNotNull null
-            val identity = runCatching { identity(item, shows) }.getOrNull() ?: return@mapNotNull null
-            LocalPlay(MediaRef(id, item.id), identity, at)
+        val plays = ArrayList<LocalPlay>()
+        var offset = 0
+        while (true) {
+            val page = items(
+                routes.items(),
+                mapOf(
+                    "Recursive" to true,
+                    "IncludeItemTypes" to "Movie,Episode",
+                    "Filters" to "IsPlayed",
+                    "SortBy" to "DatePlayed",
+                    "SortOrder" to "Descending",
+                    "StartIndex" to offset,
+                    "Limit" to pageSize,
+                    "Fields" to "ProviderIds$userDataFields",
+                    "EnableUserData" to true,
+                    "EnableImages" to false,
+                ),
+            )
+            var older = false
+            for (item in page.items) {
+                val at = JellyfinMapper.epochMs(item.userData?.lastPlayed) ?: continue
+                // Newest first: once past the last sync, the rest is older still.
+                if (at < sinceEpochMs) { older = true; break }
+                val identity = try {
+                    identity(item, shows)
+                } catch (e: JfHttpException) {
+                    if (e.code == 404) null else throw e
+                } ?: continue
+                plays += LocalPlay(MediaRef(id, item.id), identity, at)
+            }
+            offset += page.items.size
+            if (older || page.items.size < pageSize || offset >= (page.total ?: Int.MAX_VALUE)) break
         }
+        return plays
     }
 
     override suspend fun findLocal(identity: SyncIdentity): MediaRef? = when (identity.type) {
