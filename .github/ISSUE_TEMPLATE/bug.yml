@@ -47,7 +47,9 @@ body:
     id: evidence
     attributes:
       label: Logs or screenshots
-      description: Optional. Remove private details first.
+      description: >-
+        Optional. If Halko closed by itself, include what Settings › About & updates › Crash report shows. Remove
+        private details first.
   - type: checkboxes
     id: private
     attributes:
