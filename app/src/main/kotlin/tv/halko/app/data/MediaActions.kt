@@ -23,6 +23,8 @@ class MediaActions(
     private val sync: SyncManager,
     /** Keeps the local catalogue in step with a watched change. */
     private val onWatched: suspend (tv.halko.app.core.model.MediaRef, Boolean) -> Unit = { _, _ -> },
+    /** The other servers' entries merged into a Continue watching card ([HomeAggregator.continueCopies]). */
+    private val continueCopies: (tv.halko.app.core.model.MediaRef) -> List<MediaItem> = { emptyList() },
 ) {
     private val _changes = MutableStateFlow(0)
     /** Bumped after every change, so lists and pages can reload. */
@@ -150,8 +152,40 @@ class MediaActions(
     /** The theme tune's URL for a title page, or null when the server has none. */
     suspend fun themeMusic(item: MediaItem): String? = source(item)?.let { attempt { it.themeMusic(item.ref) } }
 
+    /** Takes the card off Continue watching on its own server and on every other server whose entry it stands for. */
     suspend fun hideFromContinue(item: MediaItem) {
-        source(item)?.hideFromContinueWatching(item.ref) ?: return
-        _changes.update { it + 1 }
+        try {
+            hideEverywhere(listOf(item) + continueCopies(item.ref), registry::get)
+        } finally {
+            // Even a partial failure changes the row.
+            _changes.update { it + 1 }
+        }
+    }
+
+    companion object {
+        /**
+         * Takes each of [entries] off Continue watching on its server, where the server can. Every entry is tried; the
+         * first failure is thrown afterwards. True when any server took one off.
+         */
+        suspend fun hideEverywhere(
+            entries: List<MediaItem>,
+            sourceOf: (tv.halko.app.core.model.SourceId) -> tv.halko.app.provider.MediaSource?,
+        ): Boolean {
+            var failure: Exception? = null
+            var hidden = false
+            for (entry in entries) {
+                val source = sourceOf(entry.ref.source)?.takeIf { Capability.HIDE_CONTINUE in it.capabilities } ?: continue
+                try {
+                    source.hideFromContinueWatching(entry.ref)
+                    hidden = true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (failure == null) failure = e
+                }
+            }
+            failure?.let { throw it }
+            return hidden
+        }
     }
 }

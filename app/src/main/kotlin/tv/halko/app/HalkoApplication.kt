@@ -164,7 +164,12 @@ class AppContainer(val app: Application) {
 
     /** Watched, watchlist and Continue Watching actions shared by every screen that shows titles. */
     // Called later, once the catalogue below exists.
-    val mediaActions = MediaActions(sourceRegistry, syncManager) { ref, watched -> catalog.noteWatched(ref, watched) }
+    val mediaActions = MediaActions(
+        sourceRegistry,
+        syncManager,
+        onWatched = { ref, watched -> catalog.noteWatched(ref, watched) },
+        continueCopies = homeAggregator::continueCopies,
+    )
     val themeMusic = tv.halko.app.data.ThemeMusic(app)
 
     /** The viewer's country: age ratings, Discover's services and release dates follow it. */
