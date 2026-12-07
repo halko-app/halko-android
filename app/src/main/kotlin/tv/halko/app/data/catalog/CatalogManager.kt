@@ -588,12 +588,12 @@ class CatalogManager(
         return picker.rows().map { it.copy(items = hydrate(it.items)) }
     }
 
-    /** Which of [refs] and [names] (each a [TitleKey]) are films or shows in [libraries]: a calendar's scope. */
+    /** Which of [refs] and [names] (each a [TitleKey]) are films or shows in [libraries]: a calendar's scope. Null on failure. */
     suspend fun heldIn(
         libraries: List<tv.halko.app.core.model.Library>,
         refs: Collection<tv.halko.app.core.model.MediaRef>,
         names: Collection<String>,
-    ): CatalogStore.Held = withContext(Dispatchers.IO) { db.heldIn(libraries.map { it.ref.source to it.ref.itemId }, refs, names) }
+    ): CatalogStore.Held? = guarded("calendar scope", rows = null) { db.heldIn(libraries.map { it.ref.source to it.ref.itemId }, refs, names) }
 
     /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =

@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,11 +74,14 @@ fun BoxScope.PosterOverlayLayer(item: MediaItem, compact: Boolean = false, overl
     // the card is drawn, so they can appear a moment after it.
     val labels = LocalServerLabels.current
     val lookup = LocalServerHosts.current.takeIf { overlays.server != ServerBadge.OFF && overlays.serverAll && labels.isNotEmpty() }
-    val hosts by androidx.compose.runtime.produceState(lookup?.cached(item) ?: listOf(item.ref.source), item, lookup) {
-        // Kept from the card's last title until now: start again from what is known for this one.
-        value = lookup?.cached(item) ?: listOf(item.ref.source)
-        if (lookup != null) value = lookup.of(item)
+    // Asked again when the catalogue changes (a server gains or loses the title, light mode ends); the old answer
+    // stays on the card until the new one arrives.
+    val generation = lookup?.generation?.collectAsState()?.value
+    val hostsState = androidx.compose.runtime.remember(item) { androidx.compose.runtime.mutableStateOf(lookup?.cached(item) ?: listOf(item.ref.source)) }
+    androidx.compose.runtime.LaunchedEffect(item, lookup, generation) {
+        hostsState.value = if (lookup == null) listOf(item.ref.source) else lookup.of(item)
     }
+    val hosts by hostsState
     val servers = if (overlays.server == ServerBadge.OFF || labels.isEmpty()) emptyList() else hosts.mapNotNull { labels[it] }
     val hdr = item.hdr.takeIf { overlays.hdr }
     // 4K unless "also FHD and below" is on; dropped when an HDR badge already says it (HDR titles are 4K).

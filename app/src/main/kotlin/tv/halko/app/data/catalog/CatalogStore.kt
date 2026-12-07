@@ -400,7 +400,8 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             fun look(column: String, values: Set<String>) {
                 for (batch in values.chunked(room)) {
                     sql.query(
-                        "SELECT source, imdb, tmdb, tvdb FROM item WHERE type = ? AND $column IN (${marks(batch.size)})${without(hidden)}",
+                        // In catalogue order, so a title's other servers come in the same order whichever cards share the batch.
+                        "SELECT source, imdb, tmdb, tvdb FROM item WHERE type = ? AND $column IN (${marks(batch.size)})${without(hidden)} ORDER BY rowid",
                         listOf(type.name) + batch + hidden,
                     ) { c ->
                         while (c.next()) rows += ServerHosts.Row(pool.source(c.string(0)), type.name, ExternalIds(c.stringOrNull(1), c.longOrNull(2), c.longOrNull(3)))
@@ -426,7 +427,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         for ((source, library) in libraries) {
             for (batch in refs.filter { it.source == source }.map { it.itemId }.distinct().chunked(room)) {
                 sql.query(
-                    "SELECT id FROM item WHERE source = ? AND library = ? AND id IN (${marks(batch.size)})",
+                    "SELECT id FROM item WHERE source = ? AND library = ? AND id IN (${marks(batch.size)}) AND type IN ('MOVIE', 'SHOW')",
                     listOf(source.value, library) + batch,
                 ) { c -> while (c.next()) foundRefs += MediaRef(source, c.string(0)) }
             }

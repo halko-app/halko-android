@@ -9,6 +9,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.SourceId
@@ -30,8 +33,12 @@ class ServerBadges(
     private val known = object : LinkedHashMap<String, List<SourceId>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SourceId>>?) = size > keep
     }
-    /** Moves on with [clear], so an answer looked up before a change isn't kept after it. */
-    @Volatile private var generation = 0
+    private val _generation = MutableStateFlow(0)
+    /**
+     * Moves on with [clear]: cards on screen look their titles up again, and an answer looked up before a change isn't
+     * kept after it.
+     */
+    val generation: StateFlow<Int> = _generation.asStateFlow()
 
     init {
         scope.launch { serve() }
@@ -46,14 +53,20 @@ class ServerBadges(
         cached(item)?.let { return it }
         val ask = Ask(item, CompletableDeferred())
         asks.send(ask)
-        return ask.answer.await()
+        return try {
+            ask.answer.await()
+        } catch (e: CancellationException) {
+            // The card left the screen: its title isn't looked up after all.
+            ask.answer.cancel()
+            throw e
+        }
     }
 
     /** The catalogue changed: titles are looked up again when next drawn. */
     fun clear() {
         synchronized(known) {
-            generation++
             known.clear()
+            _generation.value++
         }
     }
 
@@ -64,7 +77,10 @@ class ServerBadges(
             delay(GATHER_MS)
             val batch = mutableListOf(first)
             while (batch.size < BATCH) batch += asks.tryReceive().getOrNull() ?: break
-            val asked = generation
+            // Cards scrolled past while they waited.
+            batch.removeAll { it.answer.isCancelled }
+            if (batch.isEmpty()) continue
+            val asked = _generation.value
             val hosts = try {
                 look(batch.map { it.item })
             } catch (e: CancellationException) {
@@ -74,7 +90,7 @@ class ServerBadges(
             }
             for (ask in batch) {
                 val answer = hosts?.of(ask.item) ?: listOf(ask.item.ref.source)
-                if (hosts != null) synchronized(known) { if (generation == asked) known[key(ask.item)] = answer }
+                if (hosts != null) synchronized(known) { if (_generation.value == asked) known[key(ask.item)] = answer }
                 ask.answer.complete(answer)
             }
         }

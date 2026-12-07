@@ -172,15 +172,22 @@ class LibraryViewModel(
         if (s.section == LibrarySection.RECOMMENDED) loadSection()
         // The titles changed as well: the reload that change starts reads everything again.
         if (catalog.revision.value != spineRevision) return
-        val forSpine = spine
-        val near = shown
+        reread(scope, spine, shown)
+    }
+
+    /** Reads [range]'s pages of [forSpine] again in place, then whatever the grid scrolled to meanwhile. */
+    private fun reread(scope: tv.halko.app.data.catalog.TitleScope, forSpine: tv.halko.app.data.catalog.Spine, range: IntRange) {
         viewModelScope.launch {
-            val read = attempt { readPages(scope, forSpine, near) } ?: return@launch
-            if (forSpine !== spine) return@launch
-            // Pages further away were read before the change: dropped, and read again when the grid comes to them.
-            pages.keys.retainAll(read.keys)
+            val read = attempt { readPages(scope, forSpine, range) } ?: return@launch
+            // A new spine, or keys that may now stand for other titles: the reload reads everything.
+            if (forSpine !== spine || catalog.revision.value != spineRevision) return@launch
             pages.putAll(read)
-            _state.update { it.copy(grid = it.grid.copy(pages = pages.toMap())) }
+            val now = shown
+            // Pages read before the change are dropped unless on screen, and read again when the grid comes to them.
+            val it = pages.keys.iterator()
+            while (it.hasNext()) it.next().let { page -> if (page !in read && page !in now) it.remove() }
+            _state.update { s -> s.copy(grid = s.grid.copy(pages = pages.toMap())) }
+            if (now != range) reread(scope, forSpine, now)
         }
     }
 

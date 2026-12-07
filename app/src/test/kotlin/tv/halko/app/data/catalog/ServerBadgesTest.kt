@@ -83,8 +83,27 @@ class ServerBadgesTest {
         assertNull(badges.cached(films[0]))
         assertEquals(listOf(a, b), badges.cached(films[2]))
 
+        val before = badges.generation.value
         badges.clear()
         assertNull(badges.cached(films[2]))
+        // Cards on screen see the change and ask again.
+        assertEquals(before + 1, badges.generation.value)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a card that leaves the screen before its turn isn't looked up`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val badges = ServerBadges(scope, { look(it) })
+
+        val gone = scope.async { badges.of(film("1", 1)) }
+        val stays = scope.async { badges.of(film("2", 2)) }
+        testScheduler.runCurrent()
+        gone.cancel()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(a, b), stays.await())
+        assertEquals(listOf(listOf("2")), asked)
         scope.cancel()
     }
 }
