@@ -161,4 +161,24 @@ class LibraryContentsTest {
         assertNull(LibraryPlacer.byName("Hebrew", viewerLanguage = "iw"))
         assertNull(LibraryPlacer.byName("Indonesian", viewerLanguage = "in"))
     }
+
+    @Test
+    fun `a library placed by hand lends its section to libraries of the same name`() {
+        assertEquals(mapOf("korean dramas" to RailSection.FOREIGN), LibraryPlacer.sameNamePlaces(listOf("Korean Dramas" to RailSection.FOREIGN)))
+        // Two copies that disagree lend nothing.
+        assertEquals(emptyMap<String, RailSection>(), LibraryPlacer.sameNamePlaces(listOf("Cartoons" to RailSection.KIDS, "cartoons" to RailSection.ANIME)))
+    }
+
+    @Test
+    fun `Adults is never lent by name`() {
+        assertEquals(emptyMap<String, RailSection>(), LibraryPlacer.sameNamePlaces(listOf("Late night" to RailSection.ADULT)))
+    }
+
+    @Test
+    fun `plain names such as Movies and TV Shows are never lent`() {
+        val plain = listOf("Movies", "TV Shows", "TV Shows 4k", "Films", "Series", "TV", "4K Movies", "Movies (UHD)", "Shows HDR", "")
+        assertEquals(emptyMap<String, RailSection>(), LibraryPlacer.sameNamePlaces(plain.map { it to RailSection.ANIME }))
+        // A word beyond the kind of library and its quality is enough.
+        assertEquals(setOf("kids movies", "movies 2"), LibraryPlacer.sameNamePlaces(listOf("Kids Movies" to RailSection.KIDS, "Movies 2" to RailSection.KIDS)).keys)
+    }
 }

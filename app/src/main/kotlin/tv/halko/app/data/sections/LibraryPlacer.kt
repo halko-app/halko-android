@@ -116,6 +116,24 @@ object LibraryPlacer {
         .replace(Regex("non[- ]english"), "foreign")
         .split(Regex("[^a-z0-9+]+")).filter { it.isNotEmpty() }
 
+    /** Words that only say what kind of library it is, or its picture quality ("TV Shows 4K"). */
+    private val PLAIN_WORDS = setOf(
+        "movies", "movie", "films", "film", "tv", "shows", "show", "series", "television", "tvshows",
+        "4k", "uhd", "hd", "fhd", "sd", "hdr", "dv", "1080p", "2160p", "720p", "remux",
+    )
+
+    /**
+     * The sections that libraries placed by hand lend to other servers' libraries of the same name: (name, section) for
+     * each placed library gives same-name key to section, where every placed copy agrees. Adults is never lent, and
+     * nor is a plain name such as "Movies" or "TV Shows 4K", which says nothing about what the library holds.
+     */
+    fun sameNamePlaces(placed: List<Pair<String, RailSection>>): Map<String, RailSection> =
+        placed.map { (name, section) -> sameNameKey(name) to section }
+            .filter { (key, section) -> section != RailSection.ADULT && key.split(' ').any { it.isNotEmpty() && it !in PLAIN_WORDS } }
+            .groupBy({ it.first }, { it.second })
+            .mapNotNull { (key, sections) -> sections.distinct().singleOrNull()?.let { key to it } }
+            .toMap()
+
     /** A library's name reduced to what two servers' copies of it share. */
     fun sameNameKey(name: String): String = name.lowercase().replace("'", "").replace("’", "")
         .split(Regex("[^\\p{L}\\p{N}+]+")).filter { it.isNotEmpty() }.joinToString(" ")
