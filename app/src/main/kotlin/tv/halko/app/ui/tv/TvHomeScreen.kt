@@ -239,10 +239,15 @@ private fun Modifier.onFocusScrollTop(onFocus: () -> Unit): Modifier =
 
 /** A titled horizontal row inside the TV-safe margins. */
 @Composable
-private fun TvRowColumn(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun TvRowColumn(
+    title: String,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
     Column {
         TvRowTitle(title)
         LazyRow(
+            state = state,
             contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
             horizontalArrangement = Arrangement.spacedBy(PosterGap),
             content = content,
@@ -260,14 +265,27 @@ private fun TvMediaRow(
     /** Set when OK on a Continue watching card resumes it rather than opening the title page. */
     onPlay: ((MediaRef) -> Unit)? = null,
 ) {
+    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    fun Modifier.tracked(key: String) = onFocusChanged {
+        if (it.hasFocus) focusedKey = key else if (focusedKey == key) focusedKey = null
+    }
+    val firstKey = row.groups.firstOrNull()?.let(::groupKey) ?: row.items.firstOrNull()?.let(::itemKey)
+    // The title just watched moves to the front of Continue watching while the row keeps its scroll; bring the
+    // focused card back into view rather than leave it under the side rail.
+    LaunchedEffect(focusedKey, firstKey) {
+        if (scrollRowToStart(focusedKey, firstKey, rowState.firstVisibleItemIndex, rowState.firstVisibleItemScrollOffset)) {
+            rowState.scrollToItem(0)
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalHomeRow provides row.rowContext()) {
-    TvRowColumn(row.title) {
-        itemsIndexed(row.groups, key = { _, g -> "${g.ref.source.value}/${g.kind}/${g.ref.itemId}" }) { i, group ->
-            val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
+    TvRowColumn(row.title, rowState) {
+        itemsIndexed(row.groups, key = { _, g -> groupKey(g) }) { i, group ->
+            val modifier = (if (first != null && i == 0) Modifier.focusRequester(first) else Modifier).tracked(groupKey(group))
             Box(Modifier.width(LocalPosterWidth.current)) { GroupCard(group, modifier) { onOpenGroup(group) } }
         }
-        itemsIndexed(row.items, key = { _, it -> "${it.ref.source.value}/${it.ref.itemId}" }) { i, item ->
-            val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
+        itemsIndexed(row.items, key = { _, it -> itemKey(it) }) { i, item ->
+            val modifier = (if (first != null && i == 0) Modifier.focusRequester(first) else Modifier).tracked(itemKey(item))
             if (row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
                 // OK opens the title page, where Resume comes first, unless the viewer chose OK to resume. The remote's
                 // play button resumes either way, and holding OK offers what OK doesn't do first.
@@ -284,6 +302,16 @@ private fun TvMediaRow(
     }
     }
 }
+
+private fun groupKey(group: tv.halko.app.core.model.MediaGroup) = "${group.ref.source.value}/${group.kind}/${group.ref.itemId}"
+private fun itemKey(item: MediaItem) = "${item.ref.source.value}/${item.ref.itemId}"
+
+/**
+ * Whether a row should scroll back to its start: the focused card is now its first, but the row is still scrolled, so
+ * that card sits off screen or under the side rail.
+ */
+internal fun scrollRowToStart(focusedKey: String?, firstKey: String?, firstVisibleIndex: Int, firstVisibleOffset: Int): Boolean =
+    focusedKey != null && focusedKey == firstKey && (firstVisibleIndex > 0 || firstVisibleOffset > 0)
 
 /** The end of Trending now: a poster-sized card that opens Discover, where the titles you don't have are. */
 @Composable
