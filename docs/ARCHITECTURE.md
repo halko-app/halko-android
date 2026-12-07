@@ -99,7 +99,8 @@ details specific to ExoPlayer.
   back, and isn't encrypted yet, so it belongs on a trusted network only. The defences are listed at the top of
   `data/webui/WebUiServer.kt`.
 - A downloaded update is checked against the SHA-256 checksum published beside it (every release has one) before Android
-  is asked to install it. Android also checks that the new version is signed by the same key as the installed one.
+  is asked to install it. The file must be Halko itself, and the install is limited to Halko's own package. Android also
+  checks that the new version is signed by the same key as the installed one.
 - A very large library can be more than a TV's memory. Libraries are read a page at a time, and the library copy is
   searched with indexed queries rather than loaded whole. If Halko closes twice in a row while it loads, or runs out of
   memory, the next start is "light": the Home rows built from the library copy are off, and a notice offers to try again
