@@ -6,7 +6,9 @@ package tv.halko.app.data.catalog
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.halko.app.core.model.Artwork
@@ -113,6 +115,26 @@ class CatalogStoreTest {
         store.read(A, "films", film(A, "1", "Alpha").copy(watchState = tv.halko.app.core.model.WatchState(lastWatchedAtEpochMs = 77)))
 
         assertEquals(77L, sql.query("SELECT last_watched FROM item") { r -> r.next(); r.long(0) })
+    }
+
+    @Test
+    fun `passes over the catalogue share values within a page, not over the whole pass`() {
+        store.read(A, "films", *(1..4).map { film(A, "$it", "Film $it").copy(genres = listOf("Drama")) }.toTypedArray())
+        store.regroup()
+        val scope = TitleScope(listOf(A to "films"), setOf(MediaType.MOVIE), listOf(A), merged = false)
+        val merged = ArrayList<List<String>>()
+        val one = ArrayList<List<String>>()
+
+        // Two titles a page each way: a full merged page holds its last title back for the next.
+        store.forEachTitle(MediaType.MOVIE, listOf(A), page = 3) { merged += it.primary.genres }
+        store.forEachTitle(scope, page = 2) { one += it.primary.genres }
+
+        for (titles in listOf(merged, one)) {
+            assertEquals(4, titles.size)
+            assertSame(titles[0], titles[1])
+            assertNotSame(titles[1], titles[2])
+            assertSame(titles[2], titles[3])
+        }
     }
 
     companion object {

@@ -194,10 +194,11 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             }
             return
         }
-        val pool = ValuePool()
         var after = 0L
         while (true) {
             var last = after
+            // A pool for each page, not the pass: one held for the pass would keep a value for nearly every title.
+            val pool = ValuePool()
             val read = sql.query("SELECT $SLIM, type, rowid AS rid FROM item WHERE $where AND rowid > ? ORDER BY rowid LIMIT $page", args + after.toString()) { c ->
                 val columns = columnsOf(c)
                 val typeAt = columns.getValue("type")
@@ -219,13 +220,15 @@ open class CatalogStore(private val open: () -> CatalogSql) {
 
     private fun eachTitle(type: MediaType, where: String, args: List<String>, sources: List<SourceId>, page: Int, each: (MergedTitle) -> Unit) {
         val rank = sources.withIndex().associate { (i, id) -> id to i }
-        val pool = ValuePool()
-        fun read(condition: String, extra: String, limit: String): List<Pair<Long, MediaItem>> =
-            sql.query("SELECT $SLIM, gid FROM item WHERE $where AND $condition ORDER BY gid$limit", args + extra) { c ->
+        // A pool for each page, not the pass: one held for the pass would keep a value for nearly every title.
+        fun read(condition: String, extra: String, limit: String): List<Pair<Long, MediaItem>> {
+            val pool = ValuePool()
+            return sql.query("SELECT $SLIM, gid FROM item WHERE $where AND $condition ORDER BY gid$limit", args + extra) { c ->
                 val columns = columnsOf(c)
                 val gidAt = columns.getValue("gid")
                 buildList { while (c.next()) add(c.long(gidAt) to item(c, type, columns, pool)) }
             }
+        }
         fun emit(group: List<MediaItem>) {
             val ordered = if (group.size > 1) group.sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE } else group
             each(MergedTitle(ordered.first(), ordered))

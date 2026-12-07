@@ -10,7 +10,8 @@ import tv.halko.app.core.model.SourceId
 /**
  * One copy of each value that repeats down a catalogue read (server, age rating, picture, genres, scores). Every
  * database row gives new strings; across tens of thousands of titles that is most of what they weigh. A pool lives
- * for one read and goes with its result.
+ * for one read and goes with its result; a pass over the whole catalogue takes a new one for each page, so what it
+ * holds doesn't grow with the library.
  */
 class ValuePool {
     private val texts = HashMap<String, String>()
