@@ -15,6 +15,8 @@ class HeapSafety(
     val loaded: () -> Unit = {},
     /** The viewer chose to leave light mode. */
     val tryAgain: () -> Unit = {},
+    /** Starts kept closing, so libraries are not read from the servers until the viewer rebuilds or tries again. */
+    val paused: () -> Boolean = { false },
 ) {
     companion object {
         val NONE = HeapSafety()

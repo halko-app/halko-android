@@ -1125,7 +1125,7 @@ private fun TvLibraryReview(onDone: () -> Unit) {
         val size = load
         // Light mode is known at once; it doesn't wait for the count.
         val light = container.heapSafety.light()
-        if (light) warning = tv.halko.app.data.catalog.LibraryLoad.LIGHT_WARNING
+        if (light) warning = if (container.heapSafety.paused()) tv.halko.app.data.catalog.LibraryLoad.PAUSED_WARNING else tv.halko.app.data.catalog.LibraryLoad.LIGHT_WARNING
         else if (size?.large == true) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
         // Told about large libraries: every library is there to choose from.
         shownKeys = (if (light || size?.due == true) all else tv.halko.app.data.sections.PlaceChoices.unseen(all, reviewed)).map { it.key }
@@ -1145,7 +1145,14 @@ private fun TvLibraryReview(onDone: () -> Unit) {
     }
     val names = container.sourceManager.configs.collectAsStateWithLifecycle().value.associate { it.id to tv.halko.app.ui.sources.shownName(it) }
     val tryAgain = if (!container.heapSafety.light()) emptyList() else {
-        listOf(tv.halko.app.ui.live.SettingRow("Try again", "", detail = "Build the Home rows from your libraries again", back = false) { container.tryAgainAfterLightMode(); onDone() })
+        listOfNotNull(
+            if (container.heapSafety.paused()) {
+                tv.halko.app.ui.live.SettingRow("Rebuild", "", detail = "Clear Halko's copy of your libraries and read them again. It can take a while.", back = false) { container.rebuildLibraryCopy(); onDone() }
+            } else {
+                null
+            },
+            tv.halko.app.ui.live.SettingRow("Try again", "", detail = "Build the Home rows from your libraries again", back = false) { container.tryAgainAfterLightMode(); onDone() },
+        )
     }
     val rows = listOf(tv.halko.app.ui.live.SettingRow("Use these places", "", detail = "You can change them later in Settings › Media servers", back = false) { onDone() }) + tryAgain +
         shown.map { lib ->

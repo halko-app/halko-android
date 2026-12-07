@@ -68,6 +68,8 @@ data class LibraryUiState(
     val groups: List<MediaGroup> = emptyList(),
     val categories: List<Category> = emptyList(),
     val sectionLoading: Boolean = false,
+    /** A short note under the tabs, such as why "All servers" is showing one server; cleared when a tab is chosen. */
+    val notice: String? = null,
 ) {
     val unwatchedOnly: Boolean get() = filters.unwatchedOnly
 
@@ -158,7 +160,7 @@ class LibraryViewModel(
         // Each tab keeps its own sort and filters.
         _state.update {
             val key = sortKey(it.tabs.getOrNull(index))
-            it.copy(selected = index, items = emptyList(), filters = sorts.filters(key), sort = sorts[key])
+            it.copy(selected = index, items = emptyList(), filters = sorts.filters(key), sort = sorts[key], notice = null)
         }
         load()
     }
@@ -230,6 +232,7 @@ class LibraryViewModel(
                 if (!catalog.canReadAll(all) && all.isNotEmpty()) {
                     // Too many titles to merge on this device: show the first server's library, paged from the server.
                     select(1)
+                    _state.update { it.copy(notice = tv.halko.app.data.catalog.LibraryLoad.ALL_SERVERS_TOO_BIG) }
                     return@launch
                 }
                 val merged = catalog.mergedIn(_state.value.tabs.mapNotNull { it.library })

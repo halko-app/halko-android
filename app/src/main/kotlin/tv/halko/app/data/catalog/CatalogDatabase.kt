@@ -255,6 +255,20 @@ class CatalogDatabase(context: Context) : SQLiteOpenHelper(context, "catalog.db"
     private fun without(hidden: Set<String>): String =
         if (hidden.isEmpty()) "" else " AND (source || '/' || library) NOT IN (${hidden.joinToString(",") { "?" }})"
 
+    /** Forgets every library, as if none had been read. */
+    fun clearAll() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("item", null, null)
+            db.delete("item_stage", null, null)
+            db.delete("library_sync", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     /** Forgets one library, as if it had never been read; true when there was something to forget. */
     fun dropLibrary(source: String, library: String): Boolean {
         val db = writableDatabase
