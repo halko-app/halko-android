@@ -128,7 +128,7 @@ class XtreamSource internal constructor(
         }
     }
 
-    override fun liveUrl(channel: Channel): String = "$server/live/$username/$password/${channel.id}.$output"
+    override fun liveUrl(channel: Channel): String = XtreamApi.path(server, "live", username, password, "${channel.id}.$output")
 
     override fun catchupUrl(channel: Channel, programme: Programme, nowEpochMs: Long): String? {
         if (!Catchup.available(channel, programme, nowEpochMs)) return null
@@ -137,6 +137,11 @@ class XtreamSource internal constructor(
 }
 
 internal object XtreamApi {
+    /** [server] with [segments] added to its path, each encoded, so a "#", "?" or "/" in a password stays in it. */
+    fun path(server: String, vararg segments: String): String =
+        server.toHttpUrlOrNull()?.newBuilder()?.apply { segments.forEach { addPathSegment(it) } }?.build()?.toString()
+            ?: (listOf(server.trimEnd('/')) + segments).joinToString("/")
+
     fun playerApi(server: String, username: String, password: String, action: String? = null): String =
         server.toHttpUrlOrNull()!!.newBuilder()
             .addPathSegment("player_api.php")
