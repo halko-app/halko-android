@@ -111,10 +111,11 @@ class HomeAggregator {
         ).filter { it.items.isNotEmpty() } + recentRows +
             forYou.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.FOR_YOU, shelf.items, shelf.title, "${source.value}/${shelf.id}") }
         HomeContent(
-            rows = withScoresFromOtherRows(own) + withoutRepeats(
+            // Home is a list keyed by row id, so a server that sends two rows with one id gives one row.
+            rows = (withScoresFromOtherRows(own) + withoutRepeats(
                 own,
                 server.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.SERVER, shelf.items, shelf.title, "${source.value}/${shelf.id}", shelf.groups) },
-            ),
+            )).distinctBy { it.id },
             failedSources = d.failed + w.failed + r.failed + f.failed + recentGathered.failed,
         )
     }

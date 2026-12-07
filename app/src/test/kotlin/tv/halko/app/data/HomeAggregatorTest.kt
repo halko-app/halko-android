@@ -42,8 +42,10 @@ class HomeAggregatorTest {
         private val libs: List<Library> = emptyList(),
         private val recent: Map<String, List<MediaItem>> = emptyMap(),
         private val home: List<Shelf> = emptyList(),
+        private val forYou: List<Shelf> = emptyList(),
     ) : MediaSource {
         override suspend fun homeRows(): List<Shelf> = home
+        override suspend fun forYouRows(): List<Shelf> = forYou
         override val id = SourceId(name)
         override val capabilities = setOf(MediaSource.Capability.ON_DECK, MediaSource.Capability.WATCHLIST)
         override suspend fun libraries(): List<Library> = libs
@@ -166,6 +168,22 @@ class HomeAggregatorTest {
             .filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }
 
         assertEquals(listOf("Recently added in Movies"), rows.map { it.title })
+    }
+
+    @Test
+    fun twoRowsFromOneServerWithOneIdGiveOneRow() = runTest {
+        val silo = FakeSource(
+            "silo",
+            forYou = listOf(
+                Shelf("foryou:1", "Because you watched Trinity", listOf(item("silo", "x"))),
+                Shelf("foryou:1", "Because you liked Trinity", listOf(item("silo", "y"))),
+            ),
+        )
+
+        val rows = HomeAggregator().load(listOf(silo)).rows
+
+        assertEquals(rows.map { it.id }.distinct(), rows.map { it.id })
+        assertEquals(listOf("Because you watched Trinity"), rows.filter { it.kind == HomeRow.Kind.FOR_YOU }.map { it.title })
     }
 }
 
