@@ -41,7 +41,18 @@ import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
 /** A tab: the merged view across servers ([library] null) or one server library; [kind] is its server's type, for the logo. */
-data class LibraryTab(val library: Library?, val label: String, val kind: String? = null, val server: String? = null)
+data class LibraryTab(val library: Library?, val label: String, val kind: String? = null, val server: String? = null) {
+    companion object {
+        /**
+         * Where the tab chosen at [selected] in [before] is in [after]: found by its library, so tabs arriving or going
+         * before it don't move the choice to another library. A library that has gone goes back to All servers.
+         */
+        fun selectedAfter(before: List<LibraryTab>, selected: Int, after: List<LibraryTab>): Int {
+            val ref = before.getOrNull(selected)?.library?.ref ?: return 0
+            return after.indexOfFirst { it.library?.ref == ref }.coerceAtLeast(0)
+        }
+    }
+}
 
 data class LibraryUiState(
     val hasSources: Boolean = true,
@@ -146,7 +157,7 @@ class LibraryViewModel(
                     LibraryTab(lib, lib.title, kind = sourceKind(lib.ref.source), server = sourceName(lib.ref.source))
                 }
                 val current = _state.value
-                val selected = current.selected.coerceIn(0, tabs.lastIndex)
+                val selected = LibraryTab.selectedAfter(current.tabs, current.selected, tabs)
                 _state.value = current.copy(
                     hasSources = sources.isNotEmpty(),
                     tabs = tabs,
