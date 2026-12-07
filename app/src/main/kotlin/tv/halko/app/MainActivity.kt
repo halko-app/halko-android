@@ -80,7 +80,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val overlays by (application as HalkoApplication).container.settings.posterOverlays
                 .collectAsStateWithLifecycle(PosterOverlays())
-            HalkoTheme(HalkoPalettes.byId(overlays.themeId)) {
+            val palette = HalkoPalettes.byId(overlays.themeId)
+            // The status and navigation bars follow the app's theme, not the device's dark mode: dark icons on a light theme.
+            val view = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.SideEffect {
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                bars.isAppearanceLightStatusBars = palette.isLight
+                bars.isAppearanceLightNavigationBars = palette.isLight
+            }
+            HalkoTheme(palette) {
                 val country by (application as HalkoApplication).container.country.code.collectAsStateWithLifecycle()
                 CompositionLocalProvider(LocalPosterOverlays provides overlays, LocalCountry provides country) {
                     // The system launch screen does not show on a TV, so the app draws its own over Home.
