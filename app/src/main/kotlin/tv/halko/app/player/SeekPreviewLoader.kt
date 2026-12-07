@@ -54,9 +54,18 @@ class SeekPreviewLoader(private val client: OkHttpClient, private val previews: 
                 }?.asImageBitmap()
                 bitmap?.also { frames.put(index, it) }
             }
-        } catch (e: IOException) {
-            // No previews this time (expired links, server offline); the seek bar just shows the time.
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // No previews this time (expired links, server offline, a bad file); the seek bar just shows the time.
             failed = true
+            null
+        } catch (e: OutOfMemoryError) {
+            // A picture isn't worth closing the player for.
+            failed = true
+            bif = null
+            frames.evictAll()
+            sheets.evictAll()
             null
         }
     }
@@ -82,7 +91,9 @@ class SeekPreviewLoader(private val client: OkHttpClient, private val previews: 
     private fun download(url: String): ByteArray {
         client.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Previews: HTTP ${response.code}")
-            return response.body.bytes()
+            val limit = byteLimit(Runtime.getRuntime().maxMemory())
+            if (response.body.contentLength() > limit) throw IOException("Previews: too large for this device")
+            return readUpTo(response.body.source(), limit)
         }
     }
 
@@ -138,6 +149,18 @@ class SeekPreviewLoader(private val client: OkHttpClient, private val previews: 
         private const val FRAME_CACHE = 40
         private const val SHEET_CACHE = 3
         private const val BIF_DEFAULT_INTERVAL_MS = 10_000L
+
+        /**
+         * The largest preview file to hold in memory: a sixth of what the app may use, between 24 and 96 MB. A whole
+         * film's index is kept for as long as it plays, beside the player's read-ahead.
+         */
+        fun byteLimit(maxHeapBytes: Long): Long = (maxHeapBytes / 6).coerceIn(24L * 1024 * 1024, 96L * 1024 * 1024)
+
+        /** All of [source], or an [IOException] once it proves longer than [limit]. */
+        fun readUpTo(source: okio.BufferedSource, limit: Long): ByteArray {
+            if (source.request(limit + 1)) throw IOException("Previews: too large for this device")
+            return source.readByteArray()
+        }
 
         fun sheetFrame(mediaMs: Long, intervalMs: Long, count: Int): Int? {
             if (intervalMs <= 0 || count <= 0 || mediaMs < 0) return null
