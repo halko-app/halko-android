@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -161,6 +162,11 @@ fun PlayerControls(
     var speed by remember { mutableStateOf(1f) }
     var dialog by remember { mutableStateOf<String?>(null) }
     val playFocus = remember { FocusRequester() }
+    val panelFocus = remember { PANEL_BUTTONS.associateWith { FocusRequester() } }
+    /** The panel last opened: its button gets focus back when the panel closes, until the controls hide. */
+    var lastPanel by remember { mutableStateOf<String?>(null) }
+    /** The player area itself holds focus rather than a control: right while the controls are hidden. */
+    var areaFocused by remember { mutableStateOf(false) }
 
     fun poke() {
         visible = true
@@ -186,9 +192,25 @@ fun PlayerControls(
         }
     }
     LaunchedEffect(focusHeld) { if (focusHeld) visible = false }
+    LaunchedEffect(dialog) { dialog?.let { lastPanel = it } }
     LaunchedEffect(visible) {
-        if (focusHeld) return@LaunchedEffect
-        runCatching { if (visible) playFocus.requestFocus() else rootFocus.requestFocus() }
+        if (focusHeld || visible) return@LaunchedEffect
+        lastPanel = null
+        runCatching { rootFocus.requestFocus() }
+    }
+    // While the controls show with no panel open, a control holds the remote: Play / Pause when they appear, the
+    // panel's button when a panel closes, and either when something else (an overlay leaving, a return to the app)
+    // hands focus to the player area, where the arrows would do nothing.
+    suspend fun focusControl() {
+        val target = lastPanel?.let { panelFocus[panelButton(it)] } ?: playFocus
+        if (focusNow(target) || focusWhenLaidOut(target)) return
+        if (target !== playFocus) focusWhenLaidOut(playFocus)
+    }
+    LaunchedEffect(visible, dialog) {
+        if (visible && dialog == null && !focusHeld) focusControl()
+    }
+    LaunchedEffect(areaFocused) {
+        if (areaFocused && visible && dialog == null && !focusHeld) focusControl()
     }
     BackHandler(enabled = visible || dialog != null) {
         if (dialog != null) dialog = null else visible = false
@@ -204,6 +226,7 @@ fun PlayerControls(
     Box(
         Modifier
             .fillMaxSize()
+            .onFocusChanged { areaFocused = it.isFocused }
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -302,19 +325,19 @@ fun PlayerControls(
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        ControlButton(Icons.Rounded.Audiotrack, "Audio") { dialog = DIALOG_AUDIO }
-                        ControlButton(Icons.Rounded.Subtitles, "Subtitles") { dialog = DIALOG_TEXT }
-                        ControlButton(Icons.Rounded.Speed, "Playback speed") { dialog = DIALOG_SPEED }
-                        if (onQuality != null) ControlButton(Icons.Rounded.HighQuality, "Quality") { dialog = DIALOG_QUALITY }
-                        if (sync != null) ControlButton(Icons.Rounded.AvTimer, "Audio and subtitle sync") { dialog = DIALOG_SYNC }
+                        ControlButton(Icons.Rounded.Audiotrack, "Audio", Modifier.focusRequester(panelFocus.getValue(DIALOG_AUDIO))) { dialog = DIALOG_AUDIO }
+                        ControlButton(Icons.Rounded.Subtitles, "Subtitles", Modifier.focusRequester(panelFocus.getValue(DIALOG_TEXT))) { dialog = DIALOG_TEXT }
+                        ControlButton(Icons.Rounded.Speed, "Playback speed", Modifier.focusRequester(panelFocus.getValue(DIALOG_SPEED))) { dialog = DIALOG_SPEED }
+                        if (onQuality != null) ControlButton(Icons.Rounded.HighQuality, "Quality", Modifier.focusRequester(panelFocus.getValue(DIALOG_QUALITY))) { dialog = DIALOG_QUALITY }
+                        if (sync != null) ControlButton(Icons.Rounded.AvTimer, "Audio and subtitle sync", Modifier.focusRequester(panelFocus.getValue(DIALOG_SYNC))) { dialog = DIALOG_SYNC }
                         onCycleAspect?.let { cycle ->
                             ControlButton(Icons.Rounded.AspectRatio, aspectLabel?.let { "Picture: $it" } ?: "Picture size") {
                                 cycle()
                                 poke()
                             }
                         }
-                        if (chapters.size > 1) ControlButton(Icons.Rounded.Bookmarks, "Chapters") { dialog = DIALOG_CHAPTERS }
-                        if (episodes.isNotEmpty()) ControlButton(Icons.Rounded.VideoLibrary, "Episodes") { dialog = DIALOG_EPISODES }
+                        if (chapters.size > 1) ControlButton(Icons.Rounded.Bookmarks, "Chapters", Modifier.focusRequester(panelFocus.getValue(DIALOG_CHAPTERS))) { dialog = DIALOG_CHAPTERS }
+                        if (episodes.isNotEmpty()) ControlButton(Icons.Rounded.VideoLibrary, "Episodes", Modifier.focusRequester(panelFocus.getValue(DIALOG_EPISODES))) { dialog = DIALOG_EPISODES }
                         onPrevious?.let { ControlButton(Icons.Rounded.SkipPrevious, "Previous episode", onClick = it) }
                         if (hasNext) ControlButton(Icons.Rounded.SkipNext, "Next episode", onClick = onNext)
                         onRestart?.let { restart ->
@@ -651,22 +674,28 @@ internal fun formatTime(ms: Long): String {
 
 private const val HIDE_AFTER_MS = 5_000L
 private const val SEEK_MS = 10_000L
-private const val DIALOG_AUDIO = "audio"
-private const val DIALOG_TEXT = "text"
-private const val DIALOG_FIND = "find"
+internal const val DIALOG_AUDIO = "audio"
+internal const val DIALOG_TEXT = "text"
+internal const val DIALOG_FIND = "find"
 /** The Subtitles menu's entry for finding more: online search, AI subtitles, or both. */
 private fun findLabel(search: SubtitleSearch) = when {
     !search.canSearch -> "Make subtitles with AI…"
     search.aiKinds.isEmpty() -> "Search for subtitles…"
     else -> "Search for or make subtitles…"
 }
-private const val DIALOG_SPEED = "speed"
-private const val DIALOG_QUALITY = "quality"
-private const val DIALOG_EPISODES = "episodes"
-private const val DIALOG_CHAPTERS = "chapters"
-private const val DIALOG_SYNC = "sync"
+internal const val DIALOG_SPEED = "speed"
+internal const val DIALOG_QUALITY = "quality"
+internal const val DIALOG_EPISODES = "episodes"
+internal const val DIALOG_CHAPTERS = "chapters"
+internal const val DIALOG_SYNC = "sync"
 private const val AUDIO_STEP_MS = 50L
 private const val SUBTITLE_STEP_MS = 250L
+/** The panels that have a button of their own in the controls. */
+internal val PANEL_BUTTONS = listOf(DIALOG_AUDIO, DIALOG_TEXT, DIALOG_SPEED, DIALOG_QUALITY, DIALOG_SYNC, DIALOG_CHAPTERS, DIALOG_EPISODES)
+internal val PANELS = PANEL_BUTTONS + DIALOG_FIND
+
+/** The button that opened [panel], to take focus back when it closes: subtitle search is reached from Subtitles. */
+internal fun panelButton(panel: String): String = if (panel == DIALOG_FIND) DIALOG_TEXT else panel
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
 /** Audio and subtitle delays: Left / Right (or − / +) on each row, and Reset. */
@@ -771,16 +800,21 @@ private fun ChaptersPanel(
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
-/** Lists lay their rows out after the first frame; focus the row once it's there. */
-internal suspend fun focusWhenLaidOut(requester: FocusRequester) {
+/** Lists lay their rows out after the first frame; focus the row once it's there. True once it has focus. */
+internal suspend fun focusWhenLaidOut(requester: FocusRequester): Boolean {
     repeat(FOCUS_TRIES) {
         androidx.compose.runtime.withFrameNanos { }
-        // Capturing succeeds only once the row really has focus.
-        if (runCatching { requester.requestFocus(); requester.captureFocus() }.getOrDefault(false)) {
-            requester.freeFocus()
-            return
-        }
+        if (focusNow(requester)) return true
     }
+    return false
+}
+
+/** Focuses [requester] without waiting for a frame; false when it isn't on screen yet. */
+private fun focusNow(requester: FocusRequester): Boolean {
+    // Capturing succeeds only once the node really has focus.
+    val focused = runCatching { requester.requestFocus(); requester.captureFocus() }.getOrDefault(false)
+    if (focused) requester.freeFocus()
+    return focused
 }
 
 private const val FOCUS_TRIES = 5
