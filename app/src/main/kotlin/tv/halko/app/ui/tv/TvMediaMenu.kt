@@ -293,8 +293,9 @@ fun TvMediaMenuHost(
                 }
                 // The title's actions and its row's can add up to more than the screen is tall: scroll, and focus follows.
                 Column(
-                    // 4 dp inside the scroll, so the focused first and last entries' rings aren't cut off.
-                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                    // Room inside the scroll for the focused first and last entries to grow (and, in the high-contrast
+                    // theme, for their ring), so neither is cut off.
+                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = tv.halko.app.ui.theme.Spacing.s),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (pickingCopy) {

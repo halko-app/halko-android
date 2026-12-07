@@ -91,7 +91,9 @@ fun TvSettingsScreen(onOpen: (SettingsSection) -> Unit) {
                             onOpen(section)
                         },
                         leadingContent = { Icon(section.icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        headlineContent = { Text(section.title, style = MaterialTheme.typography.labelLarge) },
+                        headlineContent = { Text(section.title) },
+                        headlineStyle = MaterialTheme.typography.labelLarge,
+                        opensBeside = true,
                         modifier = Modifier.height(38.dp).rememberFocus("settings:${section.name}").onFocusChanged { if (it.isFocused) focused = section },
                     )
                 }

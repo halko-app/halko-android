@@ -557,7 +557,9 @@ fun LiveChannelBrowser(
                             dense = true,
                             selected = group.key == browse?.first,
                             onClick = { runCatching { channelFocus.requestFocus() } },
-                            headlineContent = { Text(group.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            headlineContent = { Text(group.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            headlineStyle = MaterialTheme.typography.labelLarge,
+                            opensBeside = true,
                             modifier = Modifier
                                 .then(if (i == start) Modifier.focusRequester(groupFocus) else Modifier)
                                 .onFocusChanged { if (it.isFocused) focusedGroup = group.key }
@@ -652,7 +654,6 @@ private fun BrowserRow(row: LiveChannelRow, playing: Boolean, onClick: () -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     listOfNotNull(row.channel.number?.toString(), row.channel.name).joinToString("  "),
-                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -663,6 +664,7 @@ private fun BrowserRow(row: LiveChannelRow, playing: Boolean, onClick: () -> Uni
                 }
             }
         },
+        headlineStyle = MaterialTheme.typography.labelLarge,
         supportingContent = {
             Column {
                 Text(row.now?.title ?: "No programme information", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
