@@ -280,14 +280,18 @@ fun MobileLiveSettingsScreen(
     header: (@Composable () -> Unit)? = null,
     /** Shown under the rows (top level only). */
     footer: (@Composable () -> Unit)? = null,
+    /** A search box above a long list of choices (Country); it filters the rows by title. */
+    searchable: Boolean = false,
 ) {
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
     editing?.let { row -> row.edit?.let { tv.halko.app.ui.live.SettingTextDialog(row.title, it) { editing = null } } }
     // Group rows open their rows in place; Back (or the bar's arrow) closes the innermost.
     var path by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val opened = tv.halko.app.ui.live.openedGroups(rows, path.split('\n').filter { it.isNotEmpty() })
     val group = opened.lastOrNull()
-    val shown = group?.children ?: rows
+    val all = group?.children ?: rows
+    val shown = if (searchable && query.isNotBlank()) all.filter { it.title.contains(query.trim(), ignoreCase = true) } else all
     fun leave() { path = opened.dropLast(1).joinToString("\n") { it.key } }
     androidx.activity.compose.BackHandler(enabled = group != null) { leave() }
     Scaffold(
@@ -296,6 +300,15 @@ fun MobileLiveSettingsScreen(
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             if (group == null) header?.let { item(key = "header") { it() } }
+            if (searchable) item(key = "search") {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
             // Rows that carry a picture (themes) are cards, two to a line; tap one to choose it.
             val cards = shown.isNotEmpty() && shown.all { it.preview != null }
             if (cards) {
