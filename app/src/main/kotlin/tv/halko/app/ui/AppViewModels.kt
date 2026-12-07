@@ -58,7 +58,7 @@ fun homeViewModel(): HomeViewModel {
                 val loader = coil3.SingletonImageLoader.get(container.app)
                 kotlinx.coroutines.coroutineScope {
                     urls.map { url ->
-                        async { runCatching { loader.execute(coil3.request.ImageRequest.Builder(container.app).data(url).build()) } }
+                        async { tv.halko.app.provider.runCatchingCancellable { loader.execute(coil3.request.ImageRequest.Builder(container.app).data(url).build()) } }
                     }.forEach { it.await() }
                 }
             },
@@ -222,6 +222,12 @@ fun livePlayerViewModel(playlist: String, channel: String, group: String?, catch
             { container.profileManager.active.value },
         )
     }
+}
+
+@Composable
+fun countrySettingsViewModel(): tv.halko.app.ui.settings.CountrySettingsViewModel {
+    val container = appContainer()
+    return viewModel { tv.halko.app.ui.settings.CountrySettingsViewModel(container.country) }
 }
 
 @Composable

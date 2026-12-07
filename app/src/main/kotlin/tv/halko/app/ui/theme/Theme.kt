@@ -129,7 +129,7 @@ object HalkoPalettes {
         Background = Color(0xFFF3EDE0), Surface = Color(0xFFFBF8F0), SurfaceVariant = Color(0xFFEBE4D4),
         SurfaceHigh = Color(0xFFDDD4C0), Border = Color(0xFFC8BCA2),
         OnBackground = Color(0xFF14110D), OnSurfaceVariant = Color(0xFF4A453D),
-        Primary = Color(0xFFD9A82E), OnPrimary = Color(0xFF14110D),
+        Primary = Color(0xFFA87D00), OnPrimary = Color(0xFF14110D),
         Accent = Color(0xFF6B3FD0), PrimaryContainer = Color(0xFFE8DEFA), OnPrimaryContainer = Color(0xFF2A1470),
         Error = Color(0xFFB3261E), OnError = Color(0xFFFBF8F0), Live = Color(0xFFD32F2F),
         Focus = Color(0xFF14110D), OnFocus = Color(0xFFFBF8F2), FocusContainer = Color(0xFF14110D), OnFocusContainer = Color(0xFFFBF8F2),

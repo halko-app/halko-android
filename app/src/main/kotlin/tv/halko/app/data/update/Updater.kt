@@ -153,10 +153,6 @@ class Updater(
         }
     }
 
-    fun dismiss() {
-        _state.value = UpdateState.Idle
-    }
-
     /** Downloads, verifies and installs [update]. */
     fun install(update: AvailableUpdate) {
         if (!context.packageManager.canRequestPackageInstalls()) {

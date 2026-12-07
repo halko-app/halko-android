@@ -54,8 +54,19 @@ class LibrarySections(
             }
 
     val libraries: StateFlow<List<PlacedLibrary>?> = combine(suggested, places.places) { libs, chosen ->
-        libs.map { (lib, suggestion, count) ->
+        // A library nothing else places goes where the viewer put a library of the same name on another server.
+        // Only when every placed copy of that name agrees (and the name isn't empty), so the answer never depends on server order.
+        val byName = libs.mapNotNull { (lib, _, _) ->
+            (chosen[LibraryPlaces.keyOf(lib)] as? Placement.In)?.let { LibraryPlacer.sameNameKey(lib.title) to it.section }
+        }.filter { it.first.isNotEmpty() }
+            .groupBy({ it.first }, { it.second })
+            .mapNotNull { (key, sections) -> sections.distinct().singleOrNull()?.let { key to it } }
+            .toMap()
+        libs.map { (lib, found, count) ->
             val place = chosen[LibraryPlaces.keyOf(lib)] ?: Placement.Auto
+            val suggestion = if (found.section == null && place == Placement.Auto) {
+                byName[LibraryPlacer.sameNameKey(lib.title)]?.let { Suggestion(it, PlaceReason.SAME_NAME) } ?: found
+            } else found
             PlacedLibrary(lib, place, suggestion.section, resolve(place, suggestion.section), suggestion.reason, count.takeIf { it > 0 })
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), null)

@@ -300,12 +300,12 @@ fun serverCopies(
 }
 
 /** "2019 · PG-13 · 2h 11m" style metadata line. */
-fun MediaItem.metaLine(): String = listOfNotNull(
+fun MediaItem.metaLine(country: String? = null): String = listOfNotNull(
     when {
         type == MediaType.EPISODE && seasonNumber != null && episodeNumber != null -> "S$seasonNumber · E$episodeNumber"
         else -> year?.toString()
     },
-    contentRating,
+    tv.halko.app.ui.common.displayRating(contentRating, country),
     runtimeMs?.takeIf { it > 0 && type != MediaType.SHOW && type != MediaType.SEASON }?.let(::formatRuntime),
 ).joinToString("  ·  ")
 

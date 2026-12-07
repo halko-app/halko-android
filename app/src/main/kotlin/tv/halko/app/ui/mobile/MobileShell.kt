@@ -106,14 +106,19 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
         androidx.compose.material3.AlertDialog(
             onDismissRequest = load.told,
             title = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.TITLE) },
-            text = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.warning(load.titles, television = false, light = load.light)) },
+            text = { androidx.compose.material3.Text(tv.halko.app.data.catalog.LibraryLoad.warning(load.titles, television = false, light = load.light, paused = load.paused)) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { load.told(); nav.navigate(Routes.LIBRARIES) }) {
                     androidx.compose.material3.Text("Choose libraries")
                 }
             },
             dismissButton = {
-                if (load.light) {
+                if (load.paused) {
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.material3.TextButton(onClick = load.tryAgain) { androidx.compose.material3.Text("Try again") }
+                        androidx.compose.material3.TextButton(onClick = load.rebuild) { androidx.compose.material3.Text("Rebuild") }
+                    }
+                } else if (load.light) {
                     androidx.compose.material3.TextButton(onClick = load.tryAgain) { androidx.compose.material3.Text("Try again") }
                 } else {
                     androidx.compose.material3.TextButton(onClick = load.told) { androidx.compose.material3.Text("Not now") }
@@ -122,7 +127,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
         )
     }
 
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    val appearanceVm = tv.halko.app.ui.appearanceSettingsViewModel()
+    val shellScope = androidx.compose.runtime.rememberCoroutineScope()
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         bottomBar = {
             if (current != null) {
                 // The bar floats: rounded on every side, with a gap to the screen's edges and the system bar.
@@ -160,7 +169,14 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                                     Icon(item.icon, contentDescription = null)
                                 }
                             },
-                            label = { Text(item.label) },
+                            // The bar's labels stop growing at 130 %: wider and a word breaks across two lines ("Disco/ver").
+                            label = {
+                                val density = androidx.compose.ui.platform.LocalDensity.current
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    androidx.compose.ui.platform.LocalDensity provides
+                                        androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
+                                ) { Text(item.label, maxLines = 1, softWrap = false) }
+                            },
                         )
                     }
                 }
@@ -192,6 +208,20 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onPlay = { nav.navigate(Routes.play(it)) },
                     onOpenChannel = { nav.navigate(Routes.live(it.playlist.value, it.id)) },
                     onOpenGroup = { nav.navigate(Routes.group(it)) },
+                    onRowAction = { row, action ->
+                        when (action) {
+                            tv.halko.app.ui.home.RowAction.HIDE -> {
+                                appearanceVm.hideHomeRow(row.key)
+                                shellScope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    val result = snackbar.showSnackbar("Row hidden", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long)
+                                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) appearanceVm.showHomeRow(row.key)
+                                }
+                            }
+                            tv.halko.app.ui.home.RowAction.MOVE -> nav.navigate(Routes.homeRows(row.key))
+                            tv.halko.app.ui.home.RowAction.EDIT_LIST -> nav.navigate(Routes.appearanceOpening(row.key))
+                        }
+                    },
                 )
             }
             composable(TopLevel.DISCOVER.route) {
@@ -247,12 +277,17 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onBack = { nav.popBackStack() },
                 )
             }
+            composable(Routes.COUNTRY_SETTINGS) {
+                val vm = tv.halko.app.ui.countrySettingsViewModel()
+                val code by vm.code.collectAsStateWithLifecycle()
+                MobileLiveSettingsScreen(rows = androidx.compose.runtime.remember(code) { vm.rows(code) }, onBack = { nav.popBackStack() }, title = "Country", searchable = true)
+            }
             composable(Routes.DISCOVER_SETTINGS) {
                 val vm = discoverSettingsViewModel()
                 val settings by vm.settings.collectAsStateWithLifecycle()
                 val status by vm.status.collectAsStateWithLifecycle()
                 val saving by vm.saving.collectAsStateWithLifecycle()
-                DiscoverSettingsScreen(current = settings, status = status, saving = saving, onSave = vm::save)
+                DiscoverSettingsScreen(current = settings, status = status, saving = saving, onSave = vm::save, onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) })
             }
             composable(TopLevel.LIVE_TV.route) {
                 val vm = liveTvViewModel()
@@ -300,12 +335,12 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                             SettingsSection.LIVE_TV, SettingsSection.EPG -> nav.navigate(Routes.LIVE_SETTINGS)
                             SettingsSection.SYNC -> nav.navigate(Routes.SYNC_SETTINGS)
                             SettingsSection.PROFILES -> nav.navigate(Routes.PROFILES)
+                            SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
                             SettingsSection.ABOUT -> nav.navigate(Routes.ABOUT)
                             SettingsSection.WEB -> nav.navigate(Routes.WEB_CONFIG)
                             SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                             SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                             SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
-                            else -> Unit
                         }
                     },
                 )
@@ -384,7 +419,10 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val settings by vm.settings.collectAsStateWithLifecycle()
                 MobileLiveSettingsScreen(rows = vm.rows(settings), onBack = { nav.popBackStack() }, title = "Player")
             }
-            composable(Routes.APPEARANCE_SETTINGS) {
+            composable(
+                Routes.APPEARANCE_OPEN,
+                arguments = listOf(androidx.navigation.navArgument("open") { type = androidx.navigation.NavType.StringType; defaultValue = "" }),
+            ) { entry ->
                 val vm = tv.halko.app.ui.appearanceSettingsViewModel()
                 val overlays by vm.overlays.collectAsStateWithLifecycle()
                 val home by vm.homeLayout.collectAsStateWithLifecycle()
@@ -396,9 +434,13 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays),
                     onBack = { nav.popBackStack() },
                     title = "Appearance",
+                    initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()),
                 )
             }
-            composable(Routes.HOME_ROWS) {
+            composable(
+                Routes.HOME_ROWS_PICK,
+                arguments = listOf(androidx.navigation.navArgument("pick") { type = androidx.navigation.NavType.StringType; defaultValue = "" }),
+            ) { entry ->
                 val vm = tv.halko.app.ui.appearanceSettingsViewModel()
                 val home by vm.homeLayout.collectAsStateWithLifecycle()
                 val smartVm = tv.halko.app.ui.smartListsViewModel()
@@ -411,6 +453,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onToggle = vm::toggleHomeRow,
                     onMove = vm::moveHomeRow,
                     onBack = { nav.popBackStack() },
+                    initiallyCarried = entry.arguments?.getString("pick")?.takeIf { it.isNotEmpty() },
                 )
             }
             composable(Routes.ABOUT) {

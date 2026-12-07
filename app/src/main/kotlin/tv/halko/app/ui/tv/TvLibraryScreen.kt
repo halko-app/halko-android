@@ -108,6 +108,7 @@ fun TvLibraryScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+        state.notice?.let { TvPageNote(it, Modifier.padding(horizontal = TvSafeHorizontal - 12.dp)) }
         when (state.section) {
             LibrarySection.BROWSE -> {
                 // Two dropdowns showing their current choice: the sort, and the filters (a panel of filter rows).

@@ -28,15 +28,5 @@ object CinemaPicks {
     }
 
     /** How old an audience a rating is for, from 0 (anyone) to 3 (adults); null when it says nothing. */
-    fun maturity(rating: String?): Int? {
-        val r = rating?.uppercase()?.substringAfterLast('/')?.replace(" ", "")?.replace("-", "")?.replace("+", "")
-            ?.takeIf { it.isNotEmpty() } ?: return null
-        return when (r) {
-            "G", "U", "TVY", "TVG", "TVY7", "ALL", "0", "E" -> 0
-            "PG", "TVPG", "6", "7", "8", "9", "10" -> 1
-            "M", "PG13", "TV14", "12", "12A", "13", "14", "15" -> 2
-            "R", "MA15", "TVMA", "NC17", "R18", "X18", "16", "17", "18" -> ADULT
-            else -> null
-        }
-    }
+    fun maturity(rating: String?): Int? = tv.halko.app.core.model.AgeRatings.maturity(rating)
 }

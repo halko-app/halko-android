@@ -193,11 +193,10 @@ nav a.active { color: var(--text); background: linear-gradient(90deg, color-mix(
 .top .mins { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 
 .history { list-style: none; margin: 0; padding: 0; }
-.history li { display: grid; grid-template-columns: 36px 1fr auto; gap: 14px; align-items: center; padding: 11px 0; border-top: 1px solid var(--glass-edge); }
+.history li { display: grid; grid-template-columns: 12px 1fr auto; gap: 14px; align-items: center; padding: 11px 0; border-top: 1px solid var(--glass-edge); }
 .history li:first-child { border-top: 0; }
-.badge { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: .7rem; font-weight: 750; letter-spacing: .04em; }
-.badge.media { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
-.badge.live { background: color-mix(in srgb, var(--live) 18%, transparent); color: var(--live); }
+.history li.more { display: block; text-align: center; padding-bottom: 0; }
+.history .sw { margin: 0; }
 .history .t { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history .s { color: var(--muted); font-size: .85rem; }
 .history .w { text-align: right; color: var(--muted); font-size: .85rem; white-space: nowrap; }

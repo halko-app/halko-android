@@ -161,7 +161,7 @@ internal fun TvDetailHero(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    heroBadges(media, details).forEach { HeroBadge(it) }
+                    heroBadges(media, details, tv.halko.app.ui.common.LocalCountry.current).forEach { HeroBadge(it) }
                     details?.ratings?.takeIf { it.isNotEmpty() }?.let { ratings ->
                         Spacer(Modifier.width(8.dp))
                         ratings.forEach { RatingBadge(it) }

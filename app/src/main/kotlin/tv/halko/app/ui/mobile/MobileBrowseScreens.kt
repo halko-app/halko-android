@@ -231,6 +231,14 @@ private fun MobileLibraryGrid(
     onOpenItem: (MediaRef) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
+        state.notice?.let {
+            androidx.compose.material3.Text(
+                it,
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
         if (state.items.isEmpty() && !state.loading) {
             MobilePlaceholderScreen(
                 "",
@@ -423,7 +431,7 @@ private fun MobileDetailContent(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(media.metaLine(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(media.metaLine(tv.halko.app.ui.common.LocalCountry.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 details?.let { MobileRatingsAndMedia(it) }
                 val genres = details?.genres.orEmpty().ifEmpty { media.genres }.take(4)
                 listOfNotNull(details?.crewLine(), genres.joinToString().takeIf { it.isNotEmpty() }).forEach {

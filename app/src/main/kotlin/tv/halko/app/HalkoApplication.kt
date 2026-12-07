@@ -164,6 +164,9 @@ class AppContainer(val app: Application) {
     val mediaActions = MediaActions(sourceRegistry, syncManager) { ref, watched -> catalog.noteWatched(ref, watched) }
     val themeMusic = tv.halko.app.data.ThemeMusic(app)
 
+    /** The viewer's country: age ratings, Discover's services and release dates follow it. */
+    val country = tv.halko.app.data.settings.CountrySetting(app.settingsStore, appScope)
+
     val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope)
 
     /** The start-up guard as the catalogue and Home see it. */
@@ -173,13 +176,22 @@ class AppContainer(val app: Application) {
             memoryError = { guard.crashed(OutOfMemoryError()) },
             loaded = guard::finish,
             tryAgain = guard::tryAgain,
+            paused = { guard.paused },
         )
+    }
+
+    /** Clears Halko's copy of the libraries and reads them again (offered after starts keep closing). */
+    fun rebuildLibraryCopy() {
+        appScope.launch { catalog.rebuild() }
     }
 
     /** Leaves light mode: Home builds its catalogue rows again and the next start is an ordinary one. */
     fun tryAgainAfterLightMode() {
+        val wasPaused = heapSafety.paused()
         heapSafety.tryAgain()
         catalog.lightModeEnded()
+        // Reading had stopped while paused: start it now rather than at the next hourly check.
+        if (wasPaused) catalog.refreshNow()
     }
 
     val catalog = tv.halko.app.data.catalog.CatalogManager(

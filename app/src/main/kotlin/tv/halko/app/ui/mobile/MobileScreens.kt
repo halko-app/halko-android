@@ -40,6 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import tv.halko.app.ui.common.cardLabel
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,7 +51,13 @@ import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.ui.home.HomeUiState
+import androidx.compose.material.icons.rounded.MoreVert
 import tv.halko.app.ui.home.HomeSection
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import tv.halko.app.ui.home.rowContext
 import tv.halko.app.data.HomeRow
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
@@ -63,6 +72,7 @@ fun MobileHomeScreen(
     onPlay: (MediaRef) -> Unit = onOpenItem,
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit = {},
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
+    onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit = { _, _ -> },
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -72,7 +82,7 @@ fun MobileHomeScreen(
                 Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
             }
         }
-        MobileHomeBody(state, onOpenItem, onAddSource, onPlay, onOpenChannel, onOpenGroup)
+        MobileHomeBody(state, onOpenItem, onAddSource, onPlay, onOpenChannel, onOpenGroup, onRowAction)
     }
 }
 
@@ -93,6 +103,7 @@ private fun HalkoMark() {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun MobileHomeBody(
     state: HomeUiState,
@@ -101,7 +112,25 @@ private fun MobileHomeBody(
     onPlay: (MediaRef) -> Unit,
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
+    onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit,
 ) {
+    var menuRow by remember { mutableStateOf<tv.halko.app.ui.home.HomeRowContext?>(null) }
+    menuRow?.let { row ->
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { menuRow = null }) {
+            Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            row.actions.forEach { action ->
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(row.label(action)) },
+                    leadingContent = { Icon(tv.halko.app.ui.tv.rowActionIcon(action), contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        menuRow = null
+                        onRowAction(row, action)
+                    },
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(24.dp))
+        }
+    }
     when (state) {
         HomeUiState.Loading -> Box(Modifier.fillMaxSize())
         HomeUiState.NoSources -> MobileWelcome(onAddSource)
@@ -125,14 +154,23 @@ private fun MobileHomeBody(
             }
             items(state.sections, key = { it.key }) { section ->
                 Column {
-                    Text(
-                        when (section) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val name = when (section) {
                             is HomeSection.Media -> section.row.title
                             is HomeSection.OnNow -> "On now"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
-                    )
+                        }
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        // 48 dp to touch, and the only way in that doesn't depend on knowing to press and hold.
+                        androidx.compose.material3.IconButton(onClick = { menuRow = section.rowContext() }) {
+                            Icon(androidx.compose.material.icons.Icons.Rounded.MoreVert, contentDescription = "Options for $name")
+                        }
+                    }
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (section is HomeSection.Media) {
                             items(section.row.groups, key = { "${it.ref.source.value}/${it.kind}/${it.ref.itemId}" }) { group ->
@@ -249,18 +287,20 @@ private fun MobileWideCard(
 
 @Composable
 private fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
+    val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(Modifier.width(96.dp)) {
         Card(
             onClick = onClick,
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f),
+                .aspectRatio(2f / 3f)
+                .semantics { contentDescription = label },
         ) {
             Box(Modifier.fillMaxSize()) {
                 AsyncImage(
                     model = item.artwork.poster,
-                    contentDescription = item.title,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )

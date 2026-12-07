@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -180,6 +181,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         // Sized against the width beside the collapsed rail, so cards don't resize as the rail animates.
         val posterWidth = posterWidthFor(maxWidth - RailContentStart, perRow)
         val mediaMenu = remember { MediaMenuController() }
+        val appearanceVm = tv.halko.app.ui.appearanceSettingsViewModel()
+        var toast by remember { mutableStateOf<String?>(null) }
         val mediaActions = appContainer().mediaActions
         val themeMusic = appContainer().themeMusic
         // Theme tunes never carry on outside the app.
@@ -198,6 +201,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
         val hosts by appContainer().catalog.hosts.collectAsStateWithLifecycle()
         val hostsOf = remember(hosts) { { item: tv.halko.app.core.model.MediaItem -> hosts.of(item) } }
+        val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPosterWidth provides posterWidth,
             tv.halko.app.data.settings.LocalServerHosts provides hostsOf,
@@ -209,10 +213,29 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 actions = mediaActions,
                 onOpenItem = { nav.navigate(Routes.item(it)) },
                 onPlay = { nav.navigate(Routes.play(it)) },
+                onRowAction = { row, action ->
+                    when (action) {
+                        tv.halko.app.ui.home.RowAction.HIDE -> {
+                            appearanceVm.hideHomeRow(row.key)
+                            toast = tv.halko.app.ui.home.HomeRowContext.HIDDEN_MESSAGE
+                            // The card that had focus is gone: land on the first card left, not in the side menu.
+                            shellScope.launch {
+                                kotlinx.coroutines.delay(450)
+                                runCatching { memory?.target()?.requestFocus() }
+                            }
+                        }
+                        tv.halko.app.ui.home.RowAction.MOVE -> nav.navigate(Routes.homeRows(row.key))
+                        tv.halko.app.ui.home.RowAction.EDIT_LIST -> nav.navigate(Routes.appearanceOpening(row.key))
+                    }
+                },
+            )
+            tv.halko.app.ui.tv.TvToast(
+                toast,
+                onDone = { toast = null },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp).zIndex(1f),
             )
             // Focus coming in from the rail lands on the card last used on this screen, or its first card. Only for
             // D-pad moves: a screen's own first focus request (Home's Play button) enters with Enter and is left alone.
-            val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
             NavHost(
                 navController = nav,
                 startDestination = TopLevel.HOME.route,
@@ -342,6 +365,16 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onRetry = vm::load,
                     )
                 }
+                composable(Routes.COUNTRY_SETTINGS) {
+                    val vm = tv.halko.app.ui.countrySettingsViewModel()
+                    val code by vm.code.collectAsStateWithLifecycle()
+                    TvLiveSettingsScreen(
+                        title = "Country",
+                        rows = androidx.compose.runtime.remember(code) { vm.rows(code) },
+                        startAt = code,
+                        header = { androidx.tv.material3.Text("Used for age ratings, streaming services and release dates. Now: ${vm.name(code)}.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    )
+                }
                 composable(Routes.DISCOVER_SETTINGS) {
                     val vm = discoverSettingsViewModel()
                     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -353,6 +386,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         saving = saving,
                         onSave = vm::save,
                         onServices = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                        onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
                     )
                 }
                 composable(Routes.DISCOVER_SERVICES) {
@@ -360,7 +394,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val choices by vm.choices.collectAsStateWithLifecycle()
                     tv.halko.app.ui.common.ReorderScreen(
                         title = "Streaming services",
-                        description = "Choose which services Discover shows, and in what order. The list starts with the most popular services in your region, then well-known ones from the US, the UK, Canada, New Zealand and Australia.",
+                        description = "Choose which services Discover shows, and in what order. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia.",
                         entries = vm.entries(choices),
                         onToggle = vm::toggle,
                         onMove = vm::move,
@@ -408,12 +442,12 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                                 SettingsSection.LIVE_TV, SettingsSection.EPG -> nav.navigate(Routes.LIVE_SETTINGS)
                                 SettingsSection.SYNC -> nav.navigate(Routes.SYNC_SETTINGS)
                                 SettingsSection.PROFILES -> nav.navigate(Routes.PROFILES)
+                                SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
                                 SettingsSection.ABOUT -> nav.navigate(Routes.ABOUT)
                                 SettingsSection.WEB -> nav.navigate(Routes.WEB_CONFIG)
                                 SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                                 SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                                 SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
-                                else -> Unit
                             }
                         },
                     )
@@ -521,7 +555,10 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val settings by vm.settings.collectAsStateWithLifecycle()
                     TvLiveSettingsScreen(rows = vm.rows(settings), title = "Player")
                 }
-                composable(Routes.APPEARANCE_SETTINGS) {
+                composable(
+                    Routes.APPEARANCE_OPEN,
+                    arguments = listOf(navArgument("open") { type = NavType.StringType; defaultValue = "" }),
+                ) { entry ->
                     val vm = tv.halko.app.ui.appearanceSettingsViewModel()
                     val overlays by vm.overlays.collectAsStateWithLifecycle()
                     val home by vm.homeLayout.collectAsStateWithLifecycle()
@@ -534,12 +571,16 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val sideMenu = vm.sideMenuRow(placedLibs.orEmpty(), sectionModes) { section, mode ->
                         shellScope.launch { container.libraryPlaces.setSection(section, mode) }
                     }
-                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays), title = "Appearance")
+                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays), title = "Appearance",
+                        initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()))
                 }
                 composable(Routes.LIBRARY_REVIEW) {
                     TvLibraryReview(onDone = { nav.popBackStack() })
                 }
-                composable(Routes.HOME_ROWS) {
+                composable(
+                    Routes.HOME_ROWS_PICK,
+                    arguments = listOf(navArgument("pick") { type = NavType.StringType; defaultValue = "" }),
+                ) { entry ->
                     val vm = tv.halko.app.ui.appearanceSettingsViewModel()
                     val home by vm.homeLayout.collectAsStateWithLifecycle()
                     val smartVm = tv.halko.app.ui.smartListsViewModel()
@@ -551,6 +592,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         entries = vm.homeRowEntries(home, smart.lists, onlineRows),
                         onToggle = vm::toggleHomeRow,
                         onMove = vm::moveHomeRow,
+                        initiallyCarried = entry.arguments?.getString("pick")?.takeIf { it.isNotEmpty() },
                     )
                 }
                 composable(Routes.ABOUT) {
@@ -840,7 +882,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val themeKey = shown?.let { (it.showRef ?: it.ref).let { r -> "${r.source.value}/${r.itemId}" } }
                     androidx.compose.runtime.DisposableEffect(themeKey, themeOn) {
                         val item = shown
-                        if (themeKey != null && item != null && themeOn) {
+                        if (themeKey != null && themeOn) {
                             themeMusic.hold(themeKey) { mediaActions.themeMusic(item) }
                         }
                         onDispose { if (themeKey != null && themeOn) themeMusic.release(themeKey) }
@@ -1126,7 +1168,7 @@ private fun TvLibraryReview(onDone: () -> Unit) {
         val size = load
         // Light mode is known at once; it doesn't wait for the count.
         val light = container.heapSafety.light()
-        if (light) warning = tv.halko.app.data.catalog.LibraryLoad.LIGHT_WARNING
+        if (light) warning = if (container.heapSafety.paused()) tv.halko.app.data.catalog.LibraryLoad.PAUSED_WARNING else tv.halko.app.data.catalog.LibraryLoad.LIGHT_WARNING
         else if (size?.large == true) warning = tv.halko.app.data.catalog.LibraryLoad.warning(size.titles, television = true)
         // Told about large libraries: every library is there to choose from.
         shownKeys = (if (light || size?.due == true) all else tv.halko.app.data.sections.PlaceChoices.unseen(all, reviewed)).map { it.key }
@@ -1146,7 +1188,14 @@ private fun TvLibraryReview(onDone: () -> Unit) {
     }
     val names = container.sourceManager.configs.collectAsStateWithLifecycle().value.associate { it.id to tv.halko.app.ui.sources.shownName(it) }
     val tryAgain = if (!container.heapSafety.light()) emptyList() else {
-        listOf(tv.halko.app.ui.live.SettingRow("Try again", "", detail = "Build the Home rows from your libraries again", back = false) { container.tryAgainAfterLightMode(); onDone() })
+        listOfNotNull(
+            if (container.heapSafety.paused()) {
+                tv.halko.app.ui.live.SettingRow("Rebuild", "", detail = "Clear Halko's copy of your libraries and read them again. It can take a while.", back = false) { container.rebuildLibraryCopy(); onDone() }
+            } else {
+                null
+            },
+            tv.halko.app.ui.live.SettingRow("Try again", "", detail = "Build the Home rows from your libraries again", back = false) { container.tryAgainAfterLightMode(); onDone() },
+        )
     }
     val rows = listOf(tv.halko.app.ui.live.SettingRow("Use these places", "", detail = "You can change them later in Settings › Media servers", back = false) { onDone() }) + tryAgain +
         shown.map { lib ->

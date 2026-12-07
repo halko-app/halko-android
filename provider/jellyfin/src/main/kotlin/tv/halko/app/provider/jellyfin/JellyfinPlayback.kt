@@ -16,6 +16,7 @@ import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.PlayerState
 import tv.halko.app.provider.SeekPreviews
 import tv.halko.app.provider.SubtitleTrack
+import tv.halko.app.provider.runCatchingCancellable
 
 /**
  * What the device can play, in the servers' DeviceProfile terms, and the pieces of a playback session (subtitles,
@@ -342,7 +343,7 @@ internal class JellyfinPlaybackSession(
         val body = JellyfinPlayback.report(itemId, mediaSourceId, playSessionId, playMethod, positionMs, false)
         http.post("Sessions/Playing/Stopped", json = body.toString())
         if (isTranscode && playSessionId != null) {
-            runCatching { http.delete("Videos/ActiveEncodings", mapOf("DeviceId" to http.deviceId, "PlaySessionId" to playSessionId)) }
+            runCatchingCancellable { http.delete("Videos/ActiveEncodings", mapOf("DeviceId" to http.deviceId, "PlaySessionId" to playSessionId)) }
         }
     }
 }

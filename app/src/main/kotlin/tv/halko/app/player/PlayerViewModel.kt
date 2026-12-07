@@ -1121,6 +1121,7 @@ class PlayerViewModel(
             .setReadTimeoutMs(30_000)
         return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
+            .setLoadControl(boundedLoadControl())
             .setHandleAudioBecomingNoisy(true)
             .build()
             .also { it.addListener(listener) }
@@ -1199,7 +1200,7 @@ class PlayerViewModel(
                     val started = countdownStartedAt ?: System.currentTimeMillis().also { countdownStartedAt = it }
                     countdown = (UP_NEXT_COUNTDOWN_S - (System.currentTimeMillis() - started) / 1000).toInt().coerceAtLeast(0)
                     if (countdown == 0) {
-                        _playNext.value = next?.ref
+                        _playNext.value = next.ref
                         break
                     }
                 } else if (!inCredits) {

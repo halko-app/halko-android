@@ -128,7 +128,6 @@ fun WhoIsWatchingScreen(
                             pending = profile
                             pin = ""
                         }
-                        Unit
                     },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
@@ -300,7 +299,6 @@ fun ServerUsersScreen(
                                     } else {
                                         onSelect(profile, null)
                                     }
-                                    Unit
                                 },
                                 enabled = !profile.isCurrent && !switching,
                                 modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,

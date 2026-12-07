@@ -44,11 +44,20 @@ data class LibraryFilters(
     /** The one filter a server tab browsed live can apply itself. */
     val unwatchedOnly: Boolean get() = watched == WatchedFilter.UNWATCHED
 
+    /**
+     * The same rating written different ways ("au/MA15+", "MA 15+") is one choice. A remembered choice that no longer reads as a
+     * rating filters nothing, rather than showing an empty library.
+     */
+    private fun ageRatingMatches(item: MediaItem): Boolean {
+        val wanted = tv.halko.app.core.model.AgeRatings.facet(ageRating) ?: return true
+        return tv.halko.app.core.model.AgeRatings.facet(item.contentRating).equals(wanted, ignoreCase = true)
+    }
+
     fun matches(item: MediaItem, now: Long = System.currentTimeMillis()): Boolean =
         watchedMatches(item) &&
             (genre == null || item.genres.any { it.equals(genre, ignoreCase = true) }) &&
             (decade == null || item.year?.let(::decadeOf) == decade) &&
-            (ageRating == null || item.contentRating?.trim().equals(ageRating, ignoreCase = true)) &&
+            ageRatingMatches(item) &&
             (quality == null || qualityOf(item, quality)) &&
             (minRating == null || (item.rating ?: 0.0) >= minRating) &&
             (added == null || item.addedAtEpochMs?.let { now - it <= added.days * DAY_MS } == true) &&
@@ -155,7 +164,8 @@ data class LibraryFacets(
                 genres = common(items.flatMap { it.genres }),
                 decades = decades,
                 rated = items.any { it.rating != null },
-                ageRatings = common(items.mapNotNull { it.contentRating?.trim()?.takeIf(String::isNotEmpty) }),
+                ageRatings = items.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it.contentRating) }.distinctBy { it.lowercase() }
+                    .sortedWith(compareBy<String>({ tv.halko.app.core.model.AgeRatings.maturity(it) ?: Int.MAX_VALUE }, { it })),
                 qualities = qualities,
                 added = items.any { it.addedAtEpochMs != null },
                 status = items.any { LibraryFilters.statusOf(it) != null },

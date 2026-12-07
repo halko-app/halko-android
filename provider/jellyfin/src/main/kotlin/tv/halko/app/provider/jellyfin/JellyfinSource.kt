@@ -28,6 +28,7 @@ import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.SyncIdentity
+import tv.halko.app.provider.runCatchingCancellable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -141,7 +142,7 @@ class JellyfinSource internal constructor(
     override suspend fun details(ref: MediaRef): TitleDetails {
         val item = one(ref.itemId)
         val base = mapper.details(item)
-        val extras = runCatching { extras(item) }.getOrDefault(emptyList())
+        val extras = runCatchingCancellable { extras(item) }.getOrDefault(emptyList())
         val localTrailer = extras.firstOrNull { it.kind == "Trailer" }
         return base.copy(
             extras = extras,
@@ -178,7 +179,7 @@ class JellyfinSource internal constructor(
     override suspend fun onDeck(): List<MediaItem> {
         val resume = items(routes.resume(), cards(mapOf("Limit" to 30, "MediaTypes" to "Video", "IncludeItemTypes" to "Movie,Episode")))
             .items
-        val next = runCatching {
+        val next = runCatchingCancellable {
             items(routes.nextUp(), cards(mapOf("Limit" to 30, "EnableResumable" to false, "EnableRewatching" to false))).items
         }.getOrDefault(emptyList())
         // Next-up episodes of shows already in progress are left out: the in-progress one is enough.
@@ -435,7 +436,7 @@ class JellyfinSource internal constructor(
 
         val transcoding = source.transcodingUrl != null && !(source.supportsDirectPlay || source.supportsDirectStream)
         val url = if (transcoding) {
-            withToken(http.resolve(source.transcodingUrl!!))
+            withToken(http.resolve(source.transcodingUrl))
         } else {
             withToken(
                 http.url(
@@ -452,7 +453,7 @@ class JellyfinSource internal constructor(
         }
         val runtimeMs = (source.runTimeTicks ?: item.runTimeTicks)?.div(TICKS_PER_MS)
         val segments = if (http.flavour == JfFlavour.JELLYFIN) {
-            runCatching { decode(JfSegments.serializer(), http.get("MediaSegments/${item.id}")).items }.getOrDefault(emptyList())
+            runCatchingCancellable { decode(JfSegments.serializer(), http.get("MediaSegments/${item.id}")).items }.getOrDefault(emptyList())
         } else {
             emptyList()
         }

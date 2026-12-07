@@ -52,17 +52,21 @@ fun TvLiveSettingsScreen(
     header: (@Composable () -> Unit)? = null,
     /** Shown under the rows (top level only). */
     footer: (@Composable () -> Unit)? = null,
+    /** Groups to open first, by key, outermost first (a list's page, from its menu on Home). */
+    initialPath: List<String> = emptyList(),
+    /** The row (by key) that has focus when the page opens; the first row by default. */
+    startAt: String? = null,
 ) {
     var editing by remember { mutableStateOf<SettingRow?>(null) }
     editing?.let { row -> row.edit?.let { SettingTextDialog(row.title, it) { editing = null } } }
 
     // The open groups' keys, one per line, so their rows are always read from the latest [rows].
-    var path by rememberSaveable { mutableStateOf("") }
+    var path by rememberSaveable { mutableStateOf(initialPath.joinToString("\n")) }
     val keys = path.split('\n').filter { it.isNotEmpty() }
     val opened = openedGroups(rows, keys)
     val group = opened.lastOrNull()
     val shown = group?.children ?: rows
-    var focusIndex by rememberSaveable { mutableIntStateOf(0) }
+    var focusIndex by rememberSaveable { mutableIntStateOf(rows.indexOfFirst { it.key == startAt }.coerceAtLeast(0)) }
     val target = remember { FocusRequester() }
     val listState = rememberLazyListState()
     fun leave() {

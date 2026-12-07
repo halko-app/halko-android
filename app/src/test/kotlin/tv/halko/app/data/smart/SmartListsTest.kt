@@ -86,10 +86,20 @@ class SmartListsTest {
         assertEquals(listOf("b"), ids(base.copy(releasedWithinYears = 2), *items))
         assertEquals(listOf("a"), ids(base.copy(minScore = 8), *items))
         assertEquals(listOf("b"), ids(base.copy(contentRatings = setOf("G", "PG")), *items))
+        // A rule saved with a country prefix or another spelling still finds the same rating.
+        assertEquals(listOf("a"), ids(base.copy(contentRatings = setOf("au/M")), *items))
+        assertEquals(listOf("b"), ids(base.copy(contentRatings = setOf("AU-G")), *items))
         assertEquals(listOf("a"), ids(base.copy(maxMinutes = 90), *items))
         assertEquals(listOf("a", "b"), ids(base.copy(picture = PictureRule.HDR), *items))
         assertEquals(listOf("a"), ids(base.copy(picture = PictureRule.DOLBY_VISION), *items))
         assertEquals(listOf("a"), ids(base.copy(atmos = true), *items))
+    }
+
+    @Test
+    fun `a list saved with a rating the reader skips still matches the same text`() {
+        val items = arrayOf(film("a", rated = "Not Rated"), film("b", rated = "G"))
+        assertEquals(listOf("a"), ids(base.copy(contentRatings = setOf("Not Rated")), *items))
+        assertEquals(listOf("a"), ids(base.copy(contentRatings = setOf("not rated")), *items))
     }
 
     @Test

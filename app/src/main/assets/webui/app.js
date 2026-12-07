@@ -248,7 +248,7 @@ async function loadDashboard() {
   renderHistory(d.recent);
   const sync = d.sync;
   $('#sync-state').textContent = sync.connected
-    ? `${sync.services} ${sync.scrobble ? 'scrobbling on' : 'connected'} · synced ${fmtAgo(sync.lastSync)}`
+    ? [sync.services ? `${sync.services} connected` : 'Connected', sync.scrobble ? 'scrobbling on' : '', `synced ${fmtAgo(sync.lastSync)}`].filter(Boolean).join(' · ')
     : '';
   pollTimer = setTimeout(() => loadDashboard().catch(() => {}), 4000);
 }
@@ -380,21 +380,40 @@ document.addEventListener('click', (e) => {
   renderTop();
 });
 
+/** How many recent items show before "Show all": enough to scan, short enough not to bury the page. */
+const HISTORY_SHOWN = 8;
+let historyAll = false;
+let historyDrawn = '';
+
 function renderHistory(items) {
   const ul = $('#history');
+  // The page polls every few seconds: draw again only when the list or the button's state changed, or the focused button is replaced.
+  const drawn = historyAll + '|' + JSON.stringify(items);
+  if (drawn === historyDrawn) return;
+  historyDrawn = drawn;
   if (!items.length) {
-    ul.replaceChildren(h('li', { class: 'empty', text: 'Your watch history will build up here as you watch.' }));
+    ul.replaceChildren(h('li', { class: 'empty', text: 'Nothing watched yet.' }));
     return;
   }
-  ul.replaceChildren(...items.map((r) => {
+  const shown = historyAll ? items : items.slice(0, HISTORY_SHOWN);
+  const rows = shown.map((r) => {
     const live = r.kind === 'live';
+    // The same colours and words as the chart's legend, not a code of letters.
     return h('li', null,
-      h('div', { class: 'badge ' + (live ? 'live' : 'media'), text: live ? 'LIVE' : 'VOD' }),
+      h('span', { class: 'sw ' + (live ? 'live' : 'media'), 'aria-hidden': 'true' }),
       h('div', { class: 'meta' },
         h('div', { class: 't', text: r.subtitle ? `${r.subtitle} · ${r.title}` : r.title }),
-        h('div', { class: 's', text: fmtWhen(r.startedAtEpochMs) })),
+        h('div', { class: 's', text: `${live ? 'Live TV' : 'Movies & TV'} · ${fmtWhen(r.startedAtEpochMs)}` })),
       h('div', { class: 'w', text: fmtMinutes(Math.round(r.watchedMs / 60000)).join(' ') }));
-  }));
+  });
+  if (items.length > HISTORY_SHOWN) {
+    rows.push(h('li', { class: 'more' }, h('button', {
+      class: 'btn ghost small', type: 'button',
+      text: historyAll ? 'Show fewer' : `Show all ${items.length}`,
+      onclick: () => { historyAll = !historyAll; renderHistory(items); },
+    })));
+  }
+  ul.replaceChildren(...rows);
 }
 
 // ---------- forms ----------
@@ -965,13 +984,12 @@ function renderKeys(k) {
   const d = k.discover;
   const form = h('form', null,
     secretField('TMDB API key (v3 key or read access token)', 'tmdbKey', d.tmdbKey, 'From themoviedb.org › Settings › API'),
-    h('div', { class: 'field' }, h('label', { text: 'Region' }), h('input', { type: 'text', name: 'region', value: d.region, maxlength: '2' })),
     h('div', { class: 'field' }, h('label', { text: 'Overseerr / Jellyseerr address (optional)' }), h('input', { type: 'url', name: 'seerrUrl', value: d.seerrUrl || '', placeholder: 'http://192.168.1.20:5055' })),
     secretField('Overseerr / Jellyseerr API key', 'seerrKey', d.seerrKey, 'From Settings › General'),
     h('button', { class: 'btn primary', type: 'submit', text: 'Save' }));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const body = { region: form.region.value.trim(), seerrUrl: form.seerrUrl.value.trim() };
+    const body = { seerrUrl: form.seerrUrl.value.trim() };
     if (form.tmdbKey.value.trim()) body.tmdbKey = form.tmdbKey.value.trim();
     if (form.seerrKey.value.trim()) body.seerrKey = form.seerrKey.value.trim();
     act(form.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/keys/discover', body)), 'Discover settings saved');
@@ -1124,6 +1142,8 @@ function userAgentRow(presets, value) {
 
 function renderSettings(st) {
   const o = st.options;
+  $('#settings-general').replaceChildren(h('h2', { text: 'General' }),
+    valueChoiceRow('general', ['country', 'Country', 'Age ratings, streaming services and release dates follow it.'], o.country, st.general.country));
   $('#settings-player').replaceChildren(h('h2', { text: 'Player' }),
     choiceRow('player', ['externalMedia', 'Play films and shows in', 'Halko’s own player, or another video app such as VLC or MX Player. Another app picks up where you left off and tells Halko where you stopped.'],
       ['Halko', 'Another app'], st.player.externalMedia ?? 0),
@@ -1147,7 +1167,7 @@ function renderSettings(st) {
     ...APPEARANCE_TOGGLES.map((d) => toggleRow('appearance', d, st.appearance[d[0]])),
     h('h2', { text: 'Poster badges' }),
     choiceRow('appearance', ['badgeSize', 'Badge size', 'One size for every badge.'], ['Small', 'Medium', 'Large'], st.appearance.badgeSize ?? 1),
-    choiceRow('appearance', ['badgeStyle', 'Badge style', 'How every badge is drawn; the same styles Silo offers for its posters.'],
+    choiceRow('appearance', ['badgeStyle', 'Badge style', 'How every badge is drawn.'],
       ['Standard', 'Minimal', 'Classic', 'Vibrant', 'Pill', 'Square', 'Plate', 'Band'], st.appearance.badgeStyle ?? 0),
     choiceRow('appearance', ['badgeShape', 'Shape', 'Badge corners.'], ['Style’s own', 'Pill', 'Rounded', 'Square'], st.appearance.badgeShape ?? 0),
     choiceRow('appearance', ['badgeWeight', 'Text weight', 'How heavy badge text is.'], ['Style’s own', 'Regular', 'Semibold', 'Extra bold'], st.appearance.badgeWeight ?? 0),

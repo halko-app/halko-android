@@ -32,6 +32,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import tv.halko.app.ui.common.cardLabel
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.OutlinedButton
 import tv.halko.app.ui.home.HomeSection
+import tv.halko.app.ui.home.rowContext
 import tv.halko.app.ui.home.OnNowCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -200,6 +204,7 @@ private fun TvMediaRow(
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
     first: FocusRequester?,
 ) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalHomeRow provides row.rowContext()) {
     TvRowColumn(row.title) {
         itemsIndexed(row.groups, key = { _, g -> "${g.ref.source.value}/${g.kind}/${g.ref.itemId}" }) { i, group ->
             val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
@@ -214,6 +219,7 @@ private fun TvMediaRow(
                 TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
             }
         }
+    }
     }
 }
 
@@ -261,7 +267,7 @@ private fun TvFeatured(
             Spacer(Modifier.height(8.dp))
             val meta = listOfNotNull(
                 item.year?.toString(),
-                item.contentRating,
+                tv.halko.app.ui.common.displayRating(item.contentRating, tv.halko.app.ui.common.LocalCountry.current),
                 item.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() },
             ).joinToString("  ·  ")
             if (meta.isNotEmpty()) {
@@ -325,12 +331,13 @@ private fun FeaturedTitle(item: MediaItem) {
 @Composable
 fun TvContinueCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     val menu = LocalMediaMenu.current
+    val row = LocalHomeRow.current
     val backdrop = LocalFocusBackdrop.current
     Column(modifier.width(ContinueCardWidth)) {
         TvCard(
             onClick = onClick,
             // Hold OK: details, go to show, watched, watchlist, remove from Continue Watching.
-            onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true) } },
+            onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true, row = row) } },
             modifier = Modifier.rememberFocus("cw:${item.ref.source.value}/${item.ref.itemId}").followedByBackdrop(backdrop, item).fillMaxWidth().aspectRatio(16f / 9f),
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -417,17 +424,20 @@ fun TvPosterCard(
     caption: String? = null,
 ) {
     val menu = LocalMediaMenu.current
+    val row = LocalHomeRow.current
     val backdrop = LocalFocusBackdrop.current
+    val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
             // Hold OK: play, go to show, watched, watchlist.
-            onLongClick = menu?.let { m -> { m.open(item) } },
+            onLongClick = menu?.let { m -> { m.open(item, row = row) } },
             modifier = Modifier
                 .rememberFocus("p:${item.ref.source.value}/${item.ref.itemId}")
                 .followedByBackdrop(backdrop, item)
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f),
+                .aspectRatio(2f / 3f)
+                .semantics { contentDescription = label },
         ) {
             Box(
                 Modifier
@@ -436,7 +446,7 @@ fun TvPosterCard(
             ) {
                 AsyncImage(
                     model = item.artwork.poster,
-                    contentDescription = item.title,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -476,10 +486,11 @@ internal fun posterTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
 /** The line under a poster's title: the year (or episode) on the left, the content rating on the right. */
 @Composable
 internal fun PosterDetailLine(detail: String?, contentRating: String?, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color) {
-    if (detail == null && contentRating == null) return
+    val rating = tv.halko.app.ui.common.displayRating(contentRating, tv.halko.app.ui.common.LocalCountry.current)
+    if (detail == null && rating == null) return
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
         Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        contentRating?.let { Text(it, style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) }
+        rating?.let { Text(it, style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) }
     }
 }
 

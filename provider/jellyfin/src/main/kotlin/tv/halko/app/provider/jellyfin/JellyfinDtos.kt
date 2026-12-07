@@ -215,11 +215,4 @@ internal data class JfSegment(
     @SerialName("EndTicks") val endTicks: Long = 0,
 )
 
-@Serializable
-internal data class JfQuickConnect(
-    @SerialName("Code") val code: String? = null,
-    @SerialName("Secret") val secret: String? = null,
-    @SerialName("Authenticated") val authenticated: Boolean = false,
-)
-
 internal const val TICKS_PER_MS = 10_000L

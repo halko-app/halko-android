@@ -25,6 +25,13 @@ class StartGuard(private val dir: File) {
     /** Set aside so there is room to write the mark when the heap is full. */
     @Volatile private var reserve: ByteArray? = ByteArray(RESERVE_BYTES)
 
+    /**
+     * True after [PAUSE_AFTER] unfinished starts in a row: Halko stops reading the libraries from the servers, since
+     * reading is probably what keeps closing it, until the viewer rebuilds its copy or tries again.
+     */
+    @Volatile var paused: Boolean = before >= PAUSE_AFTER
+        private set
+
     /** True when this start is light: the last ones didn't finish, or one ran out of memory. */
     @Volatile var light: Boolean = before >= LIGHT_AFTER || memoryMark.exists()
         private set
@@ -51,12 +58,13 @@ class StartGuard(private val dir: File) {
         runCatching { dir.mkdirs(); memoryMark.writeText("") }
     }
 
-    /** The viewer chose to try again: leave light mode now and forget the earlier starts. */
+    /** The viewer chose to try again (or to rebuild): leave light mode now and forget the earlier starts. */
     @Synchronized
     fun tryAgain() {
         before = 0
         memoryMark.delete()
         light = false
+        paused = false
         write(if (begun) 1 else 0)
     }
 
@@ -72,6 +80,9 @@ class StartGuard(private val dir: File) {
     companion object {
         /** Unfinished starts before the next one is light. */
         const val LIGHT_AFTER = 2
+
+        /** Unfinished starts before reading the libraries is paused and a rebuild is offered. */
+        const val PAUSE_AFTER = 4
         private const val RESERVE_BYTES = 256 * 1024
         private const val MAX_CAUSES = 8
 

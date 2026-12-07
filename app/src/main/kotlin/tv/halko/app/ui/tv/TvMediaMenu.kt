@@ -11,20 +11,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -55,6 +61,8 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.data.MediaActions
+import tv.halko.app.ui.home.HomeRowContext
+import tv.halko.app.ui.home.RowAction
 import tv.halko.app.ui.theme.ListItem
 import kotlinx.coroutines.launch
 
@@ -63,13 +71,19 @@ import kotlinx.coroutines.launch
 class MediaMenuController {
     internal var target by mutableStateOf<Target?>(null)
 
-    /** [continueRow]: the card is in Continue Watching, so OK already plays and the menu can take it off the row. */
-    fun open(item: MediaItem, continueRow: Boolean = false) {
-        target = Target(item, continueRow)
+    /**
+     * [continueRow]: the card is in Continue Watching, so OK already plays and the menu can take it off the row.
+     * [row]: the Home row the card sits in, which adds that row's own actions under the title's.
+     */
+    fun open(item: MediaItem, continueRow: Boolean = false, row: HomeRowContext? = null) {
+        target = Target(item, continueRow, row)
     }
 
-    internal data class Target(val item: MediaItem, val continueRow: Boolean)
+    internal data class Target(val item: MediaItem, val continueRow: Boolean, val row: HomeRowContext? = null)
 }
+
+/** The Home row the cards being drawn belong to; null away from Home, where a card's menu has title actions only. */
+val LocalHomeRow = staticCompositionLocalOf<HomeRowContext?> { null }
 
 val LocalMediaMenu = staticCompositionLocalOf<MediaMenuController?> { null }
 
@@ -85,6 +99,7 @@ fun TvMediaMenuHost(
     actions: MediaActions,
     onOpenItem: (MediaRef) -> Unit,
     onPlay: (MediaRef) -> Unit,
+    onRowAction: (HomeRowContext, RowAction) -> Unit = { _, _ -> },
 ) {
     val target = controller.target ?: return
     val item = target.item
@@ -166,7 +181,11 @@ fun TvMediaMenuHost(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 8.dp, bottom = 12.dp),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The title's actions and its row's can add up to more than the screen is tall: scroll, and focus follows.
+                Column(
+                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     entries.forEachIndexed { i, entry ->
                         ListItem(
                             selected = false,
@@ -187,6 +206,26 @@ fun TvMediaMenuHost(
                             modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
                         )
                     }
+                    target.row?.let { row ->
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        Text(
+                            HomeRowContext.MENU_HEADING,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+                        )
+                        row.actions.forEach { action ->
+                            ListItem(
+                                selected = false,
+                                onClick = {
+                                    close()
+                                    onRowAction(row, action)
+                                },
+                                leadingContent = { Icon(rowActionIcon(action), contentDescription = null, modifier = Modifier.size(22.dp)) },
+                                headlineContent = { Text(row.label(action)) },
+                            )
+                        }
+                    }
                     if (!watchlistLoaded && (item.type == MediaType.MOVIE || item.type == MediaType.SHOW)) {
                         Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Checking the watchlist…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -201,4 +240,10 @@ fun TvMediaMenuHost(
         }
     }
     LaunchedEffect(target) { runCatching { first.requestFocus() } }
+}
+
+internal fun rowActionIcon(action: RowAction): ImageVector = when (action) {
+    RowAction.MOVE -> Icons.Rounded.SwapVert
+    RowAction.HIDE -> Icons.Rounded.VisibilityOff
+    RowAction.EDIT_LIST -> Icons.Rounded.Edit
 }

@@ -257,6 +257,8 @@ fun TvLivePlayerScreen(
                         else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 },
+                // The player outlives this screen; a view left attached keeps the old activity alive.
+                onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize(),
             )
             PlayerUiState.External -> Text("Playing in another app…", color = Color.White, modifier = Modifier.align(Alignment.Center))

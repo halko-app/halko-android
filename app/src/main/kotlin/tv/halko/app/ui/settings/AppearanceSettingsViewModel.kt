@@ -79,6 +79,12 @@ class AppearanceSettingsViewModel(private val repository: SettingsRepository) : 
 
     fun toggleHomeRow(entry: tv.halko.app.ui.common.ReorderEntry) = updateHome { it.toggled(entry.key) }
 
+    /** Hides one row from its own menu on Home; asking twice leaves it hidden. */
+    fun hideHomeRow(key: String) = updateHome { it.withShown(key, false) }
+
+    /** Shows a row again: the phone's Undo after hiding one from its menu. */
+    fun showHomeRow(key: String) = updateHome { it.withShown(key, true) }
+
     fun moveHomeRow(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) = updateHome { it.moved(entry.key, delta) }
 
     private fun update(change: (PosterOverlays) -> PosterOverlays) {

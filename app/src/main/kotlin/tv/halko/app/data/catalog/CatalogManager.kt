@@ -265,6 +265,7 @@ class CatalogManager(
 
     /** Reads [library] again in full. If the server fails part-way, what was there before stays. */
     private suspend fun reread(source: MediaSource, library: tv.halko.app.core.model.Library, now: Long): Boolean {
+        if (safety.paused()) return false
         val query = BrowseQuery(withBitrate = library.type == MediaType.MOVIE)
         withContext(Dispatchers.IO) { db.clearStage() }
         attempt {
@@ -291,6 +292,19 @@ class CatalogManager(
         } catch (e: Exception) {
             android.util.Log.w("CatalogRead", "server badges failed", e)
         }
+    }
+
+    /**
+     * Throws away Halko's copy of every library and reads them again from the servers. For when starts kept closing
+     * (the copy may be what is wrong); leaves light mode first so the read isn't paused.
+     */
+    suspend fun rebuild() {
+        // Not while a refresh is writing: it would be left holding half a library the clear just emptied.
+        lock.withLock { withContext(Dispatchers.IO) { db.clearAll() } }
+        reads.clear()
+        safety.tryAgain()
+        _revision.update { it + 1 }
+        refresh(registry.sources.value, force = true)
     }
 
     /** Light mode was left: screens built from the catalogue read it again. */
@@ -410,8 +424,7 @@ class CatalogManager(
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
         val items = (merged(MediaType.MOVIE, "smart list choices") + merged(MediaType.SHOW, "smart list choices")).flatMap { it.copies }
         return withContext(Dispatchers.Default) {
-            LibraryFacets.of(items).genres to
-                items.mapNotNull { it.contentRating }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            LibraryFacets.of(items).let { it.genres to it.ageRatings }
         }
     }
 
