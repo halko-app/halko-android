@@ -1346,7 +1346,8 @@ class PlayerViewModel(
         reportingJob?.cancel()
         if (!keepListening) remoteJob?.cancel()
         val p = player
-        val position = if (isTrailer) 0L else p?.currentPosition ?: 0L
+        // No player yet: report where playback was to start, so a resume point the viewer never moved is kept.
+        val position = if (isTrailer) 0L else p?.currentPosition ?: request.startPositionMs ?: 0L
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }
