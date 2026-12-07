@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -306,8 +307,9 @@ class PlayerViewModel(
         val view = player ?: return false
         when (command) {
             RemoteCommand.Pause -> view.pause()
-            RemoteCommand.Resume -> view.play()
-            RemoteCommand.TogglePause -> if (view.isPlaying) view.pause() else view.play()
+            // The server can pause a playback Halko has left, but not start it again.
+            RemoteCommand.Resume -> if (intent.foreground) view.play()
+            RemoteCommand.TogglePause -> if (view.isPlaying) view.pause() else if (intent.foreground) view.play()
             is RemoteCommand.Message -> showNotice(command.title, command.text)
             is RemoteCommand.Stop -> {
                 view.pause()
@@ -480,7 +482,14 @@ class PlayerViewModel(
     /** A stream has played in this viewing, so a network error now is a lost connection rather than a bad route. */
     private var hasPlayed = false
 
+    /** Playback starts or resumes by itself only while the player is on screen and the viewer wants it. */
+    private val intent = PlayIntent()
+
     private val listener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            intent.viewerChose(playWhenReady)
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             markPlaying(isPlaying)
             report(if (isPlaying) PlayerState.PLAYING else PlayerState.PAUSED)
@@ -538,7 +547,7 @@ class PlayerViewModel(
                 reconnect(current)
                 return
             }
-            if (current != null && recoveries < MAX_RECOVERIES) {
+            if (current != null && recoveries.take()) {
                 recover(current, error)
                 return
             }
@@ -546,11 +555,10 @@ class PlayerViewModel(
         }
     }
 
-    private var recoveries = 0
+    private val recoveries = Recoveries(MAX_RECOVERIES, RECOVERIES_RESET_MS)
 
     /** First asks the server for another stream in the same session; failing that, falls back as before. */
     private fun recover(current: PlaybackSession, error: PlaybackException) {
-        recoveries++
         val position = player?.currentPosition ?: current.startPositionMs
         viewModelScope.launch {
             val next = try {
@@ -690,6 +698,7 @@ class PlayerViewModel(
             seriesThere = null
             // Choosing this server over the show's own moves the show here.
             tv.halko.app.data.series.ChosenServer.mark(ref)
+            intent.viewerAsked()
             start(request)
             return
         }
@@ -951,9 +960,12 @@ class PlayerViewModel(
             seriesThere = null
             seriesChecked = false
         }
+        // Start again where the viewer had got to, not where this playback first began.
+        if (!isTrailer) player?.currentPosition?.takeIf { it > 0 }?.let { request = request.copy(startPositionMs = it) }
         endSession()
         fellBackToTranscode = false
-        recoveries = 0
+        recoveries.reset()
+        intent.viewerAsked()
         start(request)
     }
 
@@ -1017,7 +1029,8 @@ class PlayerViewModel(
             attach(view, newSession)
             profileSubtitlesDue = true
             view.exo.prepare()
-            view.playWhenReady = true
+            // Not while Halko is out of sight (Home pressed while this loaded), nor after the viewer paused.
+            view.playWhenReady = intent.playOnLoad()
             _state.value = PlayerUiState.Ready(view)
             startPeriodicReports()
             startOverlay(source, newSession)
@@ -1122,6 +1135,12 @@ class PlayerViewModel(
         return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
             .setLoadControl(boundedLoadControl())
+            // Takes the sound from other apps and gives it up for calls, the voice button and other media: a short
+            // interruption pauses or lowers the film, another app starting to play pauses it.
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                true,
+            )
             .setHandleAudioBecomingNoisy(true)
             .build()
             .also { it.addListener(listener) }
@@ -1174,7 +1193,7 @@ class PlayerViewModel(
                 _hasPrevious.value = previousEpisode != null
                 if (_episodes.value.isEmpty()) _episodes.value = attempt { source.seasonEpisodes(ref) }.orEmpty()
             }
-            var countdownStartedAt: Long? = null
+            val upNext = UpNextCountdown(UP_NEXT_COUNTDOWN_S)
             while (isActive) {
                 delay(OVERLAY_TICK_MS)
                 val p = player ?: continue
@@ -1195,16 +1214,10 @@ class PlayerViewModel(
                 val creditsStart = s.markers.firstOrNull { it.type == PlaybackMarker.Type.CREDITS }?.startMs
                     ?: duration?.minus(UP_NEXT_FALLBACK_MS)
                 val inCredits = next != null && !upNextDismissed && creditsStart != null && position >= creditsStart
-                var countdown: Int? = null
-                if (inCredits && settings.autoPlayNext && p.isPlaying) {
-                    val started = countdownStartedAt ?: System.currentTimeMillis().also { countdownStartedAt = it }
-                    countdown = (UP_NEXT_COUNTDOWN_S - (System.currentTimeMillis() - started) / 1000).toInt().coerceAtLeast(0)
-                    if (countdown == 0) {
-                        _playNext.value = next.ref
-                        break
-                    }
-                } else if (!inCredits) {
-                    countdownStartedAt = null
+                val countdown = upNext.tick(System.currentTimeMillis(), inCredits, settings.autoPlayNext, p.isPlaying)
+                if (countdown == 0 && next != null) {
+                    _playNext.value = next.ref
+                    break
                 }
                 _overlay.value = PlayerOverlay(
                     skip = skip?.takeIf { it !in skipped },
@@ -1261,8 +1274,10 @@ class PlayerViewModel(
                 val p = player ?: continue
                 if (p.isPlaying) {
                     paused = 0
+                    recoveries.played(REPORT_INTERVAL_MS)
                     report(PlayerState.PLAYING)
-                } else if (!p.playWhenReady && p.playbackState == Player.STATE_READY && ++paused % PAUSED_REPORT_EVERY == 0) {
+                } else if (p.playbackState == Player.STATE_READY && ++paused % PAUSED_REPORT_EVERY == 0) {
+                    // Paused, or held by another app's sound (a call): either way the session is kept alive.
                     report(PlayerState.PAUSED)
                 }
             }
@@ -1317,6 +1332,17 @@ class PlayerViewModel(
         player?.pause()
     }
 
+    /** The player went out of sight (Home, or another app on top): pause, and start nothing until it is back. */
+    fun onBackground() {
+        intent.onStop(hasPlayer = player != null)
+        player?.pause()
+    }
+
+    /** The player is on screen again: a stream that loaded while away starts now; a paused one stays paused. */
+    fun onForeground() {
+        if (intent.onStart(playerWants = player?.playWhenReady)) player?.play()
+    }
+
     /** Google TV's "now playing", plus remote, headset and voice control ("pause", "skip forward 30 seconds"). */
     private fun openMediaSession(exo: Player) {
         mediaSession = runCatching { MediaSession.Builder(app, exo).setId("media-${System.identityHashCode(this)}").build() }.getOrNull()
@@ -1357,6 +1383,8 @@ class PlayerViewModel(
         const val REANCHOR_SETTLE_MS = 600L
         /** Replans asked for after playback errors, before falling back to a new session. */
         const val MAX_RECOVERIES = 3
+        /** Playing this long without an error gives the recoveries back. */
+        const val RECOVERIES_RESET_MS = 60_000L
         const val UP_NEXT_FALLBACK_MS = 30_000L
         const val UP_NEXT_COUNTDOWN_S = 10L
         const val MAX_OFFSET_MS = 10_000L
