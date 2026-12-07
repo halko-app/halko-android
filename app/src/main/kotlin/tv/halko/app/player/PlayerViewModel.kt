@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -1133,6 +1134,12 @@ class PlayerViewModel(
         return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
             .setLoadControl(boundedLoadControl())
+            // Takes the sound from other apps and gives it up for calls, the voice button and other media: a short
+            // interruption pauses or lowers the film, another app starting to play pauses it.
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                true,
+            )
             .setHandleAudioBecomingNoisy(true)
             .build()
             .also { it.addListener(listener) }
@@ -1273,7 +1280,8 @@ class PlayerViewModel(
                 if (p.isPlaying) {
                     paused = 0
                     report(PlayerState.PLAYING)
-                } else if (!p.playWhenReady && p.playbackState == Player.STATE_READY && ++paused % PAUSED_REPORT_EVERY == 0) {
+                } else if (p.playbackState == Player.STATE_READY && ++paused % PAUSED_REPORT_EVERY == 0) {
+                    // Paused, or held by another app's sound (a call): either way the session is kept alive.
                     report(PlayerState.PAUSED)
                 }
             }
