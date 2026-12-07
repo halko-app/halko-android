@@ -44,7 +44,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
      * Replaces one library's items with what was read into the scratch table, all at once. Titles read before keep
      * their merged-title number; new ones stand alone until the next [regroup].
      */
-    fun replaceFromStage(source: SourceId, library: String, now: Long) {
+    fun replaceFromStage(source: SourceId, library: String, now: Long, reader: String? = null) {
         val db = sql
         db.transaction {
             // Only real numbers: one below 1 is minus an old row id, which a new row may be given.
@@ -64,7 +64,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
                 after = batch.last().first
             }
             db.exec("DELETE FROM item_stage")
-            db.exec("INSERT OR REPLACE INTO library_sync (source, library, synced_at) VALUES (?, ?, ?)", listOf(source.value, library, now))
+            db.exec("INSERT OR REPLACE INTO library_sync (source, library, synced_at, reader) VALUES (?, ?, ?, ?)", listOf(source.value, library, now, reader))
             // Only this library's rows: a title the post-upgrade fill hasn't reached also has no number yet.
             db.exec("UPDATE item SET gid = -rowid WHERE source = ? AND library = ? AND gid IS NULL", listOf(source.value, library))
         }
@@ -328,6 +328,26 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         forgetGenres(db, "SELECT id FROM item WHERE source = ? AND library = ?", listOf(source, library), SourceId(source))
         val rows = db.change("DELETE FROM item WHERE source = ? AND library = ?", listOf(source, library))
         return rows + db.change("DELETE FROM library_sync WHERE source = ? AND library = ?", listOf(source, library))
+    }
+
+    /**
+     * The libraries ("server/library") of the servers in [readers] that were read as a different user from the one
+     * each server is used as now, or before the user was recorded. Their titles, posters and watch marks are that
+     * user's, so they aren't shown until the library is read again.
+     */
+    fun readByOthers(readers: Map<SourceId, String>): Set<String> {
+        if (readers.isEmpty()) return emptySet()
+        return sql.query(
+            "SELECT source, library, reader FROM library_sync WHERE source IN (${marks(readers.size)})",
+            readers.keys.map { it.value },
+        ) { c ->
+            buildSet {
+                while (c.next()) {
+                    val source = c.string(0)
+                    if (c.stringOrNull(2) != readers[SourceId(source)]) add("$source/${c.string(1)}")
+                }
+            }
+        }
     }
 
     fun lastSync(source: SourceId): Long? =

@@ -50,6 +50,8 @@ class PlexSource internal constructor(
         Capability.RATE,
     )
 
+    override val reader: String = PlexKeys.readerOf(config.values)
+
     private val machineId = config.values.getValue(PlexKeys.MACHINE_ID)
     // A switched Home user refreshes with their own token so the server token stays theirs.
     private val accountToken = config.values[PlexKeys.USER_TOKEN] ?: config.values[PlexKeys.ACCOUNT_TOKEN]
@@ -460,4 +462,7 @@ object PlexKeys {
     const val HOME_USER = "homeUser"
     /** plex.tv token of [HOME_USER]; used to refresh server addresses and tokens. */
     const val USER_TOKEN = "userToken"
+
+    /** Which user a server's titles are read as: the Home user it acts as, or the account that signed in. */
+    fun readerOf(values: Map<String, String>): String = values[HOME_USER]?.let { "home:$it" } ?: "account"
 }

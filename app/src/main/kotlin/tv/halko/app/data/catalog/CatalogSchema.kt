@@ -6,7 +6,7 @@ package tv.halko.app.data.catalog
 
 /** The catalogue's tables, and how an older copy is brought up to date. */
 object CatalogSchema {
-    const val VERSION = 8
+    const val VERSION = 9
 
     fun create(sql: CatalogSql) {
         createItems(sql, "item")
@@ -15,7 +15,7 @@ object CatalogSchema {
         createNameIndex(sql)
         createGroupTables(sql)
         finishUpgrade(sql)
-        sql.exec("CREATE TABLE library_sync (source TEXT NOT NULL, library TEXT NOT NULL, synced_at INTEGER NOT NULL, PRIMARY KEY (source, library))")
+        sql.exec("CREATE TABLE library_sync (source TEXT NOT NULL, library TEXT NOT NULL, synced_at INTEGER NOT NULL, reader TEXT, PRIMARY KEY (source, library))")
     }
 
     /** A scratch copy of the item table that a library is read into before it replaces the old one. */
@@ -95,6 +95,11 @@ object CatalogSchema {
             sql.exec("DROP TABLE IF EXISTS item_genre")
             sql.exec("DROP TABLE IF EXISTS item_stage")
             createGroupTables(sql)
+        }
+        if (oldVersion < 9) {
+            // v9: which of a server's users each library was read as. Unknown for libraries read before, which aren't
+            // shown for a server whose user can change until they are read again (see CatalogStore.readByOthers).
+            sql.exec("ALTER TABLE library_sync ADD COLUMN reader TEXT")
         }
     }
 

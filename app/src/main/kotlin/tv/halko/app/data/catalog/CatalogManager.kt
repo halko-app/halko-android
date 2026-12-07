@@ -82,7 +82,7 @@ class CatalogManager(
 
     /** Which servers have the titles on screen, for server badges; looked up a few cards at a time. */
     val badges = ServerBadges(scope, { items ->
-        if (safety.light()) null else guarded("server badges", rows = null) { ServerHosts.of(db.hostRows(items, off.hidden), registry.sources.value.map { it.id }) }
+        if (safety.light()) null else guarded("server badges", rows = null) { ServerHosts.of(db.hostRows(items, hidden()), registry.sources.value.map { it.id }) }
     })
 
     /** Done once titles kept from before an upgrade have their genres and merged-title numbers. */
@@ -127,6 +127,11 @@ class CatalogManager(
             loading.map { it.unread }.distinctUntilChanged().withIndex()
                 .debounce { if (it.index == 0) 0L else OFF_SETTLE_MS }
                 .collect { apply(it.value) }
+        }
+        // A server now used as another of its users: what screens built from the catalogue showed was the last user's.
+        scope.launch {
+            registry.sources.map { sources -> sources.mapNotNull { s -> s.reader?.let { s.id to it } }.toMap() }.distinctUntilChanged().withIndex()
+                .collect { (i, _) -> if (i > 0) _revision.update { it + 1 } }
         }
         // Badges known before a change may name a server that no longer has the title, or miss one that now does.
         scope.launch { _revision.collect { badges.clear() } }
@@ -282,7 +287,11 @@ class CatalogManager(
             for (source in sources) {
                 // 0 for a server never read; a database that can't say leaves the server for the next round.
                 val last = guarded("last read", rows = null) { db.lastSync(source.id) ?: 0L } ?: continue
-                if (!force && now - last < STALE_MS) continue
+                // Libraries read as another of the server's users (a Plex Home user switched) are read again now.
+                val readByOthers = source.reader?.let { reader ->
+                    guarded("reader check", rows = null) { db.readByOthers(mapOf(source.id to reader)).isNotEmpty() }
+                } == true
+                if (!force && now - last < STALE_MS && !readByOthers) continue
                 val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
                 for (library in libraries) {
                     if (reread(source, library, now)) changed = true
@@ -296,6 +305,19 @@ class CatalogManager(
     }
 
     private fun wanted(library: tv.halko.app.core.model.Library) = LibraryPlaces.keyOf(library) !in off.unread
+
+    /**
+     * Libraries read as another of their server's users than the one it is used as now ([MediaSource.reader]): not
+     * shown until they are read again, so one Plex Home user never sees another's titles, posters or watch marks.
+     * Screens page those from the server meanwhile. On the IO dispatcher.
+     */
+    private fun readByOthers(): Set<String> {
+        val readers = registry.sources.value.mapNotNull { source -> source.reader?.let { source.id to it } }.toMap()
+        return db.readByOthers(readers)
+    }
+
+    /** What reads leave out: libraries that are Off, and those [readByOthers]. On the IO dispatcher. */
+    private fun hidden(): Set<String> = off.hidden + readByOthers()
 
     /** Drops libraries now Off everywhere and reads any that have come back. */
     private suspend fun apply(now: Set<String>) {
@@ -346,7 +368,7 @@ class CatalogManager(
             }
         } ?: return false
         // Every row is given a new row id, which one library's screen uses as its keys.
-        return writeAndTell("library write") { db.replaceFromStage(source.id, library.ref.itemId, now); true }
+        return writeAndTell("library write") { db.replaceFromStage(source.id, library.ref.itemId, now, source.reader); true }
     }
 
     /**
@@ -438,8 +460,8 @@ class CatalogManager(
     suspend fun mergedFor(listed: List<tv.halko.app.core.model.ListedTitle>, byTitle: Boolean, asker: String = ""): List<MergedTitle> {
         if (safety.light()) return emptyList()
         val ids = registry.sources.value.map { it.id }
-        val hidden = off.hidden
         return read("merged lookup", emptyList()) {
+            val hidden = hidden()
             ReadLog.timed("merged lookup for $asker", { it.size }) {
                 listed.groupBy { it.type }.flatMap { (type, titles) ->
                     if (type != MediaType.MOVIE && type != MediaType.SHOW) return@flatMap emptyList()
@@ -483,7 +505,7 @@ class CatalogManager(
         val ids = registry.sources.value.map { it.id }.filter { it !in withoutTrailers }
         if (!upToDate()) return emptyList()
         val genres = CatalogDerived.genreKeys(film.genres).map { it.first }.toSet()
-        val films = read("trailer films", emptyList()) { db.unwatchedFilms(ids, off.hidden, genres, TRAILER_SAMPLE) }
+        val films = read("trailer films", emptyList()) { db.unwatchedFilms(ids, hidden(), genres, TRAILER_SAMPLE) }
         val candidates = withContext(Dispatchers.Default) { CinemaPicks.candidates(film, films) }
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, tv.halko.app.core.model.MediaRef>>()
         withTimeoutOrNull(TRAILER_WAIT_MS) {
@@ -514,11 +536,11 @@ class CatalogManager(
     suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
         if (lists.isEmpty() || safety.light() || !upToDate()) return emptyList()
         val ids = registry.sources.value.map { it.id }
-        val hidden = off.hidden
         val now = System.currentTimeMillis()
         // One pass over the catalogue for every list, holding only each list's best titles so far.
         val pickers = lists.map { SmartListEngine.Picker(it, now) }
         read("smart rows", null) {
+            val hidden = hidden()
             for (type in listOf(MediaType.MOVIE, MediaType.SHOW)) {
                 val start = System.nanoTime()
                 var titles = 0
@@ -536,7 +558,7 @@ class CatalogManager(
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
         if (!upToDate()) return emptyList<String>() to emptyList()
         val ids = registry.sources.value.map { it.id }
-        return read("smart list choices", emptyList<String>() to emptyList()) { db.choices(ids, off.hidden) }
+        return read("smart list choices", emptyList<String>() to emptyList()) { db.choices(ids, hidden()) }
     }
 
     /**
@@ -546,7 +568,7 @@ class CatalogManager(
     suspend fun recentShows(sources: Set<tv.halko.app.core.model.SourceId>, since: Long, limit: Int): List<MediaItem> {
         if (safety.light()) return emptyList()
         val ids = registry.sources.value.map { it.id }.filter { it in sources }
-        return read("recent shows", emptyList()) { db.recentShows(ids, off.hidden, since, limit) }
+        return read("recent shows", emptyList()) { db.recentShows(ids, hidden(), since, limit) }
     }
 
     /**
@@ -577,19 +599,26 @@ class CatalogManager(
      * A library screen's scope: [libraries] merged (All servers) or one library's own copies, copies in server
      * priority order.
      */
-    fun scopeOf(libraries: List<tv.halko.app.core.model.Library>, merged: Boolean): TitleScope = TitleScope(
+    suspend fun scopeOf(libraries: List<tv.halko.app.core.model.Library>, merged: Boolean): TitleScope {
+        val others = withContext(Dispatchers.IO) { readByOthers() }
+        return scopeOf(libraries.filter { LibraryPlaces.keyOf(it) !in others }, merged, registry.sources.value.map { it.id })
+    }
+
+    private fun scopeOf(libraries: List<tv.halko.app.core.model.Library>, merged: Boolean, priority: List<tv.halko.app.core.model.SourceId>) = TitleScope(
         libraries = libraries.map { it.ref.source to it.ref.itemId },
         types = libraries.map { it.type }.toSet(),
-        priority = registry.sources.value.map { it.id },
+        priority = priority,
         merged = merged,
     )
 
     /**
-     * Whether one library has been read into the catalogue yet (until then its screen pages from the server, as it does
-     * when the catalogue can't be read).
+     * Whether one library has been read into the catalogue yet, as the viewer's user on that server (until then its
+     * screen pages from the server, as it does when the catalogue can't be read).
      */
     suspend fun synced(library: tv.halko.app.core.model.Library): Boolean =
-        read("library read check", false) { db.synced(library.ref.source, library.ref.itemId) }
+        read("library read check", false) {
+            db.synced(library.ref.source, library.ref.itemId) && LibraryPlaces.keyOf(library) !in readByOthers()
+        }
 
     /** [scope]'s titles in order, as keys: a few bytes a title, whatever the library's size. */
     suspend fun spine(scope: TitleScope, filters: tv.halko.app.ui.library.LibraryFilters, sort: tv.halko.app.ui.library.SortChoice, limit: Int? = null): Spine =
@@ -626,11 +655,14 @@ class CatalogManager(
         libraries: List<tv.halko.app.core.model.Library>,
         refs: Collection<tv.halko.app.core.model.MediaRef>,
         names: Collection<String>,
-    ): CatalogStore.Held? = guarded("calendar scope", rows = null) { db.heldIn(libraries.map { it.ref.source to it.ref.itemId }, refs, names) }
+    ): CatalogStore.Held? = guarded("calendar scope", rows = null) {
+        val others = readByOthers()
+        db.heldIn(libraries.filter { LibraryPlaces.keyOf(it) !in others }.map { it.ref.source to it.ref.itemId }, refs, names)
+    }
 
     /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =
-        read("find", null) { db.copies(type, ids, listOf(source)).firstOrNull()?.ref }
+        read("find", null) { db.copies(type, ids, listOf(source), hidden()).firstOrNull()?.ref }
 
     /**
      * Which of [tmdbIds] the servers have, each with the highest-priority server's copy, read from the catalogue's id
@@ -642,7 +674,7 @@ class CatalogManager(
         if (tmdbIds.isEmpty() || (type != MediaType.MOVIE && type != MediaType.SHOW)) return emptyMap()
         val priority = registry.sources.value.map { it.id }
         return read("owned", null) {
-            ownedCopies(db.byExternalIds(type, emptyList(), tmdbIds, emptyList(), priority, off.hidden), tmdbIds, priority)
+            ownedCopies(db.byExternalIds(type, emptyList(), tmdbIds, emptyList(), priority, hidden()), tmdbIds, priority)
         }
     }
 
@@ -650,7 +682,7 @@ class CatalogManager(
     suspend fun copiesOf(item: MediaItem): List<MediaItem> = read("copies", emptyList()) {
         val ids = registry.sources.value.map { it.id }
         val rank = ids.withIndex().associate { (i, id) -> id to i }
-        db.copies(item.type, item.externalIds, ids, off.hidden).sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE }
+        db.copies(item.type, item.externalIds, ids, hidden()).sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE }
     }
 
     companion object {

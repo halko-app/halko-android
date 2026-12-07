@@ -71,6 +71,19 @@ class CatalogSchemaTest {
     }
 
     @Test
+    fun `libraries read before the reading user was recorded keep their sync time but count as another user's`() {
+        version7(old)
+        old.exec("INSERT INTO library_sync (source, library, synced_at) VALUES ('a', 'films', 1000)")
+
+        CatalogSchema.upgrade(old, 7)
+        val store = CatalogStore { old }
+
+        assertEquals(1000L, store.lastSync(A))
+        assertEquals(setOf("a/films"), store.readByOthers(mapOf(A to "Kids")))
+        assertEquals(emptySet<String>(), store.readByOthers(mapOf(B to "Kids")))
+    }
+
+    @Test
     fun `a genre table left behind by going back a version doesn't stop the next upgrade`() {
         version7(old)
         old.exec(V7_ROW, listOf("a", "1", "tt1", null, "Drama", null, null, null))

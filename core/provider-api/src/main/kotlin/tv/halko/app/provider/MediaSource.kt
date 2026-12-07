@@ -16,6 +16,12 @@ interface MediaSource {
     val id: SourceId
     val capabilities: Set<Capability>
 
+    /**
+     * Which of the server's users its titles are read as, when that can change while the server keeps its id (a
+     * Plex Home user); null when it can't. Titles read as one user aren't shown while the server is used as another.
+     */
+    val reader: String? get() = null
+
     enum class Capability {
         ON_DECK, WATCHLIST, RECOMMENDED, SEARCH, MARK_WATCHED, TRANSCODE, PROFILES, WATCH_SYNC,
         /** The server's own watchlist can be read per title and changed ([inWatchlist], [setInWatchlist]). */
