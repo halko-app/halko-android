@@ -75,11 +75,12 @@ fun TvSettingsScreen(onOpen: (SettingsSection) -> Unit) {
     ) {
         Column(Modifier.width(280.dp).fillMaxHeight()) {
             TvPageTitle("Settings")
-            Spacer(Modifier.height(8.dp))
+            // With the list's own room above its first row, the rows start 8 dp under the title.
+            Spacer(Modifier.height(8.dp - TvFocusRoom))
             // 38 dp rows, so all eleven sections fit on screen without scrolling.
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(1.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(top = TvFocusRoom, bottom = 24.dp),
             ) {
                 items(SettingsSection.entries) { section ->
                     ListItem(

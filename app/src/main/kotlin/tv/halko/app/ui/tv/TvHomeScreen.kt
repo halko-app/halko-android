@@ -93,6 +93,12 @@ internal val EpisodeCardWidth = 236.dp
 internal val TvSafeHorizontal = 40.dp
 internal val TvSafeVertical = 24.dp
 
+/**
+ * Room at each end of a list of rows for the focused row's lift (list items grow 5 % when focused), so the first and
+ * last rows aren't cut off by the list's edge.
+ */
+internal val TvFocusRoom = 4.dp
+
 @Composable
 fun TvHomeScreen(
     state: HomeUiState,

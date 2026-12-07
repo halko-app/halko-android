@@ -463,6 +463,7 @@ internal fun TvChoiceDialog(
                     // Starts at the focused row, so it can take focus even when it would be out of sight.
                     state = androidx.compose.foundation.lazy.rememberLazyListState(start),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = TvFocusRoom),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                 ) {
                     items(choices.size) { i ->

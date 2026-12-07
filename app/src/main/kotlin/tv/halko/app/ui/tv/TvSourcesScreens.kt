@@ -123,7 +123,7 @@ private fun TvServerChoice(state: LinkState.Choose, onToggle: (String) -> Unit, 
     val ready = tv.halko.app.ui.sources.ServerOffers.chosen(state.offers, state.picked).isNotEmpty()
     Text("Choose the servers to add", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
     Spacer(Modifier.height(16.dp))
-    LazyColumn(Modifier.widthIn(max = 560.dp).heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.widthIn(max = 560.dp).heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = TvFocusRoom)) {
         itemsIndexed(state.offers, key = { _, o -> o.config.id.value }) { i, offer ->
             val id = offer.config.id.value
             ListItem(

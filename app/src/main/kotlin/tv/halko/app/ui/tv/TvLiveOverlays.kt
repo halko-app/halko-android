@@ -551,7 +551,7 @@ fun LiveChannelBrowser(
                 Text("Categories", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(8.dp))
                 val start = groups.indexOfFirst { it.key == focusedGroup }.coerceAtLeast(0)
                 val state = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
-                LazyColumn(state = state) {
+                LazyColumn(state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = TvFocusRoom)) {
                     itemsIndexed(groups, key = { _, g -> g.key }) { i, group ->
                         ListItem(
                             dense = true,
@@ -594,7 +594,7 @@ fun LiveChannelBrowser(
                 val current = rows.indexOfFirst { it.channel.playlist == playing?.playlist && it.channel.id == playing.id }
                 val target = current.coerceAtLeast(0)
                 val state = rememberLazyListState(initialFirstVisibleItemIndex = (target - 3).coerceAtLeast(0))
-                LazyColumn(state = state) {
+                LazyColumn(state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = TvFocusRoom)) {
                     itemsIndexed(rows, key = { _, r -> "${r.channel.playlist.value}/${r.channel.id}" }) { i, row ->
                         BrowserRow(
                             row = row,

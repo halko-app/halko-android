@@ -144,6 +144,7 @@ fun TvLiveTvScreen(
                         }
                     },
                 verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(vertical = TvFocusRoom),
                 state = androidx.compose.foundation.lazy.rememberLazyListState(
                     initialFirstVisibleItemIndex = (state.groups.indexOfFirst { it.key == state.selected.key } - 3).coerceAtLeast(0),
                 ),
@@ -215,7 +216,7 @@ fun TvLiveTvScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().padding(end = TvSafeHorizontal),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(top = TvFocusRoom, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             itemsIndexed(state.rows, key = { _, it -> "${it.channel.playlist.value}/${it.channel.id}" }) { index, row ->
