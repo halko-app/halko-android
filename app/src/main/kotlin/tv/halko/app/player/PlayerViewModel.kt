@@ -990,7 +990,7 @@ class PlayerViewModel(
             val item = if (_nowPlaying.value == null) async { attempt { source.item(ref) } } else null
             val newSession = try {
                 // Leaving while the server answers closes the session it opened, rather than leaving it running.
-                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = ::closeUnused)
+                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it, playbackRequest.startPositionMs) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ProviderException) {
@@ -1003,7 +1003,7 @@ class PlayerViewModel(
             val title = try {
                 item?.await()
             } catch (e: CancellationException) {
-                closeUnused(newSession)
+                closeUnused(newSession, playbackRequest.startPositionMs)
                 throw e
             }
             title?.let { _nowPlaying.value = it }
@@ -1336,9 +1336,12 @@ class PlayerViewModel(
         if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }
     }
 
-    /** Closes a session the viewer left before it played. */
-    private fun closeUnused(s: PlaybackSession) {
-        appScope.launch { attempt { s.stop(0, 0) } }
+    /**
+     * Closes a session the viewer left before it played, at the point it was asked to start from: a stop at 0 would make
+     * some servers forget a resume point the viewer never moved.
+     */
+    private fun closeUnused(s: PlaybackSession, startPositionMs: Long?) {
+        appScope.launch { attempt { s.stop(startPositionMs ?: 0L, 0) } }
     }
 
     fun pause() {
