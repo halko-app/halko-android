@@ -103,6 +103,10 @@ object CatalogSchema {
         sql.exec("CREATE INDEX IF NOT EXISTS item_library ON item (source, library, sort_title)")
     }
 
+    /** Whether [finishUpgrade] has run (a new catalogue runs it when it is made). */
+    fun upgradeFinished(sql: CatalogSql): Boolean =
+        sql.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'item_library'") { it.next() }
+
     /** The columns version 8 added to the item table. */
     private val NEW_IN_8 = listOf("gid INTEGER", "res_rank INTEGER", "status_kind INTEGER", "critic REAL", "last_watched INTEGER")
 

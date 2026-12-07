@@ -26,8 +26,9 @@ internal object ReadLog {
     /** A row count that is always noted: for reads whose cost isn't in the rows they return. */
     const val ALWAYS = Int.MAX_VALUE
 
-    fun note(what: String, rows: Int, millis: Long) {
-        if (rows < MIN_ROWS) return
+    /** Notes [what] if it read many rows, or whatever it read when [always]. */
+    fun note(what: String, rows: Int, millis: Long, always: Boolean = false) {
+        if (rows < MIN_ROWS && !always) return
         val runtime = Runtime.getRuntime()
         val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / MB
         val limitMb = runtime.maxMemory() / MB
