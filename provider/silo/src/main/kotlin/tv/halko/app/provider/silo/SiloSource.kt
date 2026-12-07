@@ -284,17 +284,20 @@ class SiloSource internal constructor(
     /**
      * Dismisses the title's Home card. A Continue Watching dismissal is anchored to the progress time on the card (item
      * details don't carry it), so it lasts until the title is played again; a Next Up card is dismissed by its show.
-     * A title no longer on either row needs nothing.
+     * A next episode can sit inside the Continue Watching row (the server's default): the card's own source says which
+     * kind it is, not the row. A title no longer on either row has nothing to dismiss.
      */
-    override suspend fun hideFromContinueWatching(ref: MediaRef) {
-        val (surface, card) = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }
+    override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
+        val (section, card) = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }
             .flatMap { s -> s.items.map { s.sectionType to it } }
-            .firstOrNull { it.second.contentId == ref.itemId } ?: return
+            .firstOrNull { it.second.contentId == ref.itemId } ?: return false
+        val surface = if (card.itemSource == NEXT_UP) NEXT_UP else section
         val dismissal = when (surface) {
             NEXT_UP -> HomeDismissal(seriesId = card.seriesId ?: error("No show on the Next Up card"))
             else -> HomeDismissal(progressUpdatedAt = card.progressUpdatedAt ?: error("No progress time on the card"))
         }
         http.send("PUT", "/api/v2/home/dismissals/$surface/${ref.itemId}", SiloJson.encodeToString(HomeDismissal.serializer(), dismissal))
+        return true
     }
 
     override suspend fun shelves(library: MediaRef): List<Shelf> =

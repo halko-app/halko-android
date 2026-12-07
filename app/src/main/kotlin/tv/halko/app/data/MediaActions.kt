@@ -195,7 +195,10 @@ class MediaActions(
     /** The theme tune's URL for a title page, or null when the server has none. */
     suspend fun themeMusic(item: MediaItem): String? = source(item)?.let { attempt { it.themeMusic(item.ref) } }
 
-    /** Takes the card off Continue watching on its own server and on every other server whose entry it stands for. */
+    /**
+     * Takes the card off Continue watching on its own server and on every other server whose entry it stands for.
+     * Throws [ActionUnavailable] when no server had it to take off, so the viewer is told rather than left guessing.
+     */
     suspend fun hideFromContinue(item: MediaItem) {
         try {
             hideEverywhere(listOf(item) + continueCopies(item.ref), registry::get)
@@ -206,9 +209,13 @@ class MediaActions(
     }
 
     companion object {
+        /** What the viewer is told when no server had the card on its Continue watching to take off. */
+        const val NOT_ON_CONTINUE = "Its server no longer lists it in Continue watching, so there was nothing to remove."
+
         /**
          * Takes each of [entries] off Continue watching on its server, where the server can. Every entry is tried; the
-         * first failure is thrown afterwards. True when any server took one off.
+         * first failure is thrown afterwards. True when any server took one off; false when none of their servers can
+         * take things off. [ActionUnavailable] when servers that can were asked and none had it.
          */
         suspend fun hideEverywhere(
             entries: List<MediaItem>,
@@ -216,11 +223,12 @@ class MediaActions(
         ): Boolean {
             var failure: Exception? = null
             var hidden = false
+            var asked = false
             for (entry in entries) {
                 val source = sourceOf(entry.ref.source)?.takeIf { Capability.HIDE_CONTINUE in it.capabilities } ?: continue
+                asked = true
                 try {
-                    source.hideFromContinueWatching(entry.ref)
-                    hidden = true
+                    if (source.hideFromContinueWatching(entry.ref)) hidden = true
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -228,6 +236,7 @@ class MediaActions(
                 }
             }
             failure?.let { throw it }
+            if (asked && !hidden) throw ActionUnavailable(NOT_ON_CONTINUE)
             return hidden
         }
     }

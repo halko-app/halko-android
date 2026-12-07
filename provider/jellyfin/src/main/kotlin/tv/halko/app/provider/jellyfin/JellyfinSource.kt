@@ -258,7 +258,7 @@ class JellyfinSource internal constructor(
         if (favourite) http.post(path, params) else http.delete(path, params)
     }
 
-    override suspend fun hideFromContinueWatching(ref: MediaRef) {
+    override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
         when (http.flavour) {
             JfFlavour.EMBY -> http.post("Users/$userId/Items/${ref.itemId}/HideFromResume", mapOf("Hide" to true))
             // Jellyfin has no hide: clearing the resume point takes it off Continue Watching.
@@ -268,6 +268,7 @@ class JellyfinSource internal constructor(
                 buildJsonObject { put("PlaybackPositionTicks", 0) }.toString(),
             )
         }
+        return true
     }
 
     override suspend fun themeMusic(ref: MediaRef): String? {

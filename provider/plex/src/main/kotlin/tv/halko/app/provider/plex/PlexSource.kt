@@ -271,9 +271,10 @@ class PlexSource internal constructor(
         return base.resolve(path)?.newBuilder()?.addQueryParameter("X-Plex-Token", token)?.build()?.toString()
     }
 
-    override suspend fun hideFromContinueWatching(ref: MediaRef) {
+    override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
         val url = base().resolve("/actions/removeFromContinueWatching")!!.newBuilder().addQueryParameter("ratingKey", ref.itemId).build()
         authorised { http.put(url, it) }
+        return true
     }
 
     /** The hubs pinned to Plex's Home for the movie and TV libraries, in Plex's order. */

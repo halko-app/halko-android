@@ -417,15 +417,50 @@ class SiloReplanSyncTest {
         assertEquals("s1", Json.parseToJsonElement(body!!).jsonObject.getValue("series_id").jsonPrimitive.content)
     }
 
+    // The server's default puts next episodes inside the Continue Watching row, marked by where each card came from.
+    private val combinedHome = """{"sections":[
+        {"id":"cw","section_type":"continue_watching","items":[
+          {"content_id":"m1","title":"Film","type":"movie","item_source":"in_progress","progress_updated_at":"2026-12-03T10:00:00.123Z"},
+          {"content_id":"e1","title":"Pilot","type":"episode","item_source":"next_up","series_id":"s1","season_number":1,"episode_number":1}]}]}"""
+
     @Test
-    fun aTitleNoLongerOnHomeNeedsNoDismissal() = runTest {
+    fun aNextEpisodeInsideContinueWatchingIsDismissedByItsShow() = runTest {
+        val server = FakeServer { path, _ ->
+            when (path) {
+                "/api/v2/home/sections" -> combinedHome
+                "/api/v2/home/dismissals/next_up/e1" -> "{}"
+                else -> error("unexpected $path")
+            }
+        }
+        assertTrue(silo(server).hideFromContinueWatching(MediaRef(source, "e1")))
+        val (method, path, body) = server.requests.last()
+        assertEquals("PUT", method)
+        assertEquals("/api/v2/home/dismissals/next_up/e1", path)
+        assertEquals("s1", Json.parseToJsonElement(body!!).jsonObject.getValue("series_id").jsonPrimitive.content)
+    }
+
+    @Test
+    fun aPartWatchedCardInTheSameRowKeepsItsProgressTime() = runTest {
+        val server = FakeServer { path, _ ->
+            when (path) {
+                "/api/v2/home/sections" -> combinedHome
+                "/api/v2/home/dismissals/continue_watching/m1" -> "{}"
+                else -> error("unexpected $path")
+            }
+        }
+        assertTrue(silo(server).hideFromContinueWatching(MediaRef(source, "m1")))
+        assertEquals("/api/v2/home/dismissals/continue_watching/m1", server.requests.last().second)
+    }
+
+    @Test
+    fun aTitleNoLongerOnHomeSaysNothingWasTakenOff() = runTest {
         val server = FakeServer { path, _ ->
             when (path) {
                 "/api/v2/home/sections" -> homeWithOnDeck
                 else -> error("unexpected $path")
             }
         }
-        silo(server).hideFromContinueWatching(MediaRef(source, "m9"))
+        assertFalse(silo(server).hideFromContinueWatching(MediaRef(source, "m9")))
         assertEquals(listOf("GET"), server.requests.map { it.first })
     }
 

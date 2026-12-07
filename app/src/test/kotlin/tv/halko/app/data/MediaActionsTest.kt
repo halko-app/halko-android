@@ -23,13 +23,21 @@ import tv.halko.app.provider.PlaybackSession
 
 class MediaActionsTest {
 
-    private class FakeSource(name: String, private val refuses: Boolean = false, canHide: Boolean = true) : MediaSource {
+    private class FakeSource(
+        name: String,
+        private val refuses: Boolean = false,
+        canHide: Boolean = true,
+        /** Answers that it had nothing to take off, as a server does when the card is no longer on its Home. */
+        private val lacks: Boolean = false,
+    ) : MediaSource {
         val hidden = ArrayList<String>()
         override val id = SourceId(name)
         override val capabilities = if (canHide) setOf(MediaSource.Capability.HIDE_CONTINUE) else emptySet()
-        override suspend fun hideFromContinueWatching(ref: MediaRef) {
+        override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
             if (refuses) error("refused")
+            if (lacks) return false
             hidden += ref.itemId
+            return true
         }
         override suspend fun libraries(): List<Library> = emptyList()
         override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page<MediaItem>(emptyList())
@@ -71,5 +79,29 @@ class MediaActionsTest {
         val den = FakeSource("den", canHide = false)
         assertFalse(MediaActions.hideEverywhere(listOf(entry("den", "1"), entry("gone", "2")), mapOf(den.id to den)::get))
         assertEquals(emptyList<String>(), den.hidden)
+    }
+
+    @Test
+    fun aRemovalThatTakesNothingOffSaysSo() = runTest {
+        val den = FakeSource("den", lacks = true)
+        val attic = FakeSource("attic", lacks = true)
+        val sources = listOf(den, attic).associateBy { it.id }
+
+        try {
+            MediaActions.hideEverywhere(listOf(entry("den", "1"), entry("attic", "a1")), sources::get)
+            fail("expected to be told nothing was removed")
+        } catch (e: MediaActions.ActionUnavailable) {
+            assertEquals(MediaActions.NOT_ON_CONTINUE, e.message)
+        }
+    }
+
+    @Test
+    fun oneServerTakingItOffIsEnough() = runTest {
+        val den = FakeSource("den", lacks = true)
+        val attic = FakeSource("attic")
+        val sources = listOf(den, attic).associateBy { it.id }
+
+        assertTrue(MediaActions.hideEverywhere(listOf(entry("den", "1"), entry("attic", "a1")), sources::get))
+        assertEquals(listOf("a1"), attic.hidden)
     }
 }
