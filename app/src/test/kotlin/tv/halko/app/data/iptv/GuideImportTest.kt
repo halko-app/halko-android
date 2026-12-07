@@ -8,7 +8,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.Programme
+import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.catalog.JdbcCatalogSql
 import java.io.File
 import java.sql.DriverManager
@@ -107,6 +109,59 @@ class GuideImportTest {
             guide.publish()
         }
         assertEquals("den.one", sql.query("SELECT epg_id FROM channel WHERE id = '7'") { r -> r.next(); r.string(0) })
+    }
+
+    private fun epgIds(): Map<String, String?> = sql.query("SELECT id, epg_id FROM channel WHERE playlist = 'p' ORDER BY id") { r ->
+        buildMap { while (r.next()) put(r.string(0), r.stringOrNull(1)) }
+    }
+
+    /** What a playlist refresh does to the channel table before the guide downloads. */
+    private fun replaceChannels(vararg channels: Channel) = sql.transaction {
+        val matched = GuideImport.keepNameMatches(sql, "p", channels.toList())
+        sql.change("DELETE FROM channel WHERE playlist = 'p'")
+        channels.forEach { c ->
+            sql.exec("INSERT INTO channel (playlist, id, name, epg_id) VALUES ('p', ?, ?, ?)", listOf(c.id, c.name, c.epgId ?: matched[c.id]))
+        }
+    }
+
+    private fun channel(id: String, name: String, epgId: String? = null) = Channel(SourceId("p"), id, number = null, name = name, epgId = epgId)
+
+    private fun importWithNames(vararg names: Pair<String, String>) = GuideImport(sql, "p").use { guide ->
+        names.forEach { (name, epgId) -> guide.name(epgId, name) }
+        guide.add(programme(names.first().second, 1))
+        guide.publish()
+    }
+
+    @Test fun channelsMatchedByNameKeepTheirGuideWhenADownloadFails() {
+        val playlist = arrayOf(channel("1", "Den One"), channel("2", "Den Two", epgId = "two.den"))
+        replaceChannels(*playlist)
+        importWithNames("Den One" to "one.den")
+        assertEquals(mapOf("1" to "one.den", "2" to "two.den"), epgIds())
+
+        replaceChannels(*playlist)
+        GuideImport(sql, "p").use { it.add(programme("one.den", 2)) } // the download fails
+        assertEquals(mapOf("1" to "one.den", "2" to "two.den"), epgIds())
+    }
+
+    @Test fun aNewGuideMatchesNamedChannelsAgainButNotOnesWithAnId() {
+        replaceChannels(channel("1", "Den One"), channel("2", "Den Two", epgId = "two.den"))
+        importWithNames("Den One" to "one.den")
+        replaceChannels(channel("1", "Den One"), channel("2", "Den Two", epgId = "two.den"))
+        importWithNames("Den One" to "one.den.v2", "Den Two" to "other")
+        assertEquals(mapOf("1" to "one.den.v2", "2" to "two.den"), epgIds())
+
+        // The playlist now gives channel 1 its own id: the name match is forgotten.
+        replaceChannels(channel("1", "Den One", epgId = "own"), channel("2", "Den Two", epgId = "two.den"))
+        importWithNames("Den One" to "one.den.v3")
+        assertEquals(mapOf("1" to "own", "2" to "two.den"), epgIds())
+    }
+
+    @Test fun aNameThatLeavesTheGuideLosesItsMatch() {
+        replaceChannels(channel("1", "Den One"))
+        importWithNames("Den One" to "one.den")
+        replaceChannels(channel("1", "Den One"))
+        importWithNames("Somewhere else" to "else")
+        assertEquals(mapOf("1" to null), epgIds())
     }
 
     private companion object {

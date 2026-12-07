@@ -62,7 +62,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         createV5Tables(db)
     }
 
-    /** v5: the guide import's staging table. */
+    /** v5: the guide import's staging table and the channels matched to the guide by name. */
     private fun createV5Tables(db: SQLiteDatabase) {
         GuideImport.TABLES.forEach(db::execSQL)
     }
@@ -115,6 +115,8 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     fun replaceCatalog(playlist: SourceId, catalog: IptvCatalog) = writableDatabase.inTransaction {
         val p = playlist.value
+        // Channels matched to the guide by name keep their match until the next guide arrives, even if it fails.
+        val matched = GuideImport.keepNameMatches(CatalogDatabase.AndroidCatalogSql(this), p, catalog.channels)
         delete("channel_group", "playlist = ?", arrayOf(p))
         delete("channel", "playlist = ?", arrayOf(p))
         catalog.groups.forEachIndexed { i, g ->
@@ -125,7 +127,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         catalog.channels.forEachIndexed { i, c ->
             insertWithOnConflict("channel", null, ContentValues().apply {
                 put("playlist", p); put("id", c.id); put("number", c.number); put("name", c.name)
-                put("logo", c.logo); put("group_id", c.groupId); put("epg_id", c.epgId)
+                put("logo", c.logo); put("group_id", c.groupId); put("epg_id", c.epgId ?: matched[c.id])
                 put("catchup_days", c.catchupDays); put("url", c.url)
                 put("catchup_mode", c.catchupMode); put("catchup_source", c.catchupSource); put("sort", i)
             }, SQLiteDatabase.CONFLICT_REPLACE)
@@ -295,7 +297,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     fun removePlaylist(playlist: SourceId) = writableDatabase.inTransaction {
         val p = arrayOf(playlist.value)
-        listOf("channel_group", "channel", "programme", "programme_staging", "group_pref", "channel_pref", "reminder").forEach { delete(it, "playlist = ?", p) }
+        listOf("channel_group", "channel", "programme", "programme_staging", "name_match", "group_pref", "channel_pref", "reminder").forEach { delete(it, "playlist = ?", p) }
         delete("favourite", "playlist = ?", p)
     }
 
