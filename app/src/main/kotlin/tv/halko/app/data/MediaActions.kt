@@ -42,11 +42,6 @@ class MediaActions(
     /** A change that can't be made, with words fit to show the viewer. */
     class ActionUnavailable(message: String) : Exception(message)
 
-    private companion object {
-        const val SERVER_GONE = "This title's server isn't available right now."
-        const val NO_IDS = "This title can't be matched on your watchlist service."
-    }
-
     fun canMarkWatched(item: MediaItem): Boolean =
         source(item)?.let { Capability.MARK_WATCHED in it.capabilities } == true && item.type != MediaType.SEASON
 
@@ -261,3 +256,6 @@ fun watchlistAnswer(server: WatchlistAnswer, service: WatchlistAnswer): Boolean?
         else -> false
     }
 }
+
+private const val SERVER_GONE = "This title's server isn't available right now."
+private const val NO_IDS = "This title can't be matched on your watchlist service."
