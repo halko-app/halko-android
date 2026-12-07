@@ -137,6 +137,26 @@ class CatalogStoreTest {
         }
     }
 
+    @Test
+    fun `a row missing its title is skipped and the rest of the read stands`() {
+        store.read(A, "films", film(A, "1", "Alpha"), film(A, "2", "Beta"))
+        // The schema won't store a title-less row, so the reader is shown one: id 1's title reads as absent.
+        val real: CatalogSql = sql
+        val faulty = object : CatalogSql by real {
+            override fun <T> query(sql: String, args: List<String>, read: (CatalogSql.Rows) -> T): T =
+                real.query(sql, args) { rows ->
+                    read(object : CatalogSql.Rows by rows {
+                        override fun isNull(i: Int): Boolean {
+                            val id = rows.columns.indexOf("id")
+                            return rows.isNull(i) || (rows.columns[i] == "title" && id >= 0 && rows.string(id) == "1")
+                        }
+                    })
+                }
+        }
+
+        assertEquals(listOf("Beta"), CatalogStore { faulty }.items(MediaType.MOVIE, listOf(A)).map { it.title })
+    }
+
     companion object {
         val A = SourceId("a")
         val B = SourceId("b")
