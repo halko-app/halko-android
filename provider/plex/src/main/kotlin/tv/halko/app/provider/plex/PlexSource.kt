@@ -321,6 +321,7 @@ class PlexSource internal constructor(
         source = config.id,
         fetch = { path, params -> fetch(path, params).second },
         sections = { fetch("/library/sections").second.directories },
+        catalog = { type, ids -> host.findInCatalog(config.id, type, ids) },
     )
 
     override suspend fun syncIdentity(ref: MediaRef): SyncIdentity? = sync.identity(ref.itemId)
