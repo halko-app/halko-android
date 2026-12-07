@@ -156,6 +156,14 @@ fun TvMediaMenuHost(
     }
     var next by remember(target) { mutableStateOf<MediaItem?>(null) }
     var nextLoaded by remember(target) { mutableStateOf(false) }
+    // One look-up per menu: choosing the entry before it finishes waits for it rather than asking the server again.
+    val nextLookup = remember(target) {
+        if (item.type == MediaType.SHOW || item.type == MediaType.SEASON) {
+            scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) { actions.nextToPlay(item) }
+        } else {
+            null
+        }
+    }
     var copies by remember(target) { mutableStateOf<List<MediaItem>>(emptyList()) }
     // A film's copies come from the local catalogue (quick): the menu waits for them, so "Play from…" never arrives late.
     var copiesKnown by remember(target) { mutableStateOf(item.type != MediaType.MOVIE) }
@@ -176,7 +184,7 @@ fun TvMediaMenuHost(
             }
             if (item.type == MediaType.SHOW || item.type == MediaType.SEASON) {
                 launch {
-                    next = actions.nextToPlay(item)
+                    next = nextLookup?.await()
                     nextLoaded = true
                 }
             }
@@ -216,7 +224,7 @@ fun TvMediaMenuHost(
                 onPlay(item.ref)
             }
             // Chosen before the lookup finished: wait for it here.
-            MenuAction.PLAY_NEXT -> onPlay((next ?: actions.nextToPlay(item) ?: throw MenuFailure(NOTHING_TO_PLAY)).ref)
+            MenuAction.PLAY_NEXT -> onPlay((next ?: nextLookup?.await() ?: throw MenuFailure(NOTHING_TO_PLAY)).ref)
             MenuAction.SHUFFLE -> onPlay(actions.shuffle(item) ?: throw MenuFailure(NOTHING_TO_PLAY))
             MenuAction.PLAY_FROM -> Unit
             MenuAction.GO_TO_SHOW -> item.showRef?.let(onOpenItem)

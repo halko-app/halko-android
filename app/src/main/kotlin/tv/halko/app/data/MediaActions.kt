@@ -64,10 +64,20 @@ class MediaActions(
     suspend fun nextToPlay(item: MediaItem): MediaItem? {
         val s = source(item) ?: return null
         return when (item.type) {
-            MediaType.SHOW -> attempt { s.upNext(item.ref) }
+            // A server's up-next is usually empty once every episode is watched: start again from the first, as a
+            // season does.
+            MediaType.SHOW -> attempt { s.upNext(item.ref) } ?: firstEpisode(item)
             MediaType.SEASON -> attempt { s.children(item.ref) }?.let { tv.halko.app.core.model.upNextEpisode(it) }
             else -> null
         }
+    }
+
+    /** A show's first episode: from its first regular season (specials only when there is nothing else). */
+    private suspend fun firstEpisode(show: MediaItem): MediaItem? {
+        val s = source(show) ?: return null
+        val seasons = attempt { s.children(show.ref) }.orEmpty().sortedBy { it.seasonNumber ?: 0 }
+        val season = seasons.firstOrNull { it.seasonNumber != 0 } ?: seasons.firstOrNull() ?: return null
+        return attempt { s.children(season.ref) }.orEmpty().minWithOrNull(compareBy { it.episodeNumber ?: 0 })
     }
 
     /** Whether a film or show is on the watchlist; null when there's no watchlist to use (or it's an episode). */
