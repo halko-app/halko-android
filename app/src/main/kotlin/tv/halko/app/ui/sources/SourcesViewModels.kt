@@ -150,17 +150,6 @@ class DeviceLinkViewModel(
     }
 }
 
-/** Human-readable name of a source kind. */
-/**
- * "Jellyfin:Media box", "Plex:Upstairs", "Silo:Den": the software and the server's name, wherever a title can come
- * from several servers; just "Silo" or "Silo 2" when the server is named after its software.
- */
-fun serverLabel(config: tv.halko.app.provider.SourceConfig): String {
-    val kind = kindLabel(config.factoryKind)
-    val name = serverName(config)
-    return if (name == kind || name.startsWith("$kind ")) name else "$kind:$name"
-}
-
 /** The name the user gave the server, else its saved name: its own, or its software's (data/ServerNames.kt). */
 fun serverName(config: tv.halko.app.provider.SourceConfig): String = shownName(config)
 

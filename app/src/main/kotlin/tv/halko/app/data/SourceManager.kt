@@ -74,9 +74,6 @@ class SourceManager(
         saved.forEach(::activate)
     }
 
-    fun factoryFor(id: SourceId): ProviderFactory<MediaSource>? =
-        _configs.value.firstOrNull { it.id == id }?.let { factories[it.factoryKind] }
-
     suspend fun remoteProfiles(id: SourceId): List<tv.halko.app.provider.RemoteProfile> {
         val config = _configs.value.firstOrNull { it.id == id } ?: return emptyList()
         return factories[config.factoryKind]?.remoteProfiles(config, host).orEmpty()
