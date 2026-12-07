@@ -194,9 +194,9 @@ class CatalogMergeTest {
 
     @Test
     fun sortTitleIgnoresLeadingArticles() {
-        assertEquals("matrix", tv.halko.app.data.catalog.CatalogDatabase.sortTitle("The Matrix"))
-        assertEquals("beautiful mind", tv.halko.app.data.catalog.CatalogDatabase.sortTitle("A Beautiful Mind"))
-        assertEquals("theodore", tv.halko.app.data.catalog.CatalogDatabase.sortTitle("Theodore"))
+        assertEquals("matrix", tv.halko.app.data.catalog.CatalogStore.sortTitle("The Matrix"))
+        assertEquals("beautiful mind", tv.halko.app.data.catalog.CatalogStore.sortTitle("A Beautiful Mind"))
+        assertEquals("theodore", tv.halko.app.data.catalog.CatalogStore.sortTitle("Theodore"))
     }
 
     @Test

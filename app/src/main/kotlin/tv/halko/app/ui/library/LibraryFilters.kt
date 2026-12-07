@@ -10,7 +10,7 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.resolutionBadge
 import tv.halko.app.core.model.showStatusLabel
-import tv.halko.app.data.catalog.CatalogDatabase
+import tv.halko.app.data.catalog.CatalogStore
 
 /** Watched state: unwatched includes titles started but not finished. */
 enum class WatchedFilter(val label: String) { ANY("Any"), UNWATCHED("Unwatched"), IN_PROGRESS("In progress"), WATCHED("Watched") }
@@ -182,7 +182,7 @@ object JumpLetters {
     val ALL: List<Char> = listOf(OTHER) + ('A'..'Z')
 
     fun of(title: String): Char {
-        val first = CatalogDatabase.sortTitle(title).firstOrNull()?.uppercaseChar() ?: return OTHER
+        val first = CatalogStore.sortTitle(title).firstOrNull()?.uppercaseChar() ?: return OTHER
         return if (first in 'A'..'Z') first else OTHER
     }
 

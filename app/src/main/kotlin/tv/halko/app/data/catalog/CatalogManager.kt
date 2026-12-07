@@ -56,7 +56,7 @@ data class MergedTitle(val primary: MediaItem, val copies: List<MediaItem>) {
  */
 @OptIn(FlowPreview::class)
 class CatalogManager(
-    private val db: CatalogDatabase,
+    private val db: CatalogStore,
     private val registry: SourceRegistry,
     private val scope: CoroutineScope,
     /** Which libraries are Off ([LibraryLoading]). */

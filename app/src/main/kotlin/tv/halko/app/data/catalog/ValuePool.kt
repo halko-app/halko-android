@@ -23,8 +23,8 @@ class ValuePool {
     fun source(value: String): SourceId = sources.getOrPut(value) { SourceId(value) }
 
     fun genres(raw: String?): List<String> =
-        if (raw == null) emptyList() else genreLists.getOrPut(raw) { CatalogDatabase.decodeGenres(raw).map { text(it)!! } }
+        if (raw == null) emptyList() else genreLists.getOrPut(raw) { CatalogStore.decodeGenres(raw).map { text(it)!! } }
 
     fun ratings(raw: String?): List<Rating> =
-        if (raw == null) emptyList() else ratingLists.getOrPut(raw) { CatalogDatabase.decodeRatings(raw) }
+        if (raw == null) emptyList() else ratingLists.getOrPut(raw) { CatalogStore.decodeRatings(raw) }
 }
