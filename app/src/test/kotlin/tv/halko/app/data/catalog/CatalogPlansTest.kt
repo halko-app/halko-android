@@ -95,6 +95,22 @@ class CatalogPlansTest {
     }
 
     @Test
+    fun `a pass over one library spread thinly through the table goes through the library index`() {
+        // A small library, a larger one read after it, then a new title for the small one: it lands at the top.
+        store.read(A, "small", film(A, "s1", "One"), film(A, "s2", "Two"), film(A, "s3", "Three"))
+        store.read(B, "big", *(1..40).map { film(B, "b$it", "Big $it") }.toTypedArray())
+        store.addItems(A, "small", listOf(film(A, "s4", "Four")))
+        val small = TitleScope(listOf(A to "small"), setOf(MediaType.MOVIE), listOf(A, B), merged = false)
+        val seen = ArrayList<String>()
+
+        val plan = planOf("SELECT source") { store.forEachTitle(small, page = 2) { seen += it.primary.ref.itemId } }
+
+        // The same titles in the same order as a walk would give, without reading the other library's rows.
+        assertEquals(listOf("s1", "s2", "s3", "s4"), seen)
+        assertTrue(plan, "item_library" in plan)
+    }
+
+    @Test
     fun `a pass over merged titles pages through their numbers`() {
         catalogue()
         var titles = 0

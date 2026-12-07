@@ -194,18 +194,24 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             }
             return
         }
-        // Walked in row order with the library index left out: through it, SQLite would sort the rest of the library
-        // again for every page. The walk stays between the library's first and last rows, which the index gives alone.
-        val (byRow, rowArgs) = LibraryQuery.where(scope, byKey = true)
-        val (first, end) = sql.query("SELECT MIN(rowid), MAX(rowid) FROM item WHERE $where", args) { c ->
-            if (c.next() && !c.isNull(0)) c.long(0) to c.long(1) else null
+        // Read in row order, one of two ways. Through the library index, SQLite sorts the rest of the library again for
+        // every page; walking the table in row order instead reads every row between the library's first and last,
+        // other libraries' rows included. A library is one block of rows after a full read, but new titles found
+        // between reads land at the top of the table, so a small library can end up spread thinly. The index gives the
+        // bounds and the count alone, and the cheaper way is chosen: the walk unless its span is more than
+        // [SPREAD] times the rows the index way would read in all (the library once for each page).
+        val (first, end, count) = sql.query("SELECT MIN(rowid), MAX(rowid), COUNT(*) FROM item WHERE $where", args) { c ->
+            if (c.next() && !c.isNull(0)) Triple(c.long(0), c.long(1), c.long(2)) else null
         } ?: return
+        val pages = (count + page - 1) / page
+        val walk = end - first + 1 <= SPREAD * count * pages
+        val (scoped, scopedArgs) = if (walk) LibraryQuery.where(scope, byKey = true) else where to args
         var after = first - 1
         while (true) {
             var last = after
             // A pool for each page, not the pass: one held for the pass would keep a value for nearly every title.
             val pool = ValuePool()
-            val read = sql.query("SELECT $SLIM, type, rowid AS rid FROM item WHERE $byRow AND rowid > ? AND rowid <= $end ORDER BY rowid LIMIT $page", rowArgs + after.toString()) { c ->
+            val read = sql.query("SELECT $SLIM, type, rowid AS rid FROM item WHERE $scoped AND rowid > ? AND rowid <= $end ORDER BY rowid LIMIT $page", scopedArgs + after.toString()) { c ->
                 val columns = columnsOf(c)
                 val typeAt = columns.getValue("type")
                 val ridAt = columns.getValue("rid")
@@ -828,6 +834,13 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         private const val RECENT_COPIES = 4
         private val INSERTED_MARKS = INSERTED.split(",").joinToString(", ") { "?" }
         private const val MAX_ARGS = 500
+
+        /**
+         * How much wider than the library a one-library pass's span of rows may be before it goes through the library
+         * index rather than walking the table: rows walked in order are cheaper than rows found through an index, so
+         * the walk is given some room, but not so much that a small library spread through a large table is read whole.
+         */
+        private const val SPREAD = 4L
         private val UNTOUCHED = WatchState()
 
         fun encodeGenres(genres: List<String>): String? = genres.takeIf { it.isNotEmpty() }?.joinToString("|")
