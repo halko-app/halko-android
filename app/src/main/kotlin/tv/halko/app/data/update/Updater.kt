@@ -233,8 +233,17 @@ class Updater(
     }
 
     private fun commit(file: File) {
+        // The checksum comes from the same release as the APK, so it only proves the download is whole. Only Halko may
+        // come in as Halko's update: a file that is some other app is refused here, and the session is pinned to
+        // Halko's package, so Android also refuses it (and refuses Halko signed by another key, as for any update).
+        val downloaded = context.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName
+        notThisApp(own = context.packageName, downloaded = downloaded)?.let { problem ->
+            file.delete()
+            throw IllegalStateException(problem)
+        }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
             session.openWrite("halko.apk", 0, file.length()).use { out ->
@@ -251,6 +260,13 @@ class Updater(
     }
 
     companion object {
+        /** Why a downloaded file can't be installed as this app's update, or null when it is this app. */
+        fun notThisApp(own: String, downloaded: String?): String? = when (downloaded) {
+            own -> null
+            null -> "The download isn't an app Android can read, so it was discarded."
+            else -> "The download isn't Halko, so it was discarded."
+        }
+
         private val BETA = booleanPreferencesKey("update_beta_channel")
         private val AUTO = booleanPreferencesKey("update_auto_check")
         private const val START_DELAY_MS = 20_000L
