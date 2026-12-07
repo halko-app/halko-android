@@ -508,6 +508,13 @@ fun TvPosterCard(
 ) = TvPosterCard(item, onClick, modifier, fillCell, caption, focusKey = null)
 
 /**
+ * What focus memory knows a poster by: its server and id, and the row it sits in when there is one, so the same title
+ * in two rows is remembered as two cards.
+ */
+internal fun posterFocusKey(row: String?, source: String, itemId: String): String =
+    if (row == null) "p:$source/$itemId" else "p:$row/$source/$itemId"
+
+/**
  * A poster card that may still be waiting for its title ([item] null): the same card, focusable and the same size,
  * drawn empty until the title arrives, so focus stays on it when it does. [focusKey] is what [rememberFocus] knows it
  * by (its server and id when null).
@@ -536,7 +543,7 @@ fun TvPosterCard(
             onPlay = play?.takeIf { row != null }?.takeIf { item?.type == tv.halko.app.core.model.MediaType.MOVIE || item?.type == tv.halko.app.core.model.MediaType.EPISODE }
                 ?.let { p -> { item?.let { p(it.ref) } } },
             modifier = Modifier
-                .rememberFocus(focusKey ?: item?.let { "p:${it.ref.source.value}/${it.ref.itemId}" }.orEmpty())
+                .rememberFocus(focusKey ?: item?.let { posterFocusKey(row?.let { r -> "${r.key}/${r.title}" }, it.ref.source.value, it.ref.itemId) }.orEmpty())
                 .then(if (item != null) Modifier.followedByBackdrop(backdrop, item) else Modifier)
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
