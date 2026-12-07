@@ -194,12 +194,18 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             }
             return
         }
-        var after = 0L
+        // Walked in row order with the library index left out: through it, SQLite would sort the rest of the library
+        // again for every page. The walk stays between the library's first and last rows, which the index gives alone.
+        val (byRow, rowArgs) = LibraryQuery.where(scope, byKey = true)
+        val (first, end) = sql.query("SELECT MIN(rowid), MAX(rowid) FROM item WHERE $where", args) { c ->
+            if (c.next() && !c.isNull(0)) c.long(0) to c.long(1) else null
+        } ?: return
+        var after = first - 1
         while (true) {
             var last = after
             // A pool for each page, not the pass: one held for the pass would keep a value for nearly every title.
             val pool = ValuePool()
-            val read = sql.query("SELECT $SLIM, type, rowid AS rid FROM item WHERE $where AND rowid > ? ORDER BY rowid LIMIT $page", args + after.toString()) { c ->
+            val read = sql.query("SELECT $SLIM, type, rowid AS rid FROM item WHERE $byRow AND rowid > ? AND rowid <= $end ORDER BY rowid LIMIT $page", rowArgs + after.toString()) { c ->
                 val columns = columnsOf(c)
                 val typeAt = columns.getValue("type")
                 val ridAt = columns.getValue("rid")

@@ -80,6 +80,21 @@ class CatalogPlansTest {
     }
 
     @Test
+    fun `a pass over one library walks it in row order without sorting it`() {
+        catalogue()
+        val seen = ArrayList<String>()
+
+        val plan = planOf("SELECT source") { store.forEachTitle(one, page = 2) { seen += it.primary.ref.itemId } }
+
+        assertEquals(listOf("1", "2", "3", "6"), seen)
+        assertTrue(plan, "INTEGER PRIMARY KEY" in plan)
+        assertNoScan(plan)
+        // Where to start and stop comes from the library index alone.
+        val bounds = planOf("SELECT MIN(rowid)") { store.forEachTitle(one) {} }
+        assertTrue(bounds, "COVERING INDEX item_library" in bounds)
+    }
+
+    @Test
     fun `a pass over merged titles pages through their numbers`() {
         catalogue()
         var titles = 0
