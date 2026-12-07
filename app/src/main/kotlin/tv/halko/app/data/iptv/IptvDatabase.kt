@@ -164,10 +164,14 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun removeReminder(profile: String, channel: Channel, startMs: Long) {
+    fun removeReminder(profile: String, channel: Channel, startMs: Long) =
+        removeReminder(profile, channel.playlist, channel.id, startMs)
+
+    /** Deletes by key alone, so a reminder for a channel that has since gone can still be removed. */
+    fun removeReminder(profile: String, playlist: SourceId, channelId: String, startMs: Long) {
         writableDatabase.delete(
             "reminder", "profile = ? AND playlist = ? AND channel_id = ? AND start = ?",
-            arrayOf(profile, channel.playlist.value, channel.id, startMs.toString()),
+            arrayOf(profile, playlist.value, channelId, startMs.toString()),
         )
     }
 

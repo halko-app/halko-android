@@ -342,7 +342,7 @@ class IptvManager(
     }
 
     fun removeReminder(reminder: Reminder) {
-        db.channel(reminder.playlist, reminder.channelId)?.let { db.removeReminder(profile.value, it, reminder.startEpochMs) }
+        db.removeReminder(profile.value, reminder.playlist, reminder.channelId, reminder.startEpochMs)
         _revision.update { it + 1 }
     }
     fun channels(playlist: SourceId? = null, groupId: String? = null) = db.channels(playlist, groupId)
