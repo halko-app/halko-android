@@ -35,6 +35,18 @@ class ServerHostsTest {
     }
 
     @Test
+    fun otherServersFollowServerPriorityWhateverOrderTheyWereFoundIn() {
+        val found = listOf(
+            ServerHosts.Row(jelly, "MOVIE", ExternalIds(tmdb = 5)),
+            ServerHosts.Row(silo, "MOVIE", ExternalIds(imdb = "tt1", tmdb = 5)),
+        )
+        val priority = listOf(silo, jelly, plex)
+        val item = movie(plex, ExternalIds(imdb = "tt1", tmdb = 5))
+        assertEquals(listOf(plex, silo, jelly), ServerHosts.of(found, priority).of(item))
+        assertEquals(listOf(plex, silo, jelly), ServerHosts.of(found.reversed(), priority).of(item))
+    }
+
+    @Test
     fun typeMustMatch() {
         assertEquals(listOf(plex), hosts.of(movie(plex, ExternalIds(imdb = "tt2"))))
     }

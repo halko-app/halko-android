@@ -81,7 +81,7 @@ class CatalogManager(
 
     /** Which servers have the titles on screen, for server badges; looked up a few cards at a time. */
     val badges = ServerBadges(scope, { items ->
-        if (safety.light()) null else guarded("server badges", rows = null) { ServerHosts.of(db.hostRows(items, off.hidden)) }
+        if (safety.light()) null else guarded("server badges", rows = null) { ServerHosts.of(db.hostRows(items, off.hidden), registry.sources.value.map { it.id }) }
     })
 
     /** Done once titles kept from before an upgrade have their genres and merged-title numbers. */
