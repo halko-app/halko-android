@@ -200,8 +200,7 @@ class IptvManager(
     /** Re-downloads channels, then the guide. Safe to call repeatedly; concurrent calls for one playlist are skipped. */
     suspend fun refresh(id: SourceId) {
         val source = source(id) ?: return
-        if (_status.value[id]?.refreshing == true) return
-        setStatus(id) { it.copy(refreshing = true, error = null) }
+        if (!startRefresh(id)) return
         try {
             val catalog = source.load()
             withContext(Dispatchers.IO) { db.replaceCatalog(id, catalog) }
@@ -353,6 +352,17 @@ class IptvManager(
             list.forEach { ch -> result[ch] = ch.epgId?.let { byEpg[it] }.orEmpty() }
         }
         return result
+    }
+
+    /** Marks [id] as refreshing; false if a refresh is already running. One step, so two callers can't both start one. */
+    private fun startRefresh(id: SourceId): Boolean {
+        var started = false
+        _status.update { all ->
+            val current = all[id] ?: PlaylistStatus()
+            started = !current.refreshing
+            if (started) all + (id to current.copy(refreshing = true, error = null)) else all
+        }
+        return started
     }
 
     private fun setStatus(id: SourceId, change: (PlaylistStatus) -> PlaylistStatus) {
