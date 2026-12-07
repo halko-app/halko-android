@@ -42,6 +42,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.data.discover.ServicesFilter
+import tv.halko.app.data.discover.ServicesKind
+import tv.halko.app.data.discover.ServicesSort
 import tv.halko.app.discover.DiscoverTitle
 import tv.halko.app.discover.StreamingService
 import tv.halko.app.ui.discover.ServiceRowState
@@ -70,6 +72,9 @@ fun TvServicesScreen(
     onOpen: (DiscoverTitle) -> Unit,
     onConfigure: () -> Unit,
     onRetry: () -> Unit,
+    onSort: (ServicesSort) -> Unit = {},
+    onKind: (ServicesKind) -> Unit = {},
+    onToggleHideOwned: () -> Unit = {},
 ) {
     when (state) {
         ServicesState.Loading -> TvLoading(TvSkeleton.ROWS)
@@ -80,7 +85,9 @@ fun TvServicesScreen(
             onAction = onConfigure,
         )
         is ServicesState.Failed -> TvMessage("Services", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
-        is ServicesState.Ready -> ServicesPage(state, rows, owned, filter, onLoadRow, onOpenService, onOpen)
+        is ServicesState.Ready -> ServicesPage(state, rows, owned, filter, onLoadRow, onOpenService, onOpen) {
+            FilterLine(filter, onSort, onKind, onToggleHideOwned)
+        }
     }
 }
 
@@ -93,6 +100,7 @@ private fun ServicesPage(
     onLoadRow: (StreamingService) -> Unit,
     onOpenService: (StreamingService) -> Unit,
     onOpen: (DiscoverTitle) -> Unit,
+    filters: @Composable () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     val focusMemory = currentFocusMemory()
@@ -113,6 +121,7 @@ private fun ServicesPage(
                     Text(tv.halko.app.ui.about.Notices.JUSTWATCH, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            item(key = "filters") { filters() }
             if (state.mine.isEmpty()) {
                 item(key = "none") {
                     TvInlineMessage("No services chosen. Choose yours in Settings › Discover.")
@@ -150,6 +159,28 @@ private fun ServicesPage(
     LaunchedEffect(Unit) {
         if (focusMemory.awaitRestore()) return@LaunchedEffect
         runCatching { first.requestFocus() }
+    }
+}
+
+/** One filter for every row: the order, films or shows, and whether titles a server has are left out. */
+@Composable
+private fun FilterLine(
+    filter: ServicesFilter,
+    onSort: (ServicesSort) -> Unit,
+    onKind: (ServicesKind) -> Unit,
+    onToggleHideOwned: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.padding(horizontal = TvSafeHorizontal),
+    ) {
+        ServicesSort.entries.forEach { TvChip(it.label, selected = filter.sort == it, onClick = { onSort(it) }) }
+        Spacer(Modifier.width(16.dp))
+        ServicesKind.entries.forEach { TvChip(it.label, selected = filter.kind == it, onClick = { onKind(it) }) }
+        Spacer(Modifier.width(16.dp))
+        TvChip("Hide what I have", selected = filter.hideOwned, onClick = onToggleHideOwned)
     }
 }
 
