@@ -109,6 +109,27 @@ class CatalogStoreTest {
     }
 
     @Test
+    fun `a library read by another user of the server is not served as this user's`() {
+        store.read(A, "films", film(A, "1", "Alpha"), reader = "Alex")
+        store.read(A, "kids", film(A, "2", "Beta"), reader = "Kids")
+        store.read(B, "films", film(B, "3", "Gamma"))
+
+        assertEquals(setOf("a/films"), store.readByOthers(mapOf(A to "Kids")))
+        assertEquals(setOf("a/kids"), store.readByOthers(mapOf(A to "Alex")))
+        // Servers whose user can't change aren't asked about.
+        assertEquals(emptySet<String>(), store.readByOthers(emptyMap()))
+    }
+
+    @Test
+    fun `a library read before the user was recorded waits for a read that records it`() {
+        store.read(A, "films", film(A, "1", "Alpha"))
+        assertEquals(setOf("a/films"), store.readByOthers(mapOf(A to "Kids")))
+
+        store.read(A, "films", film(A, "1", "Alpha"), reader = "Kids")
+        assertEquals(emptySet<String>(), store.readByOthers(mapOf(A to "Kids")))
+    }
+
+    @Test
     fun `when it was last watched is kept`() {
         store.read(A, "films", film(A, "1", "Alpha").copy(watchState = tv.halko.app.core.model.WatchState(lastWatchedAtEpochMs = 77)))
 
@@ -123,10 +144,10 @@ class CatalogStoreTest {
             MediaItem(MediaRef(source, id), MediaType.MOVIE, title, externalIds = ids)
 
         /** One whole library read: staged, then swapped in. */
-        fun CatalogStore.read(source: SourceId, library: String, vararg items: MediaItem, at: Long = 1000L) {
+        fun CatalogStore.read(source: SourceId, library: String, vararg items: MediaItem, at: Long = 1000L, reader: String? = null) {
             clearStage()
             stage(source, library, items.toList())
-            replaceFromStage(source, library, at)
+            replaceFromStage(source, library, at, reader)
         }
     }
 }
