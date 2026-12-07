@@ -97,8 +97,18 @@ object LibraryPlacer {
         val words = words(name)
         if (words.any { it in ADULT_NAMES }) return RailSection.ADULT
         words.firstNotNullOfOrNull { NAMES[it] }?.let { return it }
-        val foreign = words.any { it in FOREIGN_NAMES && FOREIGN_NAMES[it] != viewerLanguage }
+        val own = ownLanguage(viewerLanguage)
+        val foreign = words.any { it in FOREIGN_NAMES && FOREIGN_NAMES[it] != own }
         return if (foreign) RailSection.FOREIGN else null
+    }
+
+    /** Android and Java still give some languages their old codes; the name list uses the current ones. */
+    private fun ownLanguage(code: String): String = when (code) {
+        "nb", "nn" -> "no"
+        "iw" -> "he"
+        "in" -> "id"
+        "fil" -> "tl"
+        else -> code
     }
 
     private fun words(name: String): List<String> = name.lowercase().replace("'", "").replace("’", "")
@@ -107,7 +117,8 @@ object LibraryPlacer {
         .split(Regex("[^a-z0-9+]+")).filter { it.isNotEmpty() }
 
     /** A library's name reduced to what two servers' copies of it share. */
-    fun sameNameKey(name: String): String = words(name).joinToString(" ")
+    fun sameNameKey(name: String): String = name.lowercase().replace("'", "").replace("’", "")
+        .split(Regex("[^\\p{L}\\p{N}+]+")).filter { it.isNotEmpty() }.joinToString(" ")
 
     /** Counts a library's titles from their (age rating, genres). */
     fun contentsOf(titles: List<Pair<String?, List<String>>>): LibraryContents = LibraryContents(

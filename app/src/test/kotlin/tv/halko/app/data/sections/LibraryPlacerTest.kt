@@ -143,4 +143,22 @@ class LibraryContentsTest {
         assertEquals(PlaceReason.KIDS_RATINGS, LibraryPlacer.explain("Films", null, LibraryContents(10, 9, 0, 0, 0)).reason)
         assertEquals(Suggestion(null, PlaceReason.NONE), LibraryPlacer.explain("Films", null, null))
     }
+
+    @Test
+    fun `names in other scripts and accented names keep their own key`() {
+        assertEquals("映画", LibraryPlacer.sameNameKey("映画"))
+        assertEquals(false, LibraryPlacer.sameNameKey("映画") == LibraryPlacer.sameNameKey("アニメ"))
+        assertEquals("café films", LibraryPlacer.sameNameKey("Café Films"))
+        assertEquals("", LibraryPlacer.sameNameKey("!!!"))
+    }
+
+    @Test
+    fun `the viewer's own language is found under its old Android code too`() {
+        // A Norwegian Bokmål device reports "nb"; the name list says "no".
+        assertNull(LibraryPlacer.byName("Norwegian", viewerLanguage = "nb"))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.byName("Norwegian", viewerLanguage = "en"))
+        // Hebrew is "iw" on older Java, Indonesian "in".
+        assertNull(LibraryPlacer.byName("Hebrew", viewerLanguage = "iw"))
+        assertNull(LibraryPlacer.byName("Indonesian", viewerLanguage = "in"))
+    }
 }
