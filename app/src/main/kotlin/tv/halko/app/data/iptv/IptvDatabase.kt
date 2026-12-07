@@ -13,6 +13,7 @@ import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.ChannelGroup
 import tv.halko.app.core.model.Programme
 import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.catalog.CatalogDatabase
 import tv.halko.app.provider.IptvCatalog
 
 data class GroupEntry(val group: ChannelGroup, val hidden: Boolean)
@@ -35,6 +36,11 @@ data class ChannelPref(val originalName: String, val originalNumber: Int?, val n
  */
 class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null, VERSION) {
 
+    init {
+        // Readers (Live TV, On now, search) don't wait while a guide is written.
+        setWriteAheadLoggingEnabled(true)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE channel_group (playlist TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
@@ -49,6 +55,12 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         db.execSQL(IptvSql.FAVOURITE_TABLE)
         createV3Tables(db)
         createV4Tables(db)
+        createV5Tables(db)
+    }
+
+    /** v5: the guide import's staging table, name matches, and one programme per channel and start. */
+    private fun createV5Tables(db: SQLiteDatabase) {
+        GuideImport.VERSION_5.forEach(db::execSQL)
     }
 
     /**
@@ -76,6 +88,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 3) createV3Tables(db)
         if (oldVersion < 4) createV4Tables(db)
+        if (oldVersion < 5) createV5Tables(db)
         if (oldVersion < 2) {
             // v2: favourites belong to a Halko profile; existing ones go to the default profile.
             db.execSQL(IptvSql.FAVOURITE_TABLE.replace("TABLE favourite", "TABLE favourite_v2"))
@@ -89,6 +102,8 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     fun replaceCatalog(playlist: SourceId, catalog: IptvCatalog) = writableDatabase.inTransaction {
         val p = playlist.value
+        // Channels matched to the guide by name keep their match until the next guide arrives, even if it fails.
+        val matched = GuideImport.keepNameMatches(CatalogDatabase.AndroidCatalogSql(this), p, catalog.channels)
         delete("channel_group", "playlist = ?", arrayOf(p))
         delete("channel", "playlist = ?", arrayOf(p))
         catalog.groups.forEachIndexed { i, g ->
@@ -99,7 +114,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         catalog.channels.forEachIndexed { i, c ->
             insertWithOnConflict("channel", null, ContentValues().apply {
                 put("playlist", p); put("id", c.id); put("number", c.number); put("name", c.name)
-                put("logo", c.logo); put("group_id", c.groupId); put("epg_id", c.epgId)
+                put("logo", c.logo); put("group_id", c.groupId); put("epg_id", c.epgId ?: matched[c.id])
                 put("catchup_days", c.catchupDays); put("url", c.url)
                 put("catchup_mode", c.catchupMode); put("catchup_source", c.catchupSource); put("sort", i)
             }, SQLiteDatabase.CONFLICT_REPLACE)
@@ -269,7 +284,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     fun removePlaylist(playlist: SourceId) = writableDatabase.inTransaction {
         val p = arrayOf(playlist.value)
-        listOf("channel_group", "channel", "programme", "group_pref", "channel_pref", "reminder").forEach { delete(it, "playlist = ?", p) }
+        listOf("channel_group", "channel", "programme", "programme_staging", "name_match", "group_pref", "channel_pref", "reminder").forEach { delete(it, "playlist = ?", p) }
         delete("favourite", "playlist = ?", p)
     }
 
@@ -277,46 +292,8 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     // region Guide
 
-    /** Replaces a playlist's guide; [load] streams programmes into the returned sink inside one transaction. */
-    fun replaceGuide(
-        playlist: SourceId,
-        load: (sink: (Programme) -> Unit, names: (String, String) -> Unit) -> Unit,
-    ): Int {
-        val db = writableDatabase
-        var count = 0
-        val names = HashMap<String, String>()
-        db.inTransaction {
-            delete("programme", "playlist = ?", arrayOf(playlist.value))
-            val insert = compileStatement(
-                "INSERT INTO programme (playlist, epg_id, start, stop, title, description, category, episode, icon) VALUES (?,?,?,?,?,?,?,?,?)",
-            )
-            load(
-                { p ->
-                    insert.clearBindings()
-                    insert.bindString(1, playlist.value)
-                    insert.bindString(2, p.channelEpgId)
-                    insert.bindLong(3, p.startEpochMs)
-                    insert.bindLong(4, p.endEpochMs)
-                    insert.bindString(5, p.title)
-                    p.description?.let { insert.bindString(6, it) }
-                    p.category?.let { insert.bindString(7, it) }
-                    p.episodeLabel?.let { insert.bindString(8, it) }
-                    p.icon?.let { insert.bindString(9, it) }
-                    insert.executeInsert()
-                    count++
-                },
-                { id, name -> names.putIfAbsent(name.lowercase(), id) },
-            )
-            // Channels without a tvg-id are matched to the guide by display name.
-            query("channel", arrayOf("id", "name"), "playlist = ? AND epg_id IS NULL", arrayOf(playlist.value), null, null, null).use { c ->
-                while (c.moveToNext()) {
-                    val epgId = names[c.getString(1).lowercase()] ?: continue
-                    update("channel", ContentValues().apply { put("epg_id", epgId) }, "playlist = ? AND id = ?", arrayOf(playlist.value, c.getString(0)))
-                }
-            }
-        }
-        return count
-    }
+    /** Starts replacing a playlist's guide: add programmes as they arrive, then publish (see [GuideImport]). */
+    internal fun startGuide(playlist: SourceId) = GuideImport(CatalogDatabase.AndroidCatalogSql(writableDatabase), playlist.value)
 
     /** Programmes overlapping [fromMs, toMs) for the given channels, grouped by EPG id. */
     fun programmes(playlist: SourceId, epgIds: Collection<String>, fromMs: Long, toMs: Long): Map<String, List<Programme>> {
@@ -412,7 +389,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
     }
 
     private companion object {
-        const val VERSION = 4
+        const val VERSION = 5
     }
 }
 

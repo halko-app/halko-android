@@ -18,6 +18,7 @@ import tv.halko.app.provider.SourceConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
@@ -28,9 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 
 /** Refresh state of one playlist, shown in Settings › Playlists. */
 data class PlaylistStatus(
@@ -202,15 +200,14 @@ class IptvManager(
     /** Re-downloads channels, then the guide. Safe to call repeatedly; concurrent calls for one playlist are skipped. */
     suspend fun refresh(id: SourceId) {
         val source = source(id) ?: return
-        if (_status.value[id]?.refreshing == true) return
-        setStatus(id) { it.copy(refreshing = true, error = null) }
+        if (!startRefresh(id)) return
         try {
             val catalog = source.load()
-            withContext(Dispatchers.IO) { db.replaceCatalog(id, catalog) }
+            if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
 
-            val programmes = importGuide(id, source)
+            val programmes = importGuide(id, source) ?: return removedMeanwhile(id)
             val now = System.currentTimeMillis()
             withContext(Dispatchers.IO) { db.pruneGuide(now - MAX_ARCHIVE_MS) }
             prefs.edit().putLong(id.value, now).apply()
@@ -225,49 +222,29 @@ class IptvManager(
     }
 
     /**
-     * SQLite transactions belong to one thread, but the provider parses on its own IO
-     * thread. The download feeds a bounded queue that the transaction thread drains;
-     * if the download fails the transaction rolls back and the previous guide stays.
+     * Downloads the guide into a staging area and swaps it in at the end ([GuideImport]), so nothing holds the database
+     * while the download runs. If the download fails or is cancelled, the previous guide stays. Null if the playlist
+     * was removed meanwhile.
      */
-    private suspend fun importGuide(id: SourceId, source: IptvSource): Int {
-        val queue = LinkedBlockingQueue<Any>(QUEUE_CAPACITY)
-        val loader = scope.launch(Dispatchers.IO) {
-            var failure: Throwable? = null
-            try {
-                source.loadEpg({ queue.put(it) }, { epgId, name -> queue.put(ChannelName(epgId, name)) })
-            } catch (t: Throwable) {
-                failure = t
-            } finally {
-                // Never block here: the consumer also watches for this job finishing.
-                queue.offer(failure?.let(::GuideFailed) ?: GuideDone)
-            }
-        }
-        return try {
-            withContext(Dispatchers.IO) {
-                db.replaceGuide(id) { sink, names ->
-                    while (true) {
-                        val next = queue.poll(POLL_MS, TimeUnit.MILLISECONDS)
-                        if (next == null) {
-                            if (loader.isCompleted && queue.isEmpty()) throw IOException("The guide download stopped unexpectedly.")
-                            continue
-                        }
-                        when (next) {
-                            is Programme -> sink(next)
-                            is ChannelName -> names(next.epgId, next.name)
-                            is GuideFailed -> throw next.cause
-                            GuideDone -> break
-                        }
-                    }
-                }
-            }
-        } finally {
-            loader.cancel()
+    private suspend fun importGuide(id: SourceId, source: IptvSource): Int? = withContext(Dispatchers.IO) {
+        db.startGuide(id).use { guide ->
+            source.loadEpg({ ensureActive(); guide.add(it) }, guide::name)
+            whileListed(id) { guide.publish() }
         }
     }
 
-    private data class ChannelName(val epgId: String, val name: String)
-    private data class GuideFailed(val cause: Throwable)
-    private data object GuideDone
+    /**
+     * Runs [write] unless playlist [id] has been removed (null then). It holds [lock], so a removal can't come between
+     * the check and the write; a removal after it deletes what was written.
+     */
+    private suspend fun <T> whileListed(id: SourceId, write: () -> T): T? = lock.withLock {
+        if (_playlists.value.none { it.id == id }) null else withContext(Dispatchers.IO) { write() }
+    }
+
+    /** A refresh whose playlist was removed while it ran ends without a trace. */
+    private fun removedMeanwhile(id: SourceId) {
+        _status.update { it - id }
+    }
 
     fun refreshAll() {
         _playlists.value.forEach { scope.launch { refresh(it.id) } }
@@ -392,6 +369,17 @@ class IptvManager(
         return result
     }
 
+    /** Marks [id] as refreshing; false if a refresh is already running. One step, so two callers can't both start one. */
+    private fun startRefresh(id: SourceId): Boolean {
+        var started = false
+        _status.update { all ->
+            val current = all[id] ?: PlaylistStatus()
+            started = !current.refreshing
+            if (started) all + (id to current.copy(refreshing = true, error = null)) else all
+        }
+        return started
+    }
+
     private fun setStatus(id: SourceId, change: (PlaylistStatus) -> PlaylistStatus) {
         _status.update { it + (id to change(it[id] ?: PlaylistStatus())) }
     }
@@ -411,8 +399,6 @@ class IptvManager(
         /** Keep a week of past guide data for catch-up. */
         const val MAX_ARCHIVE_MS = 7 * 24 * 60 * 60 * 1000L
         const val MAX_NAME = 40
-        const val QUEUE_CAPACITY = 5_000
-        const val POLL_MS = 500L
         const val REMINDER_CHECK_MS = 20_000L
         const val RECENT_LIMIT = 10
         const val REMINDER_LEAD_MS = 60_000L
