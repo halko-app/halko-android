@@ -87,11 +87,29 @@ internal class SiloSync(
             if (show == null || identity.season == null || identity.episode == null) {
                 null
             } else {
-                val season = children(show).firstOrNull { it.seasonNumber == identity.season }
-                season?.let { s -> children(s.ref).firstOrNull { it.episodeNumber == identity.episode }?.ref }
+                val season = numbered(show) { it.seasonNumber }[identity.season]
+                season?.let { s -> numbered(s) { it.episodeNumber }[identity.episode] }
             }
         }
         else -> null
+    }
+
+    private class Numbered(val refs: Map<Int, MediaRef>, val readAt: Long)
+
+    private val numbered = java.util.concurrent.ConcurrentHashMap<MediaRef, Numbered>()
+
+    /**
+     * A show's seasons or a season's episodes by number. A sync looks up many episodes of the same show in a row, so
+     * the lists are kept for [NUMBERS_KEPT_MS] rather than read again for each one.
+     */
+    private suspend fun numbered(parent: MediaRef, number: (MediaItem) -> Int?): Map<Int, MediaRef> {
+        val now = System.currentTimeMillis()
+        numbered[parent]?.takeIf { now - it.readAt < NUMBERS_KEPT_MS }?.let { return it.refs }
+        // Reversed so that, as before, the first child with a number is the one found.
+        val refs = children(parent).reversed().mapNotNull { c -> number(c)?.let { it to c.ref } }.toMap()
+        numbered.values.removeIf { now - it.readAt >= NUMBERS_KEPT_MS }
+        numbered[parent] = Numbered(refs, now)
+        return refs
     }
 
     /** What MDBList knows a title by: a film's own ids, or an episode's series ids with its numbers. */
@@ -116,5 +134,7 @@ internal class SiloSync(
     private companion object {
         const val PAGE_SIZE = 100
         const val MAX_PAGES = 20
+        /** How long seasons and episodes are kept for sync lookups; one added since is found after this. */
+        const val NUMBERS_KEPT_MS = 10 * 60_000L
     }
 }

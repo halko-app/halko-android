@@ -379,12 +379,27 @@ class JellyfinSource internal constructor(
         MediaType.MOVIE, MediaType.SHOW -> host.findInCatalog(id, identity.type, identity.ids)
         MediaType.EPISODE -> {
             val show = host.findInCatalog(id, MediaType.SHOW, identity.ids)
-            show?.let { s ->
-                episodes(s.itemId).firstOrNull { it.seasonNumber == identity.season && it.indexNumber == identity.episode }
-                    ?.let { MediaRef(id, it.id) }
-            }
+            show?.let { s -> episodeNumbers(s.itemId)[identity.season to identity.episode]?.let { MediaRef(id, it) } }
         }
         else -> null
+    }
+
+    private class EpisodeNumbers(val ids: Map<Pair<Int?, Int?>, String>, val readAt: Long)
+
+    private val episodeNumbers = java.util.concurrent.ConcurrentHashMap<String, EpisodeNumbers>()
+
+    /**
+     * A show's episode ids by (season, episode). A sync looks up many episodes of the same show in a row, so the list
+     * is kept for [EPISODE_NUMBERS_KEPT_MS] rather than read again for each one.
+     */
+    private suspend fun episodeNumbers(seriesId: String): Map<Pair<Int?, Int?>, String> {
+        val now = System.currentTimeMillis()
+        episodeNumbers[seriesId]?.takeIf { now - it.readAt < EPISODE_NUMBERS_KEPT_MS }?.let { return it.ids }
+        // Reversed so that, as before, the first episode with a pair of numbers is the one found.
+        val ids = episodes(seriesId).reversed().associate { (it.seasonNumber to it.indexNumber) to it.id }
+        episodeNumbers.values.removeIf { now - it.readAt >= EPISODE_NUMBERS_KEPT_MS }
+        episodeNumbers[seriesId] = EpisodeNumbers(ids, now)
+        return ids
     }
 
     // endregion
@@ -503,6 +518,8 @@ class JellyfinSource internal constructor(
     private companion object {
         const val PAGE_SIZE = 60
         const val SHELF_SIZE = 30
+        /** How long a show's episode numbers are kept for sync lookups; an episode added since is found after this. */
+        const val EPISODE_NUMBERS_KEPT_MS = 10 * 60_000L
         /** The fewest unwatched films a recommendation row needs to be shown. */
         const val MIN_SUGGESTIONS = 3
         // Emby leaves ProductionYear out unless asked. Stream details stay off listings: they're 1–2 MB a page.
