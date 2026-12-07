@@ -24,10 +24,18 @@ import tv.halko.app.data.discover.DiscoverSettings
 import tv.halko.app.data.sync.SyncManager
 import tv.halko.app.discover.DiscoverTitle
 import tv.halko.app.discover.TitleDetail
+import tv.halko.app.discover.TmdbHttpException
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SyncIdentity
 
 fun DiscoverTitle.key() = "$type:$tmdbId"
+
+/** What to say when TMDB couldn't be asked: only a rejected key (HTTP 401) is blamed on the key. */
+internal fun discoverFailureMessage(e: Throwable): String {
+    val rejected = generateSequence(e) { it.cause }.any { it is TmdbHttpException && it.code == 401 }
+    return if (rejected) "TMDB rejected your key. Check your TMDB key in Settings › Discover."
+    else "Couldn't load Discover. Check your connection and try again."
+}
 
 sealed interface DiscoverState {
     data object NotConfigured : DiscoverState
@@ -73,12 +81,12 @@ class DiscoverViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.value = DiscoverState.Failed("Couldn't load Discover. Check your connection and TMDB key.")
+            _state.value = DiscoverState.Failed(discoverFailureMessage(e))
             return
         }
         val rows = home.rows
         if (rows.isEmpty()) {
-            _state.value = DiscoverState.Failed("TMDB returned nothing. Check your TMDB key in Settings › Discover.")
+            _state.value = DiscoverState.Failed("TMDB has nothing to show right now. Try again later.")
             return
         }
         // Keep the in-library ticks already found, so a redraw doesn't flash them off.
@@ -251,7 +259,7 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
                 _state.value = DiscoverState.Failed(e.message ?: "Couldn't load this service.")
                 return@launch
             } catch (e: Exception) {
-                _state.value = DiscoverState.Failed("Couldn't load this service. Check your connection.")
+                _state.value = DiscoverState.Failed(discoverFailureMessage(e))
                 return@launch
             }
             if (rows.isEmpty()) {
