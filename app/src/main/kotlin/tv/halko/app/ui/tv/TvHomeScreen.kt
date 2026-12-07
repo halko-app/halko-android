@@ -213,9 +213,15 @@ private fun TvHomeRows(
     // Home starts on the featured title. The rows can arrive first, so for a moment Home gives no focus (after
     // [FEATURED_FOCUS_WAIT_MS] it starts on the first card instead, and keeps it): a card
     // focused meanwhile would lose it to the featured title's Play button seconds later, and OK would play that film.
+    val focusMemory = currentFocusMemory()
     LaunchedEffect(hasFeatured, state.featuredPending, waitedOut) {
         val target = homeFirstFocus(hasFeatured, state.featuredPending && !waitedOut, firstFocusDone[0])
         if (target == HomeFirstFocus.NONE) return@LaunchedEffect
+        // Coming back to Home: the card the viewer left from takes focus again, and Home keeps its place.
+        if (focusMemory.awaitRestore()) {
+            firstFocusDone[0] = true
+            return@LaunchedEffect
+        }
         if (target == HomeFirstFocus.FEATURED) listState.scrollToItem(0)
         // A row added in this frame may not be attached yet: try again once on the next frame.
         var placed = runCatching { first.requestFocus() }.getOrDefault(false)
@@ -581,6 +587,13 @@ fun TvPosterCard(
 ) = TvPosterCard(item, onClick, modifier, fillCell, caption, focusKey = null)
 
 /**
+ * What focus memory knows a poster by: its server and id, and the row it sits in when there is one, so the same title
+ * in two rows is remembered as two cards.
+ */
+internal fun posterFocusKey(row: String?, source: String, itemId: String): String =
+    if (row == null) "p:$source/$itemId" else "p:$row/$source/$itemId"
+
+/**
  * A poster card that may still be waiting for its title ([item] null): the same card, focusable and the same size,
  * drawn empty until the title arrives, so focus stays on it when it does. [focusKey] is what [rememberFocus] knows it
  * by (its server and id when null).
@@ -609,7 +622,7 @@ fun TvPosterCard(
             onPlay = play?.takeIf { row != null }?.takeIf { item?.type == tv.halko.app.core.model.MediaType.MOVIE || item?.type == tv.halko.app.core.model.MediaType.EPISODE }
                 ?.let { p -> { item?.let { p(it.ref) } } },
             modifier = Modifier
-                .rememberFocus(focusKey ?: item?.let { "p:${it.ref.source.value}/${it.ref.itemId}" }.orEmpty())
+                .rememberFocus(focusKey ?: item?.let { posterFocusKey(row?.let { r -> "${r.key}/${r.title}" }, it.ref.source.value, it.ref.itemId) }.orEmpty())
                 .then(if (item != null) Modifier.followedByBackdrop(backdrop, item) else Modifier)
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)

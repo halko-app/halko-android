@@ -142,7 +142,11 @@ internal fun LazyListScope.tvShelfRows(shelves: List<Shelf>, onOpenItem: (MediaR
                 horizontalArrangement = Arrangement.spacedBy(PosterGap),
             ) {
                 items(shelf.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
-                    TvPosterCard(item = item, onClick = { onOpenItem(item.ref) })
+                    TvPosterCard(
+                        item = item,
+                        onClick = { onOpenItem(item.ref) },
+                        focusKey = posterFocusKey("shelf:${shelf.id}", item.ref.source.value, item.ref.itemId),
+                    )
                 }
             }
         }
