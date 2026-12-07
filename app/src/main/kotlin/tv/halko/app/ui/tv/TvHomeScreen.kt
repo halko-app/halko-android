@@ -193,7 +193,10 @@ private fun TvHomeRows(
         }
     }
     // Rows can arrive before the featured titles; when those land, start on them so Home opens at the top.
+    val focusMemory = currentFocusMemory()
     LaunchedEffect(hasFeatured) {
+        // Coming back to Home: the card the viewer left from takes focus again, and Home keeps its place.
+        if (focusMemory.awaitRestore()) return@LaunchedEffect
         if (hasFeatured) listState.scrollToItem(0)
         runCatching { first.requestFocus() }
     }

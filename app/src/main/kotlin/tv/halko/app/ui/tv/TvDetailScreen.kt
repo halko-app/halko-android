@@ -248,8 +248,14 @@ private fun TvDetailContent(
     }
     // A show's Play button (its next episode) arrives after the page: until then the first action holds focus, so
     // focus moves on to Play when it appears, unless the viewer has already moved.
+    val focusMemory = currentFocusMemory()
     LaunchedEffect(media.ref, state.upNext != null) {
         if (moved) return@LaunchedEffect
+        // Coming back to the page: the card the viewer left from takes focus again, and the page keeps its place.
+        if (focusMemory.awaitRestore()) {
+            moved = true
+            return@LaunchedEffect
+        }
         androidx.compose.runtime.withFrameNanos { }
         runCatching { primaryAction.requestFocus() }
         // Focusing the actions must not scroll the hero out of view.
