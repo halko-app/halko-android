@@ -55,6 +55,11 @@ sealed interface HomeUiState {
         val failedSourceCount: Int,
         /** Titles that take turns in the featured spot; empty when it's switched off. */
         val featured: List<MediaItem> = emptyList(),
+        /**
+         * The rows came first and the featured titles are still being chosen. The featured title is where Home starts,
+         * so the TV waits for it before putting focus anywhere.
+         */
+        val featuredPending: Boolean = false,
     ) : HomeUiState {
         val isEmpty: Boolean get() = sections.isEmpty() && featured.isEmpty()
     }
@@ -175,7 +180,8 @@ class HomeViewModel(
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
                 // empty Home waits, so it isn't taken for having nothing.)
                 if (_state.value !is HomeUiState.Content) {
-                    arrange(content, layout, live, emptyList(), emptyList()).takeUnless { it.isEmpty }?.let { _state.value = it }
+                    arrange(content, layout, live, emptyList(), emptyList()).takeUnless { it.isEmpty }
+                        ?.let { _state.value = it.copy(featuredPending = layout.featured) }
                 }
                 val wanted = lists.filter { list -> layout.rows.any { it.list == list.id && it.shown } }
                 val smart = if (light || wanted.isEmpty()) emptyList() else guarded { smartRows(wanted) }.orEmpty()

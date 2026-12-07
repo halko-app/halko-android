@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -149,11 +150,13 @@ private fun TvHomeRows(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val hasFeatured = state.featured.isNotEmpty()
+    // Set once anything on Home has had focus, from the first request below or from the viewer.
+    val focusPlaced = remember { booleanArrayOf(false) }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(RowGap),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) focusPlaced[0] = true },
     ) {
         if (hasFeatured) {
             item(key = "featured") {
@@ -192,11 +195,32 @@ private fun TvHomeRows(
             }
         }
     }
-    // Rows can arrive before the featured titles; when those land, start on them so Home opens at the top.
-    LaunchedEffect(hasFeatured) {
-        if (hasFeatured) listState.scrollToItem(0)
-        runCatching { first.requestFocus() }
+    // Home starts on the featured title. The rows can arrive first, so until it is chosen nothing takes focus: a card
+    // focused meanwhile would lose it to the featured title's Play button seconds later, and OK would play that film.
+    LaunchedEffect(hasFeatured, state.featuredPending) {
+        val target = homeFirstFocus(hasFeatured, state.featuredPending, focusPlaced[0])
+        if (target == HomeFirstFocus.NONE) return@LaunchedEffect
+        if (target == HomeFirstFocus.FEATURED) listState.scrollToItem(0)
+        // A row added in this frame may not be attached yet: try again once on the next frame.
+        if (!runCatching { first.requestFocus() }.getOrDefault(false)) {
+            withFrameNanos { }
+            if (!focusPlaced[0]) runCatching { first.requestFocus() }
+        }
     }
+}
+
+/** Where Home puts focus when it opens or its content changes. */
+internal enum class HomeFirstFocus { FEATURED, FIRST_ROW, NONE }
+
+/**
+ * Home's first focus: the featured title's Play button when there is one, else the first card. While the featured
+ * titles are still being chosen it waits, and once anything on Home has had focus it never moves it.
+ */
+internal fun homeFirstFocus(hasFeatured: Boolean, featuredPending: Boolean, focusPlaced: Boolean): HomeFirstFocus = when {
+    focusPlaced -> HomeFirstFocus.NONE
+    hasFeatured -> HomeFirstFocus.FEATURED
+    featuredPending -> HomeFirstFocus.NONE
+    else -> HomeFirstFocus.FIRST_ROW
 }
 
 private fun Modifier.onFocusScrollTop(onFocus: () -> Unit): Modifier =
