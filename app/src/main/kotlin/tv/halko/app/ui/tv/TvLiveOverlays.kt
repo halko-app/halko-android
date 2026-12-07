@@ -520,6 +520,16 @@ fun LiveChannelBrowser(
     var placed by remember { mutableStateOf(false) }
     var categoriesOpen by remember { mutableStateOf(false) }
     var categoriesHadFocus by remember { mutableStateOf(false) }
+    // A category chosen with Right or OK before its channels are showing: focus moves into them when they arrive.
+    var enterGroup by remember { mutableStateOf<String?>(null) }
+    fun enterChannels(key: String) {
+        if (key == browse?.first) {
+            runCatching { channelFocus.requestFocus() }
+        } else {
+            enterGroup = key
+            onBrowseGroup(key)
+        }
+    }
     // Load a category once the highlight rests on it, so scrolling through the list stays quick.
     LaunchedEffect(focusedGroup) {
         delay(GROUP_SETTLE_MS)
@@ -556,15 +566,21 @@ fun LiveChannelBrowser(
                         ListItem(
                             dense = true,
                             selected = group.key == browse?.first,
-                            onClick = { runCatching { channelFocus.requestFocus() } },
+                            onClick = { enterChannels(group.key) },
                             headlineContent = { Text(group.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier
                                 .then(if (i == start) Modifier.focusRequester(groupFocus) else Modifier)
-                                .onFocusChanged { if (it.isFocused) focusedGroup = group.key }
+                                .onFocusChanged {
+                                    if (it.isFocused) {
+                                        focusedGroup = group.key
+                                        // Moving on to another category drops a wait for the last one.
+                                        if (enterGroup != group.key) enterGroup = null
+                                    }
+                                }
                                 .onPreviewKeyEvent { e ->
                                     // Right goes back to the channels.
                                     if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) {
-                                        runCatching { channelFocus.requestFocus() }
+                                        enterChannels(group.key)
                                         true
                                     } else {
                                         false
@@ -619,6 +635,12 @@ fun LiveChannelBrowser(
                 LaunchedEffect(rows.isNotEmpty()) {
                     if (!placed && rows.isNotEmpty() && browse?.first == initialGroup) {
                         placed = true
+                        runCatching { channelFocus.requestFocus() }
+                    }
+                    // The category chosen from the list has arrived: go into its channels.
+                    if (enterGroup != null && enterGroup == browse?.first && rows.isNotEmpty()) {
+                        enterGroup = null
+                        androidx.compose.runtime.withFrameNanos { }
                         runCatching { channelFocus.requestFocus() }
                     }
                 }
