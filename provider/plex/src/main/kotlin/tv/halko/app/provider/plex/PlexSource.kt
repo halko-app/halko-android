@@ -20,6 +20,7 @@ import tv.halko.app.provider.MediaSource.Capability
 import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.SignInExpiredException
 import tv.halko.app.provider.SourceConfig
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.sync.Mutex
@@ -54,6 +55,7 @@ class PlexSource internal constructor(
     @Volatile private var token: String = config.values.getValue(PlexKeys.SERVER_TOKEN)
     @Volatile private var connection: HttpUrl? = null
     private val resolveLock = Mutex()
+    private val tokenLock = Mutex()
 
     // region Connection
 
@@ -103,14 +105,56 @@ class PlexSource internal constructor(
             params.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         return try {
-            http.get(url, token)
+            authorised { http.get(url, it) }
         } catch (e: PlexHttpException) {
+            throw e
+        } catch (e: ProviderException) {
             throw e
         } catch (e: IOException) {
             connection = null
             throw e
         }
     }
+
+    /**
+     * Runs [call] with the server token. A server can stop accepting a token (a share changed, the device was
+     * signed out): on a 401 a fresh token is read from plex.tv once and the call repeated. If that doesn't help,
+     * the viewer is asked to sign in again rather than shown the bare refusal.
+     */
+    private suspend fun <T> authorised(call: suspend (String) -> T): T {
+        val used = token
+        try {
+            return call(used)
+        } catch (e: PlexHttpException) {
+            if (e.code != 401) throw e
+        }
+        renewToken(stale = used)
+        try {
+            return call(token)
+        } catch (e: PlexHttpException) {
+            if (e.code == 401) throw signInExpired()
+            throw e
+        }
+    }
+
+    private suspend fun renewToken(stale: String) = tokenLock.withLock {
+        if (token != stale) return@withLock // another call already renewed it
+        val account = accountToken ?: throw signInExpired()
+        val resources = try {
+            http.resources(account)
+        } catch (e: PlexHttpException) {
+            if (e.code == 401) throw signInExpired()
+            throw e
+        }
+        val fresh = resources.firstOrNull { it.clientIdentifier == machineId }?.accessToken
+        if (fresh == null || fresh == stale) throw signInExpired()
+        token = fresh
+        host.updateSecrets(id, mapOf(PlexKeys.SERVER_TOKEN to fresh))
+    }
+
+    private fun signInExpired() = SignInExpiredException(
+        "Your Plex sign-in for \"${config.displayName}\" has expired. Remove the server and add it again to sign in.",
+    )
 
     // endregion
 
@@ -214,7 +258,7 @@ class PlexSource internal constructor(
             .addQueryParameter("identifier", "com.plexapp.plugins.library")
             .addQueryParameter("rating", (rating?.coerceIn(1, 10) ?: -1).toString())
             .build()
-        http.put(url, token)
+        authorised { http.put(url, it) }
     }
 
     override suspend fun themeMusic(ref: MediaRef): String? {
@@ -227,7 +271,7 @@ class PlexSource internal constructor(
 
     override suspend fun hideFromContinueWatching(ref: MediaRef) {
         val url = base().resolve("/actions/removeFromContinueWatching")!!.newBuilder().addQueryParameter("ratingKey", ref.itemId).build()
-        http.put(url, token)
+        authorised { http.put(url, it) }
     }
 
     /** The hubs pinned to Plex's Home for the movie and TV libraries, in Plex's order. */
