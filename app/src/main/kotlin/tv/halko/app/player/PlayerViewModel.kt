@@ -989,7 +989,8 @@ class PlayerViewModel(
             // The title (for its show's remembered languages) loads alongside the server's playback decision.
             val item = if (_nowPlaying.value == null) async { attempt { source.item(ref) } } else null
             val newSession = try {
-                source.startPlayback(ref, playbackRequest)
+                // Leaving while the server answers closes the session it opened, rather than leaving it running.
+                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = ::closeUnused)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ProviderException) {
@@ -999,7 +1000,13 @@ class PlayerViewModel(
                 fail("Couldn't start playback. Check the server is online.")
                 return@launch
             }
-            item?.await()?.let { _nowPlaying.value = it }
+            val title = try {
+                item?.await()
+            } catch (e: CancellationException) {
+                closeUnused(newSession)
+                throw e
+            }
+            title?.let { _nowPlaying.value = it }
             session = newSession
             if (playerSettings.first().externalMedia) {
                 playElsewhere(newSession)
@@ -1325,6 +1332,11 @@ class PlayerViewModel(
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }
+    }
+
+    /** Closes a session the viewer left before it played. */
+    private fun closeUnused(s: PlaybackSession) {
+        appScope.launch { attempt { s.stop(0, 0) } }
     }
 
     fun pause() {
