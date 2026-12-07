@@ -171,7 +171,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 
 #### Servers and libraries
 
-- ⏸ **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
+- 🧪 **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
 - ⏸ **Better library placement**: When Halko isn't sure which side menu section a library belongs in, it asks.
 - ⬜ **Silo profile choices written back to Silo**: Choices you change in Halko are saved to your Silo profile where they belong there.
 
@@ -184,11 +184,13 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
 - ⬜ **TMDB account**: Sign in to TMDB for your watchlist, ratings, favourites and lists.
 - ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
-- ⬜ **A Services section**: Streaming services get their own place in the side menu, showing what you already have.
+- 🔄 **A Services section**: Streaming services get their own place in the side menu, showing what you already have.
 
 #### Look and feel
 
 - 🧪 **Row menu on Home**: Move, hide or edit a Home row without opening Settings.
+- 🧪 **More play choices in a title's menu**: Play from start, the next episode, Shuffle, and a choice of copy with its picture and sound shown, from the menu on any title. The remote's Menu key opens it too.
+- 🧪 **Play from Continue watching**: Resume a Continue watching card with the remote's Play key or a play button, and choose what OK does there.
 - 🔄 **Age ratings and country**: One country setting, with age ratings shown in your country's system.
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
 - 🔄 **Touch-first phone screens**: Phone screens that still behave like a remote are reworked for touch.
