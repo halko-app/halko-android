@@ -77,6 +77,16 @@ fun programmeMenuChoices(f: ProgrammeMenuFacts): List<LiveMenuChoice> = listOfNo
     ),
 )
 
+/**
+ * Which entry of a live menu takes the focus: Details again on the way back from its description, else the first.
+ * Entries are keyed by action, so the focus stays on its entry when the clock adds or removes others.
+ */
+fun liveMenuFocus(actions: List<LiveMenuAction>, backFromDetails: Boolean): LiveMenuAction? =
+    LiveMenuAction.DETAILS.takeIf { backFromDetails && it in actions } ?: actions.firstOrNull()
+
+/** The guide's key hint: what OK does on the focused cell, if anything, and that holding OK opens its menu. */
+fun guideKeyHint(ok: String?): String = if (ok != null) "$ok  ·  hold OK for more" else "Hold OK for more"
+
 /** Whether [programme] can be watched from the archive: finished, and inside the channel's catch-up window. */
 fun Channel.archiveHas(programme: Programme, now: Long): Boolean =
     catchupDays > 0 && programme.endEpochMs <= now && programme.startEpochMs >= now - catchupDays * DAY_MS

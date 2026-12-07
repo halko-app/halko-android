@@ -59,6 +59,7 @@ import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.Programme
 import tv.halko.app.ui.live.LiveChannelRow
 import tv.halko.app.ui.live.archiveHas
+import tv.halko.app.ui.live.guideKeyHint
 import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
 import tv.halko.app.ui.theme.onMenuKey
@@ -104,8 +105,12 @@ fun TvGuideGrid(
     focusTick: Int = 0,
     /** While the groups are open, focus stays with them even as the channels change. */
     groupsOpen: Boolean = false,
-    /** The channel being watched ("playlist/id"): focus starts on it, else on the first channel. */
+    /** The channel being watched ("playlist/id"); focus starts on it when it changes (back from the player). */
     currentKey: String? = null,
+    /** The channel focus goes to ("playlist/id"), else the first channel: [currentKey] unless a menu chose another. */
+    focusKey: String? = currentKey,
+    /** Focus has landed on [focusKey]'s row. */
+    onFocusUsed: () -> Unit = {},
 ) {
     var viewStart by remember { mutableLongStateOf(floorHalfHour(now)) }
     val nowStart = floorHalfHour(now)
@@ -119,7 +124,7 @@ fun TvGuideGrid(
     var focused by remember { mutableStateOf<Focused?>(null) }
     val initialFocus = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val focusIndex = rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == currentKey }.coerceAtLeast(0)
+    val focusIndex = rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == focusKey }.coerceAtLeast(0)
     // Brings the focus row on screen (a few rows down from the top) before asking it for focus.
     suspend fun focusCurrent() {
         if (rows.isEmpty()) return
@@ -128,7 +133,7 @@ fun TvGuideGrid(
             listState.scrollToItem((focusIndex - 3).coerceAtLeast(0))
         }
         androidx.compose.runtime.withFrameNanos { }
-        runCatching { initialFocus.requestFocus() }
+        if (runCatching { initialFocus.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) onFocusUsed()
     }
     val viewEnd = viewStart + VISIBLE_MINUTES * MINUTE
 
@@ -254,15 +259,17 @@ private fun InfoPanel(focused: Focused?, now: Long, reminders: Set<String> = emp
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(badges.joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                hint?.let {
-                    Spacer(Modifier.width(16.dp))
-                    Text("$it  ·  hold OK for more", style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                }
+                // Every cell has a menu, so the hint is there even when OK does nothing.
+                Spacer(Modifier.width(16.dp))
+                Text(guideKeyHint(hint), style = MaterialTheme.typography.labelSmall, color = colors.primary)
             }
             programme.description?.let {
                 Spacer(Modifier.height(4.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        } else if (focused != null) {
+            // A row with no programme information: OK watches the channel, and holding OK opens the channel's menu.
+            Text(guideKeyHint("OK to watch"), style = MaterialTheme.typography.labelSmall, color = colors.primary)
         }
     }
 }

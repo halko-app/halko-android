@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -50,6 +52,7 @@ import tv.halko.app.ui.live.LiveChannelRow
 import tv.halko.app.ui.live.LiveMenuAction
 import tv.halko.app.ui.live.channelMenuChoices
 import tv.halko.app.ui.live.channelMenuFacts
+import tv.halko.app.ui.live.liveMenuFocus
 import tv.halko.app.ui.live.programmeMenuChoices
 import tv.halko.app.ui.live.programmeMenuFacts
 import tv.halko.app.ui.live.reminderKey
@@ -124,9 +127,34 @@ internal fun TvLiveMenu(
         }
     }
 
-    val first = remember(target) { FocusRequester() }
+    val actions = choices.map { it.action }
+    // The entry that has (or last had) the focus. When the clock takes that entry away, the focus goes to the top.
+    var focused by remember(target) { mutableStateOf<LiveMenuAction?>(null) }
+    val focusGone = focused != null && focused !in actions
+    val focusOn = liveMenuFocus(actions, backFromDetails)
+    val entryFocus = remember(target) { FocusRequester() }
     val details = remember(target) { FocusRequester() }
-    val detailsEntry = remember(target) { FocusRequester() }
+    // Keyed by action, so the focus stays on its entry when the clock adds or removes the ones above it.
+    @Composable
+    fun Entry(choice: tv.halko.app.ui.live.LiveMenuChoice) = key(choice.action) {
+        ListItem(
+            selected = false,
+            onClick = { run(choice.action) },
+            leadingContent = { Icon(liveMenuIcon(choice.action, target, row, programme, reminders), contentDescription = null, modifier = Modifier.size(22.dp)) },
+            headlineContent = { Text(choice.label) },
+            modifier = Modifier
+                .onFocusChanged {
+                    if (it.hasFocus) {
+                        focused = choice.action
+                    } else if (choice.action == LiveMenuAction.HIDE) {
+                        // Leaving "Press again to hide" puts it back: a later single press never hides.
+                        confirmHide = false
+                    }
+                }
+                .then(if (choice.action == focusOn) Modifier.focusRequester(entryFocus) else Modifier),
+        )
+    }
+
     TvMenuDialog(
         target = target,
         heading = programme?.title ?: channel.name,
@@ -143,30 +171,13 @@ internal fun TvLiveMenu(
         if (showingDetails && programme != null) {
             ProgrammeDetails(programme, Modifier.focusRequester(details))
         } else {
-            choices.forEachIndexed { i, choice ->
-                ListItem(
-                    selected = false,
-                    onClick = { run(choice.action) },
-                    leadingContent = { Icon(liveMenuIcon(choice.action, target, row, programme, reminders), contentDescription = null, modifier = Modifier.size(22.dp)) },
-                    headlineContent = { Text(choice.label) },
-                    modifier = when {
-                        i == 0 -> Modifier.focusRequester(first)
-                        choice.action == LiveMenuAction.DETAILS -> Modifier.focusRequester(detailsEntry)
-                        else -> Modifier
-                    },
-                )
-            }
+            choices.forEach { choice -> Entry(choice) }
         }
     }
-    // On opening, focus the first entry; in and out of Details, focus the description, then Details again.
-    LaunchedEffect(target, showingDetails) {
-        focusSoon(
-            when {
-                showingDetails -> details
-                backFromDetails -> detailsEntry
-                else -> first
-            },
-        )
+    // On opening, focus the first entry; in and out of Details, focus the description, then Details again. When the
+    // clock removes the focused entry, focus the first again.
+    LaunchedEffect(target, showingDetails, focusGone) {
+        if (showingDetails) focusSoon(details) else if (focusOn != null) focusSoon(entryFocus)
         if (!showingDetails) backFromDetails = false
     }
 }

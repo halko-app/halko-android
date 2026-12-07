@@ -127,11 +127,16 @@ fun TvLiveTvScreen(
         groupsHadFocus = false
         gridFocusTick++
     }
-    // The channel a menu sent focus to (the guide opened on it, or the one after a hidden channel); else the one
-    // watched last.
+    // The channel a menu sends focus to (the guide opened on it, or the one after a hidden channel), until the focus
+    // lands there; else the one watched last.
     var menuFocusKey by remember { mutableStateOf<String?>(null) }
+    // The channel "Open the guide here" was chosen on: Back to the list returns the focus to it.
+    var guideOpenedOn by remember { mutableStateOf<String?>(null) }
     var listFocusTick by remember { mutableStateOf(0) }
+    var groupFocusTick by remember { mutableStateOf(0) }
     val focusKey = menuFocusKey ?: state.currentKey
+    // Another group: its own channel watched last takes the focus, not one a menu chose in the group before.
+    LaunchedEffect(state.selected.key) { menuFocusKey = null }
     var menu by remember { mutableStateOf<LiveMenuTarget?>(null) }
     menu?.let { target ->
         TvLiveMenu(
@@ -145,21 +150,32 @@ fun TvLiveTvScreen(
             onToggleReminder = onToggleReminder,
             onOpenGuide = { channel ->
                 menuFocusKey = tv.halko.app.ui.live.channelKey(channel)
+                guideOpenedOn = menuFocusKey
                 guideHere = true
             },
             onHide = { channel ->
                 // Focus moves to the next channel (the previous one at the end) before this one leaves the list.
                 val i = state.rows.indexOfFirst { it.channel == channel }
                 val next = state.rows.getOrNull(i + 1) ?: state.rows.getOrNull(i - 1)
-                menuFocusKey = next?.channel?.let { tv.halko.app.ui.live.channelKey(it) }
-                if (grid) gridFocusTick++ else listFocusTick++
+                if (next != null) {
+                    menuFocusKey = tv.halko.app.ui.live.channelKey(next.channel)
+                    if (grid) gridFocusTick++ else listFocusTick++
+                } else {
+                    // The only channel here: once it goes, only the groups can take the focus, so open them.
+                    if (grid) groupsOpen = true
+                    groupFocusTick++
+                }
                 onHideChannel(channel)
             },
         )
     }
-    androidx.activity.compose.BackHandler(enabled = guideHere && !state.settings.guideGrid) { guideHere = false }
+    androidx.activity.compose.BackHandler(enabled = guideHere && !state.settings.guideGrid) {
+        menuFocusKey = guideOpenedOn
+        guideHere = false
+    }
     androidx.activity.compose.BackHandler(enabled = grid && groupsOpen) { closeGroups() }
     LaunchedEffect(groupsOpen) { if (groupsOpen) runCatching { selectedGroupFocus.requestFocus() } }
+    LaunchedEffect(groupFocusTick) { if (groupFocusTick > 0) focusSoon(selectedGroupFocus) }
 
     // The guide keeps a small left inset of its own, so it starts clear of the rail it tucks under.
     Row(Modifier.fillMaxSize().padding(start = RailContentOverlap, top = TvSafeVertical, bottom = TvSafeVertical)) {
@@ -235,7 +251,9 @@ fun TvLiveTvScreen(
                 onOpenGroups = { groupsOpen = true },
                 focusTick = gridFocusTick,
                 groupsOpen = groupsOpen,
-                currentKey = focusKey,
+                currentKey = state.currentKey,
+                focusKey = focusKey,
+                onFocusUsed = { menuFocusKey = null },
             )
             return@Row
         }
@@ -243,11 +261,16 @@ fun TvLiveTvScreen(
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val currentFocus = remember { FocusRequester() }
         val currentIndex = state.rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == focusKey }
+        // Once the focus is where a menu sent it, the channel watched last leads again.
+        fun focusCurrent() {
+            val landed = runCatching { currentFocus.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
+            if (landed) menuFocusKey = null
+        }
         LaunchedEffect(state.currentKey, state.rows.isNotEmpty()) {
             if (currentIndex >= 0) {
                 listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
                 androidx.compose.runtime.withFrameNanos { }
-                runCatching { currentFocus.requestFocus() }
+                focusCurrent()
             }
         }
         // A menu moved focus (a channel hidden): only scroll when that channel is off screen.
@@ -255,7 +278,7 @@ fun TvLiveTvScreen(
             if (listFocusTick == 0 || currentIndex < 0) return@LaunchedEffect
             if (listState.layoutInfo.visibleItemsInfo.none { it.index == currentIndex }) listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
             androidx.compose.runtime.withFrameNanos { }
-            runCatching { currentFocus.requestFocus() }
+            focusCurrent()
         }
         LazyColumn(
             state = listState,

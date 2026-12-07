@@ -104,6 +104,30 @@ class LiveMenuChoicesTest {
         assertEquals(listOf(REMIND, FAVOURITE), actions(programme(ch(), future.copy(description = "  "))))
     }
 
+    // Focus
+
+    @Test fun focusStartsOnTheFirstEntry() {
+        assertEquals(WATCH, liveMenuFocus(listOf(WATCH, DETAILS, FAVOURITE), backFromDetails = false))
+    }
+
+    @Test fun backFromDetailsFocusesDetailsEvenWhenItIsTheFirstEntry() {
+        assertEquals(DETAILS, liveMenuFocus(listOf(DETAILS, FAVOURITE), backFromDetails = true))
+        assertEquals(DETAILS, liveMenuFocus(listOf(WATCH, DETAILS, FAVOURITE), backFromDetails = true))
+    }
+
+    @Test fun backFromDetailsAfterDetailsWentFocusesTheFirstEntry() {
+        assertEquals(FAVOURITE, liveMenuFocus(listOf(FAVOURITE, HIDE), backFromDetails = true))
+    }
+
+    @Test fun anEmptyMenuHasNothingToFocus() {
+        assertEquals(null, liveMenuFocus(emptyList(), backFromDetails = false))
+    }
+
+    @Test fun theGuideHintAlwaysMentionsTheMenu() {
+        assertEquals("OK to watch  ·  hold OK for more", guideKeyHint("OK to watch"))
+        assertEquals("Hold OK for more", guideKeyHint(null))
+    }
+
     @Test fun aFavouriteChannelOffersToRemoveItFromTheProgramme() {
         assertEquals("Remove channel from favourites", labels(programme(ch(), live, favourite = true)).last())
     }
