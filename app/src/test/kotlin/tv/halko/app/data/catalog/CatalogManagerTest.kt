@@ -48,9 +48,9 @@ class CatalogManagerTest {
 
     @After fun close() = jdbc.close()
 
-    /** [CatalogSql] whose statements starting with [failing] throw [error], as SQLite does when the disk is full. */
+    /** [CatalogSql] whose statements starting with any of [failing] throw [error], as SQLite does when the disk is full. */
     private class Failing(private val db: JdbcCatalogSql) : CatalogSql {
-        @Volatile var failing: String? = null
+        @Volatile var failing: List<String> = emptyList()
         @Volatile var error: () -> Throwable = { RuntimeException("database or disk is full") }
         /** Statements that failed, in order. */
         val failed = ConcurrentLinkedQueue<String>()
@@ -59,8 +59,7 @@ class CatalogManagerTest {
 
         private fun check(statement: String) {
             before(statement)
-            val start = failing ?: return
-            if (statement.startsWith(start)) {
+            if (failing.any { statement.startsWith(it) }) {
                 failed += statement
                 throw error()
             }
@@ -85,11 +84,11 @@ class CatalogManagerTest {
     }
 
     /**
-     * Starts a manager over a server holding one new film, runs [body] with statements starting with [failing] failing,
-     * and returns what reached the app's crash handler.
+     * Starts a manager over a server holding one new film, runs [body] with statements starting with any of [failing]
+     * failing, and returns what reached the app's crash handler.
      */
     private fun crashes(
-        failing: String?,
+        failing: List<String>,
         safety: HeapSafety = HeapSafety.NONE,
         loading: Flow<LibraryLoading> = flowOf(LibraryLoading()),
         server: Server = Server(),
@@ -109,14 +108,14 @@ class CatalogManagerTest {
         crashes.toList()
     }
 
-    /** A round of reads in which [step] fails ends normally, and the next round reads the library. */
-    private fun roundSurvives(step: String) {
+    /** A round of reads in which [steps] fail ends normally, and the next round reads the library. */
+    private fun roundSurvives(vararg steps: String) {
         store.read(A, "films", film(A, "1", "Old"), at = 0L)
-        val crashes = crashes(step) { manager ->
+        val crashes = crashes(steps.toList()) { manager ->
             manager.refreshDue()
-            assertTrue("$step was not tried", sql.failed.isNotEmpty())
+            assertTrue("${steps.toList()} not tried", sql.failed.isNotEmpty())
             assertEquals(false, manager.syncing.value)
-            sql.failing = null
+            sql.failing = emptyList()
             manager.refreshDue()
         }
         assertEquals(emptyList<Throwable>(), crashes)
@@ -125,7 +124,7 @@ class CatalogManagerTest {
 
     @Test fun `a scratch table that can't be emptied or is missing`() = roundSurvives("DELETE FROM item_stage")
 
-    @Test fun `a library that can't be written into the scratch table`() = roundSurvives("INSERT OR REPLACE INTO item_stage")
+    @Test fun `a database that opened read-only, so nothing can be written`() = roundSurvives("INSERT", "UPDATE", "DELETE")
 
     @Test fun `a library that can't be swapped in`() = roundSurvives("INSERT OR REPLACE INTO item (")
 
@@ -138,10 +137,10 @@ class CatalogManagerTest {
     @Test
     fun `new titles that can't be added are added next time`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
-        val crashes = crashes("SELECT gid FROM item WHERE source = ? AND id = ?") { manager ->
+        val crashes = crashes(listOf("SELECT gid FROM item WHERE source = ? AND id = ?")) { manager ->
             manager.refreshDue()
             assertTrue(sql.failed.isNotEmpty())
-            sql.failing = null
+            sql.failing = emptyList()
             manager.refreshDue()
         }
         assertEquals(emptyList<Throwable>(), crashes)
@@ -153,7 +152,7 @@ class CatalogManagerTest {
         store.read(A, "films", film(A, "1", "Old"), at = 0L)
         var marked = false
         sql.error = { OutOfMemoryError("made up") }
-        val crashes = crashes("INSERT OR REPLACE INTO item (", HeapSafety(memoryError = { marked = true })) { it.refreshDue() }
+        val crashes = crashes(listOf("INSERT OR REPLACE INTO item ("), HeapSafety(memoryError = { marked = true })) { it.refreshDue() }
         assertEquals(emptyList<Throwable>(), crashes)
         assertTrue(marked)
     }
@@ -161,7 +160,7 @@ class CatalogManagerTest {
     @Test
     fun `a library turned off that can't be dropped stays until next time`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
-        val crashes = crashes("DELETE FROM item WHERE source = ?", loading = flowOf(LibraryLoading(unread = setOf("a/films")))) { manager ->
+        val crashes = crashes(listOf("DELETE FROM item WHERE source = ?"), loading = flowOf(LibraryLoading(unread = setOf("a/films")))) { manager ->
             withTimeout(5_000) { while (sql.failed.isEmpty()) delay(10) }
             // Waits for the drop to finish: rounds take turns.
             manager.refreshDue()
@@ -173,7 +172,7 @@ class CatalogManagerTest {
     @Test
     fun `watching that can't be noted is left for the next read`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
-        val crashes = crashes("UPDATE item SET") { manager ->
+        val crashes = crashes(listOf("UPDATE item SET")) { manager ->
             manager.noteProgress(MediaRef(A, "1"), positionMs = 120_000, durationMs = 6_000_000)
             manager.noteProgress(MediaRef(A, "1"), positionMs = 5_900_000, durationMs = 6_000_000)
             manager.noteWatched(MediaRef(A, "1"), watched = false)
@@ -187,7 +186,7 @@ class CatalogManagerTest {
         // Numbered already, so nothing waits for a regroup that would move the screens on anyway.
         store.read(A, "films", film(A, "1", "Kept"), at = 0L)
         store.regroup()
-        val crashes = crashes(failing = null, server = Server(listOf(film(A, "1", "Kept")))) { manager ->
+        val crashes = crashes(failing = emptyList(), server = Server(listOf(film(A, "1", "Kept")))) { manager ->
             val told = AtomicInteger(-1)
             sql.before = { statement ->
                 // The last step of the write: Halko leaves the screen at this moment, which stops the round.
