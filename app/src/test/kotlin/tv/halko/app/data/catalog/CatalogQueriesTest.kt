@@ -85,6 +85,7 @@ class CatalogQueriesTest {
     fun `recently watched shows come newest first, one copy each, only with a TMDB id`() {
         store.read(A, "shows", show(A, "1", "Old", tmdb = 1, watchedAt = 100), show(A, "2", "New", tmdb = 2, watchedAt = 300), show(A, "3", "No id", watchedAt = 400))
         store.read(B, "shows", show(B, "2", "New", tmdb = 2, watchedAt = 200), show(B, "5", "Too old", tmdb = 5, watchedAt = 10))
+        store.regroup()
 
         val found = store.recentShows(listOf(B, A), emptySet(), since = 50, limit = 10)
 

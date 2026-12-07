@@ -26,8 +26,61 @@ class CatalogGroupsTest {
 
     @After fun close() = sql.close()
 
-    private fun gid(source: SourceId, id: String): Long =
-        sql.query("SELECT gid FROM item WHERE source = ? AND id = ?", listOf(source.value, id)) { r -> r.next(); r.long(0) }
+    /** A title's number once the round's regroup has run, as the manager runs it after each round of reads. */
+    private fun gid(source: SourceId, id: String): Long {
+        store.regroup()
+        return sql.query("SELECT gid FROM item WHERE source = ? AND id = ?", listOf(source.value, id)) { r -> r.next(); r.long(0) }
+    }
+
+    @Test
+    fun `until the round's regroup, a new copy stands alone under a number of its own`() {
+        store.read(A, "films", film(A, "1", "Alpha", ExternalIds(imdb = "tt1")), film(A, "2", "Beta", ExternalIds(imdb = "tt1")))
+
+        val provisional = sql.query("SELECT gid FROM item ORDER BY id") { r -> buildList { while (r.next()) add(r.long(0)) } }
+        assertEquals(2, provisional.toSet().size)
+        assertEquals(true, provisional.all { it < 0 })
+    }
+
+    @Test
+    fun `grouping a page at a time gives the same titles as all at once`() {
+        val films = (1..30).map { film(A, "$it", "F$it", ExternalIds(imdb = "tt${it % 7}", tmdb = (it % 5).toLong().takeIf { it > 0 })) }
+        store.read(A, "films", *films.toTypedArray())
+        store.read(B, "films", *(1..9).map { film(B, "$it", "G$it", ExternalIds(tvdb = (it % 3).toLong() + 1, imdb = "tt$it".takeIf { _ -> it > 6 })) }.toTypedArray())
+        fun groups() = sql.query("SELECT source, id, gid FROM item") { r ->
+            buildList { while (r.next()) add(Triple(r.string(0), r.string(1), r.long(2))) }
+        }.groupBy({ it.third }, { "${it.first}/${it.second}" }).values.map { it.toSet() }.toSet()
+
+        store.regroup(page = 1)
+        val small = groups()
+        sql.exec("UPDATE item SET gid = -rowid")
+        store.regroup()
+
+        assertEquals(groups(), small)
+    }
+
+    @Test
+    fun `a title added again between reads keeps its number`() {
+        store.read(A, "films", film(A, "1", "Alpha", ExternalIds(imdb = "tt1")))
+        val before = gid(A, "1")
+        store.addItems(A, "films", listOf(film(A, "1", "Alpha", ExternalIds(imdb = "tt1"))))
+
+        assertEquals(before, gid(A, "1"))
+    }
+
+    @Test
+    fun `streaming a page at a time gives every title whole, even one bigger than a page`() {
+        val big = (1..5).map { film(A, "big$it", "Big", ExternalIds(imdb = "tt0")) }
+        val small = (1..7).map { film(A, "s$it", "Small $it", ExternalIds(imdb = "tt${it / 2 + 1}")) }
+        store.read(A, "films", *(big + small).toTypedArray())
+        store.regroup()
+
+        fun titles(page: Int) = ArrayList<Set<String>>().also { seen ->
+            store.forEachTitle(MediaType.MOVIE, listOf(A), page = page) { t -> seen += t.copies.map { it.ref.itemId }.toSet() }
+        }
+        val whole = titles(1000)
+        assertEquals(5, whole.size)
+        for (page in listOf(1, 2, 3, 4)) assertEquals("page $page", whole, titles(page))
+    }
 
     @Test
     fun `copies sharing an id are one title, others are not`() {
@@ -103,6 +156,7 @@ class CatalogGroupsTest {
         store.read(B, "films", film(B, "1", "Alpha", ExternalIds(imdb = "tt1")))
 
         val seen = ArrayList<MergedTitle>()
+        store.regroup()
         store.forEachTitle(MediaType.MOVIE, listOf(B, A)) { seen += it }
 
         assertEquals(2, seen.size)
@@ -117,6 +171,7 @@ class CatalogGroupsTest {
         store.read(B, "kids", film(B, "2", "Beta"))
 
         val seen = ArrayList<MergedTitle>()
+        store.regroup()
         store.forEachTitle(MediaType.MOVIE, listOf(A, B), hidden = setOf("b/films", "b/kids")) { seen += it }
 
         assertEquals(listOf(listOf(A)), seen.map { t -> t.copies.map { it.ref.source } })

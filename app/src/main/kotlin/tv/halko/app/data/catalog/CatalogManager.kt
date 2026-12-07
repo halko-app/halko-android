@@ -77,6 +77,12 @@ class CatalogManager(
     /** Done once titles kept from before an upgrade have their genres and merged-title numbers. */
     private val upToDate = kotlinx.coroutines.CompletableDeferred<Unit>()
 
+    /**
+     * Whether the post-upgrade fill is over, waiting a little for it. When it isn't, callers answer without the
+     * catalogue for now; the fill moves [revision] on when it finishes, so screens ask again.
+     */
+    private suspend fun upToDate(): Boolean = withTimeoutOrNull(FILL_WAIT_MS) { upToDate.await() } != null
+
     @Volatile private var off = LibraryLoading()
     /** Done once the Off choices are known: nothing is read from a server before that. */
     private val offKnown = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -84,16 +90,16 @@ class CatalogManager(
 
     fun start() {
         // After an upgrade, the titles already here get their new values before anything is read from a server.
+        // Not in light mode or while reads are paused: if the fill is what closed Halko, light mode stops it trying
+        // again on every start; "Rebuild" starts the catalogue afresh instead. Whatever happens, nobody waits forever.
         scope.launch {
-            lock.withLock {
-                val filled = attempt {
-                    withContext(Dispatchers.IO) {
-                        db.needsFill() && ReadLog.timed("fill after upgrade", { it }) { db.fill() } >= 0
-                    }
+            try {
+                if (!safety.light() && !safety.paused()) {
+                    lock.withLock { if (guarded("fill after upgrade") { db.needsFill() && db.fill() >= 0 } == true) _revision.update { it + 1 } }
                 }
-                if (filled == true) _revision.update { it + 1 }
+            } finally {
+                upToDate.complete(Unit)
             }
-            upToDate.complete(Unit)
         }
         // A library turned Off leaves this profile's lists at once; the catalogue follows when the choice settles,
         // so stepping through the places doesn't read it again and again.
@@ -199,9 +205,15 @@ class CatalogManager(
     private fun checkedSources() = registry.sources.value.filter { it.id !in live }
 
     /** Adds each library's newest titles the catalogue hasn't got (see [CatalogFreshness.newTitles]). */
-    private suspend fun checkNew(sources: List<MediaSource>) = lock.withLock {
+    private suspend fun checkNew(sources: List<MediaSource>) {
+        upToDate.await()
+        checkNewLocked(sources)
+    }
+
+    private suspend fun checkNewLocked(sources: List<MediaSource>) = lock.withLock {
         offKnown.await()
         lastCheck = System.currentTimeMillis()
+        var changed = false
         for (source in sources) {
             val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
             for (library in libraries) {
@@ -213,10 +225,18 @@ class CatalogManager(
                         withContext(Dispatchers.IO) { db.addItems(source.id, library.ref.itemId, found.items) }
                     CatalogFreshness.NewTitles.Reread -> if (!reread(source, library, System.currentTimeMillis())) continue
                 }
+                changed = true
                 _revision.update { it + 1 }
             }
         }
+        if (changed) regroupAndTell()
         attemptHosts()
+    }
+
+    /** After a round of reads that changed the catalogue: merged titles brought up to date, screens told. */
+    private suspend fun regroupAndTell() {
+        regroup()
+        _revision.update { it + 1 }
     }
 
     // endregion
@@ -225,23 +245,33 @@ class CatalogManager(
         scope.launch { refresh(registry.sources.value, force = true) }
     }
 
-    private suspend fun refresh(sources: List<MediaSource>, force: Boolean) = lock.withLock {
+    /** Waits for the post-upgrade fill first: a round of reads must not number titles the fill hasn't reached. */
+    private suspend fun refresh(sources: List<MediaSource>, force: Boolean) {
+        upToDate.await()
+        refreshLocked(sources, force)
+    }
+
+    private suspend fun refreshLocked(sources: List<MediaSource>, force: Boolean) = lock.withLock {
         offKnown.await()
         _syncing.value = true
         try {
             val now = System.currentTimeMillis()
+            var changed = false
             for (source in sources) {
                 val last = withContext(Dispatchers.IO) { db.lastSync(source.id) }
                 if (!force && last != null && now - last < STALE_MS) continue
                 val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
                 for (library in libraries) {
                     if (!reread(source, library, now)) continue
+                    changed = true
                     _revision.update { it + 1 }
                 }
                 if (withContext(Dispatchers.IO) { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) }) {
+                    changed = true
                     _revision.update { it + 1 }
                 }
             }
+            if (changed) regroupAndTell()
             attemptHosts()
         } finally {
             _syncing.value = false
@@ -251,7 +281,12 @@ class CatalogManager(
     private fun wanted(library: tv.halko.app.core.model.Library) = LibraryPlaces.keyOf(library) !in off.unread
 
     /** Drops libraries now Off everywhere and reads any that have come back. */
-    private suspend fun apply(now: Set<String>) = lock.withLock {
+    private suspend fun apply(now: Set<String>) {
+        upToDate.await()
+        applyLocked(now)
+    }
+
+    private suspend fun applyLocked(now: Set<String>) = lock.withLock {
         val back = unread - now
         unread = now
         var changed = false
@@ -265,7 +300,7 @@ class CatalogManager(
             }
         }
         if (changed) {
-            _revision.update { it + 1 }
+            regroupAndTell()
             attemptHosts()
         }
     }
@@ -287,13 +322,32 @@ class CatalogManager(
                 withContext(Dispatchers.IO) { db.stage(source.id, library.ref.itemId, batch) }
             }
         } ?: return false
-        withContext(Dispatchers.IO) {
-            val start = System.nanoTime()
-            db.replaceFromStage(source.id, library.ref.itemId, now)
-            // The swap renumbers every merged title, so its time grows with the whole catalogue.
-            ReadLog.note("library swap and regroup", db.count(), (System.nanoTime() - start) / 1_000_000)
-        }
+        withContext(Dispatchers.IO) { db.replaceFromStage(source.id, library.ref.itemId, now) }
         return true
+    }
+
+    /**
+     * Runs one long catalogue job ([what], for the log) off the main thread, timed. Null when it failed: a database
+     * error is logged, an out-of-memory error marks the next start for light mode. Neither reaches the caller.
+     */
+    private suspend fun <T> guarded(what: String, job: () -> T): T? = withContext(Dispatchers.IO) {
+        val start = System.nanoTime()
+        try {
+            job().also { ReadLog.note(what, db.count(), (System.nanoTime() - start) / 1_000_000) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OutOfMemoryError) {
+            safety.memoryError()
+            null
+        } catch (e: Exception) {
+            android.util.Log.w("CatalogRead", "$what failed", e)
+            null
+        }
+    }
+
+    /** Brings merged titles up to date once a round of reads has changed the catalogue. */
+    private suspend fun regroup() {
+        guarded("regroup") { db.regroup() }
     }
 
     @Volatile private var hostsFailedForMemory = false
@@ -408,7 +462,7 @@ class CatalogManager(
      */
     suspend fun cinemaTrailers(film: MediaItem, count: Int): List<tv.halko.app.core.model.MediaRef> {
         val ids = registry.sources.value.map { it.id }.filter { it !in withoutTrailers }
-        upToDate.await()
+        if (!upToDate()) return emptyList()
         val genres = CatalogDerived.genreKeys(film.genres).map { it.first }.toSet()
         val films = withContext(Dispatchers.IO) { db.unwatchedFilms(ids, off.hidden, genres, TRAILER_SAMPLE) }
         val candidates = withContext(Dispatchers.Default) { CinemaPicks.candidates(film, films) }
@@ -436,8 +490,7 @@ class CatalogManager(
 
     /** A Home row for each of [lists], answered from every server's catalogued films and shows. */
     suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
-        if (lists.isEmpty()) return emptyList()
-        upToDate.await()
+        if (lists.isEmpty() || !upToDate()) return emptyList()
         val ids = registry.sources.value.map { it.id }
         val hidden = off.hidden
         val now = System.currentTimeMillis()
@@ -459,7 +512,7 @@ class CatalogManager(
 
     /** The genres and age ratings in the catalogue, for choosing a smart list's rules. */
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
-        upToDate.await()
+        if (!upToDate()) return emptyList<String>() to emptyList()
         val ids = registry.sources.value.map { it.id }
         return withContext(Dispatchers.IO) { db.choices(ids, off.hidden) }
     }
@@ -490,7 +543,7 @@ class CatalogManager(
 
     /** What one library holds, for suggesting its side menu section; null when it holds nothing catalogued yet. */
     suspend fun libraryContents(source: tv.halko.app.core.model.SourceId, library: String): tv.halko.app.data.sections.LibraryContents? {
-        upToDate.await()
+        if (!upToDate()) return null
         return withContext(Dispatchers.IO) { db.libraryContents(source, library) }
     }
 
@@ -555,6 +608,7 @@ class CatalogManager(
         const val TRAILER_WAIT_MS = 5_000L
         /** Films drawn at random from each half (sharing a genre, and not) to choose trailers from. */
         const val TRAILER_SAMPLE = 200
+        private const val FILL_WAIT_MS = 10_000L
         private const val STALE_MS = 6 * 60 * 60 * 1000L
         private const val SETTLE_MS = 2_000L
         /** A server's reported changes are acted on once it has been quiet this long. */

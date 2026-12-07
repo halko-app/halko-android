@@ -14,6 +14,7 @@ object CatalogSchema {
         createIdIndexes(sql)
         createNameIndex(sql)
         createGroupTables(sql)
+        finishUpgrade(sql)
         sql.exec("CREATE TABLE library_sync (source TEXT NOT NULL, library TEXT NOT NULL, synced_at INTEGER NOT NULL, PRIMARY KEY (source, library))")
     }
 
@@ -87,21 +88,27 @@ object CatalogSchema {
             // v8: each title's merged-title number, values for filters and sorts, and genres in their own table. In
             // place, without reading the servers again: CatalogStore.fill works the new values out afterwards, and
             // when each title was last watched arrives with its library's next read.
+            // The index over every title's library and name is built by the fill, not here: on a large catalogue it
+            // takes a while, and the database can't be opened until this returns.
             for (column in NEW_IN_8) sql.exec("ALTER TABLE item ADD COLUMN $column")
+            // A newer build that was gone back from may have left these behind; the stage is made again on opening.
+            sql.exec("DROP TABLE IF EXISTS item_genre")
+            sql.exec("DROP TABLE IF EXISTS item_stage")
             createGroupTables(sql)
         }
+    }
+
+    /** What an upgrade leaves to [CatalogStore.fill]: indexes that take long to build. */
+    fun finishUpgrade(sql: CatalogSql) {
+        sql.exec("CREATE INDEX IF NOT EXISTS item_library ON item (source, library, sort_title)")
     }
 
     /** The columns version 8 added to the item table. */
     private val NEW_IN_8 = listOf("gid INTEGER", "res_rank INTEGER", "status_kind INTEGER", "critic REAL", "last_watched INTEGER")
 
-    /**
-     * The merged-title number's index, one for reading a library in title order, and each title's genres (key in
-     * lower case, name as the server wrote it).
-     */
+    /** The merged-title number's index, and each title's genres (key in lower case, name as the server wrote it). */
     private fun createGroupTables(sql: CatalogSql) {
-        sql.exec("CREATE INDEX item_gid ON item (gid)")
-        sql.exec("CREATE INDEX item_library ON item (source, library, sort_title)")
+        sql.exec("CREATE INDEX item_type_gid ON item (type, gid)")
         sql.exec(
             "CREATE TABLE item_genre (source TEXT NOT NULL, id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, " +
                 "PRIMARY KEY (source, id, key)) WITHOUT ROWID",

@@ -30,24 +30,38 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
         }
 
         /**
-         * The database, or, when it can't be opened even after a rebuild (a damaged file), a new one in its place: the
+         * The database. A damaged file, or one that fails to open twice in a row, is replaced with a new one: the
          * catalogue is a copy of what the servers hold, and a file that fails every start would stop the app starting.
          */
         @Synchronized private fun open(): SQLiteDatabase = try {
             writableDatabase
         } catch (e: RuntimeException) {
             if (deleted) throw e
-            deleted = true
-            android.util.Log.w("CatalogRead", "the catalogue would not open; starting it again", e)
-            close()
-            context.deleteDatabase(NAME)
-            writableDatabase
+            val damaged = e is android.database.sqlite.SQLiteDatabaseCorruptException ||
+                e is android.database.sqlite.SQLiteCantOpenDatabaseException
+            val second = if (damaged) null else runCatching { writableDatabase }.getOrNull()
+            second ?: run {
+                deleted = true
+                android.util.Log.w("CatalogRead", "the catalogue would not open; starting it again", e)
+                close()
+                context.deleteDatabase(NAME)
+                writableDatabase
+            }
         }
 
         override fun onCreate(db: SQLiteDatabase) = CatalogSchema.create(AndroidCatalogSql(db))
 
+        /**
+         * A scratch table made afresh on each start. If that fails (a full disk), the catalogue still opens; reading a
+         * library fails instead, and is tried again later.
+         */
         override fun onOpen(db: SQLiteDatabase) {
-            if (!db.isReadOnly) CatalogSchema.opened(AndroidCatalogSql(db))
+            if (db.isReadOnly) return
+            try {
+                CatalogSchema.opened(AndroidCatalogSql(db))
+            } catch (e: RuntimeException) {
+                android.util.Log.w("CatalogRead", "the scratch table could not be made", e)
+            }
         }
 
         /** The catalog is a cache: after going back to an older build, start it again rather than crash. */

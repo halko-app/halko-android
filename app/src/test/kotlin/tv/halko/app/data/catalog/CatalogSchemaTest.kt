@@ -29,6 +29,7 @@ class CatalogSchemaTest {
         version7(old)
         CatalogSchema.upgrade(old, 7)
         CatalogSchema.opened(old)
+        CatalogStore { old }.fill()
         CatalogStores.fresh(fresh)
 
         assertEquals(shape(fresh), shape(old))
@@ -70,11 +71,65 @@ class CatalogSchemaTest {
     }
 
     @Test
+    fun `a genre table left behind by going back a version doesn't stop the next upgrade`() {
+        version7(old)
+        old.exec(V7_ROW, listOf("a", "1", "tt1", null, "Drama", null, null, null))
+        old.exec("CREATE TABLE item_genre (source TEXT, id TEXT, key TEXT, name TEXT)")
+        old.exec("INSERT INTO item_genre VALUES ('a', 'gone', 'stale', 'Stale')")
+        var failure: RuntimeException? = null
+
+        CatalogSchema.upgradeOrRebuild(old, 7) { failure = it }
+        CatalogSchema.opened(old)
+        CatalogStore { old }.fill()
+
+        assertEquals(null, failure)
+        assertEquals(1, CatalogStore { old }.count())
+        assertEquals(listOf("drama"), old.query("SELECT key FROM item_genre") { r -> buildList { while (r.next()) add(r.string(0)) } })
+    }
+
+    @Test
+    fun `a fill stopped part-way carries on from where it was`() {
+        version7(old)
+        for (i in 1..5) old.exec(V7_ROW, listOf("a", "$i", "tt${i % 2}", null, "Drama", null, null, null))
+        CatalogSchema.upgrade(old, 7)
+        CatalogSchema.opened(old)
+        val store = CatalogStore { old }
+
+        store.fill(batch = 2, batches = 1)
+        assertTrue(store.needsFill())
+        assertEquals(2, old.query("SELECT COUNT(*) FROM item WHERE gid IS NOT NULL") { r -> r.next(); r.long(0) }.toInt())
+        old.sent.clear()
+        store.fill(batch = 2)
+
+        assertFalse(store.needsFill())
+        assertEquals(3, old.sent.count { it.startsWith("UPDATE item SET res_rank") })
+        assertEquals(5, old.query("SELECT COUNT(*) FROM item_genre") { r -> r.next(); r.long(0) }.toInt())
+        assertEquals(2, old.query("SELECT COUNT(DISTINCT gid) FROM item") { r -> r.next(); r.long(0) }.toInt())
+    }
+
+    @Test
+    fun `a regroup before the fill leaves the titles the fill hasn't reached for it`() {
+        version7(old)
+        old.exec(V7_ROW, listOf("a", "1", "tt1", null, "Drama", null, null, null))
+        CatalogSchema.upgrade(old, 7)
+        CatalogSchema.opened(old)
+        val store = CatalogStore { old }
+        with(CatalogStoreTest) { store.read(B, "films", CatalogStoreTest.film(B, "1", "Alpha", tv.halko.app.core.model.ExternalIds(imdb = "tt1"))) }
+
+        store.regroup()
+        assertTrue(store.needsFill())
+        store.fill()
+
+        assertEquals(listOf("drama"), old.query("SELECT key FROM item_genre WHERE source = 'a'") { r -> buildList { while (r.next()) add(r.string(0)) } })
+        assertEquals(1, old.query("SELECT COUNT(DISTINCT gid) FROM item") { r -> r.next(); r.long(0) }.toInt())
+    }
+
+    @Test
     fun `an upgrade that fails starts the catalogue again, empty`() {
         version7(old)
         old.exec(V7_ROW, listOf("a", "1", "tt1", null, null, null, null, null))
-        // Something left behind that the upgrade can't create over.
-        old.exec("CREATE TABLE item_genre (x)")
+        // Something left behind that the upgrade can't add over.
+        old.exec("ALTER TABLE item ADD COLUMN gid INTEGER")
         var failure: RuntimeException? = null
 
         CatalogSchema.upgradeOrRebuild(old, 7) { failure = it }
