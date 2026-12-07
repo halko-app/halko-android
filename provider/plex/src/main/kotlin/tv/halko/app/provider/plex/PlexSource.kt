@@ -304,15 +304,13 @@ class PlexSource internal constructor(
         return children(MediaRef(id, season))
     }
 
-    /** The episode [offset] places from [ref] in the show's running order. */
+    /** The episode [offset] places from [ref] in the show's running order (see the companion's [neighbour]). */
     private suspend fun neighbour(ref: MediaRef, offset: Int): MediaItem? {
         val (_, c) = fetch("/library/metadata/${ref.itemId}")
         val episode = c.metadata.firstOrNull()?.takeIf { it.type == "episode" } ?: return null
         val show = episode.grandparentRatingKey ?: return null
         val (mapper, leaves) = fetch("/library/metadata/$show/allLeaves")
-        val ordered = leaves.metadata.sortedWith(compareBy({ it.parentIndex ?: 0 }, { it.index ?: 0 }))
-        val at = ordered.indexOfFirst { it.ratingKey == ref.itemId }
-        return ordered.getOrNull(at + offset)?.takeIf { at >= 0 }?.let(mapper::item)
+        return neighbour(leaves.metadata, ref.itemId, offset)?.let(mapper::item)
     }
 
     // region Watch sync
@@ -372,6 +370,18 @@ class PlexSource internal constructor(
     // endregion
 
     internal companion object {
+        /**
+         * The episode [offset] places from [key] in the show's running order. Specials (season 0) stay out of the
+         * walk through the seasons and are walked among themselves, as on the other servers.
+         */
+        fun neighbour(leaves: List<PlexMetadata>, key: String, offset: Int): PlexMetadata? {
+            val current = leaves.firstOrNull { it.ratingKey == key } ?: return null
+            val special = (current.parentIndex ?: 0) == 0
+            val ordered = leaves.filter { ((it.parentIndex ?: 0) == 0) == special }
+                .sortedWith(compareBy({ it.parentIndex ?: 0 }, { it.index ?: 0 }))
+            return ordered.getOrNull(ordered.indexOf(current) + offset)
+        }
+
         /**
          * Home hubs other than the ones Halko builds itself: continue watching, on deck and in progress (Continue
          * watching), recently added (one row per library) and playlists.
