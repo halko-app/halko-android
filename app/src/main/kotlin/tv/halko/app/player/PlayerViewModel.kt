@@ -271,6 +271,8 @@ class PlayerViewModel(
     )
     /** The audio track picked on the title page, applied once the stream's tracks are known. */
     private var pendingAudio: Int? = options.audio
+    /** The subtitle track picked on the title page, found by its place in the server's list once the tracks are known. */
+    private var pendingSubtitle: Int? = options.subtitle?.takeIf { !options.subtitlesOff }
 
     /** The server profile's subtitle choice waits for the stream's tracks; set again for each new stream. */
     private var profileSubtitlesDue = false
@@ -522,6 +524,7 @@ class PlayerViewModel(
                 profileSubtitlesDue = false
                 applyProfileSubtitles(tracks)
             }
+            applyPendingSubtitle(tracks)
             val index = pendingAudio ?: return
             val p = player ?: return
             if (tracks.groups.none { it.type == C.TRACK_TYPE_AUDIO }) return
@@ -1039,7 +1042,7 @@ class PlayerViewModel(
             (PlayOptions.languageTag(options.audioLanguage) ?: remembered?.audioLanguage)?.let { setPreferredAudioLanguage(it) }
             when {
                 options.subtitlesOff -> setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                options.subtitleLanguage != null -> {
+                options.subtitleLanguage != null || options.subtitle != null -> {
                     setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                     PlayOptions.languageTag(options.subtitleLanguage)?.let { setPreferredTextLanguage(it) }
                 }
@@ -1050,6 +1053,17 @@ class PlayerViewModel(
                 }
             }
         }.build()
+    }
+
+    /** Selects the exact subtitle track picked on the title page, once; its language preference stays as the fallback. */
+    private fun applyPendingSubtitle(tracks: androidx.media3.common.Tracks) {
+        val index = pendingSubtitle ?: return
+        val p = player ?: return
+        if (tracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) return
+        pendingSubtitle = null
+        PlayerTracks.textOverride(tracks, index, PlayOptions.languageTag(options.subtitleLanguage))?.let { override ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
+        }
     }
 
     /**
