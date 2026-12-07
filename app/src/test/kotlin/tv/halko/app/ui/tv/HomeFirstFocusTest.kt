@@ -10,33 +10,39 @@ import org.junit.Test
 class HomeFirstFocusTest {
     @Test
     fun `starts on the featured title when there is one`() {
-        assertEquals(HomeFirstFocus.FEATURED, homeFirstFocus(hasFeatured = true, featuredPending = false, focusPlaced = false))
+        assertEquals(HomeFirstFocus.FEATURED, homeFirstFocus(hasFeatured = true, featuredPending = false, done = false))
     }
 
     @Test
     fun `waits while the featured titles are still being chosen`() {
         // The rows arrived first: focusing a card now would hand focus to the featured title moments later.
-        assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = false, featuredPending = true, focusPlaced = false))
+        assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = false, featuredPending = true, done = false))
     }
 
     @Test
     fun `then moves to the featured title once it arrives`() {
         val steps = listOf(
-            homeFirstFocus(hasFeatured = false, featuredPending = true, focusPlaced = false),
-            homeFirstFocus(hasFeatured = true, featuredPending = false, focusPlaced = false),
+            homeFirstFocus(hasFeatured = false, featuredPending = true, done = false),
+            homeFirstFocus(hasFeatured = true, featuredPending = false, done = false),
         )
         assertEquals(listOf(HomeFirstFocus.NONE, HomeFirstFocus.FEATURED), steps)
     }
 
     @Test
-    fun `starts on the first card when there is no featured title`() {
-        assertEquals(HomeFirstFocus.FIRST_ROW, homeFirstFocus(hasFeatured = false, featuredPending = false, focusPlaced = false))
+    fun `a card the system focused while Home waited does not stop the featured title`() {
+        // Focus that Home didn't give and the viewer didn't move leaves done false.
+        assertEquals(HomeFirstFocus.FEATURED, homeFirstFocus(hasFeatured = true, featuredPending = false, done = false))
     }
 
     @Test
-    fun `never takes focus the viewer already has`() {
-        // The viewer moved to a card before the featured title arrived: it is added above without moving focus.
-        assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = true, featuredPending = false, focusPlaced = true))
-        assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = false, featuredPending = false, focusPlaced = true))
+    fun `starts on the first card when there is no featured title`() {
+        assertEquals(HomeFirstFocus.FIRST_ROW, homeFirstFocus(hasFeatured = false, featuredPending = false, done = false))
+    }
+
+    @Test
+    fun `never moves focus once given or once the viewer has pressed a key`() {
+        // The viewer pressed a key before the featured title arrived: it is added above without moving focus.
+        assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = true, featuredPending = false, done = true))
+        assertEquals(HomeFirstFocus.NONE, homeFirstFocus(hasFeatured = false, featuredPending = false, done = true))
     }
 }

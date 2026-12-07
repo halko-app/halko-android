@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -150,13 +152,17 @@ private fun TvHomeRows(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val hasFeatured = state.featured.isNotEmpty()
-    // Set once anything on Home has had focus, from the first request below or from the viewer.
-    val focusPlaced = remember { booleanArrayOf(false) }
+    // Set once Home has given its first focus, or the viewer has pressed a key on it. Focus the system gives a card
+    // by itself while Home waits doesn't count, so the featured title still takes it when it arrives.
+    val firstFocusDone = remember { booleanArrayOf(false) }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(RowGap),
-        modifier = Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) focusPlaced[0] = true },
+        modifier = Modifier.fillMaxSize().onPreviewKeyEvent {
+            if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) firstFocusDone[0] = true
+            false
+        },
     ) {
         if (hasFeatured) {
             item(key = "featured") {
@@ -195,17 +201,21 @@ private fun TvHomeRows(
             }
         }
     }
-    // Home starts on the featured title. The rows can arrive first, so until it is chosen nothing takes focus: a card
+    // Home starts on the featured title. The rows can arrive first, so until it is chosen Home gives no focus: a card
     // focused meanwhile would lose it to the featured title's Play button seconds later, and OK would play that film.
     LaunchedEffect(hasFeatured, state.featuredPending) {
-        val target = homeFirstFocus(hasFeatured, state.featuredPending, focusPlaced[0])
+        val target = homeFirstFocus(hasFeatured, state.featuredPending, firstFocusDone[0])
         if (target == HomeFirstFocus.NONE) return@LaunchedEffect
         if (target == HomeFirstFocus.FEATURED) listState.scrollToItem(0)
         // A row added in this frame may not be attached yet: try again once on the next frame.
-        if (!runCatching { first.requestFocus() }.getOrDefault(false)) {
+        var placed = runCatching { first.requestFocus() }.getOrDefault(false)
+        if (!placed) {
             withFrameNanos { }
-            if (!focusPlaced[0]) runCatching { first.requestFocus() }
+            if (firstFocusDone[0]) return@LaunchedEffect
+            if (target == HomeFirstFocus.FEATURED) listState.scrollToItem(0)
+            placed = runCatching { first.requestFocus() }.getOrDefault(false)
         }
+        if (placed) firstFocusDone[0] = true
     }
 }
 
@@ -214,10 +224,11 @@ internal enum class HomeFirstFocus { FEATURED, FIRST_ROW, NONE }
 
 /**
  * Home's first focus: the featured title's Play button when there is one, else the first card. While the featured
- * titles are still being chosen it waits, and once anything on Home has had focus it never moves it.
+ * titles are still being chosen it waits. [done]: Home has already given its first focus, or the viewer has pressed a
+ * key on it; focus is then never moved.
  */
-internal fun homeFirstFocus(hasFeatured: Boolean, featuredPending: Boolean, focusPlaced: Boolean): HomeFirstFocus = when {
-    focusPlaced -> HomeFirstFocus.NONE
+internal fun homeFirstFocus(hasFeatured: Boolean, featuredPending: Boolean, done: Boolean): HomeFirstFocus = when {
+    done -> HomeFirstFocus.NONE
     hasFeatured -> HomeFirstFocus.FEATURED
     featuredPending -> HomeFirstFocus.NONE
     else -> HomeFirstFocus.FIRST_ROW
