@@ -533,7 +533,7 @@ class PlayerViewModel(
 
         override fun onPlayerError(error: PlaybackException) {
             val current = session
-            val status = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val status = PlaybackProblem.httpStatus(error)
             if (current != null && hasPlayed && ConnectionLoss.lost(error.errorCode, status)) {
                 reconnect(current)
                 return
@@ -643,11 +643,11 @@ class PlayerViewModel(
                 if (playerSettings.first().transcodeFallback) {
                     start(request.copy(containers = emptySet(), startPositionMs = position))
                 } else {
-                    fail("Playback failed (${error.errorCodeName}). Converting is turned off under Settings › Player › Quality.")
+                    fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Player › Quality.")
                 }
             }
         } else {
-            fail("Playback failed (${error.errorCodeName}).")
+            fail(PlaybackProblem.message("Playback failed", error))
         }
     }
 

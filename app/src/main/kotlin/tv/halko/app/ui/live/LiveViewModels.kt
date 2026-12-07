@@ -601,7 +601,9 @@ class LivePlayerViewModel(
                             }
                             else -> {
                                 _reconnecting.value = false
-                                _state.value = PlayerUiState.Failed("The channel isn't playing (${error.errorCodeName}).")
+                                _state.value = PlayerUiState.Failed(
+                                    tv.halko.app.player.PlaybackProblem.message("The channel isn't playing", error),
+                                )
                             }
                         }
                     }

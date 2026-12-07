@@ -1,0 +1,51 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.player
+
+import androidx.media3.common.PlaybackException
+import androidx.media3.datasource.HttpDataSource
+
+/** Says in plain words why something wouldn't play, keeping the server's number or the player's code for reports. */
+object PlaybackProblem {
+
+    /** [start] is how the sentence begins, such as "Playback failed". */
+    fun message(start: String, error: PlaybackException): String =
+        message(start, error.errorCode, error.errorCodeName, httpStatus(error))
+
+    fun httpStatus(error: PlaybackException): Int? =
+        (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+
+    fun message(start: String, errorCode: Int, codeName: String, httpStatus: Int?): String {
+        if (errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && httpStatus != null) {
+            return "$start: ${answer(httpStatus)} ($httpStatus)."
+        }
+        val why = reason(errorCode) ?: return "$start ($codeName)."
+        return "$start: $why ($codeName)."
+    }
+
+    private fun answer(status: Int): String = when {
+        status == 404 || status == 410 -> "the server couldn't find it"
+        status == 401 || status == 403 -> "the server wouldn't allow it"
+        status == 429 -> "the server is too busy"
+        status >= 500 -> "the server had an error"
+        else -> "the server answered with an error"
+    }
+
+    private fun reason(errorCode: Int): String? = when (errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        -> "the server couldn't be reached"
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "the file couldn't be found"
+        in PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+            "the stream couldn't be read"
+        in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED ->
+            "this device can't decode the video or sound"
+        in PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED..PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED ->
+            "this device couldn't play the sound"
+        in PlaybackException.ERROR_CODE_DRM_UNSPECIFIED..PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED ->
+            "it is protected and can't be played here"
+        else -> null
+    }
+}
