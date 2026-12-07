@@ -184,8 +184,11 @@ class AppContainer(val app: Application) {
 
     /** Leaves light mode: Home builds its catalogue rows again and the next start is an ordinary one. */
     fun tryAgainAfterLightMode() {
+        val wasPaused = heapSafety.paused()
         heapSafety.tryAgain()
         catalog.lightModeEnded()
+        // Reading had stopped while paused: start it now rather than at the next hourly check.
+        if (wasPaused) catalog.refreshNow()
     }
 
     val catalog = tv.halko.app.data.catalog.CatalogManager(

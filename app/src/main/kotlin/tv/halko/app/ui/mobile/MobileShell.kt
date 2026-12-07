@@ -114,7 +114,10 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             },
             dismissButton = {
                 if (load.paused) {
-                    androidx.compose.material3.TextButton(onClick = load.rebuild) { androidx.compose.material3.Text("Rebuild") }
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.material3.TextButton(onClick = load.tryAgain) { androidx.compose.material3.Text("Try again") }
+                        androidx.compose.material3.TextButton(onClick = load.rebuild) { androidx.compose.material3.Text("Rebuild") }
+                    }
                 } else if (load.light) {
                     androidx.compose.material3.TextButton(onClick = load.tryAgain) { androidx.compose.material3.Text("Try again") }
                 } else {

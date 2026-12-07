@@ -46,7 +46,7 @@ object LibraryLoad {
 
     /** What the paused state says: starts kept closing, so Halko stopped reading the libraries. */
     const val PAUSED_WARNING = "Halko closed several times in a row while loading your libraries, so it has stopped " +
-        "reading them. Rebuild its copy of your libraries, or turn off the ones you don't browse on this device."
+        "reading them. Try reading them again, rebuild Halko's copy of them, or turn off the ones you don't browse on this device."
 
     fun warning(titles: Int, television: Boolean, light: Boolean = false, paused: Boolean = false): String =
         if (paused) PAUSED_WARNING else if (light) LIGHT_WARNING else
