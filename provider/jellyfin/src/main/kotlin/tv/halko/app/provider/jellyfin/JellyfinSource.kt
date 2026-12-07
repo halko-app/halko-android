@@ -259,14 +259,37 @@ class JellyfinSource internal constructor(
     }
 
     override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
-        when (http.flavour) {
-            JfFlavour.EMBY -> http.post("Users/$userId/Items/${ref.itemId}/HideFromResume", mapOf("Hide" to true))
-            // Jellyfin has no hide: clearing the resume point takes it off Continue Watching.
-            JfFlavour.JELLYFIN -> http.post(
+        if (http.flavour == JfFlavour.EMBY) {
+            http.post("Users/$userId/Items/${ref.itemId}/HideFromResume", mapOf("Hide" to true))
+            return true
+        }
+        // Jellyfin has no hide. A part-watched title leaves Continue Watching when its resume point is cleared.
+        val item = one(ref.itemId, "ProviderIds")
+        if ((item.userData?.positionTicks ?: 0) > 0) {
+            http.post(
                 "UserItems/${ref.itemId}/UserData",
                 mapOf("userId" to userId),
                 buildJsonObject { put("PlaybackPositionTicks", 0) }.toString(),
             )
+            return true
+        }
+        return item.type == "Episode" && dropFromNextUp(item.seriesId ?: return false)
+    }
+
+    /**
+     * Jellyfin's Next Up lists a show while any of its episodes has a last-played date, even one started and stopped
+     * at once, and then offers the first unwatched episode. A user-data update can't clear that date (an empty value
+     * leaves it as it is); marking an episode unwatched does, and changes nothing else for an episode that isn't
+     * watched. So the show is dropped by doing that for its unwatched episodes that carry a date. A show with a
+     * watched episode can't be dropped this way without changing what was watched, so it is left alone.
+     */
+    private suspend fun dropFromNextUp(seriesId: String): Boolean {
+        val dated = items(routes.episodes(seriesId), mapOf("Fields" to "ProviderIds", "EnableUserData" to true))
+            .items.filter { it.userData?.lastPlayed != null }
+        if (dated.isEmpty() || dated.any { it.userData?.played == true }) return false
+        for (episode in dated) {
+            val (path, params) = routes.played(episode.id)
+            http.delete(path, params)
         }
         return true
     }
