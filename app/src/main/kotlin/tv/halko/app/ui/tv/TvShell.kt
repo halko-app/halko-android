@@ -163,9 +163,12 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
     }
 
-    // Back from content on a top-level screen moves focus to the rail.
-    // With the rail focused, Back falls through (Home exits, other sections pop to Home).
-    BackHandler(enabled = showRail && !railFocused) { runCatching { railFocus.requestFocus() } }
+    // Back from content on a top-level screen moves focus to the rail. With the rail focused, Back falls through: other
+    // sections pop to Home, and on Home (or any screen with nothing under it) it asks before leaving the app. The
+    // navigation host takes Back only when there is a screen to go back to, so these never compete.
+    val back = shellBack(hasPreviousScreen = nav.previousBackStackEntry != null, railShown = showRail, railFocused = railFocused)
+    BackHandler(enabled = back == ShellBack.FOCUS_RAIL) { runCatching { railFocus.requestFocus() } }
+    TvLeaveGuard(enabled = back == ShellBack.ASK_TO_LEAVE)
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
     val updateReady = updateState.updatePending
