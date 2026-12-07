@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
 /** A tab: the merged view across servers ([library] null) or one server library; [kind] is its server's type, for the logo. */
@@ -45,7 +46,10 @@ data class LibraryUiState(
     val hasSources: Boolean = true,
     val tabs: List<LibraryTab> = emptyList(),
     val selected: Int = 0,
-    val items: List<MediaItem> = emptyList(),
+    /** The Browse grid's titles. */
+    val grid: LibraryGrid = LibraryGrid(),
+    /** Goes up when the tab, sort or filters change, so the grid goes back to its start (a reload keeps its place). */
+    val generation: Int = 0,
     val loading: Boolean = true,
     val failed: Boolean = false,
     val sort: SortChoice = SortMemory.DEFAULT,
@@ -54,8 +58,6 @@ data class LibraryUiState(
     val facets: LibraryFacets = LibraryFacets(),
     /** False while a server tab is browsed live (not yet in the catalogue); only Unwatched and the server's own sorts work then. */
     val canFilter: Boolean = true,
-    /** Merged tab: how many servers each title is on, by "source/id" of its primary copy. */
-    val copies: Map<String, Int> = emptyMap(),
     /** Which view is showing: Recommended, Browse (the grid above), Collections, Playlists or Categories. */
     val section: LibrarySection = LibrarySection.RECOMMENDED,
     /** Recommended: the server's rows for one library, or rows Halko builds from the catalogue. */
@@ -74,7 +76,7 @@ data class LibraryUiState(
     val unwatchedOnly: Boolean get() = filters.unwatchedOnly
 
     /** The A–Z bar only makes sense when the grid is in title order and holds the whole list. */
-    val showJumpBar: Boolean get() = sort == SortChoice(LibrarySort.TITLE) && canFilter && items.size > JUMP_BAR_MIN
+    val showJumpBar: Boolean get() = sort == SortChoice(LibrarySort.TITLE) && canFilter && grid.size > JUMP_BAR_MIN
 
     /**
      * The sorts offered: from the catalogue, every one this tab has values for (and the one in use); only the
@@ -160,7 +162,7 @@ class LibraryViewModel(
         // Each tab keeps its own sort and filters.
         _state.update {
             val key = sortKey(it.tabs.getOrNull(index))
-            it.copy(selected = index, items = emptyList(), filters = sorts.filters(key), sort = sorts[key], notice = null)
+            it.copy(selected = index, grid = LibraryGrid(), filters = sorts.filters(key), sort = sorts[key], notice = null, generation = it.generation + 1)
         }
         load()
     }
@@ -182,7 +184,7 @@ class LibraryViewModel(
         val choice = _state.value.sort.choose(sort)
         sorts[currentKey()] = choice
         if (sort == LibrarySort.RANDOM) seed = System.nanoTime()
-        _state.update { it.copy(sort = choice, items = emptyList()) }
+        _state.update { it.copy(sort = choice, grid = LibraryGrid(), generation = it.generation + 1) }
         load()
     }
 
@@ -196,7 +198,7 @@ class LibraryViewModel(
     private fun setFilters(change: (LibraryFilters) -> LibraryFilters) {
         val filters = change(_state.value.filters)
         sorts.setFilters(currentKey(), filters)
-        _state.update { it.copy(filters = filters, items = emptyList()) }
+        _state.update { it.copy(filters = filters, grid = LibraryGrid(), generation = it.generation + 1) }
         load()
     }
 
@@ -209,12 +211,39 @@ class LibraryViewModel(
     /** Marks one title watched or unwatched in what's on screen, without reloading (keeps the scroll position). */
     fun applyWatched(ref: tv.halko.app.core.model.MediaRef, watched: Boolean) {
         fun MediaItem.patched() = if (this.ref == ref) copy(watchState = watchState.copy(watched = watched, positionMs = 0)) else this
+        // The pages kept here too, or the next page read would put the old mark back.
+        for (page in pages.keys.toList()) pages[page] = pages.getValue(page).map { it?.patched() }
         _state.value = _state.value.let { s ->
             s.copy(
-                items = s.items.map { it.patched() }.filter { it.ref != ref || s.filters.matches(it) },
+                // The reload the change starts drops it if it no longer matches the filters.
+                grid = s.grid.withItem { it.patched() },
                 shelves = s.shelves.map { shelf -> shelf.copy(items = shelf.items.map { it.patched() }) },
             )
         }
+    }
+
+    /** What the grid reads from: the tab's libraries, merged or one library's own; null while browsed live. */
+    private var titles: tv.halko.app.data.catalog.TitleScope? = null
+    private var spine: tv.halko.app.data.catalog.Spine = tv.halko.app.data.catalog.Spine.EMPTY
+    /** Pages read for [spine], most recently wanted last. */
+    private val pages = LinkedHashMap<Int, List<MediaItem?>>(16, 0.75f, true)
+    private val reading = HashSet<Int>()
+    /** The grid's visible pages, kept when others are dropped and read again after a reload. */
+    private var shown: IntRange = 0..0
+    /** The grid's visible positions, as last told. */
+    private var visible = 0 to 0
+    /** The catalogue revision [spine] was read at. */
+    private var spineRevision = -1
+    /** The last facets read, for which libraries and catalogue revision: Browse and Recommended share them. */
+    private var facetsRead: Triple<tv.halko.app.data.catalog.TitleScope, Int, Pair<LibraryFacets, List<Category>>>? = null
+
+    /** One read at a time, so Browse and Recommended starting together read the facets once. */
+    private val facetsLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun facetsOf(scope: tv.halko.app.data.catalog.TitleScope): Pair<LibraryFacets, List<Category>> = facetsLock.withLock {
+        val revision = catalog.revision.value
+        facetsRead?.let { (s, r, read) -> if (s == scope && r == revision) return@withLock read }
+        catalog.facets(scope).also { facetsRead = Triple(scope, revision, it) }
     }
 
     private fun load() {
@@ -227,33 +256,82 @@ class LibraryViewModel(
         _state.update { it.copy(loading = true, failed = false) }
         loadSection()
         loadJob = viewModelScope.launch {
-            val local: List<MediaItem>? = if (library == null) {
-                val all = _state.value.tabs.mapNotNull { it.library }
-                if (!catalog.canReadAll(all) && all.isNotEmpty()) {
-                    // Too many titles to merge on this device: show the first server's library, paged from the server.
-                    select(1)
-                    _state.update { it.copy(notice = tv.halko.app.data.catalog.LibraryLoad.ALL_SERVERS_TOO_BIG) }
-                    return@launch
-                }
-                val merged = catalog.mergedIn(_state.value.tabs.mapNotNull { it.library })
-                _state.update { s -> s.copy(copies = merged.filter { m -> m.copies.size > 1 }.associate { m -> key(m.primary) to m.copies.size }) }
-                merged.map(::combined)
-            } else {
-                catalog.library(library.ref.source, library.ref.itemId, library.type)
-            }
-            if (local == null) {
-                _state.update { it.copy(canFilter = false, facets = LibraryFacets(), categories = emptyList()) }
+            if (library != null && !catalog.synced(library)) {
+                titles = null
+                _state.update { it.copy(canFilter = false, facets = LibraryFacets(), categories = emptyList(), grid = LibraryGrid()) }
                 loadMore()
                 return@launch
             }
+            val libraries = if (library != null) listOf(library) else _state.value.tabs.mapNotNull { it.library }
+            val scope = catalog.scopeOf(libraries, merged = library == null)
             val s = _state.value
-            val now = System.currentTimeMillis()
-            val items = sortItems(local.filter { s.filters.matches(it, now) }, s.sort, seed)
-            _state.update {
-                it.copy(items = items, facets = LibraryFacets.of(local), categories = LibraryShelves.categories(local), canFilter = true, loading = false)
+            val revision = catalog.revision.value
+            // The pages on screen are read before the new spine is shown, so a reload doesn't flash empty posters.
+            val wanted = if (s.grid.isEmpty()) 0..0 else shown
+            val (next, read) = attempt {
+                val next = ordered(catalog.spine(scope, s.filters, s.sort), s.sort, seed)
+                next to readPages(scope, next, wanted)
+            } ?: run {
+                _state.update { it.copy(loading = false, failed = true, grid = LibraryGrid()) }
+                return@launch
             }
+            titles = scope
+            spine = next
+            spineRevision = revision
+            pages.clear()
+            reading.clear()
+            pages.putAll(read)
+            _state.update { it.copy(grid = LibraryGrid(next, read.toMap()), canFilter = true, loading = false) }
             endReached = true
+            attempt { facetsOf(scope) }?.let { (facets, categories) -> _state.update { it.copy(facets = facets, categories = categories) } }
         }
+    }
+
+    /**
+     * The grid shows [first] to [last]: reads their pages and the ones either side, and drops pages far from
+     * them once more than [KEPT_PAGES] are held.
+     */
+    fun showing(first: Int, last: Int) {
+        val scope = titles ?: return
+        visible = first to last
+        if (spine.size == 0) return
+        val from = (first / LibraryGrid.PAGE - 1).coerceAtLeast(0)
+        val to = (last / LibraryGrid.PAGE + 1).coerceAtMost((spine.size - 1) / LibraryGrid.PAGE)
+        shown = from..to
+        for (page in from..to) pages[page] // most recently wanted
+        val missing = (from..to).filter { it !in pages && it !in reading }
+        if (missing.isEmpty()) return
+        // A spine read before the catalogue last changed may have keys that now stand for other titles (one library's
+        // keys are row ids, which a re-read gives out again): the reload that change starts reads the pages instead.
+        if (catalog.revision.value != spineRevision) return
+        reading += missing
+        val forSpine = spine
+        viewModelScope.launch {
+            val read = attempt { readPages(scope, forSpine, missing.first()..missing.last()) }
+            if (forSpine !== spine) return@launch
+            reading -= missing.toSet()
+            if (read == null || catalog.revision.value != spineRevision) {
+                // Failed (or out of date already): asked again in a moment, for whatever is on screen then.
+                kotlinx.coroutines.delay(RETRY_MS)
+                if (forSpine === spine) visible.let { (a, b) -> showing(a, b) }
+                return@launch
+            }
+            pages.putAll(read)
+            // Most recently wanted last: drop the oldest, never the ones on screen.
+            val it = pages.keys.iterator()
+            while (pages.size > KEPT_PAGES && it.hasNext()) if (it.next() !in shown) it.remove()
+            _state.update { s -> s.copy(grid = s.grid.copy(pages = pages.toMap())) }
+        }
+    }
+
+    /** The titles of [range]'s pages of [spine]; a title gone since the spine was read is null. */
+    private suspend fun readPages(scope: tv.halko.app.data.catalog.TitleScope, spine: tv.halko.app.data.catalog.Spine, range: IntRange): Map<Int, List<MediaItem?>> {
+        if (spine.size == 0) return emptyMap()
+        val last = (spine.size - 1) / LibraryGrid.PAGE
+        val wanted = range.first.coerceIn(0, last)..range.last.coerceIn(0, last)
+        val keys = wanted.associateWith { page -> spine.keys.copyOfRange(page * LibraryGrid.PAGE, minOf(spine.size, (page + 1) * LibraryGrid.PAGE)) }
+        val found = catalog.window(scope, keys.values.flatMap { it.asList() })
+        return keys.mapValues { (_, theirs) -> theirs.map { k -> found[k]?.let(::combined) } }
     }
 
     /** Loads what the current section needs beyond the grid: rows, collections or playlists. */
@@ -303,19 +381,24 @@ class LibraryViewModel(
         if (library != null) {
             val server = registry[library.ref.source]?.let { src -> attempt { src.shelves(library.ref) } }.orEmpty()
             if (server.isNotEmpty()) return server
-            return hydrated(LibraryShelves.local(catalog.library(library.ref.source, library.ref.itemId, library.type).orEmpty()))
+            return builtRows(listOf(library), merged = false)
         }
         // The servers' picks are drawn from everything they hold, so a section (Kids, Sport…) leaves them out.
         val picks = if (scope is LibraryScope.Section) emptyList() else parallel(registry.sources.value) { src -> src.recommended() }
             .filter { it.type in types }
             .distinctBy { it.externalIds.imdb ?: it.externalIds.tmdb?.toString() ?: key(it) }
-        val built = hydrated(LibraryShelves.local(catalog.mergedIn(_state.value.tabs.mapNotNull { it.library }).map(::combined)))
+        val built = builtRows(_state.value.tabs.mapNotNull { it.library }, merged = true)
         val continueRow = built.filter { it.id == "continue" }
         val pickRow = listOfNotNull(picks.takeIf { it.isNotEmpty() }?.let { Shelf("picks", "Recommended for you", it.take(LibraryShelves.ROW_SIZE)) })
         return continueRow + pickRow + (built - continueRow.toSet())
     }
 
-    private suspend fun hydrated(shelves: List<Shelf>): List<Shelf> = shelves.map { it.copy(items = catalog.hydrate(it.items)) }
+    /** Rows built from [libraries]' titles in one pass, with a row for each of their biggest genres. */
+    private suspend fun builtRows(libraries: List<Library>, merged: Boolean): List<Shelf> {
+        val scope = catalog.scopeOf(libraries, merged)
+        val genres = facetsOf(scope).second.take(LibraryShelves.GENRE_ROWS).map { it.genre }
+        return catalog.builtRows(scope, genres)
+    }
 
     /** Runs [load] for each input at once; failures count as empty. */
     private suspend fun <T, R> parallel(inputs: List<T>, load: suspend (T) -> List<R>?): List<R> = coroutineScope {
@@ -350,12 +433,31 @@ class LibraryViewModel(
             }
             cursor = page.nextCursor
             endReached = page.nextCursor == null
-            _state.update { it.copy(items = it.items + page.items, loading = false) }
+            _state.update { it.copy(grid = it.grid.copy(live = it.grid.live + page.items), loading = false) }
         }
     }
 
     companion object {
         private const val SETTLE_MS = 1_500L
+        /** Pages held at once (about 600 titles, well under a megabyte). */
+        private const val KEPT_PAGES = 10
+        private const val RETRY_MS = 1_000L
+
+        /** [spine] in [sort]'s order: Random orders by a mix of each key and [seed], so one title more or less moves no other. */
+        fun ordered(spine: tv.halko.app.data.catalog.Spine, sort: SortChoice, seed: Long): tv.halko.app.data.catalog.Spine {
+            if (sort.sort != LibrarySort.RANDOM || spine.size < 2) return spine
+            // Each key's mix in the high bits and its place in the low ones, so one primitive sort orders them.
+            val packed = LongArray(spine.size) { i -> (mix(spine.keys[i], seed) ushr 32 shl 32) or i.toLong() }
+            packed.sort()
+            return tv.halko.app.data.catalog.Spine(LongArray(spine.size) { spine.keys[(packed[it] and 0xFFFF_FFFFL).toInt()] })
+        }
+
+        private fun mix(key: Long, seed: Long): Long {
+            var z = key * -0x61c8864680b583ebL + seed
+            z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+            z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+            return (z xor (z ushr 31)) ushr 1
+        }
 
         fun key(item: MediaItem) = "${item.ref.source.value}/${item.ref.itemId}"
 

@@ -20,6 +20,21 @@ interface CatalogSql {
 
     fun <T> query(sql: String, args: List<String> = emptyList(), read: (Rows) -> T): T
 
+    /**
+     * The whole numbers of [sql]'s single column, named `v`, in its order: for one long query whose rows can't be read by key in
+     * pages (a sorted spine). It must run once, not again from its start for every window of rows as Android's cursors
+     * do (and Android before 12 slows down badly with one big window).
+     */
+    fun numbers(sql: String, args: List<String> = emptyList()): LongArray = query(sql, args) { r ->
+        var out = LongArray(1024)
+        var n = 0
+        while (r.next()) {
+            if (n == out.size) out = out.copyOf(n * 2)
+            out[n++] = r.long(0)
+        }
+        out.copyOf(n)
+    }
+
     /** All of [block] or none of it; transactions may nest, and the outermost one decides. */
     fun <T> transaction(block: () -> T): T
 

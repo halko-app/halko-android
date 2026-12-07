@@ -35,6 +35,12 @@ class JdbcCatalogSql(url: String = "jdbc:sqlite::memory:") : CatalogSql, AutoClo
         return unchecked { prepare(sql, args).use { st -> st.executeQuery().use { rs -> read(Rows(rs)) } } }
     }
 
+    /** As the app reads it: one joined value, so tests see whether the order survives the join. */
+    override fun numbers(sql: String, args: List<String>): LongArray =
+        query("SELECT CAST(group_concat(v) AS BLOB) FROM ($sql)", args) { r ->
+            if (!r.next() || r.isNull(0)) LongArray(0) else NumberList.read(r.string(0).byteInputStream())
+        }
+
     private inline fun <T> unchecked(block: () -> T): T = try {
         block()
     } catch (e: java.sql.SQLException) {

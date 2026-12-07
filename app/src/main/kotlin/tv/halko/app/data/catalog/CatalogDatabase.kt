@@ -88,6 +88,18 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
         override fun <T> query(sql: String, args: List<String>, read: (CatalogSql.Rows) -> T): T =
             db.rawQuery(sql, args.toTypedArray()).use { read(CursorRows(it)) }
 
+        /**
+         * One row holding every number, joined with commas, handed over as shared memory rather than a cursor: the
+         * query runs once and its order is kept (an ordered subquery under an aggregate is never flattened).
+         */
+        override fun numbers(sql: String, args: List<String>): LongArray {
+            val joined = db.compileStatement("SELECT CAST(group_concat(v) AS BLOB) FROM ($sql)").use { st ->
+                args.forEachIndexed { i, v -> st.bindString(i + 1, v) }
+                st.simpleQueryForBlobFileDescriptor()
+            } ?: return LongArray(0)
+            return android.os.ParcelFileDescriptor.AutoCloseInputStream(joined).use { NumberList.read(it.buffered()) }
+        }
+
         override fun <T> transaction(block: () -> T): T {
             db.beginTransaction()
             try {

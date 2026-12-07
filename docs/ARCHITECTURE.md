@@ -71,7 +71,9 @@ The television and phone interfaces are separate shells over shared view models.
   history (`history.db`). Room isn't used.
 - The library copy numbers each merged title in the database (`gid`; copies sharing an IMDb, TMDB or TVDB id, directly
   or through another copy), once after each round of library reads (`CatalogGroups`). Passes over the whole library read
-  it in pages ordered by a key, never in one long query, so memory doesn't grow with library size. Its SQL goes through
+  it in pages ordered by a key, never in one long query, so memory doesn't grow with library size. A library screen
+  asks for its titles in order as keys only (`LibraryQuery`: filters and sorts in SQL, read once as one joined value),
+  then reads the titles on screen a page at a time; facets, genre tiles and the built rows are one pass each. Its SQL goes through
   `CatalogSql`, so unit tests run the same queries on a desktop SQLite driver; the app targets the SQLite in Android 9.
 - DataStore for settings.
 - Saved sources, which hold server tokens and passwords, and the keys for tracking services are encrypted with an

@@ -1137,6 +1137,7 @@ private fun TvLibraryRoute(
         onLoadMore = vm::loadMore,
         onOpenItem = onOpenItem,
         onSort = vm::setSort,
+        onShowing = vm::showing,
         filters = LibraryFilterActions(onApply = vm::applyFilters, onClear = vm::clearFilters),
         sections = LibrarySectionActions(
             onSelect = vm::selectSection,
