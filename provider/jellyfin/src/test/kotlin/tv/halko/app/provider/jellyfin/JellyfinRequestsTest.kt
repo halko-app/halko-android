@@ -14,6 +14,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.SourceConfig
@@ -57,5 +58,15 @@ class JellyfinRequestsTest {
     @Test fun `signing out never fails, whatever the server does`() = runTest {
         source { 500 to "" }.signOut()
         source { throw IOException("unreachable") }.signOut()
+    }
+
+    @Test fun `play on a show only considers episodes that are on disk`() = runTest {
+        for (flavour in JfFlavour.entries) {
+            sent.clear()
+            source(flavour) { 200 to """{"Items":[]}""" }.upNext(MediaRef(SourceId("jellyfin:s1:u1"), "show1"))
+            val episodes = sent.single { it.url.encodedPath.endsWith("Shows/show1/Episodes") }.url
+            assertEquals("false", episodes.queryParameter("IsMissing"))
+            assertEquals("false", episodes.queryParameter("IsVirtualUnaired"))
+        }
     }
 }
