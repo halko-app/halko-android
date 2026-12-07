@@ -16,6 +16,7 @@ data class LibraryContents(
 /** What made Halko suggest a library's place. */
 enum class PlaceReason(val text: String) {
     NAME("from the library's name"),
+    SAME_NAME("a library with the same name is placed there"),
     AGENT("its server reads it with an anime agent"),
     ADULT_RATINGS("most titles have adult ratings or genres"),
     KIDS_RATINGS("most titles have children's age ratings"),
@@ -32,12 +33,36 @@ data class Suggestion(val section: RailSection?, val reason: PlaceReason)
  * agent), then what it holds. Null means Movies or TV Shows.
  */
 object LibraryPlacer {
+    /** Words that put a library in Adult wherever they sit in its name ("Adult Animation" is Adult, not Kids). */
+    private val ADULT_NAMES = listOf("adult", "adults", "xxx", "18+", "porn", "porno", "pornography", "erotic", "erotica", "nsfw", "hentai", "uncensored", "jav")
+
+    /** Words for Kids, Anime and Sport: more specific than where a film is from, so they win over [FOREIGN_NAMES]. */
     private val NAMES: Map<String, RailSection> = buildMap {
-        listOf("kids", "kid", "children", "childrens", "family", "cartoons", "cartoon").forEach { put(it, RailSection.KIDS) }
+        listOf("kids", "kid", "children", "childrens", "family", "cartoons", "cartoon", "animation", "animations", "animated").forEach { put(it, RailSection.KIDS) }
         put("anime", RailSection.ANIME)
         listOf("sport", "sports").forEach { put(it, RailSection.SPORT) }
-        listOf("foreign", "world", "international").forEach { put(it, RailSection.FOREIGN) }
-        listOf("adult", "adults", "xxx", "18+").forEach { put(it, RailSection.ADULT) }
+    }
+
+    /**
+     * Words that say a library holds films or shows from elsewhere, each with the language it stands for (null when it
+     * is a place or a style, not one language). A word for the viewer's own language doesn't count: a French
+     * speaker's "French" library is not foreign to them.
+     */
+    private val FOREIGN_NAMES: Map<String, String?> = buildMap {
+        listOf("foreign", "world", "international", "indian", "bollywood", "nollywood", "european", "asian", "african", "latin",
+            "nordic", "scandinavian", "telenovela", "telenovelas", "kdrama", "jdrama", "cdrama", "subtitled", "subbed").forEach { put(it, null) }
+        mapOf(
+            "hindi" to "hi", "tamil" to "ta", "telugu" to "te", "malayalam" to "ml", "kannada" to "kn", "bengali" to "bn",
+            "punjabi" to "pa", "urdu" to "ur", "marathi" to "mr", "india" to "hi", "korean" to "ko", "korea" to "ko",
+            "japanese" to "ja", "japan" to "ja", "chinese" to "zh", "mandarin" to "zh", "cantonese" to "zh", "taiwanese" to "zh",
+            "china" to "zh", "thai" to "th", "thailand" to "th", "vietnamese" to "vi", "filipino" to "tl", "tagalog" to "tl",
+            "indonesian" to "id", "malay" to "ms", "french" to "fr", "france" to "fr", "german" to "de", "germany" to "de",
+            "spanish" to "es", "spain" to "es", "mexican" to "es", "italian" to "it", "italy" to "it", "portuguese" to "pt",
+            "brazilian" to "pt", "brazil" to "pt", "dutch" to "nl", "swedish" to "sv", "norwegian" to "no", "danish" to "da",
+            "finnish" to "fi", "icelandic" to "is", "polish" to "pl", "czech" to "cs", "hungarian" to "hu", "romanian" to "ro",
+            "russian" to "ru", "russia" to "ru", "ukrainian" to "uk", "turkish" to "tr", "turkey" to "tr", "greek" to "el",
+            "hebrew" to "he", "israeli" to "he", "arabic" to "ar", "persian" to "fa", "iranian" to "fa",
+        ).forEach { (word, language) -> put(word, language) }
     }
 
     private val ANIME_AGENTS = listOf("hama", "anidb", "anilist")
@@ -64,10 +89,25 @@ object LibraryPlacer {
         }
     }
 
-    private fun byName(name: String): RailSection? {
-        val words = name.lowercase().replace("'", "").replace("’", "").split(Regex("[^a-z0-9+]+")).filter { it.isNotEmpty() }
-        return words.firstNotNullOfOrNull { NAMES[it] }
+    /**
+     * The section a name points to: an adult word wins, then Kids, Anime and Sport, then a word for somewhere else.
+     * [viewerLanguage] is the viewer's own language code, whose words don't count as foreign.
+     */
+    internal fun byName(name: String, viewerLanguage: String = java.util.Locale.getDefault().language): RailSection? {
+        val words = words(name)
+        if (words.any { it in ADULT_NAMES }) return RailSection.ADULT
+        words.firstNotNullOfOrNull { NAMES[it] }?.let { return it }
+        val foreign = words.any { it in FOREIGN_NAMES && FOREIGN_NAMES[it] != viewerLanguage }
+        return if (foreign) RailSection.FOREIGN else null
     }
+
+    private fun words(name: String): List<String> = name.lowercase().replace("'", "").replace("’", "")
+        .replace("k-drama", "kdrama").replace("j-drama", "jdrama").replace("c-drama", "cdrama")
+        .replace(Regex("non[- ]english"), "foreign")
+        .split(Regex("[^a-z0-9+]+")).filter { it.isNotEmpty() }
+
+    /** A library's name reduced to what two servers' copies of it share. */
+    fun sameNameKey(name: String): String = words(name).joinToString(" ")
 
     /** Counts a library's titles from their (age rating, genres). */
     fun contentsOf(titles: List<Pair<String?, List<String>>>): LibraryContents = LibraryContents(
@@ -81,7 +121,7 @@ object LibraryPlacer {
     /** Children's age ratings, as servers report them (US, UK, Australia and similar). */
     fun isKidsRating(rating: String?): Boolean = tv.halko.app.core.model.AgeRatings.isKids(rating)
     fun isAdultRating(rating: String?): Boolean = tv.halko.app.core.model.AgeRatings.isAdult(rating)
-    fun isAdultGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("adult", "erotic", "erotica", "xxx")
+    fun isAdultGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("adult", "erotic", "erotica", "xxx", "porn", "pornography", "pornographic", "hentai")
     fun isAnimeGenre(genre: String): Boolean = genre.trim().equals("anime", ignoreCase = true)
     fun isSportGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("sport", "sports")
 }

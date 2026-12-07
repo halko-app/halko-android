@@ -25,6 +25,65 @@ class LibraryPlacerTest {
     }
 
     @Test
+    fun `animation libraries go to Kids and Indian ones to Foreign`() {
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animations", null, null))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animations - Movies", null, null))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animations - Series", null, null))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("Indian", null, null))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("Indian - 4K", null, null))
+    }
+
+    @Test
+    fun `an adult word anywhere in the name wins over every other section`() {
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Adult Animation", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Animations - Adult", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Indian Adult", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Kids XXX", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Hentai", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("JAV", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("NSFW", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Uncensored", null, null))
+        assertNull(LibraryPlacer.suggest("Javelin", null, null))
+    }
+
+    @Test
+    fun `more adult ratings and genres count`() {
+        listOf("x18", "NC17", "r-18", "R 18", "R18+", "X18+", "nc-17").forEach { assert(LibraryPlacer.isAdultRating(it)) { it } }
+        listOf("18", "tv-ma", "r").forEach { assert(!LibraryPlacer.isAdultRating(it)) { it } }
+        listOf("Porn", "Pornography", "pornographic", "Hentai", "Erotica").forEach { assert(LibraryPlacer.isAdultGenre(it)) { it } }
+    }
+
+    @Test
+    fun `names of other languages and places are Foreign, unless they are the viewer's own`() {
+        fun place(name: String, viewer: String = "en") = LibraryPlacer.byName(name, viewer)
+        assertEquals(RailSection.FOREIGN, place("Korean"))
+        assertEquals(RailSection.FOREIGN, place("Japanese Movies"))
+        assertEquals(RailSection.FOREIGN, place("K-Drama"))
+        assertEquals(RailSection.FOREIGN, place("Non-English"))
+        assertEquals(RailSection.FOREIGN, place("French Cinema"))
+        assertEquals(RailSection.FOREIGN, place("Nordic Noir"))
+        assertNull(place("French Cinema", viewer = "fr"))
+        assertNull(place("English"))
+        assertNull(place("British Comedy"))
+        assertNull(place("Movies"))
+    }
+
+    @Test
+    fun `Kids, Anime and Sport words win over a word for somewhere else`() {
+        assertEquals(RailSection.ANIME, LibraryPlacer.byName("Japanese Anime", "en"))
+        assertEquals(RailSection.KIDS, LibraryPlacer.byName("Indian Animations", "en"))
+        assertEquals(RailSection.KIDS, LibraryPlacer.byName("French Kids", "en"))
+        assertEquals(RailSection.SPORT, LibraryPlacer.byName("Spanish Sports", "en"))
+        assertEquals(RailSection.ADULT, LibraryPlacer.byName("Korean Adult", "en"))
+    }
+
+    @Test
+    fun `the same library name on two servers is the same name`() {
+        assertEquals(LibraryPlacer.sameNameKey("Korean  Dramas"), LibraryPlacer.sameNameKey("korean dramas"))
+        assertEquals(LibraryPlacer.sameNameKey("Kids'"), LibraryPlacer.sameNameKey("kids"))
+    }
+
+    @Test
     fun `whole words only`() {
         assertNull(LibraryPlacer.suggest("Skids and Spills", null, null))
         assertNull(LibraryPlacer.suggest("Movies", null, null))
