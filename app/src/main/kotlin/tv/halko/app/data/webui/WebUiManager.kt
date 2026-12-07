@@ -52,7 +52,7 @@ class WebUiManager(
     private val random = SecureRandom()
     private val prefs = context.getSharedPreferences("webui_sessions", Context.MODE_PRIVATE)
     private var server: WebUiServer? = null
-    private var failures = 0
+    private val guard = PairingGuard(maxFailures = MAX_FAILURES)
 
     val enabled: StateFlow<Boolean> = dataStore.data.map { it[ENABLED] ?: false }
         .stateIn(scope, SharingStarted.Eagerly, false)
@@ -112,21 +112,27 @@ class WebUiManager(
     internal fun pair(attempt: String): PairResult {
         val code = _status.value.code
         if (code.isEmpty()) return PairResult.Failed("Pairing isn't available.")
+        guard.waitMs().takeIf { it > 0 }?.let { wait ->
+            return PairResult.Failed("Too many wrong codes. Try again in ${minutes(wait)}.")
+        }
         val ok = MessageDigest.isEqual(attempt.filter(Char::isDigit).toByteArray(), code.toByteArray())
         if (!ok) {
-            failures++
-            if (failures >= MAX_FAILURES) {
-                failures = 0
+            if (guard.failed()) {
                 _status.value = _status.value.copy(code = newCode())
-                return PairResult.Failed("Too many wrong codes. A new code is now showing on the TV.")
+                return PairResult.Failed("Too many wrong codes. Try again in ${minutes(guard.waitMs())} with the new code on the TV.")
             }
             return PairResult.Failed("That code isn't right. Check the code on the TV.")
         }
-        failures = 0
+        guard.succeeded()
         val token = ByteArray(32).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         prefs.edit().putLong(hash(token), System.currentTimeMillis() + SESSION_MS).apply()
         _status.value = _status.value.copy(code = newCode(), sessions = sessionCount())
         return PairResult.Paired(token)
+    }
+
+    private fun minutes(ms: Long): String {
+        val m = ((ms + 59_999) / 60_000).coerceAtLeast(1)
+        return if (m == 1L) "a minute" else "$m minutes"
     }
 
     internal fun isValidSession(token: String?): Boolean {
