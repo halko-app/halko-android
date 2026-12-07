@@ -1,0 +1,628 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.catalog
+
+import tv.halko.app.core.model.Artwork
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.Rating
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.core.model.WatchState
+import tv.halko.app.data.sections.LibraryContents
+import tv.halko.app.data.sections.LibraryPlacer
+import tv.halko.app.ui.library.LibraryFacets
+
+/**
+ * Local copy of every movie and show on every server, so the merged library can be sorted and filtered instantly and
+ * works while a server is offline. [open] gives the database ([CatalogDatabase] in the app). All methods block; call
+ * them off the main thread.
+ */
+open class CatalogStore(private val open: () -> CatalogSql) {
+    private val sql: CatalogSql get() = open()
+
+    /** Empties the scratch table before a library is read into it. */
+    fun clearStage() {
+        sql.exec("DELETE FROM item_stage")
+    }
+
+    /** One batch of the library being read. */
+    fun stage(source: SourceId, library: String, items: List<MediaItem>) {
+        val db = sql
+        db.transaction { for (item in items) insert(db, source, library, item, "item_stage") }
+    }
+
+    /**
+     * Replaces one library's items with what was read into the scratch table, all at once. Titles read before keep
+     * their merged-title number; new ones stand alone until the next [regroup].
+     */
+    fun replaceFromStage(source: SourceId, library: String, now: Long) {
+        val db = sql
+        db.transaction {
+            // Only real numbers: one below 1 is minus an old row id, which a new row may be given.
+            db.exec("UPDATE item_stage SET gid = (SELECT gid FROM item WHERE item.source = item_stage.source AND item.id = item_stage.id AND item.gid > 0)")
+            forgetGenres(db, "SELECT id FROM item WHERE source = ? AND library = ?", listOf(source.value, library), source)
+            forgetGenres(db, "SELECT id FROM item_stage", emptyList(), source)
+            db.exec("DELETE FROM item WHERE source = ? AND library = ?", listOf(source.value, library))
+            db.exec("INSERT OR REPLACE INTO item ($COPIED) SELECT $COPIED FROM item_stage")
+            var after = 0L
+            while (true) {
+                val batch = db.query(
+                    "SELECT rowid, id, genres FROM item_stage WHERE genres IS NOT NULL AND rowid > ? ORDER BY rowid LIMIT $FILL_BATCH",
+                    listOf(after.toString()),
+                ) { c -> buildList { while (c.next()) add(Triple(c.long(0), c.string(1), c.string(2))) } }
+                if (batch.isEmpty()) break
+                for ((_, id, names) in batch) writeGenres(db, source, id, decodeGenres(names))
+                after = batch.last().first
+            }
+            db.exec("DELETE FROM item_stage")
+            db.exec("INSERT OR REPLACE INTO library_sync (source, library, synced_at) VALUES (?, ?, ?)", listOf(source.value, library, now))
+            // Only this library's rows: a title the post-upgrade fill hasn't reached also has no number yet.
+            db.exec("UPDATE item SET gid = -rowid WHERE source = ? AND library = ? AND gid IS NULL", listOf(source.value, library))
+        }
+    }
+
+    /** New titles found between full reads: added (or replaced) without touching the rest of [library]. */
+    fun addItems(source: SourceId, library: String, items: List<MediaItem>) {
+        val db = sql
+        db.transaction {
+            for (item in items) {
+                val args = listOf(source.value, item.ref.itemId)
+                val kept = db.query("SELECT gid FROM item WHERE source = ? AND id = ?", args) { c -> if (c.next()) c.longOrNull(0) else null }
+                db.exec("DELETE FROM item_genre WHERE source = ? AND id = ?", args)
+                insert(db, source, library, item)
+                // Its old number, or one of its own until the next regroup.
+                db.exec("UPDATE item SET gid = COALESCE(?, -rowid) WHERE source = ? AND id = ?", listOf(kept?.takeIf { it > 0 }) + args)
+                writeGenres(db, source, item.ref.itemId, item.genres)
+            }
+        }
+    }
+
+    /**
+     * Brings every merged-title number up to date after titles were read, added or dropped ([CatalogGroups]). Its time
+     * grows with the whole catalogue, so it runs once after a round of reads, not after each library. [page] is how
+     * many rows it reads or writes at a time.
+     */
+    fun regroup(page: Int = CatalogGroups.PAGE) = CatalogGroups.regroup(sql, page)
+
+    /** Drops the stored genres of [source]'s titles whose ids [ids] (a query) gives. */
+    private fun forgetGenres(db: CatalogSql, ids: String, args: List<Any?>, source: SourceId) {
+        db.exec("DELETE FROM item_genre WHERE source = ? AND id IN ($ids)", listOf(source.value) + args)
+    }
+
+    private fun writeGenres(db: CatalogSql, source: SourceId, id: String, genres: List<String>) {
+        for ((key, name) in CatalogDerived.genreKeys(genres)) {
+            db.exec("INSERT OR REPLACE INTO item_genre (source, id, key, name) VALUES (?, ?, ?, ?)", listOf(source.value, id, key, name))
+        }
+    }
+
+    /**
+     * Whether titles kept from before the last upgrade are still waiting for [fill], or a round of reads stopped
+     * before its [regroup].
+     */
+    fun needsFill(): Boolean {
+        val db = sql
+        val types = db.query("SELECT DISTINCT type FROM item") { c -> buildList { while (c.next()) add(c.string(0)) } }
+        return types.any { type ->
+            db.query("SELECT 1 FROM item WHERE type = ? AND gid IS NULL LIMIT 1", listOf(type)) { it.next() } ||
+                db.query("SELECT 1 FROM item WHERE type = ? AND gid < 1 LIMIT 1", listOf(type)) { it.next() }
+        }
+    }
+
+    /**
+     * Works out the values an upgrade added for titles that were already here (genres, filter values), [batch] titles
+     * at a time, so no server has to be read again; then builds the indexes the upgrade left and regroups. Each batch
+     * is kept as it is done, so a fill that is stopped carries on where it was. Stops after [batches] batches without
+     * regrouping. Returns how many titles it filled.
+     */
+    fun fill(batch: Int = FILL_BATCH, batches: Int = Int.MAX_VALUE): Int {
+        val db = sql
+        var after = 0L
+        var filled = 0
+        var done = 0
+        while (true) {
+            if (done++ == batches) return filled
+            val rows = db.query(
+                "SELECT rowid, source, id, genres, resolution, show_status, ratings FROM item WHERE gid IS NULL AND rowid > ? ORDER BY rowid LIMIT $batch",
+                listOf(after.toString()),
+            ) { c ->
+                buildList {
+                    while (c.next()) add(Filled(c.long(0), SourceId(c.string(1)), c.string(2), c.stringOrNull(3), c.stringOrNull(4), c.stringOrNull(5), c.stringOrNull(6)))
+                }
+            }
+            if (rows.isEmpty()) break
+            db.transaction {
+                for (row in rows) {
+                    // The number below 1 marks the title done; the regroup gives it its real one.
+                    db.exec(
+                        "UPDATE item SET res_rank = ?, status_kind = ?, critic = ?, gid = -rowid WHERE rowid = ?",
+                        listOf(CatalogDerived.resolutionRank(row.resolution), CatalogDerived.statusKind(row.status), CatalogDerived.critic(decodeRatings(row.ratings)), row.rowid),
+                    )
+                    writeGenres(db, row.source, row.id, decodeGenres(row.genres))
+                }
+            }
+            after = rows.last().rowid
+            filled += rows.size
+        }
+        CatalogSchema.finishUpgrade(db)
+        CatalogGroups.regroup(db)
+        return filled
+    }
+
+    private class Filled(
+        val rowid: Long, val source: SourceId, val id: String, val genres: String?, val resolution: String?, val status: String?, val ratings: String?,
+    )
+
+    /**
+     * Each merged title of [type] on [sources] in turn, copies in [sources] order, without holding the rest: for
+     * passes over the whole catalogue (smart lists). Titles come in merged-title number order. Overviews and
+     * backdrops are left out, as in [items]. Read [page] rows at a time in number order through the (type, gid)
+     * index: on Android one long query would be run again from its start for every window of rows. Titles the
+     * post-upgrade fill hasn't reached are left out.
+     */
+    fun forEachTitle(type: MediaType, sources: List<SourceId>, hidden: Set<String> = emptySet(), page: Int = TITLE_PAGE, each: (MergedTitle) -> Unit) {
+        if (sources.isEmpty()) return
+        val rank = sources.withIndex().associate { (i, id) -> id to i }
+        val where = "type = ? AND source IN (${marks(sources.size)})${without(hidden)}"
+        val args = listOf(type.name) + sources.map { it.value } + hidden
+        val pool = ValuePool()
+        fun read(condition: String, extra: String, limit: String): List<Pair<Long, MediaItem>> =
+            sql.query("SELECT $SLIM, gid FROM item WHERE $where AND $condition ORDER BY gid$limit", args + extra) { c ->
+                val columns = columnsOf(c)
+                val gidAt = columns.getValue("gid")
+                buildList { while (c.next()) add(c.long(gidAt) to item(c, type, columns, pool)) }
+            }
+        fun emit(group: List<MediaItem>) {
+            val ordered = if (group.size > 1) group.sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE } else group
+            each(MergedTitle(ordered.first(), ordered))
+        }
+        var after = Long.MIN_VALUE
+        while (true) {
+            val rows = read("gid > ?", after.toString(), " LIMIT $page")
+            if (rows.isEmpty()) return
+            val full = rows.size == page
+            val last = rows.last().first
+            // A full page may end part-way through a title's copies: those wait for the next page, unless the page is
+            // all that one title, which is then read on its own.
+            val done = if (full) rows.filter { it.first != last } else rows
+            if (done.isEmpty()) {
+                emit(read("gid = ?", last.toString(), "").map { it.second })
+                after = last
+                continue
+            }
+            var start = 0
+            for (i in 1..done.size) {
+                if (i == done.size || done[i].first != done[start].first) {
+                    emit(done.subList(start, i).map { it.second })
+                    start = i
+                }
+            }
+            if (!full) return
+            after = done.last().first
+        }
+    }
+
+    /** Which of [ids] [library] already holds. */
+    fun knownIds(source: SourceId, library: String, ids: Collection<String>): Set<String> {
+        if (ids.isEmpty()) return emptySet()
+        val marks = ids.joinToString(",") { "?" }
+        return sql.query("SELECT id FROM item WHERE source = ? AND library = ? AND id IN ($marks)", listOf(source.value, library) + ids) { c ->
+            buildSet { while (c.next()) add(c.string(0)) }
+        }
+    }
+
+    private fun insert(db: CatalogSql, source: SourceId, library: String, item: MediaItem, table: String = "item") {
+        db.exec(
+            "INSERT OR REPLACE INTO $table ($INSERTED) VALUES ($INSERTED_MARKS)",
+            listOf(
+                source.value, item.ref.itemId, library, item.type.name, item.title, sortTitle(item.title), item.year,
+                item.addedAtEpochMs, item.artwork.poster, item.artwork.backdrop, item.overview, item.externalIds.imdb,
+                item.externalIds.tmdb, item.externalIds.tvdb, if (item.watchState.watched) 1 else 0, item.watchState.positionMs,
+                item.watchState.durationMs, encodeGenres(item.genres), item.rating, item.contentRating, encodeRatings(item.ratings),
+                item.resolution, item.edition, item.hdr, item.audio, if (item.subtitles) 1 else 0, item.versionCount,
+                item.showStatus, item.unwatchedCount, item.bitrateKbps, TitleKey.stored(item.title),
+                CatalogDerived.resolutionRank(item.resolution), CatalogDerived.statusKind(item.showStatus),
+                CatalogDerived.critic(item.ratings), item.watchState.lastWatchedAtEpochMs,
+            ),
+        )
+    }
+
+    /** Watched (or not) on this device [at]; marking it watched also makes it the latest watched. */
+    fun setWatched(ref: MediaRef, watched: Boolean, at: Long = System.currentTimeMillis()) {
+        sql.exec(
+            "UPDATE item SET watched = ?, position = 0, last_watched = CASE WHEN ? THEN ? ELSE last_watched END WHERE source = ? AND id = ?",
+            listOf(if (watched) 1 else 0, if (watched) 1 else 0, at, ref.source.value, ref.itemId),
+        )
+    }
+
+    /** Played on this device as far as [positionMs], [at]. */
+    fun setProgress(ref: MediaRef, positionMs: Long, at: Long = System.currentTimeMillis()) {
+        sql.exec("UPDATE item SET position = ?, last_watched = ? WHERE source = ? AND id = ?", listOf(positionMs, at, ref.source.value, ref.itemId))
+    }
+
+    /** Drops libraries that no longer exist on a source. */
+    fun keepLibraries(source: SourceId, libraries: Set<String>): Boolean {
+        val db = sql
+        val existing = db.query("SELECT DISTINCT library FROM library_sync WHERE source = ?", listOf(source.value)) { c ->
+            buildList { while (c.next()) add(c.string(0)) }
+        }
+        val gone = existing - libraries
+        if (gone.isEmpty()) return false
+        db.transaction {
+            gone.forEach { lib -> drop(db, source.value, lib) }
+        }
+        return true
+    }
+
+    /** Forgets one library's titles, their genres and when it was read; how many rows went. */
+    private fun drop(db: CatalogSql, source: String, library: String): Int {
+        forgetGenres(db, "SELECT id FROM item WHERE source = ? AND library = ?", listOf(source, library), SourceId(source))
+        val rows = db.change("DELETE FROM item WHERE source = ? AND library = ?", listOf(source, library))
+        return rows + db.change("DELETE FROM library_sync WHERE source = ? AND library = ?", listOf(source, library))
+    }
+
+    fun lastSync(source: SourceId): Long? =
+        sql.query("SELECT MIN(synced_at) FROM library_sync WHERE source = ?", listOf(source.value)) { c -> if (c.next()) c.longOrNull(0) else null }
+
+    /** Every item of [type] on the given sources, without overviews or backdrops (see [details]). */
+    fun items(type: MediaType, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {
+        if (sources.isEmpty()) return emptyList()
+        val placeholders = sources.joinToString(",") { "?" }
+        return sql.query(
+            "SELECT $SLIM FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)} ORDER BY sort_title",
+            listOf(type.name) + sources.map { it.value } + hidden,
+        ) { c -> rows(c, type) }
+    }
+
+    /** Every item in one server library (slim, as [items]), or null when that library hasn't been synced yet. */
+    fun libraryItems(source: SourceId, library: String, type: MediaType): List<MediaItem>? {
+        val synced = sql.query("SELECT 1 FROM library_sync WHERE source = ? AND library = ?", listOf(source.value, library)) { it.next() }
+        if (!synced) return null
+        return sql.query("SELECT $SLIM FROM item WHERE source = ? AND library = ? ORDER BY sort_title", listOf(source.value, library)) { c ->
+            rows(c, type)
+        }
+    }
+
+    /**
+     * A condition leaving out the libraries in [hidden] ("server/library"), whose values follow the query's own;
+     * [table] names the item table ("i.") in a query that joins another.
+     */
+    private fun without(hidden: Set<String>, table: String = ""): String =
+        if (hidden.isEmpty()) "" else " AND (${table}source || '/' || ${table}library) NOT IN (${hidden.joinToString(",") { "?" }})"
+
+    /** Forgets every library, as if none had been read. */
+    fun clearAll() {
+        val db = sql
+        db.transaction {
+            db.exec("DELETE FROM item")
+            db.exec("DELETE FROM item_stage")
+            db.exec("DELETE FROM item_genre")
+            db.exec("DELETE FROM library_sync")
+        }
+    }
+
+    /**
+     * Forgets one library, as if it had never been read; true when there was something to forget. Titles it linked
+     * stay together until the next [regroup].
+     */
+    fun dropLibrary(source: String, library: String): Boolean {
+        val db = sql
+        return db.transaction { drop(db, source, library) > 0 }
+    }
+
+    fun count(source: SourceId, library: String): Int =
+        number("SELECT COUNT(*) FROM item WHERE source = ? AND library = ?", listOf(source.value, library))
+
+    /** How many titles of [type] the given servers hold, less the [hidden] libraries. */
+    fun count(type: MediaType, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): Int {
+        if (sources.isEmpty()) return 0
+        val placeholders = sources.joinToString(",") { "?" }
+        return number(
+            "SELECT COUNT(*) FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)}",
+            listOf(type.name) + sources.map { it.value } + hidden,
+        )
+    }
+
+    /** Every title held, across every server. */
+    fun count(): Int = number("SELECT COUNT(*) FROM item", emptyList())
+
+    private fun number(query: String, args: List<String>): Int = sql.query(query, args) { c -> if (c.next()) c.long(0).toInt() else 0 }
+
+    /** Just which titles one library holds. */
+    fun libraryRefs(source: SourceId, library: String): List<MediaRef> =
+        sql.query("SELECT id FROM item WHERE source = ? AND library = ?", listOf(source.value, library)) { c ->
+            buildList { while (c.next()) add(MediaRef(source, c.string(0))) }
+        }
+
+    /** The overviews and backdrops the slim reads leave out, for [refs]. */
+    fun details(refs: Collection<MediaRef>): Map<MediaRef, Hydration.Details> {
+        val found = HashMap<MediaRef, Hydration.Details>()
+        for ((source, theirs) in refs.groupBy { it.source }) {
+            for (chunk in theirs.map { it.itemId }.distinct().chunked(MAX_ARGS)) {
+                val marks = chunk.joinToString(",") { "?" }
+                sql.query("SELECT id, overview, backdrop FROM item WHERE source = ? AND id IN ($marks)", listOf(source.value) + chunk) { c ->
+                    while (c.next()) found[MediaRef(source, c.string(0))] = Hydration.Details(c.stringOrNull(1), c.stringOrNull(2))
+                }
+            }
+        }
+        return found
+    }
+
+    /** Which servers have each catalogued title, for the poster server badges. */
+    fun hosts(hidden: Set<String> = emptySet()): ServerHosts =
+        sql.query("SELECT source, type, imdb, tmdb, tvdb FROM item WHERE 1${without(hidden)}", hidden.toList()) { c ->
+            val pool = ValuePool()
+            val hosts = ServerHosts.Builder()
+            while (c.next()) {
+                hosts.add(pool.source(c.string(0)), pool.text(c.string(1))!!, ExternalIds(c.stringOrNull(2), c.longOrNull(3), c.longOrNull(4)))
+            }
+            hosts.build()
+        }
+
+    /**
+     * What one library holds, for suggesting its side menu section, counted as [LibraryPlacer.contentsOf] counts it;
+     * null when it holds nothing.
+     */
+    fun libraryContents(source: SourceId, library: String): LibraryContents? {
+        val db = sql
+        val inLibrary = "i.source = ? AND i.library = ?"
+        val args = listOf(source.value, library)
+        val ratings = db.query("SELECT content_rating, COUNT(*) FROM item i WHERE $inLibrary GROUP BY content_rating", args) { c ->
+            buildList { while (c.next()) add(c.stringOrNull(0) to c.long(1).toInt()) }
+        }
+        val titles = ratings.sumOf { it.second }
+        if (titles == 0) return null
+        val keys = db.query("SELECT DISTINCT g.key FROM item i JOIN item_genre g ON g.source = i.source AND g.id = i.id WHERE $inLibrary", args) { c ->
+            buildList { while (c.next()) add(c.string(0)) }
+        }
+        /** Titles with one of [rated] or a genre in [genres]. */
+        fun counted(rated: List<String>, genres: List<String>): Int {
+            val conditions = listOfNotNull(
+                rated.takeIf { it.isNotEmpty() }?.let { "i.content_rating IN (${marks(it.size)})" },
+                genres.takeIf { it.isNotEmpty() }?.let {
+                    "EXISTS (SELECT 1 FROM item_genre g WHERE g.source = i.source AND g.id = i.id AND g.key IN (${marks(it.size)}))"
+                },
+            )
+            if (conditions.isEmpty()) return 0
+            return db.query("SELECT COUNT(*) FROM item i WHERE $inLibrary AND (${conditions.joinToString(" OR ")})", args + rated + genres) { c ->
+                c.next(); c.long(0).toInt()
+            }
+        }
+        return LibraryContents(
+            titles = titles,
+            kidsRated = ratings.filter { LibraryPlacer.isKidsRating(it.first) }.sumOf { it.second },
+            adultRated = counted(ratings.mapNotNull { it.first }.filter(LibraryPlacer::isAdultRating), keys.filter(LibraryPlacer::isAdultGenre)),
+            anime = counted(emptyList(), keys.filter(LibraryPlacer::isAnimeGenre)),
+            sport = counted(emptyList(), keys.filter(LibraryPlacer::isSportGenre)),
+        )
+    }
+
+    /**
+     * The genres (each in its most common spelling, most common first) and age ratings of the films and shows on
+     * [sources], for choosing a smart list's rules.
+     */
+    fun choices(sources: Collection<SourceId>, hidden: Set<String> = emptySet()): Pair<List<String>, List<String>> {
+        if (sources.isEmpty()) return emptyList<String>() to emptyList()
+        val where = "i.type IN ('MOVIE', 'SHOW') AND i.source IN (${marks(sources.size)})${without(hidden, "i.")}"
+        val args = sources.map { it.value } + hidden
+        val spellings = sql.query(
+            "SELECT g.name, COUNT(*) FROM item i JOIN item_genre g ON g.source = i.source AND g.id = i.id WHERE $where GROUP BY g.name",
+            args,
+        ) { c -> buildMap { while (c.next()) put(c.string(0), c.long(1).toInt()) } }
+        val ratings = sql.query("SELECT DISTINCT i.content_rating FROM item i WHERE $where AND i.content_rating IS NOT NULL", args) { c ->
+            buildList { while (c.next()) add(c.string(0)) }
+        }
+        return LibraryFacets.commonSpellings(spellings) to LibraryFacets.ageRatingChoices(ratings)
+    }
+
+    /**
+     * Up to [limit] unwatched films sharing one of [genres] (lower-case keys), in random order, then up to [limit]
+     * others: a sample for choosing trailers, instead of every film.
+     */
+    fun unwatchedFilms(sources: Collection<SourceId>, hidden: Set<String>, genres: Set<String>, limit: Int): List<MediaItem> {
+        if (sources.isEmpty()) return emptyList()
+        val base = "type = 'MOVIE' AND watched = 0 AND source IN (${marks(sources.size)})${without(hidden)}"
+        val shares = "EXISTS (SELECT 1 FROM item_genre g WHERE g.source = item.source AND g.id = item.id AND g.key IN (${marks(genres.size)}))"
+        fun sample(condition: String, extra: List<String>) = sql.query(
+            // The random pick sorts row ids only; the whole rows are read for the few chosen.
+            "SELECT $SLIM FROM item WHERE rowid IN (SELECT rowid FROM item WHERE $base$condition ORDER BY RANDOM() LIMIT $limit)",
+            sources.map { it.value } + hidden + extra,
+        ) { c -> rows(c, MediaType.MOVIE) }
+        if (genres.isEmpty()) return sample("", emptyList())
+        return sample(" AND $shares", genres.toList()) + sample(" AND NOT $shares", genres.toList())
+    }
+
+    /**
+     * Shows with a TMDB id watched after [since], newest first, one copy each (the earliest server in [sources] among
+     * the copies watched), at most [limit].
+     */
+    fun recentShows(sources: List<SourceId>, hidden: Set<String>, since: Long, limit: Int): List<MediaItem> {
+        if (sources.isEmpty() || limit <= 0) return emptyList()
+        val rank = sources.withIndex().associate { (i, id) -> id to i }
+        val copies = sql.query(
+            "SELECT $SLIM, last_watched, gid FROM item WHERE type = 'SHOW' AND tmdb IS NOT NULL AND last_watched > ? " +
+                "AND source IN (${marks(sources.size)})${without(hidden)} ORDER BY last_watched DESC LIMIT ${limit * RECENT_COPIES}",
+            listOf(since.toString()) + sources.map { it.value } + hidden,
+        ) { c ->
+            val columns = columnsOf(c)
+            val gidAt = columns.getValue("gid")
+            val pool = ValuePool()
+            buildList { while (c.next()) add(c.longOrNull(gidAt) to item(c, MediaType.SHOW, columns, pool)) }
+        }
+        // In order of each title's newest watch; a title not yet numbered stands alone.
+        return copies.withIndex()
+            .groupBy({ (i, row) -> row.first ?: (-1L - i) }, { it.value.second })
+            .values
+            .map { group -> group.minBy { rank[it.ref.source] ?: Int.MAX_VALUE } }
+            .take(limit)
+    }
+
+    private fun marks(n: Int) = List(n) { "?" }.joinToString(",")
+
+    /** Every copy of a title on the given sources, matched on any shared IMDb / TMDB / TVDB id. */
+    fun copies(type: MediaType, ids: ExternalIds, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {
+        if (sources.isEmpty()) return emptyList()
+        val clauses = ArrayList<String>()
+        val args = arrayListOf(type.name)
+        ids.imdb?.let { clauses += "imdb = ?"; args += it }
+        ids.tmdb?.let { clauses += "tmdb = ?"; args += it.toString() }
+        ids.tvdb?.let { clauses += "tvdb = ?"; args += it.toString() }
+        if (clauses.isEmpty()) return emptyList()
+        val placeholders = sources.joinToString(",") { "?" }
+        args += sources.map { it.value }
+        args += hidden
+        return sql.query(
+            "SELECT $EVERY FROM item WHERE type = ? AND (${clauses.joinToString(" OR ")}) AND source IN ($placeholders)${without(hidden)}",
+            args,
+        ) { c -> rows(c, type) }
+    }
+
+    /**
+     * The titles of [type] that have any of the given external ids (slim, as [items]), looked up through the id
+     * indexes in batches. Order is not defined.
+     */
+    fun byExternalIds(
+        type: MediaType,
+        imdb: Collection<String>,
+        tmdb: Collection<Long>,
+        tvdb: Collection<Long>,
+        sources: Collection<SourceId>,
+        hidden: Set<String> = emptySet(),
+    ): List<MediaItem> {
+        if (sources.isEmpty()) return emptyList()
+        val found = LinkedHashMap<MediaRef, MediaItem>()
+        val sourceMarks = sources.joinToString(",") { "?" }
+        val room = MAX_ARGS - sources.size - hidden.size - 1
+        fun look(column: String, values: Collection<Any>) {
+            for (batch in values.chunked(room.coerceAtLeast(1))) {
+                val args = ArrayList<String>()
+                args += type.name
+                batch.mapTo(args) { it.toString() }
+                sources.mapTo(args) { it.value }
+                args += hidden
+                sql.query(
+                    "SELECT $SLIM FROM item WHERE type = ? AND $column IN (${batch.joinToString(",") { "?" }}) AND source IN ($sourceMarks)${without(hidden)}",
+                    args,
+                ) { c -> rows(c, type).forEach { found.putIfAbsent(it.ref, it) } }
+            }
+        }
+        look("imdb", imdb.toSet())
+        look("tmdb", tmdb.toSet())
+        look("tvdb", tvdb.toSet())
+        return found.values.toList()
+    }
+
+    /**
+     * The titles of [type] whose stored name ([TitleKey]) is one of [names], looked up through the name index in
+     * batches. Titles read before the name was stored have none and are found after their library is read again.
+     */
+    fun byNames(type: MediaType, names: Set<String>, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {
+        val wanted = names.filter { it.isNotEmpty() }
+        if (sources.isEmpty() || wanted.isEmpty()) return emptyList()
+        val sourceMarks = sources.joinToString(",") { "?" }
+        val room = (MAX_ARGS - sources.size - hidden.size - 1).coerceAtLeast(1)
+        val found = LinkedHashMap<MediaRef, MediaItem>()
+        for (batch in wanted.chunked(room)) {
+            val args = ArrayList<String>()
+            args += type.name
+            args += batch
+            sources.mapTo(args) { it.value }
+            args += hidden
+            sql.query(
+                "SELECT $SLIM FROM item WHERE type = ? AND name_key IN (${batch.joinToString(",") { "?" }}) AND source IN ($sourceMarks)${without(hidden)}",
+                args,
+            ) { c -> rows(c, type).forEach { found.putIfAbsent(it.ref, it) } }
+        }
+        return found.values.toList()
+    }
+
+    private fun rows(c: CatalogSql.Rows, type: MediaType): List<MediaItem> {
+        val columns = columnsOf(c)
+        val pool = ValuePool()
+        return buildList { while (c.next()) add(item(c, type, columns, pool)) }
+    }
+
+    private fun columnsOf(c: CatalogSql.Rows): Map<String, Int> = HashMap<String, Int>().also { m -> c.columns.forEachIndexed { i, name -> m[name] = i } }
+
+    /** One row; columns the query left out read as absent. */
+    private fun item(c: CatalogSql.Rows, type: MediaType, columns: Map<String, Int>, pool: ValuePool): MediaItem {
+        fun at(name: String) = columns[name]?.takeUnless { c.isNull(it) }
+        fun dbl(name: String) = at(name)?.let { c.double(it) }
+        fun str(name: String) = at(name)?.let { c.string(it) }
+        fun long(name: String) = at(name)?.let { c.long(it) }
+        val watched = long("watched") == 1L
+        val position = long("position") ?: 0
+        val duration = long("duration")
+        val lastWatched = long("last_watched")
+        return MediaItem(
+            ref = MediaRef(pool.source(str("source")!!), str("id")!!),
+            type = type,
+            title = str("title")!!,
+            year = long("year")?.toInt(),
+            overview = str("overview"),
+            artwork = Artwork(poster = str("poster"), backdrop = str("backdrop")),
+            externalIds = ExternalIds(imdb = str("imdb"), tmdb = long("tmdb"), tvdb = long("tvdb")),
+            watchState = if (!watched && position == 0L && duration == null && lastWatched == null) UNTOUCHED
+            else WatchState(watched, position, duration, lastWatched),
+            addedAtEpochMs = long("added_at"),
+            contentRating = pool.text(str("content_rating")),
+            genres = pool.genres(str("genres")),
+            rating = dbl("rating"),
+            ratings = pool.ratings(str("ratings")),
+            resolution = pool.text(str("resolution")),
+            edition = pool.text(str("edition")),
+            hdr = pool.text(str("hdr")),
+            audio = pool.text(str("audio")),
+            subtitles = long("subtitles") == 1L,
+            versionCount = long("version_count")?.toInt(),
+            showStatus = pool.text(str("show_status")),
+            unwatchedCount = long("unwatched")?.toInt(),
+            bitrateKbps = long("bitrate")?.toInt(),
+        )
+    }
+
+    companion object {
+        /** Every column a whole-catalogue read needs: all but the overview and backdrop, the bulk of a row. */
+        private const val SLIM = "source, id, title, year, added_at, poster, imdb, tmdb, tvdb, watched, position, " +
+            "duration, genres, rating, content_rating, ratings, resolution, edition, hdr, audio, subtitles, " +
+            "version_count, show_status, unwatched, bitrate"
+        private const val EVERY = "$SLIM, overview, backdrop, type, library, sort_title"
+        private const val COPIED = "$EVERY, name_key, res_rank, status_kind, critic, last_watched, gid"
+        /** What [insert] writes, in its order. */
+        private const val INSERTED = "source, id, library, type, title, sort_title, year, added_at, poster, backdrop, " +
+            "overview, imdb, tmdb, tvdb, watched, position, duration, genres, rating, content_rating, ratings, resolution, " +
+            "edition, hdr, audio, subtitles, version_count, show_status, unwatched, bitrate, name_key, " +
+            "res_rank, status_kind, critic, last_watched"
+        private const val FILL_BATCH = 1000
+        /** Rows [forEachTitle] reads at a time: about a megabyte of titles. */
+        private const val TITLE_PAGE = 1000
+        /** Copies read per show wanted, so titles on several servers still fill the list. */
+        private const val RECENT_COPIES = 4
+        private val INSERTED_MARKS = INSERTED.split(",").joinToString(", ") { "?" }
+        private const val MAX_ARGS = 500
+        private val UNTOUCHED = WatchState()
+
+        fun encodeGenres(genres: List<String>): String? = genres.takeIf { it.isNotEmpty() }?.joinToString("|")
+        fun decodeGenres(raw: String?): List<String> = raw?.split('|')?.filter { it.isNotBlank() }.orEmpty()
+
+        /** "IMDB=7.8|RT_CRITIC=93"; unknown sources and bad numbers are skipped on read. */
+        fun encodeRatings(ratings: List<Rating>): String? =
+            ratings.takeIf { it.isNotEmpty() }?.joinToString("|") { "${it.source.name}=${it.value}" }
+
+        fun decodeRatings(raw: String?): List<Rating> = raw?.split('|').orEmpty().mapNotNull { part ->
+            val (name, value) = part.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+            val source = Rating.Source.entries.firstOrNull { it.name == name } ?: return@mapNotNull null
+            value.toFloatOrNull()?.let { Rating(source, it) }
+        }
+
+        /** "The Matrix" sorts under M, as in every media server. */
+        fun sortTitle(title: String): String {
+            val lower = title.trim().lowercase()
+            for (article in listOf("the ", "a ", "an ")) if (lower.startsWith(article)) return lower.removePrefix(article)
+            return lower
+        }
+    }
+}

@@ -13,7 +13,7 @@ import org.junit.Test
 class NoticesTest {
     /** The groups of every library the app ships; test-only and build-only ones aren't distributed. */
     private fun shippedGroups(): List<String> {
-        val notShipped = setOf("junit", "xmlpull", "net.sf.kxml")
+        val notShipped = setOf("junit", "xmlpull", "net.sf.kxml", "org.xerial")
         return File("../gradle/libs.versions.toml").readLines()
             .mapNotNull { Regex("""module = "([^":]+):""").find(it)?.groupValues?.get(1) }
             .filter { it !in notShipped }

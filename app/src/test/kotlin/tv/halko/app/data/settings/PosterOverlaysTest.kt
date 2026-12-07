@@ -12,7 +12,7 @@ import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.Rating
 import tv.halko.app.core.model.SourceId
-import tv.halko.app.data.catalog.CatalogDatabase
+import tv.halko.app.data.catalog.CatalogStore
 
 class PosterOverlaysTest {
     private fun item(vararg ratings: Rating) =
@@ -65,10 +65,10 @@ class PosterOverlaysTest {
 
     @Test
     fun `ratings survive the catalogue round trip and bad parts are skipped`() {
-        val encoded = CatalogDatabase.encodeRatings(listOf(imdb, rt))
-        assertEquals(listOf(imdb, rt), CatalogDatabase.decodeRatings(encoded))
-        assertEquals(listOf(imdb), CatalogDatabase.decodeRatings("IMDB=8.3|NOPE=1|RT_CRITIC=x|junk"))
-        assertEquals(emptyList<Rating>(), CatalogDatabase.decodeRatings(null))
-        assertNull(CatalogDatabase.encodeRatings(emptyList()))
+        val encoded = CatalogStore.encodeRatings(listOf(imdb, rt))
+        assertEquals(listOf(imdb, rt), CatalogStore.decodeRatings(encoded))
+        assertEquals(listOf(imdb), CatalogStore.decodeRatings("IMDB=8.3|NOPE=1|RT_CRITIC=x|junk"))
+        assertEquals(emptyList<Rating>(), CatalogStore.decodeRatings(null))
+        assertNull(CatalogStore.encodeRatings(emptyList()))
     }
 }

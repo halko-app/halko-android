@@ -10,7 +10,7 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.resolutionBadge
 import tv.halko.app.core.model.showStatusLabel
-import tv.halko.app.data.catalog.CatalogDatabase
+import tv.halko.app.data.catalog.CatalogStore
 
 /** Watched state: unwatched includes titles started but not finished. */
 enum class WatchedFilter(val label: String) { ANY("Any"), UNWATCHED("Unwatched"), IN_PROGRESS("In progress"), WATCHED("Watched") }
@@ -149,13 +149,23 @@ data class LibraryFacets(
     val sorts: Set<LibrarySort> = emptySet(),
 ) {
     companion object {
+        /**
+         * Genre names differ in case between servers ("Sci-Fi" / "sci-fi"): each name once, in its most common
+         * spelling, most common first. [counts] is how often each spelling appears.
+         */
+        fun commonSpellings(counts: Map<String, Int>): List<String> = counts.entries
+            .groupBy { it.key.lowercase() }
+            .map { (_, spellings) -> spellings.maxWith(compareBy<Map.Entry<String, Int>> { it.value }.thenByDescending { it.key }).key to spellings.sumOf { it.value } }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+            .map { it.first }
+
+        /** Each age rating once, however it is written, youngest audience first. */
+        fun ageRatingChoices(ratings: List<String?>): List<String> =
+            ratings.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it) }.distinctBy { it.lowercase() }
+                .sortedWith(compareBy<String>({ tv.halko.app.core.model.AgeRatings.maturity(it) ?: Int.MAX_VALUE }, { it }))
+
         fun of(items: List<MediaItem>): LibraryFacets {
-            // Genre names differ in case between servers ("Sci-Fi" / "sci-fi"); keep the most common spelling.
-            fun common(values: List<String>) = values
-                .groupBy { it.lowercase() }
-                .map { (_, spellings) -> spellings.groupingBy { it }.eachCount().maxBy { it.value }.key to spellings.size }
-                .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
-                .map { it.first }
+            fun common(values: List<String>) = commonSpellings(values.groupingBy { it }.eachCount())
             val decades = items.mapNotNull { it.year?.takeIf { y -> y > 1800 }?.let(LibraryFilters::decadeOf) }.distinct().sortedDescending()
             val resolutions = items.mapNotNull(LibraryFilters::resolutionOf).toSet()
             val qualities = QualityFilter.entries.filter { it in resolutions } +
@@ -164,8 +174,7 @@ data class LibraryFacets(
                 genres = common(items.flatMap { it.genres }),
                 decades = decades,
                 rated = items.any { it.rating != null },
-                ageRatings = items.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it.contentRating) }.distinctBy { it.lowercase() }
-                    .sortedWith(compareBy<String>({ tv.halko.app.core.model.AgeRatings.maturity(it) ?: Int.MAX_VALUE }, { it })),
+                ageRatings = ageRatingChoices(items.map { it.contentRating }),
                 qualities = qualities,
                 added = items.any { it.addedAtEpochMs != null },
                 status = items.any { LibraryFilters.statusOf(it) != null },
@@ -182,7 +191,7 @@ object JumpLetters {
     val ALL: List<Char> = listOf(OTHER) + ('A'..'Z')
 
     fun of(title: String): Char {
-        val first = CatalogDatabase.sortTitle(title).firstOrNull()?.uppercaseChar() ?: return OTHER
+        val first = CatalogStore.sortTitle(title).firstOrNull()?.uppercaseChar() ?: return OTHER
         return if (first in 'A'..'Z') first else OTHER
     }
 
