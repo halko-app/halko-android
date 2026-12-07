@@ -14,6 +14,7 @@ enum class HomeRowType(
 ) {
     CONTINUE_WATCHING("Continue watching", "Titles you're part-way through, and the next episode of shows you're watching"),
     ON_NOW("On now", "What's on your favourite and recent live TV channels"),
+    TRENDING("Trending now", "This week's trending films and shows that your servers have"),
     /** Off unless chosen; saved under a new name so layouts from before drop it too. */
     RECENTLY_ADDED("Recently added", "One row for each movie and TV library", shownByDefault = false, savedAs = "LIBRARY_ADDED"),
     WATCHLIST("Watchlist", "Your server and tracking service watchlists"),
@@ -125,6 +126,7 @@ data class HomeLayout(
             HomeRowPref(HomeRowType.CONTINUE_WATCHING),
             HomeRowPref(HomeRowType.WATCHLIST),
             HomeRowPref(HomeRowType.ON_NOW),
+            HomeRowPref(HomeRowType.TRENDING),
             HomeRowPref(HomeRowType.RECOMMENDED),
             HomeRowPref(HomeRowType.FOR_YOU),
             HomeRowPref(HomeRowType.SERVER_ROWS),
@@ -183,7 +185,10 @@ data class HomeLayout(
         /** "CONTINUE_WATCHING,!ON_NOW,…": order as listed, "!" marks a hidden row. */
         fun encode(rows: List<HomeRowPref>): String = rows.joinToString(",") { (if (it.shown) "" else "!") + if (it.list != null) it.key else it.type.savedName }
 
-        /** Unknown names are dropped; row types added in later versions are appended as they are by default. */
+        /**
+         * Unknown names are dropped; row types added in later versions are appended as they are by default, except
+         * Trending now, which joins under the last of Continue watching, Watchlist and On now, wherever they are.
+         */
         fun decode(value: String?): List<HomeRowPref> {
             if (value.isNullOrBlank()) return DEFAULT_ROWS
             val parsed = value.split(',').mapNotNull { token ->
@@ -200,7 +205,12 @@ data class HomeLayout(
                     ?: HomeRowType.entries.firstOrNull { it.name == name }?.let { HomeRowPref(it, shown = it.shownByDefault) }
             }.distinctBy { it.key }
             val missing = HomeRowType.entries.filter { t -> t != HomeRowType.SMART_LIST && t != HomeRowType.ONLINE_LIST && parsed.none { it.type == t } }.map { HomeRowPref(it, shown = it.shownByDefault) }
-            return parsed + missing
+            val rows = (parsed + missing.filter { it.type != HomeRowType.TRENDING }).toMutableList()
+            missing.firstOrNull { it.type == HomeRowType.TRENDING }?.let { trending ->
+                val watching = setOf(HomeRowType.CONTINUE_WATCHING, HomeRowType.WATCHLIST, HomeRowType.ON_NOW)
+                rows.add(rows.indexOfLast { it.type in watching } + 1, trending)
+            }
+            return rows
         }
     }
 }

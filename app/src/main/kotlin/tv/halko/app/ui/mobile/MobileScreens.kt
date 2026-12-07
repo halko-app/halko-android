@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -73,6 +74,7 @@ fun MobileHomeScreen(
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit = {},
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
     onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit = { _, _ -> },
+    onOpenDiscover: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -82,7 +84,7 @@ fun MobileHomeScreen(
                 Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
             }
         }
-        MobileHomeBody(state, onOpenItem, onAddSource, onPlay, onOpenChannel, onOpenGroup, onRowAction)
+        MobileHomeBody(state, onOpenItem, onAddSource, onPlay, onOpenChannel, onOpenGroup, onRowAction, onOpenDiscover)
     }
 }
 
@@ -113,6 +115,7 @@ private fun MobileHomeBody(
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
     onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit,
+    onOpenDiscover: () -> Unit,
 ) {
     var menuRow by remember { mutableStateOf<tv.halko.app.ui.home.HomeRowContext?>(null) }
     menuRow?.let { row ->
@@ -207,9 +210,28 @@ private fun MobileHomeBody(
                                 }
                             }
                         }
+                        if (section is HomeSection.Media && section.row.opensDiscover) {
+                            item(key = "more-in-discover") { MobileMoreInDiscoverCard(onOpenDiscover) }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/** The end of Trending now: a poster-sized card that opens Discover, where the titles you don't have are. */
+@Composable
+private fun MobileMoreInDiscoverCard(onClick: () -> Unit) {
+    Card(onClick = onClick, shape = RoundedCornerShape(8.dp), modifier = Modifier.width(96.dp).aspectRatio(2f / 3f)) {
+        Column(
+            Modifier.fillMaxSize().padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(androidx.compose.material.icons.Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(32.dp))
+            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+            Text("More in Discover", style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }

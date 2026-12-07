@@ -60,6 +60,7 @@ fun HomeSection.rowContext(): HomeRowContext = when (this) {
 fun HomeRow.rowContext(): HomeRowContext = when (kind) {
     HomeRow.Kind.CONTINUE_WATCHING -> HomeRowContext(HomeRowType.CONTINUE_WATCHING.name, title, shared = false, isList = false)
     HomeRow.Kind.WATCHLIST -> HomeRowContext(HomeRowType.WATCHLIST.name, title, shared = false, isList = false)
+    HomeRow.Kind.TRENDING -> HomeRowContext(HomeRowType.TRENDING.name, title, shared = false, isList = false)
     HomeRow.Kind.FAVOURITES -> HomeRowContext(HomeRowType.FAVOURITES.name, title, shared = false, isList = false)
     HomeRow.Kind.RECOMMENDED -> HomeRowContext(HomeRowType.RECOMMENDED.name, title, shared = false, isList = false)
     // Smart and online rows are named by their list in the layout, and carry that name as their id.

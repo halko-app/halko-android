@@ -147,7 +147,7 @@ class HomeLayoutTest {
     @Test
     fun `the default order puts what you were watching first`() {
         assertEquals(
-            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "RECOMMENDED", "FOR_YOU", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
+            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "TRENDING", "RECOMMENDED", "FOR_YOU", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
             HomeLayout.DEFAULT_ROWS.map { it.key },
         )
     }
@@ -198,9 +198,25 @@ class HomeLayoutTest {
             .moved(HomeRowType.FAVOURITES, -99).moved("online:a", -99).toggled(HomeRowType.ON_NOW).toggled("list:x")
         val reset = arranged.inDefaultOrder(smart = listOf("x"), online = listOf("a"))
         assertEquals(
-            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "RECOMMENDED", "FOR_YOU", "list:x", "online:a", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
+            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "TRENDING", "RECOMMENDED", "FOR_YOU", "list:x", "online:a", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
             reset.rows.map { it.key },
         )
         assertEquals(listOf("ON_NOW", "list:x", "RECENTLY_ADDED"), reset.rows.filter { !it.shown }.map { it.key })
+    }
+
+    @Test
+    fun `an arranged home gets Trending now under the last of what you were watching`() {
+        val saved = "ON_NOW,FAVOURITES,CONTINUE_WATCHING,!WATCHLIST,RECOMMENDED,!LIBRARY_ADDED,FOR_YOU,SERVER_ROWS"
+        val decoded = HomeLayout.decode(saved)
+        assertEquals(listOf("CONTINUE_WATCHING", "WATCHLIST", "TRENDING", "RECOMMENDED"), decoded.map { it.key }.subList(2, 6))
+        assertEquals(true, decoded.first { it.key == "TRENDING" }.shown)
+        // Nothing else moves or changes.
+        assertEquals(saved, HomeLayout.encode(decoded.filter { it.key != "TRENDING" }))
+    }
+
+    @Test
+    fun `Trending now stays where it was put`() {
+        val moved = HomeLayout().moved(HomeRowType.TRENDING, 99).toggled(HomeRowType.TRENDING)
+        assertEquals(moved.rows, HomeLayout.decode(HomeLayout.encode(moved.rows)))
     }
 }

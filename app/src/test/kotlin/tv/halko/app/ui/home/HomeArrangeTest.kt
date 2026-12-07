@@ -60,4 +60,30 @@ class HomeArrangeTest {
         val keys = HomeViewModel.arrange(content, layout, emptyList(), online = listOf(row)).sections.map { it.key }
         assertEquals(listOf("CONTINUE_WATCHING", "WATCHLIST", "online:a"), keys.take(3))
     }
+
+    private fun films(count: Int) = (1..count).map { MediaItem(MediaRef(SourceId("p"), "t$it"), MediaType.MOVIE, "Film $it") }
+
+    @Test
+    fun `trending needs six titles you have`() {
+        assertEquals(null, HomeViewModel.trendingRow(films(5), discover = true))
+        val row = HomeViewModel.trendingRow(films(6), discover = true)!!
+        assertEquals(HomeRow.Kind.TRENDING, row.kind)
+        assertEquals("Trending now", row.title)
+        assertTrue(row.opensDiscover)
+        assertEquals(false, HomeViewModel.trendingRow(films(6), discover = false)!!.opensDiscover)
+        assertEquals(50, HomeViewModel.trendingRow(films(80), discover = true)!!.items.size)
+    }
+
+    @Test
+    fun `trending takes its place and replaces a server row of the same name`() {
+        val theirs = HomeRow(HomeRow.Kind.SERVER, listOf(film), "Trending Now", "p/hub")
+        val withServer = HomeContent(content.rows + theirs, emptySet())
+        val trending = HomeViewModel.trendingRow(films(6), discover = false)
+        val keys = HomeViewModel.arrange(withServer, HomeLayout(), onNow, trending = trending).sections.map { it.key }
+        assertEquals(listOf("CONTINUE_WATCHING", "WATCHLIST", "on-now", "TRENDING"), keys)
+        // Hidden, or with too few titles, the server's row is left as it is.
+        val hidden = HomeViewModel.arrange(withServer, HomeLayout().toggled(HomeRowType.TRENDING), onNow, trending = trending).sections.map { it.key }
+        assertTrue("p/hub" in hidden && "TRENDING" !in hidden)
+        assertTrue("p/hub" in HomeViewModel.arrange(withServer, HomeLayout(), onNow).sections.map { it.key })
+    }
 }

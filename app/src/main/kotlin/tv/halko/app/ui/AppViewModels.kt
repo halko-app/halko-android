@@ -52,6 +52,7 @@ fun homeViewModel(): HomeViewModel {
             hiddenLibraries = container.librarySections.libraries.map { libs ->
                 libs?.filter { it.resolved != tv.halko.app.data.sections.Placement.Main }?.mapTo(HashSet()) { it.key }
             },
+            discoverReady = { container.onlineLists.hasDiscover() },
             trending = container.onlineLists::trending,
             safety = container.heapSafety,
             warmImages = { urls ->
@@ -307,7 +308,7 @@ fun searchViewModel(): tv.halko.app.ui.search.SearchViewModel {
 @Composable
 fun appearanceSettingsViewModel(): tv.halko.app.ui.settings.AppearanceSettingsViewModel {
     val container = appContainer()
-    return viewModel { tv.halko.app.ui.settings.AppearanceSettingsViewModel(container.settings) }
+    return viewModel { tv.halko.app.ui.settings.AppearanceSettingsViewModel(container.settings, container.onlineLists::hasTrendingCharts) }
 }
 
 private val IPTV_KINDS = setOf(tv.halko.app.provider.iptv.M3uSourceFactory.KIND, tv.halko.app.provider.iptv.XtreamSourceFactory.KIND)

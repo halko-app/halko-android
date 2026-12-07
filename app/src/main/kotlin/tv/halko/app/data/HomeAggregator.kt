@@ -21,12 +21,16 @@ data class HomeRow(
     val id: String = kind.name,
     /** A server's row of collections; [items] is then empty. */
     val groups: List<tv.halko.app.core.model.MediaGroup> = emptyList(),
+    /** The row ends with a card that opens Discover, where the titles you don't have are. */
+    val opensDiscover: Boolean = false,
 ) {
     val isEmpty: Boolean get() = items.isEmpty() && groups.isEmpty()
 
     enum class Kind(val title: String) {
         CONTINUE_WATCHING("Continue watching"),
         WATCHLIST("Watchlist"),
+        /** This week's trending films and shows that the servers have. */
+        TRENDING("Trending now"),
         FAVOURITES("Favourites"),
         /** The viewer's own rows, made from rules. */
         SMART("Smart list"),

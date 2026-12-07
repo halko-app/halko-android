@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.OutlinedButton
 import tv.halko.app.ui.home.HomeSection
 import tv.halko.app.ui.home.rowContext
+import androidx.compose.material.icons.rounded.Explore
 import tv.halko.app.ui.home.OnNowCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,6 +103,7 @@ fun TvHomeScreen(
     onRetry: () -> Unit = {},
     onAddPlaylist: () -> Unit = onAddSource,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
+    onOpenDiscover: () -> Unit = {},
 ) {
     when (state) {
         HomeUiState.Loading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
@@ -120,7 +122,7 @@ fun TvHomeScreen(
                 TvMessage("Nothing here yet", "Start watching something and it will appear here.")
             }
         } else {
-            TvHomeRows(state, onOpenItem, onPlay, onOpenChannel, onOpenGroup)
+            TvHomeRows(state, onOpenItem, onPlay, onOpenChannel, onOpenGroup, onOpenDiscover)
         }
     }
 }
@@ -132,6 +134,7 @@ private fun TvHomeRows(
     onPlay: (MediaRef) -> Unit,
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
+    onOpenDiscover: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -159,7 +162,7 @@ private fun TvHomeRows(
             item(key = section.key) {
                 val focusFirst = !hasFeatured && sectionIndex == 0
                 when (section) {
-                    is HomeSection.Media -> TvMediaRow(section.row, onOpenItem, onPlay, onOpenGroup, if (focusFirst) first else null)
+                    is HomeSection.Media -> TvMediaRow(section.row, onOpenItem, onPlay, onOpenGroup, onOpenDiscover, if (focusFirst) first else null)
                     is HomeSection.OnNow -> TvRowColumn("On now") {
                         itemsIndexed(section.cards, key = { _, c -> "${c.channel.playlist.value}/${c.channel.id}" }) { i, card ->
                             TvOnNowCard(
@@ -202,6 +205,7 @@ private fun TvMediaRow(
     onOpenItem: (MediaRef) -> Unit,
     onPlay: (MediaRef) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
+    onOpenDiscover: () -> Unit,
     first: FocusRequester?,
 ) {
     androidx.compose.runtime.CompositionLocalProvider(LocalHomeRow provides row.rowContext()) {
@@ -219,7 +223,37 @@ private fun TvMediaRow(
                 TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
             }
         }
+        if (row.opensDiscover) item(key = "more-in-discover") { TvMoreInDiscoverCard(onOpenDiscover) }
     }
+    }
+}
+
+/** The end of Trending now: a poster-sized card that opens Discover, where the titles you don't have are. */
+@Composable
+private fun TvMoreInDiscoverCard(onClick: () -> Unit) {
+    val backdrop = LocalFocusBackdrop.current
+    tv.halko.app.ui.theme.TvCard(
+        onClick = onClick,
+        modifier = Modifier
+            .rememberFocus("more-in-discover")
+            .onFocusChanged { if (it.isFocused) backdrop?.show(null) }
+            .width(LocalPosterWidth.current)
+            .aspectRatio(2f / 3f),
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "More in Discover",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
     }
 }
 

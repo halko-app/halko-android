@@ -273,6 +273,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             onRetry = vm::refresh,
                             onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
                             onOpenGroup = { nav.navigate(Routes.group(it)) },
+                            onOpenDiscover = { nav.navigateTopLevel(TopLevel.DISCOVER) },
                         )
                     }
                 }

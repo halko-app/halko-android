@@ -208,6 +208,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onPlay = { nav.navigate(Routes.play(it)) },
                     onOpenChannel = { nav.navigate(Routes.live(it.playlist.value, it.id)) },
                     onOpenGroup = { nav.navigate(Routes.group(it)) },
+                    onOpenDiscover = { nav.navigateTopLevel(TopLevel.DISCOVER) },
                     onRowAction = { row, action ->
                         when (action) {
                             tv.halko.app.ui.home.RowAction.HIDE -> {

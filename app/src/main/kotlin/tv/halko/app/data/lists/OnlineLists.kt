@@ -238,7 +238,7 @@ class OnlineLists(
 
     /**
      * The catalogue's titles in the trending charts of the services set up (TMDB, Trakt), most widely trending first,
-     * leaving out copies in [excluded], for the featured title. Uses the charts read so far; charts that are due are
+     * leaving out copies in [excluded], for the featured title and the Trending now row. Uses the charts read so far; charts that are due are
      * read in the background, and Home redraws when they arrive.
      */
     suspend fun trending(excluded: Set<tv.halko.app.core.model.MediaRef>): List<tv.halko.app.core.model.MediaItem> {
@@ -254,6 +254,12 @@ class OnlineLists(
         // Hydrated before they're picked from: only a title with a backdrop is featured.
         return hydrate(withContext(Dispatchers.Default) { tv.halko.app.data.FeaturedPicks.trending(titles, catalogue, excluded) })
     }
+
+    /** Whether any trending chart can be read: a TMDB key or Trakt is set up. */
+    suspend fun hasTrendingCharts(): Boolean = tmdb() != null || traktClientId() != null
+
+    /** Whether Discover is set up (it needs a TMDB key). */
+    fun hasDiscover(): Boolean = tmdb() != null
 
     private fun chart(source: ListSource, ref: String) = OnlineList(idOf(source, ref), ref, source, ref, ListOrigin.SUGGESTED)
 
