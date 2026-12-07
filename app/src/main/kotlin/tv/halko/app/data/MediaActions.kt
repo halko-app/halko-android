@@ -210,7 +210,7 @@ class MediaActions(
 
     companion object {
         /** What the viewer is told when no server had the card on its Continue watching to take off. */
-        const val NOT_ON_CONTINUE = "Its server no longer lists it in Continue watching, so there was nothing to remove."
+        const val NOT_ON_CONTINUE = "Its server can't take this one off Continue watching. Watching it, or marking it watched, moves it on."
 
         /**
          * Takes each of [entries] off Continue watching on its server, where the server can. Every entry is tried; the
