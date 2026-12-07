@@ -86,6 +86,36 @@ internal fun encodeServiceChoice(choices: List<ServiceChoice>): String =
     choices.joinToString(",") { (if (it.shown) "" else "!") + it.service.id }
 
 /**
+ * The TMDB fetches behind one cached part of a page. A failed fetch gives an empty row, but marks the part
+ * incomplete, so it isn't cached and the page can say why it is empty.
+ */
+internal class RowFetches {
+    private val failures = java.util.concurrent.ConcurrentLinkedQueue<Exception>()
+
+    /** True when every fetch worked (an empty answer counts as working). */
+    val complete: Boolean get() = failures.isEmpty()
+
+    /** The first failure, if any. */
+    val failure: Exception? get() = failures.peek()
+
+    suspend fun titles(block: suspend () -> List<DiscoverTitle>): List<DiscoverTitle> = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        failures += e
+        emptyList()
+    }
+}
+
+/** [rows] without the empty ones; when none is left and a fetch failed, that failure is thrown instead. */
+internal fun shownRows(rows: List<DiscoverRow>, fetches: List<RowFetches>): List<DiscoverRow> {
+    val shown = rows.filter { it.items.isNotEmpty() }
+    if (shown.isEmpty()) fetches.firstNotNullOfOrNull { it.failure }?.let { throw it }
+    return shown
+}
+
+/**
  * Trending and streaming-service rows from TMDB, matched against the user's servers
  * by TMDB id so titles they already have can be played directly.
  */
@@ -115,8 +145,27 @@ class DiscoverRepository(
     private val popularOn = ConcurrentHashMap<String, Pair<Long, DiscoverRow>>()
     @Volatile private var available: Pair<Long, List<StreamingService>>? = null
     private val pages = ConcurrentHashMap<Int, Pair<Long, List<DiscoverRow>>>()
+    // Which titles the servers have, for the servers registered now: a server added or removed, or another
+    // profile's servers, start them afresh (see [localFor]).
     private val localCache = ConcurrentHashMap<String, MediaRef>()
     private val missing = ConcurrentHashMap.newKeySet<String>()
+    private var localSources: List<MediaSource>? = null
+
+    /** The servers registered now, with the caches cleared when they differ from those the caches were filled for. */
+    private fun localFor(): List<MediaSource> = synchronized(localCache) {
+        val now = registry.sources.value
+        if (now !== localSources) {
+            localCache.clear()
+            missing.clear()
+            localSources = now
+        }
+        now
+    }
+
+    /** Keeps an answer only while the servers it came from are still the registered ones. */
+    private fun remember(sources: List<MediaSource>, write: () -> Unit) = synchronized(localCache) {
+        if (localSources === sources) write()
+    }
 
     init {
         // The cached rows, services and pages belong to one country: a change in Settings › Country starts them afresh.
@@ -187,30 +236,35 @@ class DiscoverRepository(
         }
         fun fresh(at: Long) = System.currentTimeMillis() - at < CACHE_MS
         val services = attempt { serviceChoices() }.orEmpty().filter { it.shown }.map { it.service }
+        // A part with a failed fetch isn't cached, so the next visit asks TMDB again.
+        val fetches = java.util.concurrent.ConcurrentLinkedQueue<RowFetches>()
         val rows = coroutineScope {
             val fixed = async {
-                fixedRows?.takeIf { fresh(it.first) }?.second ?: listOf(
-                    async { DiscoverRow("Trending this week", attempt { api.trending() }.orEmpty()) },
-                    async { DiscoverRow("Popular movies", attempt { api.popular(MediaType.MOVIE) }.orEmpty()) },
-                    async { DiscoverRow("Popular TV", attempt { api.popular(MediaType.SHOW) }.orEmpty()) },
-                    async { DiscoverRow("Coming soon", attempt { api.upcomingMovies() }.orEmpty()) },
-                ).awaitAll().also { fixedRows = System.currentTimeMillis() to it }
+                fixedRows?.takeIf { fresh(it.first) }?.second ?: RowFetches().also(fetches::add).let { f ->
+                    listOf(
+                        async { DiscoverRow("Trending this week", f.titles { api.trending() }) },
+                        async { DiscoverRow("Popular movies", f.titles { api.popular(MediaType.MOVIE) }) },
+                        async { DiscoverRow("Popular TV", f.titles { api.popular(MediaType.SHOW) }) },
+                        async { DiscoverRow("Coming soon", f.titles { api.upcomingMovies() }) },
+                    ).awaitAll().also { if (f.complete) fixedRows = System.currentTimeMillis() to it }
+                }
             }
             // Capped, so the page doesn't grow with every service; each logo opens the rest.
             val perService = services.take(SERVICE_ROWS).map { service ->
                 val key = "${service.id}:${service.region.orEmpty()}"
                 async {
-                    popularOn[key]?.takeIf { fresh(it.first) }?.second ?: run {
-                        val shows = async { attempt { api.onService(service, MediaType.SHOW) }.orEmpty() }
-                        val movies = async { attempt { api.onService(service, MediaType.MOVIE) }.orEmpty() }
+                    popularOn[key]?.takeIf { fresh(it.first) }?.second ?: RowFetches().also(fetches::add).let { f ->
+                        val shows = async { f.titles { api.onService(service, MediaType.SHOW) } }
+                        val movies = async { f.titles { api.onService(service, MediaType.MOVIE) } }
                         DiscoverRow("Popular on ${service.label}", interleave(shows.await(), movies.await()))
-                    }.also { popularOn[key] = System.currentTimeMillis() to it }
+                            .also { if (f.complete) popularOn[key] = System.currentTimeMillis() to it }
+                    }
                 }
             }
             val general = fixed.await()
             general.take(1) + perService.awaitAll() + general.drop(1)
-        }.filter { it.items.isNotEmpty() }
-        return DiscoverHome(services, rows)
+        }
+        return DiscoverHome(services, shownRows(rows, fetches.toList()))
     }
 
     /**
@@ -220,13 +274,14 @@ class DiscoverRepository(
     suspend fun servicePage(service: StreamingService, force: Boolean = false): List<DiscoverRow> {
         val api = tmdb() ?: return emptyList()
         if (!force) pages[service.id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second }
+        val f = RowFetches()
         val rows = coroutineScope {
             fun both(title: String, sort: ServiceSort, genre: Int? = null) = async {
-                val shows = async { attempt { api.onService(service, MediaType.SHOW, sort, genre) }.orEmpty() }
-                val movies = async { attempt { api.onService(service, MediaType.MOVIE, sort, genre) }.orEmpty() }
+                val shows = async { f.titles { api.onService(service, MediaType.SHOW, sort, genre) } }
+                val movies = async { f.titles { api.onService(service, MediaType.MOVIE, sort, genre) } }
                 DiscoverRow(title, interleave(shows.await(), movies.await()))
             }
-            fun one(title: String, type: MediaType) = async { DiscoverRow(title, attempt { api.onService(service, type) }.orEmpty()) }
+            fun one(title: String, type: MediaType) = async { DiscoverRow(title, f.titles { api.onService(service, type) }) }
             listOf(
                 both("Trending on ${service.label}", ServiceSort.TRENDING),
                 one("Popular shows", MediaType.SHOW),
@@ -234,8 +289,8 @@ class DiscoverRepository(
                 both("New on ${service.label}", ServiceSort.NEWEST),
                 both("Top rated", ServiceSort.TOP_RATED),
             ) + ServiceGenre.entries.map { both(it.label, ServiceSort.POPULAR, it.tmdbId) }
-        }.awaitAll().filter { it.items.isNotEmpty() }
-        pages[service.id] = System.currentTimeMillis() to rows
+        }.awaitAll().let { shownRows(it, listOf(f)) }
+        if (f.complete) pages[service.id] = System.currentTimeMillis() to rows
         return rows
     }
 
@@ -281,12 +336,13 @@ class DiscoverRepository(
     /** The user's own copy of a title, if any connected server has it. */
     suspend fun findLocal(title: DiscoverTitle, extra: ExternalIds = ExternalIds()): MediaRef? {
         val key = "${title.type}:${title.tmdbId}"
+        val registered = localFor()
         localCache[key]?.let { return it }
         if (key in missing && extra.isEmpty) return null
         val identity = SyncIdentity(title.type, ExternalIds(imdb = extra.imdb, tmdb = title.tmdbId, tvdb = extra.tvdb))
-        val sources = registry.sources.value.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
+        val sources = registered.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
         val ref = sources.firstNotNullOfOrNull { attempt { it.findLocal(identity) } }
-        if (ref != null) localCache[key] = ref else missing += key
+        remember(registered) { if (ref != null) localCache[key] = ref else missing += key }
         return ref
     }
 
@@ -295,6 +351,7 @@ class DiscoverRepository(
      * send a request per title to every server. Only when the catalogue can't answer (light mode) are the servers asked.
      */
     suspend fun localMatches(titles: List<DiscoverTitle>): Map<String, MediaRef> = coroutineScope {
+        val registered = localFor()
         val wanted = titles.distinctBy { "${it.type}:${it.tmdbId}" }
         val found = HashMap<String, MediaRef>()
         val unanswered = ArrayList<DiscoverTitle>()
@@ -306,7 +363,7 @@ class DiscoverRepository(
             }
             for (t in group) {
                 val key = "${t.type}:${t.tmdbId}"
-                (fromCatalog[t.tmdbId] ?: localCache[key])?.let { found[key] = it; localCache[key] = it }
+                (fromCatalog[t.tmdbId] ?: localCache[key])?.let { ref -> found[key] = ref; remember(registered) { localCache[key] = ref } }
             }
         }
         unanswered.map { t -> async { findLocal(t)?.let { "${t.type}:${t.tmdbId}" to it } } }
