@@ -42,6 +42,34 @@ class MediaActions(
     fun canHideFromContinue(item: MediaItem): Boolean =
         source(item)?.let { Capability.HIDE_CONTINUE in it.capabilities } == true
 
+    /** The title as its server has it now, with its streams and progress; null when it couldn't be read. */
+    suspend fun reread(item: MediaItem): MediaItem? = source(item)?.let { s -> attempt { s.item(item.ref) } }
+
+    /** Whether a watchlist entry applies to a title at all, known before [inWatchlist] has read it. */
+    fun watchlistApplies(item: MediaItem): Boolean {
+        if (item.type != MediaType.MOVIE && item.type != MediaType.SHOW) return false
+        val source = source(item) ?: return false
+        return Capability.WATCHLIST_EDIT in source.capabilities || sync.hasWatchlist
+    }
+
+    /** Whether a favourites entry applies to a title at all, known before [isFavourite] has read it. */
+    fun favouritesApply(item: MediaItem): Boolean =
+        (item.type == MediaType.MOVIE || item.type == MediaType.SHOW) &&
+            source(item)?.let { Capability.FAVOURITES in it.capabilities } == true
+
+    /**
+     * The episode a show's or season's Play starts: the one in progress, or the next after the last watched. Null
+     * when there is none or it couldn't be read.
+     */
+    suspend fun nextToPlay(item: MediaItem): MediaItem? {
+        val s = source(item) ?: return null
+        return when (item.type) {
+            MediaType.SHOW -> attempt { s.upNext(item.ref) }
+            MediaType.SEASON -> attempt { s.children(item.ref) }?.let { tv.halko.app.core.model.upNextEpisode(it) }
+            else -> null
+        }
+    }
+
     /** Whether a film or show is on the watchlist; null when there's no watchlist to use (or it's an episode). */
     suspend fun inWatchlist(item: MediaItem): Boolean? {
         if (item.type != MediaType.MOVIE && item.type != MediaType.SHOW) return null

@@ -199,7 +199,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 )
             }
         }
-        val badges = appContainer().catalog.badges
+        val catalog = appContainer().catalog
+        val badges = catalog.badges
         val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPosterWidth provides posterWidth,
@@ -212,6 +213,9 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 actions = mediaActions,
                 onOpenItem = { nav.navigate(Routes.item(it)) },
                 onPlay = { nav.navigate(Routes.play(it)) },
+                copiesOf = { catalog.copiesOf(it) },
+                serverName = { id -> sourceConfigs.firstOrNull { it.id == id }?.let { tv.halko.app.ui.sources.shownName(it) } ?: id.value },
+                serverKind = { id -> sourceConfigs.firstOrNull { it.id == id }?.factoryKind },
                 onRowAction = { row, action ->
                     when (action) {
                         tv.halko.app.ui.home.RowAction.HIDE -> {

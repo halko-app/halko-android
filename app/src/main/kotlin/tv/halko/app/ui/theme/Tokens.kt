@@ -10,6 +10,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,7 +95,12 @@ fun TvCard(
     content: @Composable ColumnScope.() -> Unit,
 ) = androidx.tv.material3.Card(
     onClick = onClick,
-    modifier = modifier,
+    // The remote's Menu key does what holding OK does, for remotes that can't hold a press reliably.
+    modifier = if (onLongClick == null) modifier else modifier.onPreviewKeyEvent { e ->
+        if (e.key != Key.Menu) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onLongClick()
+        true
+    },
     onLongClick = onLongClick,
     shape = CardDefaults.shape(shape),
     scale = CardDefaults.scale(focusedScale = FocusStyle.cardScale),

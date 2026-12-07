@@ -375,7 +375,7 @@ fun TvContinueCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Mo
     Column(modifier.width(ContinueCardWidth)) {
         TvCard(
             onClick = onClick,
-            // Hold OK: resume, go to show, watched, watchlist, remove from Continue Watching.
+            // Hold OK (or Menu): resume, play from start, remove from Continue watching, go to show, watched.
             onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true, row = row) } },
             modifier = Modifier.rememberFocus("cw:${item.ref.source.value}/${item.ref.itemId}").followedByBackdrop(backdrop, item).fillMaxWidth().aspectRatio(16f / 9f),
         ) {
@@ -484,7 +484,7 @@ fun TvPosterCard(
     Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = { if (item != null) onClick() },
-            // Hold OK: play, go to show, watched, watchlist.
+            // Hold OK (or Menu): the play choices, go to show, watched, watchlist, favourites.
             onLongClick = if (item == null) null else menu?.let { m -> { m.open(item, row = row) } },
             modifier = Modifier
                 .rememberFocus(focusKey ?: item?.let { "p:${it.ref.source.value}/${it.ref.itemId}" }.orEmpty())
