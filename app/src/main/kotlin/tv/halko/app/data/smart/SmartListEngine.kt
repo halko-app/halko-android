@@ -5,7 +5,6 @@
 package tv.halko.app.data.smart
 
 import java.util.Calendar
-import kotlin.random.Random
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.resolutionBadge
@@ -15,18 +14,46 @@ import tv.halko.app.data.catalog.MergedTitle
 object SmartListEngine {
     private const val DAY_MS = 24 * 60 * 60 * 1000L
 
-    fun items(list: SmartList, titles: List<MergedTitle>, now: Long = System.currentTimeMillis()): List<MediaItem> {
-        val year = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.YEAR)
-        val matched = titles.mapNotNull { title -> pick(list, title, now, year)?.let { title to it } }
-        val sorted = when (list.sort) {
-            SmartSort.ADDED -> matched.sortedByDescending { it.first.addedAt }
-            SmartSort.RELEASED -> matched.sortedByDescending { it.second.year ?: 0 }
-            SmartSort.SCORE -> matched.sortedByDescending { score(it.first) ?: -1f }
-            SmartSort.TITLE -> matched.sortedBy { it.second.title.lowercase() }
-            // The same order all day, so the row doesn't reshuffle under the viewer.
-            SmartSort.RANDOM -> matched.sortedBy { it.second.title }.shuffled(Random(now / DAY_MS + list.id.hashCode()))
+    fun items(list: SmartList, titles: List<MergedTitle>, now: Long = System.currentTimeMillis()): List<MediaItem> =
+        Picker(list, now).also { p -> titles.forEach(p::offer) }.result()
+
+    /**
+     * Answers [list] from titles offered one at a time, holding only the best [SmartList.limit] so far, so a whole
+     * catalogue can pass through without being held. Equal titles go in title order.
+     */
+    class Picker(private val list: SmartList, private val now: Long = System.currentTimeMillis()) {
+        private val year = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.YEAR)
+        // The same order all day, so the row doesn't reshuffle under the viewer.
+        private val seed = now / DAY_MS + list.id.hashCode()
+        private val order: Comparator<Kept> = when (list.sort) {
+            SmartSort.ADDED -> compareByDescending<Kept> { it.added }
+            SmartSort.RELEASED -> compareByDescending { it.year }
+            SmartSort.SCORE -> compareByDescending { it.score }
+            SmartSort.TITLE -> compareBy { 0 }
+            SmartSort.RANDOM -> compareBy { it.random }
+        }.thenBy { it.title }.thenBy { it.item.ref.source.value }.thenBy { it.item.ref.itemId }
+        // Worst first, so the one to drop is at the head.
+        private val kept = java.util.PriorityQueue(maxOf(1, list.limit), order.reversed())
+
+        private class Kept(val item: MediaItem, val added: Long, val year: Int, val score: Float, val title: String, val random: Long)
+
+        fun offer(title: MergedTitle) {
+            if (list.limit <= 0) return
+            val item = pick(list, title, now, year) ?: return
+            val name = item.title.lowercase()
+            kept += Kept(item, title.addedAt, item.year ?: 0, score(title) ?: -1f, name, if (list.sort == SmartSort.RANDOM) mix(seed, name) else 0L)
+            if (kept.size > list.limit) kept.poll()
         }
-        return sorted.take(list.limit).map { it.second }
+
+        fun result(): List<MediaItem> = kept.sortedWith(order).map { it.item }
+
+        /** A number that looks random but is always the same for the same day, list and title. */
+        private fun mix(seed: Long, name: String): Long {
+            var z = seed * -0x61c8864680b583ebL + name.hashCode()
+            z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+            z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+            return z xor (z ushr 31)
+        }
     }
 
     /** The highest score any copy has, out of 10. */

@@ -13,7 +13,6 @@ import tv.halko.app.data.HomeRow
 import tv.halko.app.data.settings.HomeRowPref
 import tv.halko.app.data.smart.SmartList
 import tv.halko.app.data.smart.SmartListEngine
-import tv.halko.app.ui.library.LibraryFacets
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.data.SourceRegistry
@@ -75,6 +74,9 @@ class CatalogManager(
     /** Which servers have each title; refreshed with the catalogue. */
     val hosts: StateFlow<ServerHosts> = _hosts.asStateFlow()
 
+    /** Done once titles kept from before an upgrade have their genres and merged-title numbers. */
+    private val upToDate = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     @Volatile private var off = LibraryLoading()
     /** Done once the Off choices are known: nothing is read from a server before that. */
     private val offKnown = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -91,6 +93,7 @@ class CatalogManager(
                 }
                 if (filled == true) _revision.update { it + 1 }
             }
+            upToDate.complete(Unit)
         }
         // A library turned Off leaves this profile's lists at once; the catalogue follows when the choice settles,
         // so stepping through the places doesn't read it again and again.
@@ -405,7 +408,9 @@ class CatalogManager(
      */
     suspend fun cinemaTrailers(film: MediaItem, count: Int): List<tv.halko.app.core.model.MediaRef> {
         val ids = registry.sources.value.map { it.id }.filter { it !in withoutTrailers }
-        val films = withContext(Dispatchers.IO) { db.items(MediaType.MOVIE, ids, off.hidden) }
+        upToDate.await()
+        val genres = CatalogDerived.genreKeys(film.genres).map { it.first }.toSet()
+        val films = withContext(Dispatchers.IO) { db.unwatchedFilms(ids, off.hidden, genres, TRAILER_SAMPLE) }
         val candidates = withContext(Dispatchers.Default) { CinemaPicks.candidates(film, films) }
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, tv.halko.app.core.model.MediaRef>>()
         withTimeoutOrNull(TRAILER_WAIT_MS) {
@@ -431,17 +436,42 @@ class CatalogManager(
 
     /** A Home row for each of [lists], answered from every server's catalogued films and shows. */
     suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
-        val titles = merged(MediaType.MOVIE, "smart rows") + merged(MediaType.SHOW, "smart rows")
-        val picked = withContext(Dispatchers.Default) { lists.map { it to SmartListEngine.items(it, titles) } }
-        return picked.map { (list, items) -> HomeRow(HomeRow.Kind.SMART, hydrate(items), list.name, HomeRowPref.LIST_PREFIX + list.id) }
+        if (lists.isEmpty()) return emptyList()
+        upToDate.await()
+        val ids = registry.sources.value.map { it.id }
+        val hidden = off.hidden
+        val now = System.currentTimeMillis()
+        // One pass over the catalogue for every list, holding only each list's best titles so far.
+        val pickers = lists.map { SmartListEngine.Picker(it, now) }
+        withContext(Dispatchers.IO) {
+            for (type in listOf(MediaType.MOVIE, MediaType.SHOW)) {
+                val start = System.nanoTime()
+                var titles = 0
+                db.forEachTitle(type, ids, hidden) { title ->
+                    titles++
+                    pickers.forEach { it.offer(title) }
+                }
+                ReadLog.note("smart rows $type", titles, (System.nanoTime() - start) / 1_000_000)
+            }
+        }
+        return lists.zip(pickers).map { (list, picker) -> HomeRow(HomeRow.Kind.SMART, hydrate(picker.result()), list.name, HomeRowPref.LIST_PREFIX + list.id) }
     }
 
     /** The genres and age ratings in the catalogue, for choosing a smart list's rules. */
     suspend fun smartChoices(): Pair<List<String>, List<String>> {
-        val items = (merged(MediaType.MOVIE, "smart list choices") + merged(MediaType.SHOW, "smart list choices")).flatMap { it.copies }
-        return withContext(Dispatchers.Default) {
-            LibraryFacets.of(items).let { it.genres to it.ageRatings }
-        }
+        upToDate.await()
+        val ids = registry.sources.value.map { it.id }
+        return withContext(Dispatchers.IO) { db.choices(ids, off.hidden) }
+    }
+
+    /**
+     * Shows with a TMDB id watched after [since] on [sources], newest first, one copy each, at most [limit]; overviews
+     * and backdrops are left out.
+     */
+    suspend fun recentShows(sources: Set<tv.halko.app.core.model.SourceId>, since: Long, limit: Int): List<MediaItem> {
+        if (safety.light()) return emptyList()
+        val ids = registry.sources.value.map { it.id }.filter { it in sources }
+        return withContext(Dispatchers.IO) { db.recentShows(ids, off.hidden, since, limit) }
     }
 
     /** Playback or a watched change on this device, so lists don't wait for the next refresh. */
@@ -459,10 +489,10 @@ class CatalogManager(
     }
 
     /** What one library holds, for suggesting its side menu section; null when it holds nothing catalogued yet. */
-    suspend fun libraryContents(source: tv.halko.app.core.model.SourceId, library: String): tv.halko.app.data.sections.LibraryContents? =
-        withContext(Dispatchers.IO) { db.libraryTitles(source, library) }
-            .takeIf { it.isNotEmpty() }
-            ?.let { tv.halko.app.data.sections.LibraryPlacer.contentsOf(it) }
+    suspend fun libraryContents(source: tv.halko.app.core.model.SourceId, library: String): tv.halko.app.data.sections.LibraryContents? {
+        upToDate.await()
+        return withContext(Dispatchers.IO) { db.libraryContents(source, library) }
+    }
 
     /**
      * The merged titles of just [libraries] (a Movies, TV Shows or section screen), copies in server priority order.
@@ -523,6 +553,8 @@ class CatalogManager(
         const val TRAILER_TRIES = 18
         const val TRAILER_BATCH = 6
         const val TRAILER_WAIT_MS = 5_000L
+        /** Films drawn at random from each half (sharing a genre, and not) to choose trailers from. */
+        const val TRAILER_SAMPLE = 200
         private const val STALE_MS = 6 * 60 * 60 * 1000L
         private const val SETTLE_MS = 2_000L
         /** A server's reported changes are acted on once it has been quiet this long. */

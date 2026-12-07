@@ -129,6 +129,36 @@ class SmartListsTest {
     }
 
     @Test
+    fun `a list fed one title at a time keeps only the best, in order`() {
+        val many = (1..60).map { film("f%02d".format(it), score = (it * 37 % 61) / 6f, year = 1950 + it * 7 % 70, addedDaysAgo = (it * 13 % 40).toLong()) }
+        for (sort in listOf(SmartSort.SCORE, SmartSort.RELEASED, SmartSort.ADDED, SmartSort.TITLE)) {
+            val list = base.copy(sort = sort, limit = 7)
+            val picker = SmartListEngine.Picker(list, now)
+            CatalogManager.merge(many.shuffled(java.util.Random(4))).forEach(picker::offer)
+            val everything = CatalogManager.merge(many).mapNotNull { m -> m.primary.takeIf { true } }
+            val expected = when (sort) {
+                SmartSort.SCORE -> everything.sortedWith(compareByDescending<MediaItem> { it.ratings.first().value }.thenBy { it.title })
+                SmartSort.RELEASED -> everything.sortedWith(compareByDescending<MediaItem> { it.year }.thenBy { it.title })
+                SmartSort.ADDED -> everything.sortedWith(compareByDescending<MediaItem> { it.addedAtEpochMs }.thenBy { it.title })
+                else -> everything.sortedBy { it.title }
+            }.take(7).map { it.ref.itemId }
+            assertEquals("$sort", expected, picker.result().map { it.ref.itemId })
+        }
+    }
+
+    @Test
+    fun `a random list keeps its order all day, whatever order titles arrive in, and changes the next day`() {
+        val many = (1..40).map { film("f%02d".format(it)) }
+        fun pick(at: Long, seed: Int) = SmartListEngine.Picker(base.copy(sort = SmartSort.RANDOM, limit = 10), at).also { p ->
+            CatalogManager.merge(many.shuffled(java.util.Random(seed.toLong()))).forEach(p::offer)
+        }.result().map { it.ref.itemId }
+
+        assertEquals(pick(now, 1), pick(now + 1000, 2))
+        assertEquals(10, pick(now, 1).size)
+        assertEquals(false, pick(now, 1) == pick(now + day, 1))
+    }
+
+    @Test
     fun `lists survive saving, and unreadable data gives none`() {
         val lists = listOf(base.copy(watch = WatchRule.UNWATCHED, genres = setOf("Horror"), minScore = 7))
         assertEquals(lists, SmartList.decode(SmartList.encode(lists)))

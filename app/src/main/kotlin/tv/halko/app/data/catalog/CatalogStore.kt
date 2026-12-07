@@ -12,6 +12,9 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.Rating
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.core.model.WatchState
+import tv.halko.app.data.sections.LibraryContents
+import tv.halko.app.data.sections.LibraryPlacer
+import tv.halko.app.ui.library.LibraryFacets
 
 /**
  * Local copy of every movie and show on every server, so the merged library can be sorted and filtered instantly and
@@ -239,9 +242,12 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         }
     }
 
-    /** A condition leaving out the libraries in [hidden] ("server/library"), whose values follow the query's own. */
-    private fun without(hidden: Set<String>): String =
-        if (hidden.isEmpty()) "" else " AND (source || '/' || library) NOT IN (${hidden.joinToString(",") { "?" }})"
+    /**
+     * A condition leaving out the libraries in [hidden] ("server/library"), whose values follow the query's own;
+     * [table] names the item table ("i.") in a query that joins another.
+     */
+    private fun without(hidden: Set<String>, table: String = ""): String =
+        if (hidden.isEmpty()) "" else " AND (${table}source || '/' || ${table}library) NOT IN (${hidden.joinToString(",") { "?" }})"
 
     /** Forgets every library, as if none had been read. */
     fun clearAll() {
@@ -311,12 +317,104 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             hosts.build()
         }
 
-    /** Each title's age rating and genres in one library, for suggesting its side menu section. */
-    fun libraryTitles(source: SourceId, library: String): List<Pair<String?, List<String>>> =
-        sql.query("SELECT content_rating, genres FROM item WHERE source = ? AND library = ?", listOf(source.value, library)) { c ->
-            val pool = ValuePool()
-            buildList { while (c.next()) add(pool.text(c.stringOrNull(0)) to pool.genres(c.stringOrNull(1))) }
+    /**
+     * What one library holds, for suggesting its side menu section, counted as [LibraryPlacer.contentsOf] counts it;
+     * null when it holds nothing.
+     */
+    fun libraryContents(source: SourceId, library: String): LibraryContents? {
+        val db = sql
+        val inLibrary = "i.source = ? AND i.library = ?"
+        val args = listOf(source.value, library)
+        val ratings = db.query("SELECT content_rating, COUNT(*) FROM item i WHERE $inLibrary GROUP BY content_rating", args) { c ->
+            buildList { while (c.next()) add(c.stringOrNull(0) to c.long(1).toInt()) }
         }
+        val titles = ratings.sumOf { it.second }
+        if (titles == 0) return null
+        val keys = db.query("SELECT DISTINCT g.key FROM item i JOIN item_genre g ON g.source = i.source AND g.id = i.id WHERE $inLibrary", args) { c ->
+            buildList { while (c.next()) add(c.string(0)) }
+        }
+        /** Titles with one of [rated] or a genre in [genres]. */
+        fun counted(rated: List<String>, genres: List<String>): Int {
+            val conditions = listOfNotNull(
+                rated.takeIf { it.isNotEmpty() }?.let { "i.content_rating IN (${marks(it.size)})" },
+                genres.takeIf { it.isNotEmpty() }?.let {
+                    "EXISTS (SELECT 1 FROM item_genre g WHERE g.source = i.source AND g.id = i.id AND g.key IN (${marks(it.size)}))"
+                },
+            )
+            if (conditions.isEmpty()) return 0
+            return db.query("SELECT COUNT(*) FROM item i WHERE $inLibrary AND (${conditions.joinToString(" OR ")})", args + rated + genres) { c ->
+                c.next(); c.long(0).toInt()
+            }
+        }
+        return LibraryContents(
+            titles = titles,
+            kidsRated = ratings.filter { LibraryPlacer.isKidsRating(it.first) }.sumOf { it.second },
+            adultRated = counted(ratings.mapNotNull { it.first }.filter(LibraryPlacer::isAdultRating), keys.filter(LibraryPlacer::isAdultGenre)),
+            anime = counted(emptyList(), keys.filter(LibraryPlacer::isAnimeGenre)),
+            sport = counted(emptyList(), keys.filter(LibraryPlacer::isSportGenre)),
+        )
+    }
+
+    /**
+     * The genres (each in its most common spelling, most common first) and age ratings of the films and shows on
+     * [sources], for choosing a smart list's rules.
+     */
+    fun choices(sources: Collection<SourceId>, hidden: Set<String> = emptySet()): Pair<List<String>, List<String>> {
+        if (sources.isEmpty()) return emptyList<String>() to emptyList()
+        val where = "i.type IN ('MOVIE', 'SHOW') AND i.source IN (${marks(sources.size)})${without(hidden, "i.")}"
+        val args = sources.map { it.value } + hidden
+        val spellings = sql.query(
+            "SELECT g.name, COUNT(*) FROM item i JOIN item_genre g ON g.source = i.source AND g.id = i.id WHERE $where GROUP BY g.name",
+            args,
+        ) { c -> buildMap { while (c.next()) put(c.string(0), c.long(1).toInt()) } }
+        val ratings = sql.query("SELECT DISTINCT i.content_rating FROM item i WHERE $where AND i.content_rating IS NOT NULL", args) { c ->
+            buildList { while (c.next()) add(c.string(0)) }
+        }
+        return LibraryFacets.commonSpellings(spellings) to LibraryFacets.ageRatingChoices(ratings)
+    }
+
+    /**
+     * Up to [limit] unwatched films sharing one of [genres] (lower-case keys), in random order, then up to [limit]
+     * others: a sample for choosing trailers, instead of every film.
+     */
+    fun unwatchedFilms(sources: Collection<SourceId>, hidden: Set<String>, genres: Set<String>, limit: Int): List<MediaItem> {
+        if (sources.isEmpty()) return emptyList()
+        val base = "type = 'MOVIE' AND watched = 0 AND source IN (${marks(sources.size)})${without(hidden)}"
+        val shares = "EXISTS (SELECT 1 FROM item_genre g WHERE g.source = item.source AND g.id = item.id AND g.key IN (${marks(genres.size)}))"
+        fun sample(condition: String, extra: List<String>) = sql.query(
+            "SELECT $SLIM FROM item WHERE $base$condition ORDER BY RANDOM() LIMIT $limit",
+            sources.map { it.value } + hidden + extra,
+        ) { c -> rows(c, MediaType.MOVIE) }
+        if (genres.isEmpty()) return sample("", emptyList())
+        return sample(" AND $shares", genres.toList()) + sample(" AND NOT $shares", genres.toList())
+    }
+
+    /**
+     * Shows with a TMDB id watched after [since], newest first, one copy each (the earliest server in [sources] among
+     * the copies watched), at most [limit].
+     */
+    fun recentShows(sources: List<SourceId>, hidden: Set<String>, since: Long, limit: Int): List<MediaItem> {
+        if (sources.isEmpty() || limit <= 0) return emptyList()
+        val rank = sources.withIndex().associate { (i, id) -> id to i }
+        val copies = sql.query(
+            "SELECT $SLIM, last_watched, gid FROM item WHERE type = 'SHOW' AND tmdb IS NOT NULL AND last_watched > ? " +
+                "AND source IN (${marks(sources.size)})${without(hidden)} ORDER BY last_watched DESC LIMIT ${limit * RECENT_COPIES}",
+            listOf(since.toString()) + sources.map { it.value } + hidden,
+        ) { c ->
+            val columns = columnsOf(c)
+            val gidAt = columns.getValue("gid")
+            val pool = ValuePool()
+            buildList { while (c.next()) add(c.longOrNull(gidAt) to item(c, MediaType.SHOW, columns, pool)) }
+        }
+        // In order of each title's newest watch; a title not yet numbered stands alone.
+        return copies.withIndex()
+            .groupBy({ (i, row) -> row.first ?: (-1L - i) }, { it.value.second })
+            .values
+            .map { group -> group.minBy { rank[it.ref.source] ?: Int.MAX_VALUE } }
+            .take(limit)
+    }
+
+    private fun marks(n: Int) = List(n) { "?" }.joinToString(",")
 
     /** Every copy of a title on the given sources, matched on any shared IMDb / TMDB / TVDB id. */
     fun copies(type: MediaType, ids: ExternalIds, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {
@@ -396,11 +494,12 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     }
 
     private fun rows(c: CatalogSql.Rows, type: MediaType): List<MediaItem> {
-        val columns = HashMap<String, Int>()
-        c.columns.forEachIndexed { i, name -> columns[name] = i }
+        val columns = columnsOf(c)
         val pool = ValuePool()
         return buildList { while (c.next()) add(item(c, type, columns, pool)) }
     }
+
+    private fun columnsOf(c: CatalogSql.Rows): Map<String, Int> = HashMap<String, Int>().also { m -> c.columns.forEachIndexed { i, name -> m[name] = i } }
 
     /** One row; columns the query left out read as absent. */
     private fun item(c: CatalogSql.Rows, type: MediaType, columns: Map<String, Int>, pool: ValuePool): MediaItem {
@@ -411,6 +510,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         val watched = long("watched") == 1L
         val position = long("position") ?: 0
         val duration = long("duration")
+        val lastWatched = long("last_watched")
         return MediaItem(
             ref = MediaRef(pool.source(str("source")!!), str("id")!!),
             type = type,
@@ -419,7 +519,8 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             overview = str("overview"),
             artwork = Artwork(poster = str("poster"), backdrop = str("backdrop")),
             externalIds = ExternalIds(imdb = str("imdb"), tmdb = long("tmdb"), tvdb = long("tvdb")),
-            watchState = if (!watched && position == 0L && duration == null) UNTOUCHED else WatchState(watched, position, duration),
+            watchState = if (!watched && position == 0L && duration == null && lastWatched == null) UNTOUCHED
+            else WatchState(watched, position, duration, lastWatched),
             addedAtEpochMs = long("added_at"),
             contentRating = pool.text(str("content_rating")),
             genres = pool.genres(str("genres")),
@@ -450,6 +551,8 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             "edition, hdr, audio, subtitles, version_count, show_status, unwatched, bitrate, name_key, " +
             "res_rank, status_kind, critic, last_watched"
         private const val FILL_BATCH = 1000
+        /** Copies read per show wanted, so titles on several servers still fill the list. */
+        private const val RECENT_COPIES = 4
         private val INSERTED_MARKS = INSERTED.split(",").joinToString(", ") { "?" }
         private const val MAX_ARGS = 500
         private val UNTOUCHED = WatchState()
