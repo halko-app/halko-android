@@ -135,8 +135,22 @@ class Updater(
     fun start() {
         scope.launch {
             kotlinx.coroutines.delay(START_DELAY_MS)
+            lastQuietCheckAt = System.currentTimeMillis()
             if (settings.value.autoCheck) check(quiet = true)
         }
+    }
+
+    @Volatile private var lastQuietCheckAt: Long? = null
+
+    /**
+     * When Halko comes to the front. A TV box can keep Halko running for days, so the start-up check alone would leave
+     * an update unseen until the next cold start: check again once a day has passed since the last quiet check.
+     */
+    fun onForeground() {
+        val now = System.currentTimeMillis()
+        if (!settings.value.autoCheck || !recheckDue(lastQuietCheckAt, now)) return
+        lastQuietCheckAt = now
+        scope.launch { check(quiet = true) }
     }
 
     /** [quiet] checks don't surface errors (no network at start-up is normal). */
@@ -254,6 +268,10 @@ class Updater(
         private val BETA = booleanPreferencesKey("update_beta_channel")
         private val AUTO = booleanPreferencesKey("update_auto_check")
         private const val START_DELAY_MS = 20_000L
+        private const val RECHECK_MS = 24 * 60 * 60_000L
+
+        /** A quiet check is due again a day after the last one; never before the start-up check has run. */
+        fun recheckDue(lastCheckAt: Long?, now: Long): Boolean = lastCheckAt != null && now - lastCheckAt >= RECHECK_MS
 
         /** Same scheme as the build: 1.2.3-beta.4 -> 1020304, 1.2.3 -> 1020399. */
         fun versionCode(version: String): Long {

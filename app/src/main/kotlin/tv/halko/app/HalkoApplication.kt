@@ -69,7 +69,7 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
                 if (--started == 0) container.catalog.offScreen()
             }
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = startGuard.begin()
-            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = container.updater.onForeground()
             override fun onActivityPaused(activity: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
