@@ -429,7 +429,7 @@ private fun TvDiscoverDetail(
                     WhereToWatch("Rent", d.watch.rent)
                     WhereToWatch("Buy", d.watch.buy)
                     if (d.watch.subscription.isEmpty() && d.watch.rent.isEmpty() && d.watch.buy.isEmpty()) {
-                        Text("Not available to stream in your region yet.", color = colors.onSurfaceVariant)
+                        Text("Not available to stream in your country yet.", color = colors.onSurfaceVariant)
                     }
                     Text(tv.halko.app.ui.about.Notices.JUSTWATCH, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }

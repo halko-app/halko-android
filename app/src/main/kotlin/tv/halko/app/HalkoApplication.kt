@@ -164,6 +164,9 @@ class AppContainer(val app: Application) {
     val mediaActions = MediaActions(sourceRegistry, syncManager) { ref, watched -> catalog.noteWatched(ref, watched) }
     val themeMusic = tv.halko.app.data.ThemeMusic(app)
 
+    /** The viewer's country: age ratings, Discover's services and release dates follow it. */
+    val country = tv.halko.app.data.settings.CountrySetting(app.settingsStore, appScope)
+
     val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope)
 
     /** The start-up guard as the catalogue and Home see it. */

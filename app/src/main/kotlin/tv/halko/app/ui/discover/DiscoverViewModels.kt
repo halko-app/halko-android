@@ -242,7 +242,7 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
             val rows = try {
                 val service = _service.value
                     ?: repository.serviceChoices().firstOrNull { it.service.id == serviceId }?.service
-                    ?: throw ProviderException("That service isn't available in your region.")
+                    ?: throw ProviderException("That service isn't available in your country.")
                 _service.value = service
                 repository.servicePage(service, force)
             } catch (e: CancellationException) {
@@ -255,7 +255,7 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
                 return@launch
             }
             if (rows.isEmpty()) {
-                _state.value = DiscoverState.Failed("TMDB has nothing listed for this service in your region.")
+                _state.value = DiscoverState.Failed("TMDB has nothing listed for this service in your country.")
                 return@launch
             }
             _state.value = DiscoverState.Ready(rows)

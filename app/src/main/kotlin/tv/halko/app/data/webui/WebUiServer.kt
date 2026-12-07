@@ -218,7 +218,6 @@ internal class WebUiServer(
                     c.discover.save(
                         DiscoverSettings(
                             tmdbKey = b.optString("tmdbKey") ?: cur.tmdbKey,
-                            region = b.optString("region") ?: cur.region,
                             seerrUrl = if (b.containsKey("seerrUrl")) b.optString("seerrUrl") else cur.seerrUrl,
                             seerrKey = b.optString("seerrKey") ?: cur.seerrKey,
                         ),
@@ -332,6 +331,7 @@ internal class WebUiServer(
                 path == "/api/settings" && method == Method.GET -> ok(settings())
                 path == "/api/settings" && method == Method.POST -> {
                     val b = body(s)
+                    b["general"]?.jsonObject?.let { g -> g.optString("country")?.let { c.country.set(it) } }
                     b["player"]?.jsonObject?.let { p ->
                         c.settings.updatePlayer {
                             it.copy(
@@ -683,7 +683,6 @@ internal class WebUiServer(
         return buildJsonObject {
             putJsonObject("discover") {
                 put("tmdbKey", mask(d.tmdbKey))
-                put("region", d.region)
                 put("seerrUrl", d.seerrUrl)
                 put("seerrKey", mask(d.seerrKey))
                 put("tmdbHelp", help(IntegrationHelp.TMDB))
@@ -747,6 +746,7 @@ internal class WebUiServer(
         val l = c.settings.live.first()
         val a = c.settings.posterOverlays.first()
         return buildJsonObject {
+            putJsonObject("general") { put("country", c.country.code.value) }
             putJsonObject("player") {
                 put("autoSkipIntro", p.autoSkipIntro)
                 put("autoPlayNext", p.autoPlayNext)
@@ -830,6 +830,7 @@ internal class WebUiServer(
                 put("subtitleBackground", buildJsonArray { SUBTITLE_BACKGROUNDS.forEach { add(it) } })
                 put("subtitleEdge", buildJsonArray { SUBTITLE_EDGES.forEach { add(it) } })
                 put("score", choices(ScoreBadge.entries.map { it.name to it.label }))
+                put("country", choices(tv.halko.app.data.settings.countries(java.util.Locale.getDefault().country, c.country.code.value).map { it.code to it.name }))
                 put("defaultLibrarySection", choices(LibrarySection.entries.map { it.name to it.label }))
                 put("postersPerRow", choices(PosterOverlays.PER_ROW_CHOICES.map { it to "$it" }))
                 put("interfaceScale", choices(PosterOverlays.SCALE_CHOICES.map { (v, l) -> v to "$l ($v%)" }))

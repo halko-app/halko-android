@@ -965,13 +965,12 @@ function renderKeys(k) {
   const d = k.discover;
   const form = h('form', null,
     secretField('TMDB API key (v3 key or read access token)', 'tmdbKey', d.tmdbKey, 'From themoviedb.org › Settings › API'),
-    h('div', { class: 'field' }, h('label', { text: 'Region' }), h('input', { type: 'text', name: 'region', value: d.region, maxlength: '2' })),
     h('div', { class: 'field' }, h('label', { text: 'Overseerr / Jellyseerr address (optional)' }), h('input', { type: 'url', name: 'seerrUrl', value: d.seerrUrl || '', placeholder: 'http://192.168.1.20:5055' })),
     secretField('Overseerr / Jellyseerr API key', 'seerrKey', d.seerrKey, 'From Settings › General'),
     h('button', { class: 'btn primary', type: 'submit', text: 'Save' }));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const body = { region: form.region.value.trim(), seerrUrl: form.seerrUrl.value.trim() };
+    const body = { seerrUrl: form.seerrUrl.value.trim() };
     if (form.tmdbKey.value.trim()) body.tmdbKey = form.tmdbKey.value.trim();
     if (form.seerrKey.value.trim()) body.seerrKey = form.seerrKey.value.trim();
     act(form.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/keys/discover', body)), 'Discover settings saved');
@@ -1124,6 +1123,8 @@ function userAgentRow(presets, value) {
 
 function renderSettings(st) {
   const o = st.options;
+  $('#settings-general').replaceChildren(h('h2', { text: 'General' }),
+    valueChoiceRow('general', ['country', 'Country', 'Age ratings, streaming services and release dates follow it.'], o.country, st.general.country));
   $('#settings-player').replaceChildren(h('h2', { text: 'Player' }),
     choiceRow('player', ['externalMedia', 'Play films and shows in', 'Halko’s own player, or another video app such as VLC or MX Player. Another app picks up where you left off and tells Halko where you stopped.'],
       ['Halko', 'Another app'], st.player.externalMedia ?? 0),

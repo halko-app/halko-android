@@ -431,7 +431,7 @@ private fun MobileDetailContent(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(media.metaLine(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(media.metaLine(tv.halko.app.ui.common.LocalCountry.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 details?.let { MobileRatingsAndMedia(it) }
                 val genres = details?.genres.orEmpty().ifEmpty { media.genres }.take(4)
                 listOfNotNull(details?.crewLine(), genres.joinToString().takeIf { it.isNotEmpty() }).forEach {

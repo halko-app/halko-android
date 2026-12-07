@@ -267,7 +267,7 @@ private fun TvFeatured(
             Spacer(Modifier.height(8.dp))
             val meta = listOfNotNull(
                 item.year?.toString(),
-                item.contentRating,
+                tv.halko.app.ui.common.displayRating(item.contentRating, tv.halko.app.ui.common.LocalCountry.current),
                 item.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() },
             ).joinToString("  ·  ")
             if (meta.isNotEmpty()) {
@@ -426,6 +426,7 @@ fun TvPosterCard(
     val menu = LocalMediaMenu.current
     val row = LocalHomeRow.current
     val backdrop = LocalFocusBackdrop.current
+    val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
@@ -436,7 +437,7 @@ fun TvPosterCard(
                 .followedByBackdrop(backdrop, item)
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .semantics { contentDescription = item.cardLabel() },
+                .semantics { contentDescription = label },
         ) {
             Box(
                 Modifier
@@ -485,7 +486,7 @@ internal fun posterTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
 /** The line under a poster's title: the year (or episode) on the left, the content rating on the right. */
 @Composable
 internal fun PosterDetailLine(detail: String?, contentRating: String?, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color) {
-    val rating = tv.halko.app.ui.common.displayRating(contentRating)
+    val rating = tv.halko.app.ui.common.displayRating(contentRating, tv.halko.app.ui.common.LocalCountry.current)
     if (detail == null && rating == null) return
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
         Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
