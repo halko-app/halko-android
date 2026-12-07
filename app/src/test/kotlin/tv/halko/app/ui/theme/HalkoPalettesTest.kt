@@ -7,6 +7,9 @@ package tv.halko.app.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,5 +69,36 @@ class HalkoPalettesTest {
             assertTrue("$name text on the open menu", contrast(p.OnBackground, p.MenuOpen) >= 7.0)
             assertTrue("$name purple on the background", contrast(p.Accent, p.Background) >= 3.0)
         }
+    }
+
+    @Test
+    fun aFocusedListRowHasABarExceptInTheHighContrastTheme() {
+        for (p in HalkoPalettes.all) {
+            val look = p.RowFocus
+            if (p.id == "strong") {
+                assertTrue("strong keeps the ring", look.ring)
+                assertNull("strong has no bar", look.bar)
+            } else {
+                assertFalse("${p.id} has no ring", look.ring)
+                val bar = look.bar
+                assertNotNull("${p.id} has a bar", bar)
+                assertTrue("${p.id} bar on the focused fill", contrast(bar!!, look.fill) >= 3.0)
+            }
+            assertTrue("${p.id} focused text on its fill", contrast(look.text, look.fill) >= 4.5)
+            assertTrue("${p.id} focused row differs from a chosen one", look.fill != p.PrimaryContainer)
+        }
+    }
+
+    @Test
+    fun theFocusedRowTakesEachThemesOwnColours() {
+        // Gold text and bar on a lighter fill; Amethyst's bar is its lilac; Paper's row is ink with a brighter gold.
+        assertEquals(HalkoPalettes.Ivory.Primary, HalkoPalettes.Ivory.RowFocus.text)
+        assertEquals(HalkoPalettes.Ivory.Primary, HalkoPalettes.Ivory.RowFocus.bar)
+        assertEquals(HalkoPalettes.Amethyst.Accent, HalkoPalettes.Amethyst.RowFocus.bar)
+        assertEquals(HalkoPalettes.Amethyst.Primary, HalkoPalettes.Amethyst.RowFocus.text)
+        assertEquals(HalkoPalettes.Paper.OnBackground, HalkoPalettes.Paper.RowFocus.fill)
+        assertTrue(HalkoPalettes.Paper.RowFocus.text.luminance() > HalkoPalettes.Paper.Primary.luminance())
+        assertEquals(Color.White, HalkoPalettes.Strong.RowFocus.fill)
+        assertEquals(Color.Black, HalkoPalettes.Strong.RowFocus.text)
     }
 }
