@@ -209,6 +209,7 @@ class AppContainer(val app: Application) {
         sourceManager.onReplaced = { old, new ->
             libraryPlaces.renameServer(old.value, new.value)
             seriesNotes.renameServer(old.value, new.value)
+            settings.updateSmartLists { tv.halko.app.data.smart.SmartList.renameServer(it, old.value, new.value) }
         }
     }
 
