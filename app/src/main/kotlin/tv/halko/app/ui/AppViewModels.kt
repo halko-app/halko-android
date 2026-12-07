@@ -55,6 +55,7 @@ fun homeViewModel(): HomeViewModel {
             discoverReady = { container.onlineLists.hasDiscover() },
             trending = container.onlineLists::trending,
             safety = container.heapSafety,
+            showIds = container.catalog::externalIds,
             warmImages = { urls ->
                 val loader = coil3.SingletonImageLoader.get(container.app)
                 kotlinx.coroutines.coroutineScope {
