@@ -46,10 +46,10 @@ class SplashGateTest {
     }
 
     @Test
-    fun backLeavesTheAppWhileTheLaunchScreenShows() {
-        // Back would otherwise move focus somewhere unseen on Home, and the viewer would have to press it again.
+    fun backIsIgnoredWhileTheLaunchScreenShows() {
+        // Neither moves focus on the hidden Home nor closes Halko without the leave confirmation.
         assertEquals(
-            SplashGate.SplashKey.LEAVE,
+            SplashGate.SplashKey.SWALLOW,
             SplashGate.keyWhileShowing(showing = true, keyCode = android.view.KeyEvent.KEYCODE_BACK),
         )
     }

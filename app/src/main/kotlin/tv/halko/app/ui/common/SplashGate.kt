@@ -51,16 +51,15 @@ object SplashGate {
     var showing = false
 
     /** What a key press does while the TV's launch screen is up. */
-    enum class SplashKey { PASS, SWALLOW, LEAVE }
+    enum class SplashKey { PASS, SWALLOW }
 
     /**
      * Home sits under the launch screen with focus already given, so a key pressed then would act on something the
-     * viewer can't see (OK would play a film). Those keys are dropped. Back leaves the app, as it would from any launch
-     * screen, rather than moving focus on the hidden Home. The volume keys still reach the system.
+     * viewer can't see (OK would play a film). Those keys are dropped, Back included: a run of Back presses while Halko
+     * starts must not close it without the leave confirmation Home asks for. The volume keys still reach the system.
      */
     fun keyWhileShowing(showing: Boolean, keyCode: Int): SplashKey = when {
         !showing -> SplashKey.PASS
-        keyCode == android.view.KeyEvent.KEYCODE_BACK -> SplashKey.LEAVE
         keyCode in SYSTEM_KEYS -> SplashKey.PASS
         else -> SplashKey.SWALLOW
     }
