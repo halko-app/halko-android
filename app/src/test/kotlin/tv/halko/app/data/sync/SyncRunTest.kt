@@ -112,4 +112,30 @@ class SyncRunTest {
         assertTrue(p[stringPreferencesKey("sync_last_result")].orEmpty().startsWith("Failed"))
         assertFalse(sent.any { it.contains("POST") })
     }
+
+    @Test
+    fun aProfileSwitchDuringASyncDoesNotCarryTheNewProfilesServersIntoIt() = run(setUp = { p ->
+        // Trakt is signed in too, so a second service runs after MDBList.
+        p[stringPreferencesKey("trakt_client_id")] = "client"
+        p[stringPreferencesKey("trakt_tokens")] = """{"access":"token"}"""
+    }) { sync, _ ->
+        val theirs = FakeSource("theirs") { listOf(play("theirs", "tt2")) }
+        lateinit var mine: FakeSource
+        mine = FakeSource("mine") {
+            // The viewer switches profile while the first service is syncing: the registry now holds the other
+            // profile's servers.
+            profile.value = "other"
+            registry.unregister(mine.id)
+            registry.register(theirs)
+            configs.value = listOf(config(theirs))
+            listOf(play("mine", "tt1"))
+        }
+        registry.register(mine)
+        configs.value = listOf(config(mine))
+
+        sync.sync()
+
+        assertFalse("the other profile's plays were read into this profile's sync", theirs.read)
+        assertEquals(emptyList<String>(), sent.filter { it.contains("trakt") })
+    }
 }

@@ -253,16 +253,20 @@ class SyncManager(
         if (onlyIfDue && !s.due(System.currentTimeMillis())) return@withLock
         val services = linked(s, profileId).filter { s.options(it.id).direction != SyncDirection.OFF }
         if (services.isEmpty()) return@withLock
+        // Taken once: a profile switch mid-run swaps the registry for the other profile's servers and server users.
+        val sources = syncedSources(s)
         _syncing.value = true
         try {
-            val results = services.map { link ->
+            val results = services.mapNotNull { link ->
+                // The run belongs to the profile it started for; after a switch, the rest of it stops.
+                if (profile.value != profileId) return@mapNotNull null
                 val startedAt = System.currentTimeMillis()
                 val last = link.tracker?.let { s.trackers.getValue(it).lastSyncEpochMs } ?: s.lastSyncEpochMs.takeIf { link.tracker == null }
                 val result = try {
                     // A first sync looks back as far as chosen (a month unless changed) rather than a whole history.
                     val since = last?.minus(OVERLAP_MS)
                         ?: if (s.lookbackDays == 0) 0L else startedAt - s.lookbackDays * 24 * 60 * 60_000L
-                    syncWith(link.service, s, k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
+                    syncWith(link.service, sources, k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
                         if (link.tracker == null) dataStore.edit { p -> p[k.lastSync] = startedAt }
                         else trackers.synced(link.tracker, profileId, startedAt)
                     }
@@ -283,10 +287,9 @@ class SyncManager(
         Unit
     }
 
-    private suspend fun syncWith(service: SyncService, s: SyncSettings, k: Keys, since: Long, direction: SyncDirection): String {
+    private suspend fun syncWith(service: SyncService, sources: List<MediaSource>, k: Keys, since: Long, direction: SyncDirection): String {
         var pushed = 0
         var pulled = 0
-        val sources = syncedSources(s)
         val pushAllowed = direction.pushes
         val pullAllowed = direction.pulls
 
