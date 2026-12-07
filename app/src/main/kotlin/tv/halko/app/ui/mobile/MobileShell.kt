@@ -160,7 +160,14 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                                     Icon(item.icon, contentDescription = null)
                                 }
                             },
-                            label = { Text(item.label) },
+                            // The bar's labels stop growing at 130 %: wider and a word breaks across two lines ("Disco/ver").
+                            label = {
+                                val density = androidx.compose.ui.platform.LocalDensity.current
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    androidx.compose.ui.platform.LocalDensity provides
+                                        androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.3f)),
+                                ) { Text(item.label, maxLines = 1, softWrap = false) }
+                            },
                         )
                     }
                 }
