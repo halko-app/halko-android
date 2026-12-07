@@ -300,8 +300,6 @@ class LivePlayerViewModel(
     private val _info = MutableStateFlow<LiveInfo?>(null)
     val info: StateFlow<LiveInfo?> = _info.asStateFlow()
 
-    val isCatchup: Boolean get() = catchupStartMs != null
-
     private var player: ExoPlayer? = null
     /** Google TV's "now playing" and remote / voice control. */
     private var mediaSession: androidx.media3.session.MediaSession? = null
@@ -742,13 +740,6 @@ class LivePlayerViewModel(
                 applySeek(programme, target, forward = deltaMs > 0)
             }
         }
-    }
-
-    /** Jumps to [fraction] of the way through the programme (0 = its start). */
-    fun seekToFraction(fraction: Float) {
-        val programme = _startOver.value ?: return
-        val position = replayPosition() ?: return
-        seekBy((fraction.coerceIn(0f, 1f) * (programme.endEpochMs - programme.startEpochMs)).toLong() - position.positionMs)
     }
 
     private suspend fun applySeek(programme: Programme, target: Long, forward: Boolean) {
