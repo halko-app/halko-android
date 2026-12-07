@@ -126,20 +126,21 @@ class MediaActions(
 
     /**
      * Shuffle play: every episode of a show or season, or every film and episode of a collection, in random
-     * order. Returns the first to play (the rest are queued), or null when there's nothing to play.
+     * order. Returns the first to play (the rest are queued), or null when there's nothing to play or the server
+     * doesn't answer.
      */
     suspend fun shuffle(item: MediaItem): tv.halko.app.core.model.MediaRef? {
         val s = source(item) ?: return null
         val episodes = when (item.type) {
-            MediaType.SHOW -> s.children(item.ref).flatMap { season -> attempt { s.children(season.ref) }.orEmpty() }
-            MediaType.SEASON -> s.children(item.ref)
+            MediaType.SHOW -> attempt { s.children(item.ref) }?.flatMap { season -> attempt { s.children(season.ref) }.orEmpty() }
+            MediaType.SEASON -> attempt { s.children(item.ref) }
             else -> emptyList()
-        }
+        } ?: return null
         return queue(episodes)
     }
 
     suspend fun shuffle(group: tv.halko.app.core.model.MediaGroup): tv.halko.app.core.model.MediaRef? =
-        queue(registry[group.ref.source]?.groupItems(group).orEmpty())
+        queue(registry[group.ref.source]?.let { s -> attempt { s.groupItems(group) } } ?: return null)
 
     private fun queue(items: List<MediaItem>): tv.halko.app.core.model.MediaRef? {
         val order = items.filter { it.type == MediaType.MOVIE || it.type == MediaType.EPISODE }.map { it.ref }.shuffled()
