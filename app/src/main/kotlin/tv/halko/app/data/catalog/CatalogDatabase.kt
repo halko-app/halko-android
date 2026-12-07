@@ -30,8 +30,10 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
         }
 
         /**
-         * The database. A damaged file, or one that fails to open twice in a row, is replaced with a new one: the
-         * catalogue is a copy of what the servers hold, and a file that fails every start would stop the app starting.
+         * The database. When it can't be opened for writing (a full disk), it is opened to read only, so screens still
+         * work and writes fail until there is room. A damaged file, or one that can't even be read, is replaced with a
+         * new one: the catalogue is a copy of what the servers hold, and a file that fails every start would stop the
+         * app starting.
          */
         @Synchronized private fun open(): SQLiteDatabase = try {
             writableDatabase
@@ -39,7 +41,7 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
             if (deleted) throw e
             val damaged = e is android.database.sqlite.SQLiteDatabaseCorruptException ||
                 e is android.database.sqlite.SQLiteCantOpenDatabaseException
-            val second = if (damaged) null else runCatching { writableDatabase }.getOrNull()
+            val second = if (damaged) null else runCatching { readableDatabase }.getOrNull()
             second ?: run {
                 deleted = true
                 android.util.Log.w("CatalogRead", "the catalogue would not open; starting it again", e)

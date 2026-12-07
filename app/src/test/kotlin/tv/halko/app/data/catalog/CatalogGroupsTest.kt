@@ -59,6 +59,31 @@ class CatalogGroupsTest {
     }
 
     @Test
+    fun `copies sharing an id are linked even when one of them is still waiting for the fill`() {
+        store.read(A, "films", film(A, "1", "Alpha", ExternalIds(imdb = "tt1")))
+        store.read(B, "films", film(B, "1", "Alpha", ExternalIds(imdb = "tt1")))
+        store.read(c, "films", film(c, "1", "Alpha", ExternalIds(imdb = "tt1")))
+        // The lowest row, first in the set, as a title kept from before an upgrade.
+        sql.exec("UPDATE item SET gid = NULL WHERE source = 'a'")
+
+        store.regroup()
+        val numbers = sql.query("SELECT source, gid FROM item ORDER BY source") { r -> buildList { while (r.next()) add(r.stringOrNull(1)) } }
+
+        assertEquals(null, numbers[0])
+        assertEquals(numbers[1], numbers[2])
+    }
+
+    @Test
+    fun `a number below 1 is not carried through a read, so it can't be shared by chance`() {
+        store.read(A, "films", film(A, "1", "One"), film(A, "2", "Two"))
+        // The round's regroup didn't run: both keep their own numbers below 1.
+        store.read(A, "films", film(A, "9", "New"), film(A, "1", "One"), film(A, "2", "Two"))
+
+        val numbers = sql.query("SELECT gid FROM item") { r -> buildList { while (r.next()) add(r.long(0)) } }
+        assertEquals(3, numbers.toSet().size)
+    }
+
+    @Test
     fun `a title added again between reads keeps its number`() {
         store.read(A, "films", film(A, "1", "Alpha", ExternalIds(imdb = "tt1")))
         val before = gid(A, "1")

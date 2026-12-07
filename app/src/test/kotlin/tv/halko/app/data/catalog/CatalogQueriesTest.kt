@@ -82,6 +82,18 @@ class CatalogQueriesTest {
     }
 
     @Test
+    fun `a show watched here comes first among recent shows at once`() {
+        store.read(A, "shows", show(A, "1", "Old", tmdb = 1, watchedAt = 100), show(A, "2", "Here", tmdb = 2))
+        store.regroup()
+
+        store.setProgress(MediaRef(A, "2"), 60_000, at = 500)
+        assertEquals(listOf("Here", "Old"), store.recentShows(listOf(A), emptySet(), since = 50, limit = 10).map { it.title })
+
+        store.setWatched(MediaRef(A, "1"), true, at = 900)
+        assertEquals(listOf("Old", "Here"), store.recentShows(listOf(A), emptySet(), since = 50, limit = 10).map { it.title })
+    }
+
+    @Test
     fun `recently watched shows come newest first, one copy each, only with a TMDB id`() {
         store.read(A, "shows", show(A, "1", "Old", tmdb = 1, watchedAt = 100), show(A, "2", "New", tmdb = 2, watchedAt = 300), show(A, "3", "No id", watchedAt = 400))
         store.read(B, "shows", show(B, "2", "New", tmdb = 2, watchedAt = 200), show(B, "5", "Too old", tmdb = 5, watchedAt = 10))

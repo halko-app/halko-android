@@ -59,9 +59,13 @@ internal object CatalogGroups {
         val types = db.query("SELECT DISTINCT type FROM item") { r -> buildList { while (r.next()) add(r.string(0)) } }
         for (type in types) for (column in ID_COLUMNS) {
             sameValues(db, type, column, page) { members ->
-                val first = indexOf(members[0])
-                if (first < 0) return@sameValues
-                for (k in 1 until members.size) indexOf(members[k]).takeIf { it >= 0 }?.let { union(first, it) }
+                // Copies the fill hasn't reached aren't numbered here; the rest are still linked.
+                var first = -1
+                for (rowid in members) {
+                    val i = indexOf(rowid)
+                    if (i < 0) continue
+                    if (first < 0) first = i else union(first, i)
+                }
             }
         }
 

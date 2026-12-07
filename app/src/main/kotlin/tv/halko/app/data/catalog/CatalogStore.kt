@@ -42,7 +42,8 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     fun replaceFromStage(source: SourceId, library: String, now: Long) {
         val db = sql
         db.transaction {
-            db.exec("UPDATE item_stage SET gid = (SELECT gid FROM item WHERE item.source = item_stage.source AND item.id = item_stage.id)")
+            // Only real numbers: one below 1 is minus an old row id, which a new row may be given.
+            db.exec("UPDATE item_stage SET gid = (SELECT gid FROM item WHERE item.source = item_stage.source AND item.id = item_stage.id AND item.gid > 0)")
             forgetGenres(db, "SELECT id FROM item WHERE source = ? AND library = ?", listOf(source.value, library), source)
             forgetGenres(db, "SELECT id FROM item_stage", emptyList(), source)
             db.exec("DELETE FROM item WHERE source = ? AND library = ?", listOf(source.value, library))
@@ -229,12 +230,17 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         )
     }
 
-    fun setWatched(ref: MediaRef, watched: Boolean) {
-        sql.exec("UPDATE item SET watched = ?, position = 0 WHERE source = ? AND id = ?", listOf(if (watched) 1 else 0, ref.source.value, ref.itemId))
+    /** Watched (or not) on this device [at]; marking it watched also makes it the latest watched. */
+    fun setWatched(ref: MediaRef, watched: Boolean, at: Long = System.currentTimeMillis()) {
+        sql.exec(
+            "UPDATE item SET watched = ?, position = 0, last_watched = CASE WHEN ? THEN ? ELSE last_watched END WHERE source = ? AND id = ?",
+            listOf(if (watched) 1 else 0, if (watched) 1 else 0, at, ref.source.value, ref.itemId),
+        )
     }
 
-    fun setProgress(ref: MediaRef, positionMs: Long) {
-        sql.exec("UPDATE item SET position = ? WHERE source = ? AND id = ?", listOf(positionMs, ref.source.value, ref.itemId))
+    /** Played on this device as far as [positionMs], [at]. */
+    fun setProgress(ref: MediaRef, positionMs: Long, at: Long = System.currentTimeMillis()) {
+        sql.exec("UPDATE item SET position = ?, last_watched = ? WHERE source = ? AND id = ?", listOf(positionMs, at, ref.source.value, ref.itemId))
     }
 
     /** Drops libraries that no longer exist on a source. */

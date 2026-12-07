@@ -94,9 +94,7 @@ class CatalogManager(
         // again on every start; "Rebuild" starts the catalogue afresh instead. Whatever happens, nobody waits forever.
         scope.launch {
             try {
-                if (!safety.light() && !safety.paused()) {
-                    lock.withLock { if (guarded("fill after upgrade") { db.needsFill() && db.fill() >= 0 } == true) _revision.update { it + 1 } }
-                }
+                fillIfDue()
             } finally {
                 upToDate.complete(Unit)
             }
@@ -383,6 +381,17 @@ class CatalogManager(
     /** Light mode was left: screens built from the catalogue read it again. */
     fun lightModeEnded() {
         _revision.update { it + 1 }
+        // A fill skipped at the start, while light, runs now.
+        scope.launch { fillIfDue() }
+    }
+
+    /**
+     * Fills in titles kept from before an upgrade ([CatalogStore.fill]), unless light or paused. A fill that fails is
+     * tried again at the next start or when light mode ends; titles waiting for it are left out of merged titles.
+     */
+    private suspend fun fillIfDue() {
+        if (safety.light() || safety.paused()) return
+        lock.withLock { if (guarded("fill after upgrade") { db.needsFill() && db.fill() >= 0 } == true) _revision.update { it + 1 } }
     }
 
     /** Whole-catalogue reads, shared between whoever asks for the same thing. */
