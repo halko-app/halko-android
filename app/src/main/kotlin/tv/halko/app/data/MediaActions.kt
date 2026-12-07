@@ -39,6 +39,14 @@ class MediaActions(
 
     private fun source(item: MediaItem) = registry[item.ref.source]
 
+    /** A change that can't be made, with words fit to show the viewer. */
+    class ActionUnavailable(message: String) : Exception(message)
+
+    private companion object {
+        const val SERVER_GONE = "This title's server isn't available right now."
+        const val NO_IDS = "This title can't be matched on your watchlist service."
+    }
+
     fun canMarkWatched(item: MediaItem): Boolean =
         source(item)?.let { Capability.MARK_WATCHED in it.capabilities } == true && item.type != MediaType.SEASON
 
@@ -110,10 +118,11 @@ class MediaActions(
      * that has the title. Throws when a change fails, so callers can say so.
      */
     suspend fun setInWatchlist(item: MediaItem, add: Boolean) {
-        val source = source(item) ?: return
+        val source = source(item) ?: throw ActionUnavailable(SERVER_GONE)
         val own = Capability.WATCHLIST_EDIT in source.capabilities
         if (add) {
-            if (own) source.setInWatchlist(item.ref, true) else sync.addToWatchlist(source.syncIdentity(item.ref) ?: return)
+            if (own) source.setInWatchlist(item.ref, true)
+            else sync.addToWatchlist(source.syncIdentity(item.ref) ?: throw ActionUnavailable(NO_IDS))
         } else {
             var removed = false
             if (own && attempt { source.inWatchlist(item.ref) } != false) {
@@ -141,12 +150,12 @@ class MediaActions(
 
     /** Makes a title a favourite or not. Throws when it fails, so callers can say so. */
     suspend fun setFavourite(item: MediaItem, favourite: Boolean) {
-        source(item)?.setFavourite(item.ref, favourite) ?: return
+        (source(item) ?: throw ActionUnavailable(SERVER_GONE)).setFavourite(item.ref, favourite)
         _changes.update { it + 1 }
     }
 
     suspend fun setWatched(item: MediaItem, watched: Boolean) {
-        source(item)?.setWatched(item.ref, watched) ?: return
+        (source(item) ?: throw ActionUnavailable(SERVER_GONE)).setWatched(item.ref, watched)
         onWatched(item.ref, watched)
         _changes.update { it + 1 }
         _lastWatched.value = WatchedChange(item.ref, watched, _changes.value)
