@@ -124,6 +124,15 @@ class SourceManager(
         registry.order(ordered.map { it.id })
     }
 
+    /** Moves server [id] [delta] places in the priority order, from the order as it is when the move runs. */
+    suspend fun move(id: SourceId, delta: Int) = lock.withLock {
+        val ordered = ServerOrder.moved(_configs.value, id, delta)
+        if (ordered == _configs.value) return@withLock
+        store.save(ordered)
+        _configs.value = ordered
+        registry.order(ordered.map { it.id })
+    }
+
     suspend fun remove(id: SourceId) = lock.withLock {
         val removed = _configs.value.firstOrNull { it.id == id }
         val remaining = _configs.value.filterNot { it.id == id }
