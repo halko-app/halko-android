@@ -52,6 +52,8 @@ fun TvLiveSettingsScreen(
     header: (@Composable () -> Unit)? = null,
     /** Shown under the rows (top level only). */
     footer: (@Composable () -> Unit)? = null,
+    /** The row (by key) that has focus when the page opens; the first row by default. */
+    startAt: String? = null,
 ) {
     var editing by remember { mutableStateOf<SettingRow?>(null) }
     editing?.let { row -> row.edit?.let { SettingTextDialog(row.title, it) { editing = null } } }
@@ -62,7 +64,7 @@ fun TvLiveSettingsScreen(
     val opened = openedGroups(rows, keys)
     val group = opened.lastOrNull()
     val shown = group?.children ?: rows
-    var focusIndex by rememberSaveable { mutableIntStateOf(0) }
+    var focusIndex by rememberSaveable { mutableIntStateOf(rows.indexOfFirst { it.key == startAt }.coerceAtLeast(0)) }
     val target = remember { FocusRequester() }
     val listState = rememberLazyListState()
     fun leave() {

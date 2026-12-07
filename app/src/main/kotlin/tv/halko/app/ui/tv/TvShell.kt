@@ -348,6 +348,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     TvLiveSettingsScreen(
                         title = "Country",
                         rows = vm.rows(code),
+                        startAt = code,
                         header = { androidx.tv.material3.Text("Used for age ratings, streaming services and release dates. Now: ${vm.name(code)}.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     )
                 }
