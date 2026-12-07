@@ -201,6 +201,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
         val hosts by appContainer().catalog.hosts.collectAsStateWithLifecycle()
         val hostsOf = remember(hosts) { { item: tv.halko.app.core.model.MediaItem -> hosts.of(item) } }
+        val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPosterWidth provides posterWidth,
             tv.halko.app.data.settings.LocalServerHosts provides hostsOf,
@@ -217,6 +218,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         tv.halko.app.ui.home.RowAction.HIDE -> {
                             appearanceVm.hideHomeRow(row.key)
                             toast = tv.halko.app.ui.home.HomeRowContext.HIDDEN_MESSAGE
+                            // The card that had focus is gone: land on the first card left, not in the side menu.
+                            shellScope.launch {
+                                kotlinx.coroutines.delay(450)
+                                runCatching { memory?.target()?.requestFocus() }
+                            }
                         }
                         tv.halko.app.ui.home.RowAction.MOVE -> nav.navigate(Routes.homeRows(row.key))
                         tv.halko.app.ui.home.RowAction.EDIT_LIST -> nav.navigate(Routes.appearanceOpening(row.key))
@@ -230,7 +236,6 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
             )
             // Focus coming in from the rail lands on the card last used on this screen, or its first card. Only for
             // D-pad moves: a screen's own first focus request (Home's Play button) enters with Enter and is left alone.
-            val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
             NavHost(
                 navController = nav,
                 startDestination = TopLevel.HOME.route,
