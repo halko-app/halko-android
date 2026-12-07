@@ -146,6 +146,7 @@ class MenuFailure(message: String) : Exception(message)
 /** What the menu says when [action] fails: its own words, never a server's error text. */
 fun menuErrorText(action: MenuAction?, e: Exception): String = when {
     e is MenuFailure && e.message != null -> e.message!!
+    e is tv.halko.app.data.MediaActions.ActionUnavailable && e.message != null -> e.message!!
     action == MenuAction.REMOVE_CONTINUE -> "Couldn't remove it from Continue watching. Try again."
     else -> "That didn't work. Try again."
 }
