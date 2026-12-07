@@ -177,7 +177,12 @@ class HomeViewModel(
                 if (_state.value !is HomeUiState.Content) _state.value = HomeUiState.Loading
                 val content = aggregator.load(
                     sources,
-                    extraWatchlist = { externalWatchlist.get { syncManager?.watchlistItems(sources).orEmpty() } },
+                    // Keyed by the servers and the profile's sync settings, so a switch never picks up the last profile's match.
+                    extraWatchlist = {
+                        externalWatchlist.get(sources.map { it.id } to syncManager?.settings?.value) {
+                            syncManager?.watchlistItems(sources).orEmpty()
+                        }
+                    },
                     // Recently added rows are off by default; once the section placements are known, new titles feed
                     // the featured title and, if chosen, those rows, from Movies and TV Shows libraries only.
                     recentlyAdded = (layout.featured || HomeRowType.RECENTLY_ADDED in layout.shownRows) && hidden != null,

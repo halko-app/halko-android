@@ -95,6 +95,7 @@ import tv.halko.app.ui.navigation.TopLevel
 import tv.halko.app.ui.navigation.TvNav
 import tv.halko.app.ui.navigation.railItems
 import tv.halko.app.ui.navigation.navigateTopLevel
+import tv.halko.app.ui.navigation.startAfresh
 
 /**
  * TV layout: a collapsing icon rail on the left (expands with labels when focused). On any screen deeper than a
@@ -686,7 +687,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     WhoIsWatchingScreen(
                         profiles = profiles,
                         error = error,
-                        onChoose = { profile, pin -> vm.choose(profile, pin) { nav.popBackStack(TopLevel.HOME.route, inclusive = false) } },
+                        onChoose = { profile, pin -> vm.choose(profile, pin) { nav.startAfresh() } },
                         onClearError = vm::clearError,
                     )
                 }
@@ -1087,7 +1088,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 onChoose = { profile, pin ->
                     profilesVm.choose(profile, pin) {
                         showProfiles = false
-                        nav.navigateTopLevel(TopLevel.HOME)
+                        nav.startAfresh()
                     }
                 },
                 onAdd = {

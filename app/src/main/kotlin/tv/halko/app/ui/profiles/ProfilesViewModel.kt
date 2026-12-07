@@ -35,8 +35,10 @@ class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         _error.value = null
+        // The switch changes app-wide state in steps, so it runs app-wide: leaving this screen mustn't stop it half done.
+        val switch = container.appScope.launch { container.switchProfile(profile.id) }
         viewModelScope.launch {
-            container.switchProfile(profile.id)
+            switch.join()
             onDone()
         }
     }

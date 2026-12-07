@@ -82,6 +82,7 @@ import tv.halko.app.ui.navigation.MobileNav
 import tv.halko.app.ui.navigation.Routes
 import tv.halko.app.ui.navigation.TopLevel
 import tv.halko.app.ui.navigation.navigateTopLevel
+import tv.halko.app.ui.navigation.startAfresh
 
 /** Phone layout: bottom navigation, hidden on detail screens. */
 @Composable
@@ -527,7 +528,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 WhoIsWatchingScreen(
                     profiles = profiles,
                     error = error,
-                    onChoose = { profile, pin -> vm.choose(profile, pin) { nav.popBackStack(TopLevel.HOME.route, inclusive = false) } },
+                    onChoose = { profile, pin -> vm.choose(profile, pin) { nav.startAfresh() } },
                     onClearError = vm::clearError,
                 )
             }
