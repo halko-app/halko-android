@@ -229,6 +229,8 @@ fun TvLivePlayerScreen(
                     Key.DirectionLeft, Key.DirectionRight -> {
                         val right = event.key == Key.DirectionRight
                         when {
+                            // A key held down acts once (a retry on a failed channel, or the browser), not with every repeat.
+                            event.nativeKeyEvent.repeatCount > 0 -> Unit
                             live != null && !right && state !is PlayerUiState.Failed -> { live.openBrowser(); panel = PANEL_BROWSE }
                             else -> bannerTick++
                         }
