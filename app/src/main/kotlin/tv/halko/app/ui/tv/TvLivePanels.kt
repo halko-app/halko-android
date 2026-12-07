@@ -49,7 +49,7 @@ fun LiveChannelListPanel(rows: List<LiveChannelRow>, currentIndex: Int, onPick: 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
     val current = remember { FocusRequester() }
     PlayerSidePanel("Channels", modifier, width = 440.dp) {
-        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = TvFocusRoom)) {
             itemsIndexed(rows, key = { _, r -> "${r.channel.playlist.value}/${r.channel.id}" }) { i, row ->
                 ListItem(
                     selected = i == currentIndex,
@@ -142,7 +142,7 @@ fun LiveOptionsPanel(
             if (entries.isEmpty()) Text("Nothing to choose from.", color = Color.White.copy(alpha = 0.7f))
             // Start on the current choice so OK/Back behaves predictably; fall back to the first row.
             val start = entries.indexOfFirst { it.second }.coerceAtLeast(0)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = TvFocusRoom)) {
                 itemsIndexed(entries) { i, (label, chosen, action) ->
                     ListItem(
                         selected = chosen,
