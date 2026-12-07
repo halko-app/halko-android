@@ -30,9 +30,9 @@ XMLTV guides. It supports Android 9 and later.
 Most of `MediaSource` has a default that does nothing, so a server implements only what it supports. A
 `ProviderException` carries a message written for the user.
 
-Syncing watch history means finding a tracked title on each server (`MediaSource.findLocal`). Plex has no lookup by
-id, so it searches Halko's library copy through `HostContext.findInCatalog`; a title that hasn't been copied yet is
-left until it has.
+Syncing watch history means finding a tracked title on each server (`MediaSource.findLocal`). Plex, Jellyfin, Emby
+and Silo find films and shows in Halko's library copy through `HostContext.findInCatalog`; a title that hasn't been
+copied yet is left until it has.
 
 Every integration is built in. There is no plugin loader: a new one is a module, registered by hand in
 `AppContainer` (`HalkoApplication.kt`). There is no dependency-injection framework.

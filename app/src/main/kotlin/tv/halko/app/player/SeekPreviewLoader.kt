@@ -44,8 +44,10 @@ class SeekPreviewLoader(private val client: OkHttpClient, private val previews: 
 
     suspend fun frame(positionMs: Long): ImageBitmap? = withContext(Dispatchers.IO) {
         if (failed) return@withContext null
-        try {
-            lock.withLock {
+        // The failure is noted while the lock is held, so a request already waiting doesn't fetch the file again.
+        lock.withLock {
+            if (failed) return@withLock null
+            try {
                 val index = frameIndex(positionMs) ?: return@withLock null
                 frames.get(index)?.let { return@withLock it }
                 val bitmap = when (previews) {
@@ -53,20 +55,20 @@ class SeekPreviewLoader(private val client: OkHttpClient, private val previews: 
                     is SeekPreviews.Bif -> bifFrame(previews, positionMs + previews.timelineOffsetMs)
                 }?.asImageBitmap()
                 bitmap?.also { frames.put(index, it) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No previews this time (expired links, server offline, a bad file); the seek bar just shows the time.
+                failed = true
+                null
+            } catch (e: OutOfMemoryError) {
+                // A picture isn't worth closing the player for.
+                failed = true
+                bif = null
+                frames.evictAll()
+                sheets.evictAll()
+                null
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // No previews this time (expired links, server offline, a bad file); the seek bar just shows the time.
-            failed = true
-            null
-        } catch (e: OutOfMemoryError) {
-            // A picture isn't worth closing the player for.
-            failed = true
-            bif = null
-            frames.evictAll()
-            sheets.evictAll()
-            null
         }
     }
 

@@ -42,6 +42,7 @@ internal class IptvHttp(
 
     companion object {
         private val BOM = "efbbbf".decodeHex()
+        private val WIDE_BOMS = listOf("feff".decodeHex(), "fffe".decodeHex(), "0000feff".decodeHex())
 
         /**
          * Decodes a JSON list as it arrives, so a provider's whole channel list isn't held as text beside the
@@ -52,6 +53,8 @@ internal class IptvHttp(
             val charset = body.contentType()?.charset()
             if (charset != null && charset != Charsets.UTF_8) return json.decodeFromString(ListSerializer(item), body.string())
             val source = body.source()
+            // A UTF-16 or UTF-32 mark: string() reads those, the streaming decoder doesn't.
+            if (WIDE_BOMS.any { source.rangeEquals(0, it) }) return json.decodeFromString(ListSerializer(item), body.string())
             if (source.rangeEquals(0, BOM)) source.skip(BOM.size.toLong())
             return json.decodeFromStream(ListSerializer(item), source.inputStream())
         }

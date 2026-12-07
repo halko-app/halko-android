@@ -35,8 +35,9 @@ object CrashScrubber {
     )
 
     // A public host name can't be told from a class name, so it is taken out where network errors put it.
-    private val hostBeforeAddress = Regex("""\b[\w-]+(?:\.[\w-]+)+/(?=\[?(?:x\.x\.x\.x|<ipv6>))""")
-    private val connectTo = Regex("""(?i)(connect to\s+)[\w-]+(?:\.[\w-]+)+(?::\d{1,5})?""")
+    private val hostBeforeAddress = Regex("""\b[\w-]+(?:\.[\w-]+)*/(?=\[?(?:x\.x\.x\.x|<ipv6>))""")
+    // A one-word name needs its port, so "connect to the server" is left alone.
+    private val connectTo = Regex("""(?i)(connect to\s+)(?:[\w-]+(?:\.[\w-]+)+(?::\d{1,5})?|[\w-]+:\d{1,5})""")
     private val unverified = Regex("""(?i)(hostname\s+)[^\s"']+(?=\s+not verified)""")
     private val certificateName = Regex("""\bCN=[^,\n]+""")
     private val certificateNames = Regex("""(subjectAltNames:\s*)\[[^\]\n]*\]""")

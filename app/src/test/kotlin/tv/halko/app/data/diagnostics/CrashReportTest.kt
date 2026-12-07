@@ -55,6 +55,14 @@ class CrashReportTest {
     }
 
     @Test
+    fun oneWordServerNamesAreRemovedToo() {
+        listOf("Failed to connect to mediabox/192.168.1.20:8096", "connect to mediabox:8096 timed out").forEach {
+            val clean = CrashScrubber.scrub(it)
+            assertFalse("the name is left in: $clean", clean.contains("mediabox"))
+        }
+    }
+
+    @Test
     fun ipv6AddressesAreRemoved() {
         listOf("2001:db8:0:0:0:0:2:1", "2001:db8::2:1", "fe80::1%wlan0", "::1").forEach {
             val clean = CrashScrubber.scrub("failed to connect to /[$it]:32400")

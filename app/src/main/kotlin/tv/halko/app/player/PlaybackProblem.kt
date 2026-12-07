@@ -38,6 +38,8 @@ object PlaybackProblem {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
         -> "the server couldn't be reached"
         PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "the file couldn't be found"
+        // Before the decoder range, which it falls inside: the file is fine, Android took the decoder back.
+        PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> "the device needed the decoder for something else"
         in PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
             "the stream couldn't be read"
         in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED ->
