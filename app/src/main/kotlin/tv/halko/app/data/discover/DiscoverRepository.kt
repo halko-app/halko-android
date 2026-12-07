@@ -31,10 +31,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -113,6 +115,18 @@ class DiscoverRepository(
     private val pages = ConcurrentHashMap<Int, Pair<Long, List<DiscoverRow>>>()
     private val localCache = ConcurrentHashMap<String, MediaRef>()
     private val missing = ConcurrentHashMap.newKeySet<String>()
+
+    init {
+        // The cached rows, services and pages belong to one country: a change in Settings › Country starts them afresh.
+        scope.launch {
+            settings.map { it.region }.distinctUntilChanged().collect {
+                fixedRows = null
+                popularOn.clear()
+                available = null
+                pages.clear()
+            }
+        }
+    }
 
     private fun tmdb(s: DiscoverSettings = settings.value): TmdbClient? =
         s.tmdbKey?.let { TmdbClient(client, it, s.region) }

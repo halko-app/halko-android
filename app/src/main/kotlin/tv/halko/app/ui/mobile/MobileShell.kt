@@ -250,7 +250,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             composable(Routes.COUNTRY_SETTINGS) {
                 val vm = tv.halko.app.ui.countrySettingsViewModel()
                 val code by vm.code.collectAsStateWithLifecycle()
-                MobileLiveSettingsScreen(rows = vm.rows(code), onBack = { nav.popBackStack() }, title = "Country", searchable = true)
+                MobileLiveSettingsScreen(rows = androidx.compose.runtime.remember(code) { vm.rows(code) }, onBack = { nav.popBackStack() }, title = "Country", searchable = true)
             }
             composable(Routes.DISCOVER_SETTINGS) {
                 val vm = discoverSettingsViewModel()
