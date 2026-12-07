@@ -16,6 +16,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import kotlin.random.Random
+import tv.halko.app.provider.runCatchingCancellable
 
 @Serializable
 internal data class ControlCapabilities(val available: Boolean = false, val protocol: String = "")
@@ -139,7 +140,7 @@ internal class SiloControl(
                     if (frame.type != "command" || frame.commandId.isEmpty() || frame.sessionId != sessionId) continue
                     socket.send(reply("ack", frame, "accepted"))
                     val command = command(frame)
-                    val done = command != null && runCatching { handle(command) }.getOrDefault(false)
+                    val done = command != null && runCatchingCancellable { handle(command) }.getOrDefault(false)
                     socket.send(reply("result", frame, if (done) "completed" else "rejected"))
                     // A completed stop ends the session on the server; nothing more will come.
                     if (done && command is RemoteCommand.Stop) {
