@@ -27,12 +27,32 @@ object CrashScrubber {
     private val bearer = Regex("""(?i)\b(authorization\s*[=:]?\s*)?bearer\s+[^\s,;&"']+""")
     private val longToken = Regex("""\b[A-Za-z0-9_\-]{32,}\b""")
 
+    // Written out in full, or shortened with "::". The look-behind leaves Kotlin's Type::member alone.
+    private val ipv6 = Regex(
+        """(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}""" +
+            """|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,6})?""" +
+            """|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})(?:%\w+)?(?![\w:])""",
+    )
+
+    // A public host name can't be told from a class name, so it is taken out where network errors put it.
+    private val hostBeforeAddress = Regex("""\b[\w-]+(?:\.[\w-]+)+/(?=\[?(?:x\.x\.x\.x|<ipv6>))""")
+    private val connectTo = Regex("""(?i)(connect to\s+)[\w-]+(?:\.[\w-]+)+(?::\d{1,5})?""")
+    private val unverified = Regex("""(?i)(hostname\s+)[^\s"']+(?=\s+not verified)""")
+    private val certificateName = Regex("""\bCN=[^,\n]+""")
+    private val certificateNames = Regex("""(subjectAltNames:\s*)\[[^\]\n]*\]""")
+
     fun scrub(text: String): String = text
         .replace(url, "<address>")
         .replace(ipv4, "x.x.x.x")
+        .replace(ipv6, "<ipv6>")
         .replace(email, "<email>")
         .replace(localHost, "<host>")
         .replace(quotedHost) { "${it.groupValues[1]}\"<host>\"" }
+        .replace(hostBeforeAddress, "<host>/")
+        .replace(connectTo) { "${it.groupValues[1]}<host>" }
+        .replace(unverified) { "${it.groupValues[1]}<host>" }
+        .replace(certificateName, "CN=<host>")
+        .replace(certificateNames) { "${it.groupValues[1]}[<host>]" }
         .replace(bearer, "Bearer <removed>")
         .replace(secret) { "${it.groupValues[1]}${it.groupValues[2]}<removed>" }
         .replace(longToken, "<removed>")
