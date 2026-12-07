@@ -30,7 +30,7 @@ class GuideImportTest {
             """CREATE TABLE channel (playlist TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, epg_id TEXT,
                PRIMARY KEY (playlist, id))""",
         )
-        GuideImport.TABLES.forEach { sql.exec(it) }
+        GuideImport.VERSION_5.forEach { sql.exec(it) }
     }
 
     @After fun close() {
@@ -60,6 +60,18 @@ class GuideImportTest {
         assertEquals(listOf("New", "Newer"), titles())
         assertEquals(listOf("Other playlist"), titles("q"))
         assertEquals(0, count("programme_staging"))
+    }
+
+    @Test fun aProgrammeListedTwiceIsKeptOnce() {
+        assertEquals(2, publish(programme("den", 1, "First copy"), programme("den", 1, "Second copy"), programme("den", 2)))
+        assertEquals(listOf("First copy", "Show 2"), titles())
+    }
+
+    @Test fun theUpgradeDropsCopiesAlreadyStored() {
+        sql.exec("DROP INDEX programme_slot")
+        repeat(2) { sql.exec("INSERT INTO programme (playlist, epg_id, start, stop, title) VALUES ('p', 'den', 0, 1, 'Twice')") }
+        GuideImport.VERSION_5.forEach { sql.exec(it) }
+        assertEquals(listOf("Twice"), titles())
     }
 
     @Test fun aLargeGuideIsWrittenWhole() {

@@ -62,8 +62,9 @@ internal class GuideImport(
         flush()
         val count = sql.transaction {
             sql.change("DELETE FROM programme WHERE playlist = ?", listOf(playlist))
+            // A guide that lists a programme twice keeps the first: one row per channel and start.
             val count = sql.change(
-                "INSERT INTO programme (playlist, epg_id, start, stop, title, description, category, episode, icon) " +
+                "INSERT OR IGNORE INTO programme (playlist, epg_id, start, stop, title, description, category, episode, icon) " +
                     "SELECT playlist, epg_id, start, stop, title, description, category, episode, icon FROM programme_staging " +
                     "WHERE playlist = ? ORDER BY rowid",
                 listOf(playlist),
@@ -133,10 +134,14 @@ internal class GuideImport(
         }
 
         /**
-         * Added at version 5: the staging table (no index: rows are only ever read back in full), and the channels
-         * matched to the guide by name.
+         * Added at version 5: the staging table (no index: rows are only ever read back in full), the channels matched
+         * to the guide by name, and one programme per channel and start (screens key their rows by it), with any copies
+         * already stored removed first.
          */
-        val TABLES = listOf(
+        val VERSION_5 = listOf(
+            "DELETE FROM programme WHERE rowid NOT IN (SELECT MIN(rowid) FROM programme GROUP BY playlist, epg_id, start)",
+            "DROP INDEX IF EXISTS programme_lookup",
+            "CREATE UNIQUE INDEX IF NOT EXISTS programme_slot ON programme (playlist, epg_id, start)",
             """CREATE TABLE IF NOT EXISTS programme_staging (playlist TEXT NOT NULL, epg_id TEXT NOT NULL,
                start INTEGER NOT NULL, stop INTEGER NOT NULL, title TEXT NOT NULL, description TEXT, category TEXT,
                episode TEXT, icon TEXT)""",

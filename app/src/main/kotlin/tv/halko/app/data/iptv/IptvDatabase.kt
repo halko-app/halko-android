@@ -62,9 +62,9 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         createV5Tables(db)
     }
 
-    /** v5: the guide import's staging table and the channels matched to the guide by name. */
+    /** v5: the guide import's staging table, name matches, and one programme per channel and start. */
     private fun createV5Tables(db: SQLiteDatabase) {
-        GuideImport.TABLES.forEach(db::execSQL)
+        GuideImport.VERSION_5.forEach(db::execSQL)
     }
 
     /**
