@@ -350,7 +350,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         state = state,
                         message = message,
                         canRequest = vm.canRequest,
-                        onPlay = { ref -> nav.navigate(Routes.play(ref)) },
+                        onPlay = { ref -> nav.navigate(Routes.play(ref)) { launchSingleTop = true } },
                         onWatchlist = vm::addToWatchlist,
                         onRequest = vm::request,
                         onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
@@ -867,7 +867,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             onOpenItem = { nav.navigate(Routes.item(it)) },
                             onRetry = vm::reload,
                             onShuffle = {
-                                groupScope.launch { mediaActions.shuffle(vm.group)?.let { nav.navigate(Routes.play(it)) } }
+                                groupScope.launch { mediaActions.shuffle(vm.group)?.let { nav.navigate(Routes.play(it)) { launchSingleTop = true } } }
                             },
                         )
                     }
@@ -932,7 +932,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         state = state,
                         onPlay = {
                             tv.halko.app.player.PlayQueue.clear()
-                            nav.navigate(Routes.play(vm.playTarget(it)))
+                            // A second press before the player is up would open a second one on top of it.
+                            nav.navigate(Routes.play(vm.playTarget(it))) { launchSingleTop = true }
                         },
                         onOpenItem = { nav.navigate(Routes.item(it)) },
                         onToggleWatched = vm::toggleWatched,
@@ -946,7 +947,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onRate = shown?.takeIf(mediaActions::canRate)?.let { { ratingOpen = true } },
                         onShuffle = shown?.takeIf { it.type == MediaType.SHOW || it.type == MediaType.SEASON }?.let { item ->
                             {
-                                detailScope.launch { mediaActions.shuffle(item)?.let { nav.navigate(Routes.play(it)) } }
+                                detailScope.launch { mediaActions.shuffle(item)?.let { nav.navigate(Routes.play(it)) { launchSingleTop = true } } }
                             }
                         },
                         onOpenGroup = { nav.navigate(Routes.group(it)) },
