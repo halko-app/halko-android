@@ -1192,7 +1192,7 @@ class PlayerViewModel(
                 _hasPrevious.value = previousEpisode != null
                 if (_episodes.value.isEmpty()) _episodes.value = attempt { source.seasonEpisodes(ref) }.orEmpty()
             }
-            var countdownStartedAt: Long? = null
+            val upNext = UpNextCountdown(UP_NEXT_COUNTDOWN_S)
             while (isActive) {
                 delay(OVERLAY_TICK_MS)
                 val p = player ?: continue
@@ -1213,16 +1213,10 @@ class PlayerViewModel(
                 val creditsStart = s.markers.firstOrNull { it.type == PlaybackMarker.Type.CREDITS }?.startMs
                     ?: duration?.minus(UP_NEXT_FALLBACK_MS)
                 val inCredits = next != null && !upNextDismissed && creditsStart != null && position >= creditsStart
-                var countdown: Int? = null
-                if (inCredits && settings.autoPlayNext && p.isPlaying) {
-                    val started = countdownStartedAt ?: System.currentTimeMillis().also { countdownStartedAt = it }
-                    countdown = (UP_NEXT_COUNTDOWN_S - (System.currentTimeMillis() - started) / 1000).toInt().coerceAtLeast(0)
-                    if (countdown == 0) {
-                        _playNext.value = next.ref
-                        break
-                    }
-                } else if (!inCredits) {
-                    countdownStartedAt = null
+                val countdown = upNext.tick(System.currentTimeMillis(), inCredits, settings.autoPlayNext, p.isPlaying)
+                if (countdown == 0 && next != null) {
+                    _playNext.value = next.ref
+                    break
                 }
                 _overlay.value = PlayerOverlay(
                     skip = skip?.takeIf { it !in skipped },
