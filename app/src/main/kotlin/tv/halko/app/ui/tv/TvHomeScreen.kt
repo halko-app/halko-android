@@ -110,6 +110,8 @@ fun TvHomeScreen(
     onAddPlaylist: () -> Unit = onAddSource,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
     onOpenDiscover: () -> Unit = {},
+    /** OK on a Continue watching card resumes it (a setting); otherwise it opens the title page. */
+    continueOkResumes: Boolean = false,
 ) {
     when (state) {
         HomeUiState.Loading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
@@ -128,7 +130,7 @@ fun TvHomeScreen(
                 TvMessage("Nothing here yet", "Start watching something and it will appear here.")
             }
         } else {
-            TvHomeRows(state, onOpenItem, onPlay, onOpenChannel, onOpenGroup, onOpenDiscover)
+            TvHomeRows(state, onOpenItem, onPlay, onOpenChannel, onOpenGroup, onOpenDiscover, continueOkResumes)
         }
     }
 }
@@ -141,6 +143,7 @@ private fun TvHomeRows(
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
     onOpenDiscover: () -> Unit,
+    continueOkResumes: Boolean,
 ) {
     val first = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -168,7 +171,14 @@ private fun TvHomeRows(
             item(key = section.key) {
                 val focusFirst = !hasFeatured && sectionIndex == 0
                 when (section) {
-                    is HomeSection.Media -> TvMediaRow(section.row, onOpenItem, onOpenGroup, onOpenDiscover, if (focusFirst) first else null)
+                    is HomeSection.Media -> TvMediaRow(
+                        section.row,
+                        onOpenItem,
+                        onOpenGroup,
+                        onOpenDiscover,
+                        if (focusFirst) first else null,
+                        onPlay = onPlay.takeIf { continueOkResumes },
+                    )
                     is HomeSection.OnNow -> TvRowColumn("On now") {
                         itemsIndexed(section.cards, key = { _, c -> "${c.channel.playlist.value}/${c.channel.id}" }) { i, card ->
                             TvOnNowCard(
@@ -212,6 +222,8 @@ private fun TvMediaRow(
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
     onOpenDiscover: () -> Unit,
     first: FocusRequester?,
+    /** Set when OK on a Continue watching card resumes it rather than opening the title page. */
+    onPlay: ((MediaRef) -> Unit)? = null,
 ) {
     androidx.compose.runtime.CompositionLocalProvider(LocalHomeRow provides row.rowContext()) {
     TvRowColumn(row.title) {
@@ -222,8 +234,13 @@ private fun TvMediaRow(
         itemsIndexed(row.items, key = { _, it -> "${it.ref.source.value}/${it.ref.itemId}" }) { i, item ->
             val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
             if (row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
-                // OK opens the title page, where Resume comes first; holding OK offers Resume in the menu.
-                TvContinueCard(item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
+                // OK opens the title page, where Resume comes first, unless the viewer chose OK to resume. The remote's
+                // play button resumes either way, and holding OK offers what OK doesn't do first.
+                if (onPlay != null) {
+                    TvContinueCard(item, onClick = { onPlay(item.ref) }, modifier = modifier, okResumes = true)
+                } else {
+                    TvContinueCard(item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
+                }
             } else {
                 TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
             }
@@ -368,16 +385,31 @@ private fun FeaturedTitle(item: MediaItem) {
 
 /** Continue watching: the episode still (or backdrop) with progress and what's left. */
 @Composable
-fun TvContinueCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
+fun TvContinueCard(
+    item: MediaItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    /** OK resumes: the focused card shows a play mark, and the menu leads with the title page. */
+    okResumes: Boolean = false,
+) {
     val menu = LocalMediaMenu.current
     val row = LocalHomeRow.current
     val backdrop = LocalFocusBackdrop.current
+    val play = LocalPlayTitle.current
+    var focused by remember { mutableStateOf(false) }
     Column(modifier.width(ContinueCardWidth)) {
         TvCard(
             onClick = onClick,
-            // Hold OK: resume, go to show, watched, watchlist, remove from Continue Watching.
-            onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true, row = row) } },
-            modifier = Modifier.rememberFocus("cw:${item.ref.source.value}/${item.ref.itemId}").followedByBackdrop(backdrop, item).fillMaxWidth().aspectRatio(16f / 9f),
+            // Hold OK (or Menu): resume (or the title page), play from start, remove from Continue watching, go to show, watched.
+            onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true, row = row, okResumes = okResumes) } },
+            onPlay = play?.let { p -> { p(item.ref) } },
+            modifier = Modifier
+                .rememberFocus("cw:${item.ref.source.value}/${item.ref.itemId}")
+                .followedByBackdrop(backdrop, item)
+                .onFocusChanged { focused = it.isFocused }
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f),
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
                 AsyncImage(
@@ -387,6 +419,15 @@ fun TvContinueCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Mo
                     modifier = Modifier.fillMaxSize(),
                 )
                 item.watchState.progress?.takeIf { it > 0f }?.let { CardProgress(it, Modifier.align(Alignment.BottomStart)) }
+                // Only when OK plays, so the mark never promises what OK doesn't do.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = okResumes && focused,
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    tv.halko.app.ui.theme.PlayMark()
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -480,12 +521,17 @@ fun TvPosterCard(
     val menu = LocalMediaMenu.current
     val row = LocalHomeRow.current
     val backdrop = LocalFocusBackdrop.current
+    val play = LocalPlayTitle.current
     val label = item?.cardLabel(tv.halko.app.ui.common.LocalCountry.current) ?: "Loading"
     Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = { if (item != null) onClick() },
-            // Hold OK: play, go to show, watched, watchlist.
+            // Hold OK (or Menu): the play choices, go to show, watched, watchlist, favourites.
             onLongClick = if (item == null) null else menu?.let { m -> { m.open(item, row = row) } },
+            // The remote's play button plays a film or episode without opening its page. Home rows only: elsewhere a
+            // card can be a title that can't play yet (the calendar's coming episodes).
+            onPlay = play?.takeIf { row != null }?.takeIf { item?.type == tv.halko.app.core.model.MediaType.MOVIE || item?.type == tv.halko.app.core.model.MediaType.EPISODE }
+                ?.let { p -> { item?.let { p(it.ref) } } },
             modifier = Modifier
                 .rememberFocus(focusKey ?: item?.let { "p:${it.ref.source.value}/${it.ref.itemId}" }.orEmpty())
                 .then(if (item != null) Modifier.followedByBackdrop(backdrop, item) else Modifier)

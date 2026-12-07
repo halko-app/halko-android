@@ -201,10 +201,12 @@ private fun MobileHomeBody(
                                         title = item.showTitle ?: item.title,
                                         subtitle = tv.halko.app.ui.tv.continueSubtitle(item),
                                         progress = item.watchState.progress,
-                                        // Tap opens the title page with Resume first; press and hold resumes straight away.
+                                        // The play mark resumes; a tap anywhere else opens the title page, with Resume first.
+                                        // Press and hold also resumes, until the title menu comes to the phone.
                                         onClick = { onOpenItem(item.ref) },
                                         onLongClick = { onPlay(item.ref) },
                                         item = item,
+                                        onPlay = { onPlay(item.ref) },
                                     )
                                 } else {
                                     MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
@@ -280,6 +282,8 @@ private fun MobileWideCard(
     onLongClick: (() -> Unit)? = null,
     /** The title behind the card, so its name takes its score's colour. */
     item: MediaItem? = null,
+    /** A play mark over the picture that resumes [item]; the rest of the card still does [onClick]. */
+    onPlay: (() -> Unit)? = null,
 ) {
     Column(Modifier.width(200.dp)) {
         Box(
@@ -300,11 +304,30 @@ private fun MobileWideCard(
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(it).height(3.dp).background(tv.halko.app.ui.theme.HalkoColors.Primary))
             }
+            onPlay?.let { play -> ResumeMark(onClick = play, label = "Resume $title", modifier = Modifier.align(Alignment.Center)) }
         }
         Spacer(Modifier.height(6.dp))
         if (item != null) tv.halko.app.ui.common.TitleName(title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground)
         else Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * A quiet, see-through play mark over a card's picture: a 40 dp circle inside a 48 dp touch target. It lets the
+ * picture show through and sits on the picture only, never over the title under it.
+ */
+@Composable
+private fun ResumeMark(onClick: () -> Unit, label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(48.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        tv.halko.app.ui.theme.PlayMark()
     }
 }
 

@@ -5,11 +5,29 @@
 package tv.halko.app.ui.theme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,7 +97,8 @@ val HalkoTvTypography = Typography(
 
 /**
  * The one TV card: artwork tiles for posters, stills, extras, collections and people. Focus gives the accent ring
- * and [FocusStyle.cardScale] lift, so every row feels the same.
+ * and [FocusStyle.cardScale] lift, so every row feels the same. [onPlay], when given, is what the remote's play
+ * button does on the focused card (play or resume the title), whatever OK does.
  */
 @Composable
 fun TvCard(
@@ -87,13 +106,71 @@ fun TvCard(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     shape: Shape = RoundedCornerShape(Radius.medium),
+    onPlay: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) = androidx.tv.material3.Card(
     onClick = onClick,
-    modifier = modifier,
+    // The remote's Menu key does what holding OK does, for remotes that can't hold a press reliably.
+    modifier = modifier
+        .let { m -> if (onPlay == null) m else m.onPlayKey(onPlay) }
+        .let { m ->
+            if (onLongClick == null) {
+                m
+            } else {
+                m.onPreviewKeyEvent { e ->
+                    if (e.key != Key.Menu) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onLongClick()
+                    true
+                }
+            }
+        },
     onLongClick = onLongClick,
     shape = CardDefaults.shape(shape),
     scale = CardDefaults.scale(focusedScale = FocusStyle.cardScale),
     border = CardDefaults.border(focusedBorder = Border(BorderStroke(FocusStyle.ring, HalkoColors.Focus), shape = shape)),
     content = content,
 )
+
+/**
+ * The remote's play button (Play/Pause or Play) runs [onPlay] once per press; both halves of the press are used up,
+ * so nothing behind the card sees it.
+ */
+internal fun Modifier.onPlayKey(onPlay: () -> Unit): Modifier = onPreviewKeyEvent { e ->
+    when (playKey(e.key, e.type == KeyEventType.KeyDown, e.nativeKeyEvent.repeatCount)) {
+        PlayKey.PLAY -> { onPlay(); true }
+        PlayKey.USED -> true
+        PlayKey.NOT_OURS -> false
+    }
+}
+
+internal enum class PlayKey { PLAY, USED, NOT_OURS }
+
+/** A play key's first key-down plays; its repeats and its release are used up; any other key passes. */
+internal fun playKey(key: Key, isDown: Boolean, repeatCount: Int): PlayKey = when {
+    key != Key.MediaPlayPause && key != Key.MediaPlay -> PlayKey.NOT_OURS
+    isDown && repeatCount == 0 -> PlayKey.PLAY
+    else -> PlayKey.USED
+}
+
+/**
+ * The play mark drawn over a card's picture (Continue watching): a 40 dp circle, see-through so the picture shows, and
+ * the same in every theme and on TV and phone, since it sits on artwork rather than on the theme's background.
+ */
+@Composable
+fun PlayMark(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.35f))
+            .border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            rememberVectorPainter(Icons.Rounded.PlayArrow),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(Color.White.copy(alpha = 0.85f)),
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
