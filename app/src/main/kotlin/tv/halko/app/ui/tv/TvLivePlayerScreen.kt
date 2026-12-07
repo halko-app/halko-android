@@ -134,6 +134,7 @@ fun TvLivePlayerScreen(
     val scope = rememberCoroutineScope()
     var bannerTick by remember { mutableIntStateOf(0) }
     var bannerVisible by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { live?.onForeground() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onPause() }
 
     // Show the banner briefly after every channel change or OK press.
@@ -228,6 +229,8 @@ fun TvLivePlayerScreen(
                     Key.DirectionLeft, Key.DirectionRight -> {
                         val right = event.key == Key.DirectionRight
                         when {
+                            // A key held down acts once (a retry on a failed channel, or the browser), not with every repeat.
+                            event.nativeKeyEvent.repeatCount > 0 -> Unit
                             live != null && !right && state !is PlayerUiState.Failed -> { live.openBrowser(); panel = PANEL_BROWSE }
                             else -> bannerTick++
                         }
