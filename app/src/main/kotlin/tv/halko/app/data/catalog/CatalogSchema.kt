@@ -6,13 +6,14 @@ package tv.halko.app.data.catalog
 
 /** The catalogue's tables, and how an older copy is brought up to date. */
 object CatalogSchema {
-    const val VERSION = 7
+    const val VERSION = 8
 
     fun create(sql: CatalogSql) {
         createItems(sql, "item")
         sql.exec("CREATE INDEX item_type ON item (type, sort_title)")
         createIdIndexes(sql)
         createNameIndex(sql)
+        createGroupTables(sql)
         sql.exec("CREATE TABLE library_sync (source TEXT NOT NULL, library TEXT NOT NULL, synced_at INTEGER NOT NULL, PRIMARY KEY (source, library))")
     }
 
@@ -26,6 +27,7 @@ object CatalogSchema {
     fun rebuild(sql: CatalogSql) {
         sql.exec("DROP TABLE IF EXISTS item")
         sql.exec("DROP TABLE IF EXISTS library_sync")
+        sql.exec("DROP TABLE IF EXISTS item_genre")
         create(sql)
     }
 
@@ -81,6 +83,30 @@ object CatalogSchema {
             createNameIndex(sql)
             sql.exec("DELETE FROM library_sync")
         }
+        if (oldVersion < 8) {
+            // v8: each title's merged-title number, values for filters and sorts, and genres in their own table. In
+            // place, without reading the servers again: CatalogStore.fill works the new values out afterwards, and
+            // when each title was last watched arrives with its library's next read.
+            for (column in NEW_IN_8) sql.exec("ALTER TABLE item ADD COLUMN $column")
+            createGroupTables(sql)
+        }
+    }
+
+    /** The columns version 8 added to the item table. */
+    private val NEW_IN_8 = listOf("gid INTEGER", "res_rank INTEGER", "status_kind INTEGER", "critic REAL", "last_watched INTEGER")
+
+    /**
+     * The merged-title number's index, one for reading a library in title order, and each title's genres (key in
+     * lower case, name as the server wrote it).
+     */
+    private fun createGroupTables(sql: CatalogSql) {
+        sql.exec("CREATE INDEX item_gid ON item (gid)")
+        sql.exec("CREATE INDEX item_library ON item (source, library, sort_title)")
+        sql.exec(
+            "CREATE TABLE item_genre (source TEXT NOT NULL, id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, " +
+                "PRIMARY KEY (source, id, key)) WITHOUT ROWID",
+        )
+        sql.exec("CREATE INDEX item_genre_key ON item_genre (key)")
     }
 
     private fun createItems(sql: CatalogSql, table: String) {
@@ -90,7 +116,8 @@ object CatalogSchema {
                overview TEXT, imdb TEXT, tmdb INTEGER, tvdb INTEGER, watched INTEGER NOT NULL DEFAULT 0,
                position INTEGER NOT NULL DEFAULT 0, duration INTEGER, genres TEXT, rating REAL, content_rating TEXT,
                ratings TEXT, resolution TEXT, edition TEXT, hdr TEXT, audio TEXT, subtitles INTEGER NOT NULL DEFAULT 0,
-               version_count INTEGER, show_status TEXT, unwatched INTEGER, bitrate INTEGER, name_key TEXT, PRIMARY KEY (source, id))""",
+               version_count INTEGER, show_status TEXT, unwatched INTEGER, bitrate INTEGER, name_key TEXT, ${NEW_IN_8.joinToString(", ")},
+               PRIMARY KEY (source, id))""",
         )
     }
 

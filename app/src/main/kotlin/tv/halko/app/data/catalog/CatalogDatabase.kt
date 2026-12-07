@@ -14,13 +14,34 @@ import android.database.sqlite.SQLiteOpenHelper
 class CatalogDatabase private constructor(private val helper: Helper) : CatalogStore(helper::sql) {
     constructor(context: Context) : this(Helper(context))
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "catalog.db", null, CatalogSchema.VERSION) {
+    private class Helper(private val context: Context) : SQLiteOpenHelper(context, NAME, null, CatalogSchema.VERSION) {
         @Volatile private var adapter: AndroidCatalogSql? = null
+        private var deleted = false
+
+        init {
+            // Readers don't wait while a library is written.
+            setWriteAheadLoggingEnabled(true)
+        }
 
         fun sql(): CatalogSql {
-            val db = writableDatabase
+            val db = open()
             adapter?.takeIf { it.db === db }?.let { return it }
             return AndroidCatalogSql(db).also { adapter = it }
+        }
+
+        /**
+         * The database, or, when it can't be opened even after a rebuild (a damaged file), a new one in its place: the
+         * catalogue is a copy of what the servers hold, and a file that fails every start would stop the app starting.
+         */
+        @Synchronized private fun open(): SQLiteDatabase = try {
+            writableDatabase
+        } catch (e: RuntimeException) {
+            if (deleted) throw e
+            deleted = true
+            android.util.Log.w("CatalogRead", "the catalogue would not open; starting it again", e)
+            close()
+            context.deleteDatabase(NAME)
+            writableDatabase
         }
 
         override fun onCreate(db: SQLiteDatabase) = CatalogSchema.create(AndroidCatalogSql(db))
@@ -61,6 +82,10 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
                 db.endTransaction()
             }
         }
+    }
+
+    private companion object {
+        const val NAME = "catalog.db"
     }
 
     private class CursorRows(private val c: Cursor) : CatalogSql.Rows {

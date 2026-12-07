@@ -32,21 +32,134 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         db.transaction { for (item in items) insert(db, source, library, item, "item_stage") }
     }
 
-    /** Replaces one library's items with what was read into the scratch table, all at once. */
+    /**
+     * Replaces one library's items with what was read into the scratch table, all at once. Titles read before keep
+     * their merged-title number, and the numbers are then brought up to date.
+     */
     fun replaceFromStage(source: SourceId, library: String, now: Long) {
         val db = sql
         db.transaction {
+            db.exec("UPDATE item_stage SET gid = (SELECT gid FROM item WHERE item.source = item_stage.source AND item.id = item_stage.id)")
+            forgetGenres(db, "SELECT id FROM item WHERE source = ? AND library = ?", listOf(source.value, library), source)
+            forgetGenres(db, "SELECT id FROM item_stage", emptyList(), source)
             db.exec("DELETE FROM item WHERE source = ? AND library = ?", listOf(source.value, library))
             db.exec("INSERT OR REPLACE INTO item ($COPIED) SELECT $COPIED FROM item_stage")
+            var after = 0L
+            while (true) {
+                val batch = db.query(
+                    "SELECT rowid, id, genres FROM item_stage WHERE genres IS NOT NULL AND rowid > ? ORDER BY rowid LIMIT $FILL_BATCH",
+                    listOf(after.toString()),
+                ) { c -> buildList { while (c.next()) add(Triple(c.long(0), c.string(1), c.string(2))) } }
+                if (batch.isEmpty()) break
+                for ((_, id, names) in batch) writeGenres(db, source, id, decodeGenres(names))
+                after = batch.last().first
+            }
             db.exec("DELETE FROM item_stage")
             db.exec("INSERT OR REPLACE INTO library_sync (source, library, synced_at) VALUES (?, ?, ?)", listOf(source.value, library, now))
+            CatalogGroups.regroup(db)
         }
     }
 
     /** New titles found between full reads: added (or replaced) without touching the rest of [library]. */
     fun addItems(source: SourceId, library: String, items: List<MediaItem>) {
         val db = sql
-        db.transaction { for (item in items) insert(db, source, library, item) }
+        db.transaction {
+            for (item in items) {
+                db.exec("DELETE FROM item_genre WHERE source = ? AND id = ?", listOf(source.value, item.ref.itemId))
+                insert(db, source, library, item)
+                writeGenres(db, source, item.ref.itemId, item.genres)
+            }
+            CatalogGroups.regroup(db)
+        }
+    }
+
+    /** Drops the stored genres of [source]'s titles whose ids [ids] (a query) gives. */
+    private fun forgetGenres(db: CatalogSql, ids: String, args: List<Any?>, source: SourceId) {
+        db.exec("DELETE FROM item_genre WHERE source = ? AND id IN ($ids)", listOf(source.value) + args)
+    }
+
+    private fun writeGenres(db: CatalogSql, source: SourceId, id: String, genres: List<String>) {
+        for ((key, name) in CatalogDerived.genreKeys(genres)) {
+            db.exec("INSERT OR REPLACE INTO item_genre (source, id, key, name) VALUES (?, ?, ?, ?)", listOf(source.value, id, key, name))
+        }
+    }
+
+    /** Whether titles kept from before the last upgrade are still waiting for [fill]. */
+    fun needsFill(): Boolean = sql.query("SELECT 1 FROM item WHERE gid IS NULL LIMIT 1") { it.next() }
+
+    /**
+     * Works out the values an upgrade added for titles that were already here (genres, filter values, merged-title
+     * numbers), a batch at a time, so no server has to be read again. Returns how many titles it filled.
+     */
+    fun fill(): Int {
+        val db = sql
+        var after = 0L
+        var filled = 0
+        while (true) {
+            val batch = db.query(
+                "SELECT rowid, source, id, genres, resolution, show_status, ratings FROM item WHERE gid IS NULL AND rowid > ? ORDER BY rowid LIMIT $FILL_BATCH",
+                listOf(after.toString()),
+            ) { c ->
+                buildList {
+                    while (c.next()) add(Filled(c.long(0), SourceId(c.string(1)), c.string(2), c.stringOrNull(3), c.stringOrNull(4), c.stringOrNull(5), c.stringOrNull(6)))
+                }
+            }
+            if (batch.isEmpty()) break
+            db.transaction {
+                for (row in batch) {
+                    db.exec(
+                        "UPDATE item SET res_rank = ?, status_kind = ?, critic = ? WHERE rowid = ?",
+                        listOf(CatalogDerived.resolutionRank(row.resolution), CatalogDerived.statusKind(row.status), CatalogDerived.critic(decodeRatings(row.ratings)), row.rowid),
+                    )
+                    db.exec("DELETE FROM item_genre WHERE source = ? AND id = ?", listOf(row.source.value, row.id))
+                    writeGenres(db, row.source, row.id, decodeGenres(row.genres))
+                }
+            }
+            after = batch.last().rowid
+            filled += batch.size
+        }
+        CatalogGroups.regroup(db)
+        return filled
+    }
+
+    private class Filled(
+        val rowid: Long, val source: SourceId, val id: String, val genres: String?, val resolution: String?, val status: String?, val ratings: String?,
+    )
+
+    /**
+     * Each merged title of [type] on [sources] in turn, copies in [sources] order, without holding the rest: for
+     * passes over the whole catalogue (smart lists). Titles come in merged-title number order. Overviews and
+     * backdrops are left out, as in [items].
+     */
+    fun forEachTitle(type: MediaType, sources: List<SourceId>, hidden: Set<String> = emptySet(), each: (MergedTitle) -> Unit) {
+        if (sources.isEmpty()) return
+        val rank = sources.withIndex().associate { (i, id) -> id to i }
+        val placeholders = sources.joinToString(",") { "?" }
+        sql.query(
+            "SELECT $SLIM, gid FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)} ORDER BY gid",
+            listOf(type.name) + sources.map { it.value } + hidden,
+        ) { c ->
+            val columns = HashMap<String, Int>()
+            c.columns.forEachIndexed { i, name -> columns[name] = i }
+            val gidAt = columns.getValue("gid")
+            val pool = ValuePool()
+            val group = ArrayList<MediaItem>()
+            var current: Long? = null
+            fun flush() {
+                if (group.isEmpty()) return
+                val ordered = if (group.size > 1) group.sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE } else group.toList()
+                each(MergedTitle(ordered.first(), ordered))
+                group.clear()
+            }
+            while (c.next()) {
+                // A title not yet numbered (between an upgrade and its fill) stands alone.
+                val gid = c.longOrNull(gidAt)
+                if (gid == null || gid != current) flush()
+                current = gid
+                group += item(c, type, columns, pool)
+            }
+            flush()
+        }
     }
 
     /** Which of [ids] [library] already holds. */
@@ -68,6 +181,8 @@ open class CatalogStore(private val open: () -> CatalogSql) {
                 item.watchState.durationMs, encodeGenres(item.genres), item.rating, item.contentRating, encodeRatings(item.ratings),
                 item.resolution, item.edition, item.hdr, item.audio, if (item.subtitles) 1 else 0, item.versionCount,
                 item.showStatus, item.unwatchedCount, item.bitrateKbps, TitleKey.stored(item.title),
+                CatalogDerived.resolutionRank(item.resolution), CatalogDerived.statusKind(item.showStatus),
+                CatalogDerived.critic(item.ratings), item.watchState.lastWatchedAtEpochMs,
             ),
         )
     }
@@ -87,11 +202,19 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             buildList { while (c.next()) add(c.string(0)) }
         }
         val gone = existing - libraries
-        gone.forEach { lib ->
-            db.exec("DELETE FROM item WHERE source = ? AND library = ?", listOf(source.value, lib))
-            db.exec("DELETE FROM library_sync WHERE source = ? AND library = ?", listOf(source.value, lib))
+        if (gone.isEmpty()) return false
+        db.transaction {
+            gone.forEach { lib -> drop(db, source.value, lib) }
+            CatalogGroups.regroup(db)
         }
-        return gone.isNotEmpty()
+        return true
+    }
+
+    /** Forgets one library's titles, their genres and when it was read; how many rows went. */
+    private fun drop(db: CatalogSql, source: String, library: String): Int {
+        forgetGenres(db, "SELECT id FROM item WHERE source = ? AND library = ?", listOf(source, library), SourceId(source))
+        val rows = db.change("DELETE FROM item WHERE source = ? AND library = ?", listOf(source, library))
+        return rows + db.change("DELETE FROM library_sync WHERE source = ? AND library = ?", listOf(source, library))
     }
 
     fun lastSync(source: SourceId): Long? =
@@ -126,6 +249,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         db.transaction {
             db.exec("DELETE FROM item")
             db.exec("DELETE FROM item_stage")
+            db.exec("DELETE FROM item_genre")
             db.exec("DELETE FROM library_sync")
         }
     }
@@ -133,8 +257,9 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     /** Forgets one library, as if it had never been read; true when there was something to forget. */
     fun dropLibrary(source: String, library: String): Boolean {
         val db = sql
-        val rows = db.change("DELETE FROM item WHERE source = ? AND library = ?", listOf(source, library))
-        return db.change("DELETE FROM library_sync WHERE source = ? AND library = ?", listOf(source, library)) + rows > 0
+        return db.transaction {
+            (drop(db, source, library) > 0).also { if (it) CatalogGroups.regroup(db) }
+        }
     }
 
     fun count(source: SourceId, library: String): Int =
@@ -318,11 +443,13 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             "duration, genres, rating, content_rating, ratings, resolution, edition, hdr, audio, subtitles, " +
             "version_count, show_status, unwatched, bitrate"
         private const val EVERY = "$SLIM, overview, backdrop, type, library, sort_title"
-        private const val COPIED = "$EVERY, name_key"
+        private const val COPIED = "$EVERY, name_key, res_rank, status_kind, critic, last_watched, gid"
         /** What [insert] writes, in its order. */
         private const val INSERTED = "source, id, library, type, title, sort_title, year, added_at, poster, backdrop, " +
             "overview, imdb, tmdb, tvdb, watched, position, duration, genres, rating, content_rating, ratings, resolution, " +
-            "edition, hdr, audio, subtitles, version_count, show_status, unwatched, bitrate, name_key"
+            "edition, hdr, audio, subtitles, version_count, show_status, unwatched, bitrate, name_key, " +
+            "res_rank, status_kind, critic, last_watched"
+        private const val FILL_BATCH = 1000
         private val INSERTED_MARKS = INSERTED.split(",").joinToString(", ") { "?" }
         private const val MAX_ARGS = 500
         private val UNTOUCHED = WatchState()

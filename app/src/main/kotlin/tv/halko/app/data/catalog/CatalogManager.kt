@@ -81,6 +81,17 @@ class CatalogManager(
     private var unread: Set<String> = emptySet()
 
     fun start() {
+        // After an upgrade, the titles already here get their new values before anything is read from a server.
+        scope.launch {
+            lock.withLock {
+                val filled = attempt {
+                    withContext(Dispatchers.IO) {
+                        db.needsFill() && ReadLog.timed("fill after upgrade", { it }) { db.fill() } >= 0
+                    }
+                }
+                if (filled == true) _revision.update { it + 1 }
+            }
+        }
         // A library turned Off leaves this profile's lists at once; the catalogue follows when the choice settles,
         // so stepping through the places doesn't read it again and again.
         scope.launch {
@@ -273,7 +284,12 @@ class CatalogManager(
                 withContext(Dispatchers.IO) { db.stage(source.id, library.ref.itemId, batch) }
             }
         } ?: return false
-        withContext(Dispatchers.IO) { db.replaceFromStage(source.id, library.ref.itemId, now) }
+        withContext(Dispatchers.IO) {
+            val start = System.nanoTime()
+            db.replaceFromStage(source.id, library.ref.itemId, now)
+            // The swap renumbers every merged title, so its time grows with the whole catalogue.
+            ReadLog.note("library swap and regroup", db.count(), (System.nanoTime() - start) / 1_000_000)
+        }
         return true
     }
 

@@ -22,17 +22,23 @@ class JdbcCatalogSql(url: String = "jdbc:sqlite::memory:") : CatalogSql, AutoClo
 
     override fun exec(sql: String, args: List<Any?>) {
         sent += sql
-        prepare(sql, args).use { it.execute() }
+        unchecked { prepare(sql, args).use { it.execute() } }
     }
 
     override fun change(sql: String, args: List<Any?>): Int {
         sent += sql
-        return prepare(sql, args).use { it.executeUpdate() }
+        return unchecked { prepare(sql, args).use { it.executeUpdate() } }
     }
 
     override fun <T> query(sql: String, args: List<String>, read: (CatalogSql.Rows) -> T): T {
         sent += sql
-        return prepare(sql, args).use { st -> st.executeQuery().use { rs -> read(Rows(rs)) } }
+        return unchecked { prepare(sql, args).use { st -> st.executeQuery().use { rs -> read(Rows(rs)) } } }
+    }
+
+    private inline fun <T> unchecked(block: () -> T): T = try {
+        block()
+    } catch (e: java.sql.SQLException) {
+        throw Failure(e)
     }
 
     override fun <T> transaction(block: () -> T): T {
@@ -55,8 +61,15 @@ class JdbcCatalogSql(url: String = "jdbc:sqlite::memory:") : CatalogSql, AutoClo
         }
     }
 
+    /** Android's SQLite errors are unchecked; the driver's are wrapped to match. */
+    class Failure(cause: java.sql.SQLException) : RuntimeException(cause.message, cause)
+
     private fun prepare(sql: String, args: List<Any?>): PreparedStatement {
-        val st = connection.prepareStatement(sql)
+        val st = try {
+            connection.prepareStatement(sql)
+        } catch (e: java.sql.SQLException) {
+            throw Failure(e)
+        }
         args.forEachIndexed { i, v ->
             when (v) {
                 null -> st.setNull(i + 1, java.sql.Types.NULL)

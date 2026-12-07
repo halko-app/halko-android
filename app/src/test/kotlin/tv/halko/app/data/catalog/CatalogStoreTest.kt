@@ -95,6 +95,27 @@ class CatalogStoreTest {
         assertEquals(setOf("1", "2"), store.knownIds(A, "films", listOf("1", "2", "3")))
     }
 
+    @Test
+    fun `stored genres follow each read and go with their library`() {
+        fun genres() = sql.query("SELECT source || '/' || id || ':' || key FROM item_genre ORDER BY 1") { r ->
+            buildList { while (r.next()) add(r.string(0)) }
+        }
+        store.read(A, "films", film(A, "1", "Alpha").copy(genres = listOf("Drama", "Comedy")))
+        store.read(A, "films", film(A, "1", "Alpha").copy(genres = listOf("Drama")))
+        store.addItems(A, "films", listOf(film(A, "2", "Beta").copy(genres = listOf("Horror"))))
+        assertEquals(listOf("a/1:drama", "a/2:horror"), genres())
+
+        store.dropLibrary(A.value, "films")
+        assertEquals(emptyList<String>(), genres())
+    }
+
+    @Test
+    fun `when it was last watched is kept`() {
+        store.read(A, "films", film(A, "1", "Alpha").copy(watchState = tv.halko.app.core.model.WatchState(lastWatchedAtEpochMs = 77)))
+
+        assertEquals(77L, sql.query("SELECT last_watched FROM item") { r -> r.next(); r.long(0) })
+    }
+
     companion object {
         val A = SourceId("a")
         val B = SourceId("b")
