@@ -125,6 +125,41 @@ class CatalogSchemaTest {
     }
 
     @Test
+    fun `copies a stopped round left standing alone wait for a regroup, not the fill`() {
+        val store = CatalogStores.fresh(fresh)
+        // Two reads that share a title, and no regroup after them: the round was stopped.
+        with(CatalogStoreTest) {
+            store.read(A, "films", CatalogStoreTest.film(A, "1", "Alpha", tv.halko.app.core.model.ExternalIds(imdb = "tt1")))
+            store.read(B, "films", CatalogStoreTest.film(B, "1", "Alpha", tv.halko.app.core.model.ExternalIds(imdb = "tt1")))
+        }
+
+        assertFalse(store.needsFill())
+        assertTrue(store.waitingForRegroup())
+        store.regroup()
+
+        assertFalse(store.waitingForRegroup())
+        assertEquals(1, fresh.query("SELECT COUNT(DISTINCT gid) FROM item") { r -> r.next(); r.long(0) }.toInt())
+    }
+
+    @Test
+    fun `a fill stopped after its last title but before its indexes is still due`() {
+        version7(old)
+        old.exec(V7_ROW, listOf("a", "1", "tt1", null, "Drama", null, null, null))
+        CatalogSchema.upgrade(old, 7)
+        CatalogSchema.opened(old)
+        val store = CatalogStore { old }
+
+        // Every title filled in one batch; the next batch, which finds none left and finishes, never ran.
+        store.fill(batch = 1, batches = 1)
+        assertEquals(0, old.query("SELECT COUNT(*) FROM item WHERE gid IS NULL") { r -> r.next(); r.long(0) }.toInt())
+        assertTrue(store.needsFill())
+        store.fill()
+
+        assertFalse(store.needsFill())
+        assertFalse(store.waitingForRegroup())
+    }
+
+    @Test
     fun `an upgrade that fails starts the catalogue again, empty`() {
         version7(old)
         old.exec(V7_ROW, listOf("a", "1", "tt1", null, null, null, null, null))

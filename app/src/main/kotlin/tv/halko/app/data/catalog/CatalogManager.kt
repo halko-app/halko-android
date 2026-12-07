@@ -98,6 +98,9 @@ class CatalogManager(
             } finally {
                 upToDate.complete(Unit)
             }
+            // Copies a round stopped last time left standing alone merge now, not at the end of this start's first round,
+            // which may read servers for minutes first. Screens don't wait for it: they hear when it's done.
+            lock.withLock { regroupIfDue(changed = false) }
         }
         // A library turned Off leaves this profile's lists at once; the catalogue follows when the choice settles,
         // so stepping through the places doesn't read it again and again.
@@ -227,7 +230,7 @@ class CatalogManager(
                 _revision.update { it + 1 }
             }
         }
-        if (changed) regroupAndTell()
+        regroupIfDue(changed)
         attemptHosts()
     }
 
@@ -269,7 +272,7 @@ class CatalogManager(
                     _revision.update { it + 1 }
                 }
             }
-            if (changed) regroupAndTell()
+            regroupIfDue(changed)
             attemptHosts()
         } finally {
             _syncing.value = false
@@ -297,10 +300,8 @@ class CatalogManager(
                 if (reread(source, library, System.currentTimeMillis())) changed = true
             }
         }
-        if (changed) {
-            regroupAndTell()
-            attemptHosts()
-        }
+        regroupIfDue(changed)
+        if (changed) attemptHosts()
     }
 
     /** How many titles one library holds here. */
@@ -325,27 +326,52 @@ class CatalogManager(
     }
 
     /**
-     * Runs one long catalogue job ([what], for the log) off the main thread, timed. Null when it failed: a database
-     * error is logged, an out-of-memory error marks the next start for light mode. Neither reaches the caller.
+     * Runs one long catalogue job ([what], for the log) off the main thread, timed, and notes it with the rows [rows]
+     * counts (the whole catalogue unless told otherwise; null for a job not worth noting). Null when it failed: a
+     * database error is logged, an out-of-memory error marks the next start for light mode. Neither reaches the caller.
      */
-    private suspend fun <T> guarded(what: String, job: () -> T): T? = withContext(Dispatchers.IO) {
+    private suspend fun <T> guarded(
+        what: String,
+        rows: ((T) -> Int)? = { db.count() },
+        always: Boolean = false,
+        job: () -> T,
+    ): T? = withContext(Dispatchers.IO) {
         val start = System.nanoTime()
-        try {
-            job().also { ReadLog.note(what, db.count(), (System.nanoTime() - start) / 1_000_000) }
+        val result = try {
+            job()
         } catch (e: CancellationException) {
             throw e
         } catch (e: OutOfMemoryError) {
             safety.memoryError()
-            null
+            return@withContext null
         } catch (e: Exception) {
             android.util.Log.w("CatalogRead", "$what failed", e)
-            null
+            return@withContext null
         }
+        // Counting for the log can fail on its own; the job's result still stands.
+        rows?.let { count ->
+            runCatching { ReadLog.note(what, count(result), (System.nanoTime() - start) / 1_000_000, always) }
+        }
+        result
     }
+
+    /** Set when a regroup fails: copies left standing alone then wait for a round that changes something, or the next start. */
+    @Volatile private var regroupFailed = false
 
     /** Brings merged titles up to date once a round of reads has changed the catalogue. */
     private suspend fun regroup() {
-        guarded("regroup") { db.regroup() }
+        regroupFailed = guarded("regroup") { db.regroup() } == null
+    }
+
+    /**
+     * The end of a round of reads: a regroup if it [changed] the catalogue, or if an earlier round was stopped before
+     * its own and left copies standing alone. The second isn't tried again in a run where a regroup failed (it may be
+     * what ran out of memory), nor in light mode.
+     */
+    private suspend fun regroupIfDue(changed: Boolean) {
+        if (changed) return regroupAndTell()
+        if (regroupFailed || safety.light() || safety.paused()) return
+        if (guarded("regroup check", rows = null) { db.waitingForRegroup() } == true) regroupAndTell()
     }
 
     @Volatile private var hostsFailedForMemory = false
@@ -391,7 +417,11 @@ class CatalogManager(
      */
     private suspend fun fillIfDue() {
         if (safety.light() || safety.paused()) return
-        lock.withLock { if (guarded("fill after upgrade") { db.needsFill() && db.fill() >= 0 } == true) _revision.update { it + 1 } }
+        lock.withLock {
+            if (guarded("fill check", rows = null) { db.needsFill() } != true) return@withLock
+            // Noted with the titles it filled: its regroup also costs time on a catalogue with none to fill.
+            if (guarded("fill after upgrade", rows = { it }, always = true) { db.fill() } != null) _revision.update { it + 1 }
+        }
     }
 
     /** Whole-catalogue reads, shared between whoever asks for the same thing. */

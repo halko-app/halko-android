@@ -105,16 +105,22 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     }
 
     /**
-     * Whether titles kept from before the last upgrade are still waiting for [fill], or a round of reads stopped
-     * before its [regroup].
+     * Whether the last upgrade is unfinished: titles kept from before it are still waiting for [fill], or a fill was
+     * stopped after its last title but before it built the upgrade's indexes.
      */
-    fun needsFill(): Boolean {
+    fun needsFill(): Boolean = anyOfEachType("gid IS NULL") || !CatalogSchema.upgradeFinished(sql)
+
+    /**
+     * Whether copies are standing alone, waiting for a [regroup]: a round of reads was stopped (Halko closed, the job
+     * cancelled) after it wrote them and before its regroup.
+     */
+    fun waitingForRegroup(): Boolean = anyOfEachType("gid < 1")
+
+    /** Asked one type at a time, so each look goes through the (type, gid) index. */
+    private fun anyOfEachType(condition: String): Boolean {
         val db = sql
         val types = db.query("SELECT DISTINCT type FROM item") { c -> buildList { while (c.next()) add(c.string(0)) } }
-        return types.any { type ->
-            db.query("SELECT 1 FROM item WHERE type = ? AND gid IS NULL LIMIT 1", listOf(type)) { it.next() } ||
-                db.query("SELECT 1 FROM item WHERE type = ? AND gid < 1 LIMIT 1", listOf(type)) { it.next() }
-        }
+        return types.any { type -> db.query("SELECT 1 FROM item WHERE type = ? AND $condition LIMIT 1", listOf(type)) { it.next() } }
     }
 
     /**
