@@ -233,6 +233,40 @@ class SiloReplanSyncTest {
         assertEquals("1080p_8m", json.getValue("quality_preference").jsonPrimitive.content)
     }
 
+    private fun attemptFrom(server: FakeServer, startSeconds: Double): SiloAttempt {
+        val request = PlaybackRequest(videoCodecs = setOf("h264"), audioCodecs = setOf("aac"), containers = setOf("mkv"), supportsHdr = false, supportsDolbyVision = false)
+        val start = SiloPlaybackRequests.startBody("inst-1", "file-1", "p1", request, startSeconds, Host())
+        return SiloAttempt(http(server), start, "s1", "42", emptyList())
+    }
+
+    private val okServer get() = FakeServer { _, _ -> "{}" }
+
+    @Test
+    fun leavingSoonAfterStartingOverClearsTheOldResumePoint() = runTest {
+        // The server drops a stop under 5 % of the runtime, which would leave the old resume point in place.
+        val server = okServer
+        attemptFrom(server, 0.0).session(plan).stop(8_000, 5_400_000)
+        assertEquals(listOf("DELETE" to "/api/v2/progress/42/position", "DELETE" to "/api/v2/playback/s1"), server.requests.map { it.first to it.second })
+    }
+
+    @Test
+    fun aResumedPlayOrALongerWatchKeepsItsResumePoint() = runTest {
+        val resumed = okServer
+        attemptFrom(resumed, 590.0).session(plan).stop(8_000, 5_400_000)
+        assertEquals(listOf("/api/v2/playback/s1"), resumed.requests.map { it.second })
+
+        val watched = okServer
+        attemptFrom(watched, 0.0).session(plan).stop(600_000, 5_400_000)
+        assertEquals(listOf("/api/v2/playback/s1"), watched.requests.map { it.second })
+    }
+
+    @Test
+    fun aFailedClearStillEndsTheSession() = runTest {
+        val server = FakeServer { path, _ -> if (path.startsWith("/api/v2/progress/")) error("refused") else "{}" }
+        attemptFrom(server, 0.0).session(plan).stop(8_000, 5_400_000)
+        assertEquals("/api/v2/playback/s1", server.requests.last().second)
+    }
+
     // --- Card actions -----------------------------------------------------------------------------------------
 
     private fun silo(server: FakeServer) =
