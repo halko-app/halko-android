@@ -1001,7 +1001,7 @@ function renderKeys(k) {
     act(form.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/keys/discover', body)), 'Discover settings saved');
   });
   $('#discover').replaceChildren(
-    h('div', { class: 'card-head' }, h('h2', { text: 'Discover & requests' }), h('span', { class: 'muted small', text: 'TMDB and Overseerr / Jellyseerr' })),
+    h('div', { class: 'card-head' }, h('h2', { text: 'Discover & requests' }), h('span', { class: 'muted small', text: 'TMDB for Discover and Services; Overseerr / Jellyseerr for requests' })),
     helpBox(d.tmdbHelp, !d.tmdbKey),
     helpBox({ ...d.seerrHelp, steps: d.seerrHelp.steps }, false),
     form);

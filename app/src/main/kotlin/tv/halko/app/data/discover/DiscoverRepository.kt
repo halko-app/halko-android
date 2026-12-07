@@ -61,7 +61,7 @@ data class DiscoverRow(val title: String, val items: List<DiscoverTitle>)
 /** Discover's main page: the streaming services to browse, then the rows. */
 data class DiscoverHome(val services: List<StreamingService>, val rows: List<DiscoverRow>)
 
-/** A streaming service in Settings › Discover › Streaming services, in the user's order. */
+/** A streaming service in Manage services, in the viewer's order; [shown] when it is one of "My services". */
 data class ServiceChoice(val service: StreamingService, val shown: Boolean)
 
 /**
@@ -81,6 +81,23 @@ internal fun applyServiceChoice(available: List<StreamingService>, saved: String
     }.distinctBy { it.service.id }
     return listed + available.filter { s -> listed.none { it.service.id == s.id } }.map { ServiceChoice(it, it.featured) }
 }
+
+/**
+ * [choices] with one service added to or taken out of "My services". An added one goes after the last chosen service,
+ * so it is last of the viewer's own; a removed one keeps its place. Unknown ids and no-change requests change nothing.
+ */
+internal fun withServiceChosen(choices: List<ServiceChoice>, serviceId: Int, chosen: Boolean): List<ServiceChoice> {
+    val at = choices.indexOfFirst { it.service.id == serviceId }
+    if (at < 0 || choices[at].shown == chosen) return choices
+    if (!chosen) return choices.mapIndexed { i, c -> if (i == at) c.copy(shown = false) else c }
+    val rest = choices.filterIndexed { i, _ -> i != at }
+    val after = rest.indexOfLast { it.shown } + 1
+    return rest.take(after) + choices[at].copy(shown = true) + rest.drop(after)
+}
+
+/** Discover's rows: the first general row, then a row for each service (none on the TV, where Services has them), then the rest. */
+internal fun homeRows(general: List<DiscoverRow>, perService: List<DiscoverRow>): List<DiscoverRow> =
+    general.take(1) + perService + general.drop(1)
 
 internal fun encodeServiceChoice(choices: List<ServiceChoice>): String =
     choices.joinToString(",") { (if (it.shown) "" else "!") + it.service.id }
@@ -238,15 +255,25 @@ class DiscoverRepository(
         dataStore.edit { it[SERVICES] = encodeServiceChoice(choices) }
     }
 
-    /** Discover's main page: the chosen services, and rows (one "Popular on …" each for the first few). */
-    suspend fun home(force: Boolean = false): DiscoverHome {
+    /** Adds a service to "My services" or takes it out (see [withServiceChosen]). */
+    suspend fun setServiceChosen(serviceId: Int, chosen: Boolean) {
+        val choices = serviceChoices()
+        val next = withServiceChosen(choices, serviceId, chosen)
+        if (next !== choices) saveServiceChoices(next)
+    }
+
+    /**
+     * Discover's main page: the chosen services, and rows (one "Popular on …" each for the first few). Without
+     * [withServices] (the TV, which has a Services page) neither the services nor their rows are fetched.
+     */
+    suspend fun home(force: Boolean = false, withServices: Boolean = true): DiscoverHome {
         val api = tmdb() ?: return DiscoverHome(emptyList(), emptyList())
         if (force) {
             fixedRows = null
             popularOn.clear()
         }
         fun fresh(at: Long) = System.currentTimeMillis() - at < CACHE_MS
-        val services = attempt { serviceChoices() }.orEmpty().filter { it.shown }.map { it.service }
+        val services = if (!withServices) emptyList() else attempt { serviceChoices() }.orEmpty().filter { it.shown }.map { it.service }
         // A part with a failed fetch isn't cached, so the next visit asks TMDB again.
         val fetches = java.util.concurrent.ConcurrentLinkedQueue<RowFetches>()
         val rows = coroutineScope {
@@ -272,8 +299,7 @@ class DiscoverRepository(
                     }
                 }
             }
-            val general = fixed.await()
-            general.take(1) + perService.awaitAll() + general.drop(1)
+            homeRows(fixed.await(), perService.awaitAll())
         }
         return DiscoverHome(services, shownRows(rows, fetches.toList()))
     }

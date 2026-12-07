@@ -55,4 +55,28 @@ class ServiceChoiceTest {
         assertEquals(listOf(8, 337, 9, 350), choices.map { it.service.id })
         assertEquals(listOf(8, 350), shown(choices))
     }
+
+    @Test
+    fun addingAServiceFromItsPagePutsItLastOfTheChosenOnes() {
+        val choices = applyServiceChoice(services, "9,!337,350,!8", defaultShown = 2)
+        val added = withServiceChosen(choices, 337, chosen = true)
+        assertEquals(listOf(9, 350, 337), shown(added))
+        // It moves to just after the last chosen one; the others stay where they were.
+        assertEquals(listOf(9, 350, 337, 8), added.map { it.service.id })
+    }
+
+    @Test
+    fun removingAServiceKeepsItsPlaceForLater() {
+        val choices = applyServiceChoice(services, "9,8,350,!337", defaultShown = 2)
+        val removed = withServiceChosen(choices, 8, chosen = false)
+        assertEquals(listOf(9, 350), shown(removed))
+        assertEquals("9,!8,350,!337", encodeServiceChoice(removed))
+    }
+
+    @Test
+    fun choosingAServiceAlreadyChosenOrUnknownChangesNothing() {
+        val choices = applyServiceChoice(services, "9,!8,350,!337", defaultShown = 2)
+        assertEquals(choices, withServiceChosen(choices, 9, chosen = true))
+        assertEquals(choices, withServiceChosen(choices, 999, chosen = true))
+    }
 }

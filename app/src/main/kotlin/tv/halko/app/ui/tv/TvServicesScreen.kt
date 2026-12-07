@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -75,6 +78,7 @@ fun TvServicesScreen(
     onSort: (ServicesSort) -> Unit = {},
     onKind: (ServicesKind) -> Unit = {},
     onToggleHideOwned: () -> Unit = {},
+    onManage: () -> Unit = {},
 ) {
     when (state) {
         ServicesState.Loading -> TvLoading(TvSkeleton.ROWS)
@@ -85,8 +89,8 @@ fun TvServicesScreen(
             onAction = onConfigure,
         )
         is ServicesState.Failed -> TvMessage("Services", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
-        is ServicesState.Ready -> ServicesPage(state, rows, owned, filter, onLoadRow, onOpenService, onOpen) {
-            FilterLine(filter, onSort, onKind, onToggleHideOwned)
+        is ServicesState.Ready -> ServicesPage(state, rows, owned, filter, onLoadRow, onOpenService, onOpen, onManage) {
+            FilterLine(filter, onSort, onKind, onToggleHideOwned, onManage)
         }
     }
 }
@@ -100,6 +104,7 @@ private fun ServicesPage(
     onLoadRow: (StreamingService) -> Unit,
     onOpenService: (StreamingService) -> Unit,
     onOpen: (DiscoverTitle) -> Unit,
+    onManage: () -> Unit,
     filters: @Composable () -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -124,7 +129,7 @@ private fun ServicesPage(
             item(key = "filters") { filters() }
             if (state.mine.isEmpty()) {
                 item(key = "none") {
-                    TvInlineMessage("No services chosen. Choose yours in Settings › Discover.")
+                    TvInlineMessage("No services chosen yet. Choose yours, or open one below and add it.", action = "Manage services", onAction = onManage)
                 }
             }
             itemsIndexed(state.mine, key = { _, s -> "mine:${s.id}" }) { index, service ->
@@ -169,18 +174,21 @@ private fun FilterLine(
     onSort: (ServicesSort) -> Unit,
     onKind: (ServicesKind) -> Unit,
     onToggleHideOwned: () -> Unit,
+    onManage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.padding(horizontal = TvSafeHorizontal),
+        modifier = modifier.fillMaxWidth().padding(horizontal = TvSafeHorizontal),
     ) {
         ServicesSort.entries.forEach { TvChip(it.label, selected = filter.sort == it, onClick = { onSort(it) }) }
         Spacer(Modifier.width(16.dp))
         ServicesKind.entries.forEach { TvChip(it.label, selected = filter.kind == it, onClick = { onKind(it) }) }
         Spacer(Modifier.width(16.dp))
         TvChip("Hide what I have", selected = filter.hideOwned, onClick = onToggleHideOwned)
+        Spacer(Modifier.weight(1f))
+        TvActionButton(Icons.Rounded.Tune, "Manage services", onClick = onManage)
     }
 }
 
