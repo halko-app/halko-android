@@ -87,6 +87,22 @@ val LocalHomeRow = staticCompositionLocalOf<HomeRowContext?> { null }
 
 val LocalMediaMenu = staticCompositionLocalOf<MediaMenuController?> { null }
 
+/**
+ * A menu opened by holding OK gets the rest of that press: the remote's repeats while it is still held, then the
+ * release. The release would choose whichever entry has focus, so everything up to and including it is swallowed;
+ * only a fresh press (a key-down that isn't a repeat) reaches the entries.
+ */
+internal class OpeningPressGuard {
+    private var pressSeen = false
+
+    /** True when this event belongs to the press that opened the menu and must not reach it. */
+    fun swallow(isOk: Boolean, isDown: Boolean, repeatCount: Int): Boolean = when {
+        !isOk || pressSeen -> false
+        isDown && repeatCount == 0 -> { pressSeen = true; false }
+        else -> true
+    }
+}
+
 private data class MenuEntry(val label: String, val icon: ImageVector, val run: suspend () -> Unit)
 
 /**
@@ -155,8 +171,7 @@ fun TvMediaMenuHost(
     }
 
     val first = remember(target) { FocusRequester() }
-    // Opened by holding OK: the release of that same press must not pick the first entry.
-    var pressSeen by remember(target) { mutableStateOf(false) }
+    val openingPress = remember(target) { OpeningPressGuard() }
     androidx.compose.ui.window.Dialog(onDismissRequest = ::close) {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -164,13 +179,11 @@ fun TvMediaMenuHost(
             modifier = Modifier
                 .widthIn(min = 340.dp, max = 480.dp)
                 .onPreviewKeyEvent { e ->
-                    val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-                    when {
-                        !ok -> false
-                        e.type == KeyEventType.KeyDown -> { pressSeen = true; false }
-                        e.type == KeyEventType.KeyUp && !pressSeen -> true
-                        else -> false
-                    }
+                    openingPress.swallow(
+                        isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter,
+                        isDown = e.type == KeyEventType.KeyDown,
+                        repeatCount = e.nativeKeyEvent.repeatCount,
+                    )
                 },
         ) {
             Column(Modifier.padding(20.dp)) {
