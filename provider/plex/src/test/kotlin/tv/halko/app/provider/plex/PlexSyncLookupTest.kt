@@ -23,7 +23,7 @@ class PlexSyncLookupTest {
         val asked = mutableListOf<Pair<MediaType, ExternalIds>>()
     }
 
-    private fun sync(calls: Calls, catalogued: Map<Pair<MediaType, ExternalIds>, String>) = PlexSync(
+    private fun sync(calls: Calls, catalogued: Map<Pair<MediaType, ExternalIds>, String>, now: () -> Long = { 0L }) = PlexSync(
         source = den,
         fetch = { path, _ ->
             calls.fetched += path
@@ -41,6 +41,7 @@ class PlexSyncLookupTest {
             calls.asked += type to ids
             catalogued[type to ids]?.let { MediaRef(den, it) }
         },
+        now = now,
     )
 
     private val film = ExternalIds(tmdb = 278)
@@ -75,6 +76,17 @@ class PlexSyncLookupTest {
         assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, ExternalIds(tvdb = 1), season = 1, episode = 1)))
         assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = null, episode = 1)))
         assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = 9, episode = 9)))
-        assertEquals(listOf("/library/metadata/s1/allLeaves"), calls.fetched.take(1))
+        assertEquals("a missing number inside ten minutes does not read the list again", listOf("/library/metadata/s1/allLeaves"), calls.fetched)
+    }
+
+    @Test
+    fun anEpisodeAddedLaterIsFoundByReadingTheListAgainAfterTenMinutes() = runBlocking {
+        val calls = Calls()
+        var clock = 0L
+        val s = sync(calls, mapOf((MediaType.SHOW to show) to "s1"), now = { clock })
+        assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = 9, episode = 9)))
+        clock = 11 * 60 * 1000L
+        assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = 9, episode = 9)))
+        assertEquals(listOf("/library/metadata/s1/allLeaves", "/library/metadata/s1/allLeaves"), calls.fetched)
     }
 }

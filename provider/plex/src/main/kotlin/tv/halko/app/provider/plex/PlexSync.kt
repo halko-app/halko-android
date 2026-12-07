@@ -10,6 +10,8 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.LocalPlay
 import tv.halko.app.provider.SyncIdentity
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -26,12 +28,17 @@ internal class PlexSync(
      * library, so the titles Halko already holds are used. Null when a title isn't catalogued yet.
      */
     private val catalog: suspend (MediaType, ExternalIds) -> MediaRef?,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Show ids by show ratingKey: episodes are identified by their show's ids. */
     private val showIds = ConcurrentHashMap<String, ExternalIds>()
 
-    /** Season and episode numbers to ratingKey, by show ratingKey, read once per show. */
-    private val episodes = ConcurrentHashMap<String, Map<Pair<Int, Int>, String>>()
+    /** A show's season and episode numbers to ratingKey, and when they were read. */
+    private class Leaves(val byNumber: Map<Pair<Int, Int>, String>, val readAt: Long)
+
+    /** By show ratingKey. Read when first needed, and again (at most every [EPISODES_REREAD_MS]) when an episode isn't in it. */
+    private val episodes = ConcurrentHashMap<String, Leaves>()
+    private val episodesLock = Mutex()
 
     suspend fun identity(ratingKey: String): SyncIdentity? {
         val m = fetch("/library/metadata/$ratingKey", mapOf("includeGuids" to "1")).metadata.firstOrNull() ?: return null
@@ -83,17 +90,31 @@ internal class PlexSync(
             if (show == null || season == null || episode == null) {
                 null
             } else {
-                val leaves = episodes[show] ?: fetch("/library/metadata/$show/allLeaves", emptyMap()).metadata
-                    .mapNotNull { e -> if (e.parentIndex != null && e.index != null) (e.parentIndex to e.index) to e.ratingKey else null }
-                    .toMap()
-                    .also { episodes[show] = it }
-                leaves[season to episode]?.let { MediaRef(source, it) }
+                episodeKey(show, season, episode)?.let { MediaRef(source, it) }
             }
         }
         else -> null
     }
 
+    /**
+     * The episode's ratingKey from the show's cached list. An episode added since the list was read is looked for by
+     * reading the list again, but not more than once in [EPISODES_REREAD_MS], so a number that doesn't exist costs nothing.
+     */
+    private suspend fun episodeKey(show: String, season: Int, episode: Int): String? {
+        episodes[show]?.byNumber?.get(season to episode)?.let { return it }
+        return episodesLock.withLock {
+            val cached = episodes[show]
+            cached?.byNumber?.get(season to episode)?.let { return@withLock it }
+            if (cached != null && now() - cached.readAt < EPISODES_REREAD_MS) return@withLock null
+            val read = fetch("/library/metadata/$show/allLeaves", emptyMap()).metadata
+                .mapNotNull { e -> if (e.parentIndex != null && e.index != null) (e.parentIndex to e.index) to e.ratingKey else null }
+                .toMap()
+            Leaves(read, now()).also { episodes[show] = it }.byNumber[season to episode]
+        }
+    }
+
     companion object {
+        private const val EPISODES_REREAD_MS = 10 * 60 * 1000L
         private const val TYPE_MOVIE = "1"
         private const val TYPE_EPISODE = "4"
 
