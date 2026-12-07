@@ -181,7 +181,9 @@ fun ReorderScreen(
             HorizontalDivider()
         }
     }
-    LaunchedEffect(entries.isNotEmpty()) {
+    // Again when the row to pick up arrives late (online lists and smart lists load after the built-in rows).
+    val carriedArrived = initiallyCarried != null && entries.any { it.key == initiallyCarried }
+    LaunchedEffect(entries.isNotEmpty(), carriedArrived) {
         if (entries.isEmpty()) return@LaunchedEffect
         val index = if (initiallyCarried != null && !started) entries.indexOfFirst { it.key == initiallyCarried } else -1
         if (index >= 0) {

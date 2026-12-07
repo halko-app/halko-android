@@ -77,7 +77,7 @@ fun TouchReorderScreen(
 ) {
     val haptics = LocalHapticFeedback.current
     val list = rememberLazyListState()
-    LaunchedEffect(highlight, entries.isNotEmpty()) {
+    LaunchedEffect(highlight, entries.any { it.key == highlight }) {
         val at = entries.indexOfFirst { it.key == highlight }
         // After the page's own heading.
         if (at >= 0) list.scrollToItem(at + 1)

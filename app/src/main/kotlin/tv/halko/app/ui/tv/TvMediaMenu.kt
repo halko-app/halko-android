@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
@@ -178,7 +181,11 @@ fun TvMediaMenuHost(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 8.dp, bottom = 12.dp),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // The title's actions and its row's can add up to more than the screen is tall: scroll, and focus follows.
+                Column(
+                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     entries.forEachIndexed { i, entry ->
                         ListItem(
                             selected = false,
