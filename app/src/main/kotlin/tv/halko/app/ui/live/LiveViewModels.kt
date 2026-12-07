@@ -317,12 +317,25 @@ class LivePlayerViewModel(
      */
     private val plays = LatestOnly(viewModelScope)
 
+    private data class PlayRequest(val channel: Channel, val startOver: Programme?, val offsetMs: Long)
+
+    /** The channel or programme last asked for, which "Try again" plays again. */
+    private var requested: PlayRequest? = null
+
     init {
         start()
     }
 
+    /**
+     * Opens the channel or programme the player was started with, and is "Try again" after a failure: once a channel
+     * has been asked for, it plays that one again (the channel switched to, in the group now shown), not the first.
+     */
     fun start() {
         _state.value = PlayerUiState.Loading
+        requested?.let { last ->
+            plays.launch { play(last.channel, last.startOver, last.offsetMs) }
+            return
+        }
         plays.launch {
             val (list, channel) = withContext(Dispatchers.IO) {
                 val list = if (catchupStartMs == null) manager.channelsFor(groupKey) else emptyList()
@@ -407,6 +420,7 @@ class LivePlayerViewModel(
      * through still land where the viewer asked.
      */
     private suspend fun play(channel: Channel, startOver: Programme? = null, offsetMs: Long = 0) {
+        requested = PlayRequest(channel, startOver, offsetMs)
         intent.viewerAsked()
         seekJob?.cancel()
         pendingSeekMs = null
