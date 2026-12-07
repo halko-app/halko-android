@@ -134,6 +134,7 @@ fun TvLivePlayerScreen(
     val scope = rememberCoroutineScope()
     var bannerTick by remember { mutableIntStateOf(0) }
     var bannerVisible by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { live?.onForeground() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onPause() }
 
     // Show the banner briefly after every channel change or OK press.

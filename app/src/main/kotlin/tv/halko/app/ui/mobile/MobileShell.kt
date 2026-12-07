@@ -406,6 +406,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onResult = { vm.onExternalDone() },
                     onMissing = vm::onExternalMissing,
                 )
+                LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onForeground() }
                 PlayerScreen(
                     state = state,
                     isTelevision = false,

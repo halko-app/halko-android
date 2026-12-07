@@ -8,6 +8,8 @@ import android.app.Application
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -306,6 +308,9 @@ class LivePlayerViewModel(
     private var channels: List<Channel> = emptyList()
     private var index = 0
 
+    /** Playback starts or resumes by itself only while the player is on screen and the viewer wants it. */
+    private val intent = LivePlayIntent()
+
     init {
         start()
     }
@@ -396,6 +401,7 @@ class LivePlayerViewModel(
      * through still land where the viewer asked.
      */
     private suspend fun play(channel: Channel, startOver: Programme? = null, offsetMs: Long = 0) {
+        intent.viewerAsked()
         seekJob?.cancel()
         pendingSeekMs = null
         scrubProgramme = null
@@ -488,7 +494,8 @@ class LivePlayerViewModel(
         stall.newStream()
         exo.setMediaItem(item)
         exo.prepare()
-        exo.playWhenReady = true
+        // Not while Halko is out of sight (Home pressed while the channel loaded).
+        exo.playWhenReady = intent.playOnLoad()
         _state.value = PlayerUiState.Ready(exo)
         startWatchdog()
     }
@@ -509,7 +516,7 @@ class LivePlayerViewModel(
         exo.stop()
         exo.setMediaItem(item)
         exo.prepare()
-        exo.playWhenReady = true
+        exo.playWhenReady = intent.playOnLoad()
     }
 
     private fun startWatchdog() {
@@ -566,6 +573,12 @@ class LivePlayerViewModel(
         return ExoPlayer.Builder(app, renderers)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            // Takes the sound from other apps and gives it up for calls, the voice button and other media: a short
+            // interruption pauses or lowers the channel, another app starting to play pauses it.
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                true,
+            )
             .build()
             .also { p ->
                 p.addAnalyticsListener(object : AnalyticsListener {
@@ -574,6 +587,10 @@ class LivePlayerViewModel(
                     }
                 })
                 p.addListener(object : Player.Listener {
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        intent.viewerChose(playWhenReady)
+                    }
+
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED && _startOver.value != null) playNext()
                         if (playbackState == Player.STATE_READY) {
@@ -596,7 +613,8 @@ class LivePlayerViewModel(
                                 viewModelScope.launch {
                                     delay(wait)
                                     p.prepare()
-                                    p.playWhenReady = true
+                                    // A channel paused because Halko went out of sight stays paused.
+                                    p.playWhenReady = intent.playOnLoad()
                                 }
                             }
                             else -> {
@@ -990,8 +1008,30 @@ class LivePlayerViewModel(
         }
     }
 
+    /** The player went out of sight (Home, or another app on top): pause, and start nothing until it is back. */
     fun pause() {
+        intent.onStop(hasPlayer = player != null)
         player?.pause()
+    }
+
+    /**
+     * The player is on screen again. A live channel that was playing, or one that loaded while away, starts again
+     * from live; a catch-up programme that loaded while away starts where it is, and a paused one stays paused.
+     */
+    fun onForeground() {
+        val live = _startOver.value == null
+        if (!intent.onStart(playerWants = player?.playWhenReady, live = live)) return
+        val exo = player ?: return
+        if (_state.value !is PlayerUiState.Ready) return
+        val item = currentItem
+        if (live && item != null) {
+            // A live stream left paused is out of date: open it again at the live point.
+            stall.newStream()
+            exo.stop()
+            exo.setMediaItem(item)
+            exo.prepare()
+        }
+        exo.playWhenReady = intent.playOnLoad()
     }
 
     override fun onCleared() {
