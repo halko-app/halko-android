@@ -135,6 +135,50 @@ class PlexMappingTest {
     }
 
     @Test
+    fun hdrAndDolbyVisionPlayAsTheyAreOnlyWhereTheScreenCanShowThem() {
+        val sdrScreen = PlaybackRequest(
+            videoCodecs = setOf("hevc"), audioCodecs = setOf("aac"), containers = setOf("mkv"),
+            supportsHdr = false, supportsDolbyVision = false,
+        )
+        val hdrScreen = sdrScreen.copy(supportsHdr = true)
+        val dvScreen = hdrScreen.copy(supportsDolbyVision = true)
+        fun film(stream: PlexStream) = PlexMedia("mkv", "hevc", "aac", parts = listOf(PlexPart("/library/parts/1/file.mkv", streams = listOf(stream))))
+        val sdr = film(PlexStream(1, 1, "hevc", colorTrc = "bt709"))
+        val hdr10 = film(PlexStream(1, 1, "hevc", colorTrc = "smpte2084"))
+        val hlg = film(PlexStream(1, 1, "hevc", colorTrc = "arib-std-b67"))
+        val dvOnly = film(PlexStream(1, 1, "hevc", colorTrc = "smpte2084", dolbyVision = true, doviBaseLayer = 0))
+        val dvOverHdr10 = film(PlexStream(1, 1, "hevc", colorTrc = "smpte2084", dolbyVision = true, doviBaseLayer = 1))
+        val dvOverSdr = film(PlexStream(1, 1, "hevc", colorTrc = "bt709", dolbyVision = true, doviBaseLayer = 2))
+
+        assertTrue(PlexPlayback.canDirectPlay(sdr, sdrScreen))
+        assertFalse(PlexPlayback.canDirectPlay(hdr10, sdrScreen))
+        assertFalse(PlexPlayback.canDirectPlay(hlg, sdrScreen))
+        assertTrue(PlexPlayback.canDirectPlay(hdr10, hdrScreen))
+        assertTrue(PlexPlayback.canDirectPlay(hlg, hdrScreen))
+
+        // Dolby Vision without a layer the screen can show instead is converted.
+        assertFalse(PlexPlayback.canDirectPlay(dvOnly, hdrScreen))
+        assertTrue(PlexPlayback.canDirectPlay(dvOnly, dvScreen))
+        assertTrue(PlexPlayback.canDirectPlay(dvOverHdr10, hdrScreen))
+        assertFalse(PlexPlayback.canDirectPlay(dvOverHdr10, sdrScreen))
+        assertTrue(PlexPlayback.canDirectPlay(dvOverSdr, sdrScreen))
+    }
+
+    @Test
+    fun aPictureTheScreenCantShowIsReencodedNotCopied() {
+        val sdrScreen = PlaybackRequest(
+            videoCodecs = setOf("hevc"), audioCodecs = setOf("aac"), containers = setOf("mkv"),
+            supportsHdr = false, supportsDolbyVision = false,
+        )
+        val hdr10 = PlexMedia("mkv", "hevc", "aac", parts = listOf(PlexPart("/p", streams = listOf(PlexStream(1, 1, "hevc", colorTrc = "smpte2084")))))
+        val sdr = PlexMedia("mkv", "hevc", "aac", parts = listOf(PlexPart("/p", streams = listOf(PlexStream(1, 1, "hevc", colorTrc = "bt709")))))
+        fun directStream(media: PlexMedia) =
+            PlexPlayback.transcodeUrl(base, "1", 0, "s", sdrScreen, "c", "TOKEN", media = media).queryParameter("directStream")
+        assertEquals("0", directStream(hdr10))
+        assertEquals("1", directStream(sdr))
+    }
+
+    @Test
     fun resourcesFilterToServers() {
         val json = """[
           {"name":"Den TV","clientIdentifier":"p1","provides":"player,pubsub-player"},

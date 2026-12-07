@@ -27,7 +27,25 @@ internal object PlexPlayback {
         val maxKbps = request.maxBitrateKbps
         val bitrate = media.bitrate
         val bitrateOk = maxKbps == null || bitrate == null || bitrate <= maxKbps
-        return request.allowDirectPlay && containerOk && videoOk && audioOk && bitrateOk && fitsHeight(media, request.maxHeight)
+        return request.allowDirectPlay && containerOk && videoOk && audioOk && bitrateOk && fitsHeight(media, request.maxHeight) &&
+            screenShows(media, request)
+    }
+
+    /**
+     * False when the file's picture is HDR or Dolby Vision that this screen can't show: played as it is, it would look
+     * washed out (HDR on an SDR screen) or green and purple (Dolby Vision with no other layer). Such a file is converted.
+     */
+    fun screenShows(media: PlexMedia, request: PlaybackRequest): Boolean {
+        val video = media.parts.flatMap { it.streams }.firstOrNull { it.streamType == 1 } ?: return true
+        if (video.dolbyVision && !request.supportsDolbyVision) {
+            // Without Dolby Vision the player shows the base layer, if the file has one this screen can show.
+            return when (video.doviBaseLayer) {
+                DOVI_BASE_SDR -> true
+                DOVI_BASE_HDR10, DOVI_BASE_HLG, DOVI_BASE_DISC_HDR10 -> request.supportsHdr
+                else -> false
+            }
+        }
+        return request.supportsHdr || video.dolbyVision || video.colorTrc?.lowercase() !in HDR_TRANSFERS
     }
 
     /** The picture's height in lines, judged by its width too so a wide cinema crop counts as its class. */
@@ -60,6 +78,7 @@ internal object PlexPlayback {
         clientId: String,
         token: String,
         mediaIndex: Int = 0,
+        media: PlexMedia? = null,
     ): HttpUrl = base.newBuilder()
         .encodedPath("/video/:/transcode/universal/start.m3u8")
         .addQueryParameter("path", "/library/metadata/$ratingKey")
@@ -68,7 +87,8 @@ internal object PlexPlayback {
         .addQueryParameter("protocol", "hls")
         .addQueryParameter("fastSeek", "1")
         .addQueryParameter("directPlay", "0")
-        .addQueryParameter("directStream", if (request.allowDirectPlay) "1" else "0")
+        // Copying a picture the screen can't show would keep it wrong: the server re-encodes (and tone-maps) it instead.
+        .addQueryParameter("directStream", if (request.allowDirectPlay && (media == null || screenShows(media, request))) "1" else "0")
         .addQueryParameter("directStreamAudio", "1")
         .addQueryParameter("videoQuality", "100")
         .addQueryParameter("maxVideoBitrate", (request.maxBitrateKbps ?: DEFAULT_MAX_KBPS).toString())
@@ -138,6 +158,15 @@ internal object PlexPlayback {
     }
 
     private const val DEFAULT_MAX_KBPS = 40_000
+
+    /** Transfer functions of HDR pictures: PQ (HDR10, HDR10+) and HLG. */
+    private val HDR_TRANSFERS = setOf("smpte2084", "arib-std-b67")
+
+    /** Dolby Vision base-layer compatibility ids (DOVIBLCompatID). */
+    private const val DOVI_BASE_HDR10 = 1
+    private const val DOVI_BASE_SDR = 2
+    private const val DOVI_BASE_HLG = 4
+    private const val DOVI_BASE_DISC_HDR10 = 6
 }
 
 /** Reports playback state to the server's timeline so resume points and "Now Playing" stay current. */

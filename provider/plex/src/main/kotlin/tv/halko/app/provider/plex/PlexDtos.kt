@@ -234,4 +234,6 @@ internal data class PlexStream(
     val bitDepth: Int? = null,
     val colorTrc: String? = null,
     @SerialName("DOVIPresent") val dolbyVision: Boolean = false,
+    /** What a Dolby Vision file's base layer is without Dolby Vision: 0 none, 1 HDR10, 2 SDR, 4 HLG, 6 HDR10 (disc). */
+    @SerialName("DOVIBLCompatID") val doviBaseLayer: Int? = null,
 )
