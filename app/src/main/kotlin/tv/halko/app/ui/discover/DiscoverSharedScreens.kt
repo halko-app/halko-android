@@ -260,7 +260,7 @@ fun MobileDiscoverDetailScreen(
                         d.crewLine()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         val streaming = d.watch.subscription.joinToString { it.name }
                         Text(
-                            if (streaming.isNotEmpty()) "Streaming on $streaming" else "Not streaming in your region",
+                            if (streaming.isNotEmpty()) "Streaming on $streaming" else "Not streaming in your country",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(tv.halko.app.ui.about.Notices.JUSTWATCH, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

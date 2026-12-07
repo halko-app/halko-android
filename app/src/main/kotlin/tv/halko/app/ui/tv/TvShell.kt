@@ -371,7 +371,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val choices by vm.choices.collectAsStateWithLifecycle()
                     tv.halko.app.ui.common.ReorderScreen(
                         title = "Streaming services",
-                        description = "Choose which services Discover shows, and in what order. The list starts with the most popular services in your region, then well-known ones from the US, the UK, Canada, New Zealand and Australia.",
+                        description = "Choose which services Discover shows, and in what order. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia.",
                         entries = vm.entries(choices),
                         onToggle = vm::toggle,
                         onMove = vm::move,
