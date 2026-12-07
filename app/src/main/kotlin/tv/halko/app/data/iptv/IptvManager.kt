@@ -218,7 +218,7 @@ class IptvManager(
             throw e
         } catch (e: Exception) {
             // Only Halko's own failures have words fit to show; anything else may quote what the provider sent.
-            setStatus(id) { it.copy(refreshing = false, error = (e as? IOException)?.message ?: "Refresh failed") }
+            setStatus(id) { it.copy(refreshing = false, error = (e as? java.io.IOException)?.message ?: "Refresh failed") }
         }
     }
 
