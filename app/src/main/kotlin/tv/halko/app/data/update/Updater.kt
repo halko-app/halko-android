@@ -79,6 +79,18 @@ val UpdateState.updatePending: Boolean
     get() = this is UpdateState.Available || this is UpdateState.NeedsPermission ||
         this is UpdateState.Downloading || this is UpdateState.Installing
 
+/** What the state becomes when Android's installer answers. Only an install in progress is changed. */
+internal fun afterInstall(state: UpdateState, status: Int): UpdateState {
+    val installing = state as? UpdateState.Installing ?: return state
+    return when (status) {
+        PackageInstaller.STATUS_PENDING_USER_ACTION, PackageInstaller.STATUS_SUCCESS -> state
+        // Cancelled in Android's dialog: offer it again.
+        PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Available(installing.update)
+        PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateState.Failed("There isn't enough space to install the update.")
+        else -> UpdateState.Failed("The update couldn't be installed.")
+    }
+}
+
 data class UpdateSettings(val betaChannel: Boolean = false, val autoCheck: Boolean = true)
 
 /**
@@ -170,6 +182,11 @@ class Updater(
                 _state.value = UpdateState.Failed(e.message ?: "The update couldn't be installed.")
             }
         }
+    }
+
+    /** Android's answer to the install, from [InstallResultReceiver]. */
+    fun installResult(status: Int) {
+        _state.value = afterInstall(_state.value, status)
     }
 
     /** Opens Android's "Install unknown apps" page for Halko. */
@@ -286,13 +303,16 @@ class Updater(
     }
 }
 
-/** Receives the installer's result; asks the user to confirm when Android requires it. */
+/** Receives the installer's result; asks the user to confirm when Android requires it, and passes the rest on. */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
             val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
             context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else {
+            (context.applicationContext as? tv.halko.app.HalkoApplication)?.container?.updater?.installResult(status)
         }
     }
 }

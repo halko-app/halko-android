@@ -25,10 +25,14 @@ XMLTV guides. It supports Android 9 and later.
 | `MediaSource` | A media server: libraries, browsing, details, playback, watched state |
 | `IptvSource` | A playlist: channels, guide, live and catch-up addresses |
 | `SyncService` | A watch tracking service: pull, push, scrobble |
-| `HostContext` | What the app offers a provider, such as the device name and storing renewed secrets |
+| `HostContext` | What the app offers a provider, such as the device name, storing renewed secrets and finding a title in the library copy |
 
 Most of `MediaSource` has a default that does nothing, so a server implements only what it supports. A
 `ProviderException` carries a message written for the user.
+
+Syncing watch history means finding a tracked title on each server (`MediaSource.findLocal`). Plex, Jellyfin, Emby
+and Silo find films and shows in Halko's library copy through `HostContext.findInCatalog`; a title that hasn't been
+copied yet is left until it has.
 
 Every integration is built in. There is no plugin loader: a new one is a module, registered by hand in
 `AppContainer` (`HalkoApplication.kt`). There is no dependency-injection framework.
@@ -93,7 +97,8 @@ details specific to ExoPlayer.
 - A very large library can be more than a TV's memory. Libraries are read a page at a time, and the library copy is
   searched with indexed queries rather than loaded whole. If Halko closes twice in a row while it loads, or runs out of
   memory, the next start is "light": the Home rows built from the library copy are off, and a notice offers to try again
-  (`data/diagnostics/StartGuard.kt`). The last crash is kept on the device only, with addresses and keys removed, and is
+  (`data/diagnostics/StartGuard.kt`). After four unfinished starts, reading the libraries is paused until the viewer
+  tries again or rebuilds the copy. The last crash is kept on the device only, with addresses and keys removed, and is
   shown in Settings > About.
 
 ## Work in the background

@@ -311,7 +311,7 @@ internal class WebUiServer(
                 }
                 parts.size == 3 && parts[0] == "sync" && parts[1] == "service" && method == Method.POST -> {
                     val id = parts[2].takeIf { it == SyncServiceIds.MDBLIST || Tracker.of(it) != null }
-                        ?: throw IllegalArgumentException("Unknown service.")
+                        ?: throw HttpError(Response.Status.BAD_REQUEST, "Unknown service.")
                     val b = body(s)
                     val direction = b.optString("direction")?.let { d -> SyncDirection.entries.firstOrNull { it.name == d } }
                     val watchlist = b["watchlist"]?.jsonPrimitive?.booleanOrNull
@@ -459,8 +459,9 @@ internal class WebUiServer(
         val url = c.history.nowPlaying.value?.image ?: throw HttpError(Response.Status.NOT_FOUND, "No image.")
         if (!url.startsWith("http")) throw HttpError(Response.Status.NOT_FOUND, "No image.")
         c.httpClient.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            // Asking for one byte more than allowed stops an oversized image being read whole.
+            if (!r.isSuccessful || r.body.source().request(MAX_IMAGE_BYTES + 1L)) throw HttpError(Response.Status.NOT_FOUND, "No image.")
             val bytes = r.body.bytes()
-            if (!r.isSuccessful || bytes.size > MAX_IMAGE_BYTES) throw HttpError(Response.Status.NOT_FOUND, "No image.")
             val type = r.header("Content-Type")?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
             return newFixedLengthResponse(Response.Status.OK, type, ByteArrayInputStream(bytes), bytes.size.toLong())
                 .apply { addHeader("Cache-Control", "private, max-age=60") }

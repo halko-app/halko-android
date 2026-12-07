@@ -32,7 +32,42 @@ class CrashReportTest {
 
     @Test
     fun ordinaryTextIsKept() {
-        assertEquals("NullPointerException in HomeViewModel.load", CrashScrubber.scrub("NullPointerException in HomeViewModel.load"))
+        listOf(
+            "NullPointerException in HomeViewModel.load",
+            "at java.base/java.lang.Thread.run(Thread.java:1583)",
+            "2026-12-07 16:42:10",
+            "at HomeViewModel::load(HomeViewModel.kt:42)",
+            "could not connect to the server",
+        ).forEach { assertEquals(it, CrashScrubber.scrub(it)) }
+    }
+
+    @Test
+    fun publicHostNamesInNetworkErrorsAreRemoved() {
+        listOf(
+            "Failed to connect to media.example.net/203.0.113.9:8096",
+            "failed to connect to media.example.net/[2001:db8::1] (port 443)",
+            "connect to media.example.net:443 timed out",
+            "Hostname media.example.net not verified:\n    DN: CN=media.example.net\n    subjectAltNames: [media.example.net, www.example.net]",
+        ).forEach {
+            val clean = CrashScrubber.scrub(it)
+            assertFalse("a host is left in: $clean", clean.contains("example.net"))
+        }
+    }
+
+    @Test
+    fun oneWordServerNamesAreRemovedToo() {
+        listOf("Failed to connect to mediabox/192.168.1.20:8096", "connect to mediabox:8096 timed out").forEach {
+            val clean = CrashScrubber.scrub(it)
+            assertFalse("the name is left in: $clean", clean.contains("mediabox"))
+        }
+    }
+
+    @Test
+    fun ipv6AddressesAreRemoved() {
+        listOf("2001:db8:0:0:0:0:2:1", "2001:db8::2:1", "fe80::1%wlan0", "::1").forEach {
+            val clean = CrashScrubber.scrub("failed to connect to /[$it]:32400")
+            assertFalse("$it should be gone: $clean", clean.contains(it))
+        }
     }
 
     @Test

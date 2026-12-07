@@ -21,7 +21,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -102,10 +101,10 @@ class XtreamSource internal constructor(
 
     override suspend fun load(): IptvCatalog = coroutineScope {
         val categories = async {
-            XtreamJson.decodeFromString(ListSerializer(XcCategory.serializer()), http.text(api("get_live_categories")))
+            http.open(api("get_live_categories")) { IptvHttp.decodeList(it.body, XcCategory.serializer(), XtreamJson) }
         }
         val streams = async {
-            XtreamJson.decodeFromString(ListSerializer(XcStream.serializer()), http.text(api("get_live_streams")))
+            http.open(api("get_live_streams")) { IptvHttp.decodeList(it.body, XcStream.serializer(), XtreamJson) }
         }
         val groups = categories.await().map { ChannelGroup(id, it.categoryId, it.categoryName) }
         val channels = streams.await().map { s ->
