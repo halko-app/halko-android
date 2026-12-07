@@ -9,6 +9,7 @@ import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.DeviceCode
 import tv.halko.app.provider.DeviceCodeAuth
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.decodeReply
 
 /**
  * plex.tv PIN sign-in. The user enters a 4-character code at plex.tv/link; once
@@ -17,7 +18,7 @@ import tv.halko.app.provider.SourceConfig
 internal class PlexAuth(private val http: PlexHttp) : DeviceCodeAuth {
 
     override suspend fun start(): DeviceCode {
-        val pin = PlexJson.decodeFromString(PlexPin.serializer(), http.post(PINS_URL.toHttpUrl(), token = null))
+        val pin = PlexJson.decodeReply(PlexPin.serializer(), http.post(PINS_URL.toHttpUrl(), token = null), "Plex")
         return DeviceCode(
             userCode = pin.code,
             verificationUrl = LINK_URL,
@@ -29,7 +30,7 @@ internal class PlexAuth(private val http: PlexHttp) : DeviceCodeAuth {
 
     override suspend fun poll(code: DeviceCode): List<SourceConfig>? {
         val pinId = code.state.getValue(STATE_PIN_ID)
-        val pin = PlexJson.decodeFromString(PlexPin.serializer(), http.get("$PINS_URL/$pinId".toHttpUrl(), token = null))
+        val pin = PlexJson.decodeReply(PlexPin.serializer(), http.get("$PINS_URL/$pinId".toHttpUrl(), token = null), "Plex")
         val accountToken = pin.authToken?.takeIf { it.isNotBlank() } ?: return null
         return http.resources(accountToken)
             .filter { it.isServer }

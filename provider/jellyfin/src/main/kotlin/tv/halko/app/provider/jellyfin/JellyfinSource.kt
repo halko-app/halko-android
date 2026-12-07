@@ -27,12 +27,12 @@ import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.decodeReply
 import tv.halko.app.provider.SyncIdentity
 import tv.halko.app.provider.runCatchingCancellable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.io.IOException
 
 /** One user on a Jellyfin or Emby server. */
 class JellyfinSource internal constructor(
@@ -63,8 +63,7 @@ class JellyfinSource internal constructor(
     }
 
     private fun <T> decode(serializer: kotlinx.serialization.KSerializer<T>, body: String): T =
-        runCatching { JfJson.decodeFromString(serializer, body) }
-            .getOrElse { throw IOException("${http.flavour.label} sent a reply Halko can't read", it) }
+        JfJson.decodeReply(serializer, body, http.flavour.label)
 
     /** Emby lists the last-played date only when asked (Jellyfin rejects field names it doesn't know). */
     private val userDataFields = if (http.flavour == JfFlavour.EMBY) ",UserDataPlayCount,UserDataLastPlayedDate" else ""

@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.ByteString.Companion.decodeHex
+import tv.halko.app.provider.unreadableReply
 import java.io.IOException
 
 class IptvHttpException(val code: Int, url: String) : IOException("HTTP $code for $url")
@@ -46,10 +47,18 @@ internal class IptvHttp(
 
         /**
          * Decodes a JSON list as it arrives, so a provider's whole channel list isn't held as text beside the
-         * objects made from it. A body in another character set is read as text first.
+         * objects made from it. A body in another character set is read as text first. A reply that isn't such a list
+         * (a refused account answers with its details, password included) fails without being quoted.
          */
+        fun <T> decodeList(body: ResponseBody, item: KSerializer<T>, json: Json): List<T> =
+            try {
+                readList(body, item, json)
+            } catch (e: IllegalArgumentException) {
+                throw unreadableReply("The provider")
+            }
+
         @OptIn(ExperimentalSerializationApi::class)
-        fun <T> decodeList(body: ResponseBody, item: KSerializer<T>, json: Json): List<T> {
+        private fun <T> readList(body: ResponseBody, item: KSerializer<T>, json: Json): List<T> {
             val charset = body.contentType()?.charset()
             if (charset != null && charset != Charsets.UTF_8) return json.decodeFromString(ListSerializer(item), body.string())
             val source = body.source()

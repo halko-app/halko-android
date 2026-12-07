@@ -263,6 +263,16 @@ class SiloReplanSyncTest {
     }
 
     @Test
+    fun aReplyThatCantBeReadIsNotQuoted() = runTest {
+        val server = FakeServer { _, _ -> """{"refresh_token":"example-secret"}""" }
+        val e = runCatching {
+            http(server).get("/api/v2/collections", emptyMap(), kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.json.JsonObject.serializer()))
+        }.exceptionOrNull()
+        assertTrue("$e", e is java.io.IOException)
+        assertFalse("example-secret" in e!!.stackTraceToString())
+    }
+
+    @Test
     fun olderServersGetNoArtworkWidths() = runTest {
         val queries = HashMap<String, String?>()
         val server = FakeServer { path, query ->
