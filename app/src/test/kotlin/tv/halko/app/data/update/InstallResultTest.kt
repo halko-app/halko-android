@@ -10,7 +10,7 @@ import org.junit.Test
 
 class InstallResultTest {
 
-    private val update = AvailableUpdate("0.8.0-beta.5", "", true, "https://example.com/halko.apk", 1, null)
+    private val update = AvailableUpdate("0.8.0-beta.5", "", true, "https://example.com/halko.apk", 1, "https://example.com/halko.apk.sha256")
     private val installing = UpdateState.Installing(update)
 
     @Test

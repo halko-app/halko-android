@@ -40,6 +40,25 @@ class UpdaterTest {
         assertNull(Updater.pick(listOf(release("v2.0.0", apk = false)), beta = false, installedCode = 1))
     }
 
+    @Test
+    fun `a release whose APK has no checksum file is never offered`() {
+        val unsigned = GhRelease(tag = "v1.0.2", prerelease = false, assets = listOf(GhAsset("halko-1.0.2.apk", "https://x/v1.0.2.apk")))
+        val installed = Updater.versionCode("1.0.0")
+        assertNull(Updater.pick(listOf(unsigned), beta = false, installedCode = installed))
+        // The newest release that can be checked is offered instead.
+        assertEquals("1.0.1", Updater.pick(listOf(unsigned, release("v1.0.1")), beta = false, installedCode = installed)?.version)
+    }
+
+    @Test
+    fun `a checksum file is read as 64 hex digits, with or without the file name after it`() {
+        val sum = "16fc0e18145cf79c85bbb5af74c49ffac15049fcb0a665f82ae799d1aaaf5918"
+        assertEquals(sum, Updater.expectedSum("$sum  halko-0.8.0-beta.5.apk\n"))
+        assertEquals(sum, Updater.expectedSum(sum.uppercase()))
+        assertNull(Updater.expectedSum(""))
+        assertNull(Updater.expectedSum("<html>Not Found</html>"))
+        assertNull(Updater.expectedSum(sum.dropLast(1)))
+    }
+
     private fun asset(name: String) = GhAsset(name, "https://x/$name")
 
     @Test

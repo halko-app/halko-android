@@ -59,7 +59,7 @@ data class AvailableUpdate(
     val prerelease: Boolean,
     internal val apkUrl: String,
     internal val apkSize: Long,
-    internal val checksumUrl: String?,
+    internal val checksumUrl: String,
 )
 
 sealed interface UpdateState {
@@ -218,13 +218,16 @@ class Updater(
             }
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        update.checksumUrl?.let { url ->
-            val expected = client.newCall(Request.Builder().url(url).build()).execute().use { it.body.string() }
-                .trim().substringBefore(' ').lowercase()
-            if (expected != actual) {
-                file.delete()
-                throw IllegalStateException("The download didn't match its checksum; it was discarded.")
-            }
+        val expected = client.newCall(Request.Builder().url(update.checksumUrl).build()).execute().use { r ->
+            if (r.isSuccessful) expectedSum(r.body.string()) else null
+        }
+        if (expected == null) {
+            file.delete()
+            throw IllegalStateException("Couldn't read the update's checksum, so the download was discarded. Try again later.")
+        }
+        if (expected != actual) {
+            file.delete()
+            throw IllegalStateException("The download didn't match its checksum; it was discarded.")
         }
         file
     }
@@ -280,24 +283,30 @@ class Updater(
             return if (split.isEmpty()) universal.firstOrNull() else null
         }
 
+        /** The SHA-256 a `.sha256` file holds (64 hex digits, a file name may follow), or null if it holds none. */
+        internal fun expectedSum(text: String): String? =
+            text.trim().substringBefore(' ').lowercase().takeIf { s -> s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' } }
+
         /** The newest release on the channel that's newer than [installedCode] and has an APK for this device. */
         internal fun pick(releases: List<GhRelease>, beta: Boolean, installedCode: Long, abis: List<String> = emptyList()): AvailableUpdate? =
             releases
                 .filter { !it.draft && (beta || !it.prerelease) }
                 .mapNotNull { r ->
                     val apk = apkFor(r.assets, abis) ?: return@mapNotNull null
-                    r to apk
+                    // Without its checksum file a download can't be checked, so the release isn't offered at all.
+                    val sum = r.assets.firstOrNull { it.name == apk.name + ".sha256" } ?: return@mapNotNull null
+                    Triple(r, apk, sum)
                 }
-                .maxByOrNull { (r, _) -> versionCode(r.tag) }
-                ?.takeIf { (r, _) -> versionCode(r.tag) > installedCode }
-                ?.let { (r, apk) ->
+                .maxByOrNull { (r, _, _) -> versionCode(r.tag) }
+                ?.takeIf { (r, _, _) -> versionCode(r.tag) > installedCode }
+                ?.let { (r, apk, sum) ->
                     AvailableUpdate(
                         version = r.tag.removePrefix("v"),
                         notes = r.body?.trim().orEmpty(),
                         prerelease = r.prerelease,
                         apkUrl = apk.url,
                         apkSize = apk.size,
-                        checksumUrl = r.assets.firstOrNull { it.name == apk.name + ".sha256" }?.url,
+                        checksumUrl = sum.url,
                     )
                 }
     }
