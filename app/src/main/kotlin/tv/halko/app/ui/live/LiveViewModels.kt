@@ -144,6 +144,11 @@ class LiveTvViewModel(
         viewModelScope.launch(Dispatchers.IO) { manager.setFavourite(channel, !manager.isFavourite(channel)) }
     }
 
+    /** Hides [channel] from the lists and the guide, as Settings › Live TV › Manage channels does. */
+    fun hideChannel(channel: Channel) {
+        viewModelScope.launch(Dispatchers.IO) { manager.setChannelHidden(channel.playlist, channel.id, true) }
+    }
+
     private suspend fun load(playlists: List<SourceConfig>, requested: LiveGroup?, settings: LiveSettings) {
         if (playlists.isEmpty()) {
             _state.value = LiveUiState(loading = false, hasPlaylists = false, settings = settings)

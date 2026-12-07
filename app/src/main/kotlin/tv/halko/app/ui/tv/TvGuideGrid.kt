@@ -58,8 +58,10 @@ import coil3.compose.AsyncImage
 import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.Programme
 import tv.halko.app.ui.live.LiveChannelRow
+import tv.halko.app.ui.live.archiveHas
 import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.onMenuKey
 import java.text.DateFormat
 import java.util.Date
 
@@ -74,10 +76,6 @@ private const val DAY = 24 * 60 * MINUTE
 /** Cells narrower than this show only the title. */
 private val TWO_LINE_MIN = 72.dp
 
-/** Whether [programme] on [channel] can be watched from the archive (finished, and inside its window). */
-private fun Channel.archiveHas(programme: Programme, now: Long) =
-    catchupDays > 0 && programme.endEpochMs <= now && programme.startEpochMs >= now - catchupDays * DAY
-
 /** What the info panel above the grid describes. */
 private data class Focused(val channel: Channel, val programme: Programme?)
 
@@ -85,8 +83,8 @@ private data class Focused(val channel: Channel, val programme: Programme?)
  * EPG grid: programme details on top, a 30-minute time ruler, and one row per channel.
  * Left/Right moves between programmes and scrolls time at the edges (back into the archive on
  * catch-up channels); Left at the left edge, or the group button above the channels, opens the
- * groups; Back returns to now. OK plays live, or catch-up for past programmes; long-press toggles
- * a favourite.
+ * groups; Back returns to now. OK plays live, catch-up for past programmes, or sets a reminder on
+ * future ones; holding OK (or the Menu key) opens the programme's menu, or the channel's on a row with no guide.
  */
 @Composable
 fun TvGuideGrid(
@@ -95,7 +93,8 @@ fun TvGuideGrid(
     earliestMs: Long,
     onPlayLive: (Channel) -> Unit,
     onPlayCatchup: (Channel, Programme) -> Unit,
-    onToggleFavourite: (Channel) -> Unit,
+    /** Holding OK on a programme, or on a row with no guide (null). */
+    onOpenMenu: (LiveChannelRow, Programme?) -> Unit,
     reminders: Set<String> = emptySet(),
     onToggleReminder: (Channel, Programme) -> Unit = { _, _ -> },
     now: Long = System.currentTimeMillis(),
@@ -171,8 +170,7 @@ fun TvGuideGrid(
                                     else -> Unit // past, and this channel has no catch-up
                                 }
                             },
-                            // Hold OK anywhere on a channel to add or remove it from favourites (OK sets reminders).
-                            onLongClick = { _ -> onToggleFavourite(row.channel) },
+                            onLongClick = { programme -> onOpenMenu(row, programme) },
                             reminders = reminders,
                         )
                     }
@@ -258,7 +256,7 @@ private fun InfoPanel(focused: Focused?, now: Long, reminders: Set<String> = emp
                 Text(badges.joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 hint?.let {
                     Spacer(Modifier.width(16.dp))
-                    Text("$it  ·  hold OK for favourites", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    Text("$it  ·  hold OK for more", style = MaterialTheme.typography.labelSmall, color = colors.primary)
                 }
             }
             programme.description?.let {
@@ -460,6 +458,7 @@ private fun ProgrammeCell(
             focusedContentColor = colors.background,
         ),
         modifier = modifier
+            .onMenuKey(onLongClick)
             .width(width)
             .fillMaxHeight()
             .padding(end = 3.dp)

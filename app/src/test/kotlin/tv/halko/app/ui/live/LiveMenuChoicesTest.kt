@@ -1,0 +1,110 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.live
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import tv.halko.app.core.model.Channel
+import tv.halko.app.core.model.Programme
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.ui.live.LiveMenuAction.DETAILS
+import tv.halko.app.ui.live.LiveMenuAction.FAVOURITE
+import tv.halko.app.ui.live.LiveMenuAction.HIDE
+import tv.halko.app.ui.live.LiveMenuAction.OPEN_GUIDE
+import tv.halko.app.ui.live.LiveMenuAction.REMIND
+import tv.halko.app.ui.live.LiveMenuAction.WATCH
+import tv.halko.app.ui.live.LiveMenuAction.WATCH_FROM_START
+
+class LiveMenuChoicesTest {
+    private fun actions(choices: List<LiveMenuChoice>) = choices.map { it.action }
+    private fun labels(choices: List<LiveMenuChoice>) = choices.map { it.label }
+
+    // Channel menu
+
+    private val channel = ChannelMenuFacts(favourite = false, canStartOver = false, inGuide = false)
+
+    @Test fun aChannelLeadsWithItsFavouriteSoHoldThenOkStillAddsIt() {
+        assertEquals(listOf(FAVOURITE, OPEN_GUIDE, HIDE), actions(channelMenuChoices(channel)))
+        assertEquals(listOf("Add to favourites", "Open the guide here", "Hide channel"), labels(channelMenuChoices(channel)))
+    }
+
+    @Test fun aFavouriteChannelOffersToRemoveIt() {
+        assertEquals("Remove from favourites", labels(channelMenuChoices(channel.copy(favourite = true))).first())
+    }
+
+    @Test fun watchFromStartOnlyWhenTheProgrammeOnNowCanStartOver() {
+        val got = channelMenuChoices(channel.copy(canStartOver = true))
+        assertEquals(listOf(FAVOURITE, WATCH_FROM_START, OPEN_GUIDE, HIDE), actions(got))
+        assertEquals("Watch from start", got[1].label)
+    }
+
+    @Test fun inTheGuideTheChannelMenuDoesNotOfferTheGuide() {
+        assertEquals(listOf(FAVOURITE, HIDE), actions(channelMenuChoices(channel.copy(inGuide = true))))
+    }
+
+    @Test fun hidingAsksForASecondPressInPlace() {
+        val got = channelMenuChoices(channel.copy(confirmHide = true))
+        assertEquals(listOf(FAVOURITE, OPEN_GUIDE, HIDE), actions(got))
+        assertEquals("Press again to hide", got.last().label)
+    }
+
+    @Test fun channelFactsReadCatchUpAndTheProgrammeOnNow() {
+        // The channel's programme on now, as the list shows it.
+        val on = Programme("e", 5_000, 20_000, "News")
+        assertEquals(true, channelMenuFacts(ch(catchupDays = 3), on, favourite = false, inGuide = false).canStartOver)
+        assertEquals(false, channelMenuFacts(ch(catchupDays = 0), on, favourite = false, inGuide = false).canStartOver)
+        assertEquals(false, channelMenuFacts(ch(catchupDays = 3), null, favourite = false, inGuide = false).canStartOver)
+    }
+
+    // Programme menu
+
+    private val day = 24 * 60 * 60_000L
+    private val now = 100 * day
+    private val live = Programme("e", now - 600_000, now + 600_000, "News", description = "The day's news.")
+    private val past = Programme("e", now - 7_200_000, now - 3_600_000, "Film")
+    private val future = Programme("e", now + 3_600_000, now + 7_200_000, "Quiz")
+
+    private fun ch(catchupDays: Int = 0) = Channel(SourceId("p"), "1", 1, "Channel one", catchupDays = catchupDays)
+    private fun programme(c: Channel, p: Programme, reminder: Boolean = false, favourite: Boolean = false) =
+        programmeMenuChoices(programmeMenuFacts(c, p, now, reminder = reminder, channelFavourite = favourite))
+
+    @Test fun aLiveProgrammeWatchesThenDetailsThenTheChannelsFavourite() {
+        val got = programme(ch(), live)
+        assertEquals(listOf(WATCH, DETAILS, FAVOURITE), actions(got))
+        assertEquals(listOf("Watch", "Details", "Add channel to favourites"), labels(got))
+    }
+
+    @Test fun aLiveProgrammeOnACatchUpChannelCanStartOver() {
+        assertEquals(listOf(WATCH, WATCH_FROM_START, DETAILS, FAVOURITE), actions(programme(ch(catchupDays = 2), live)))
+    }
+
+    @Test fun aPastProgrammeInTheArchiveWatchesFromStart() {
+        assertEquals(listOf(WATCH_FROM_START, FAVOURITE), actions(programme(ch(catchupDays = 2), past)))
+    }
+
+    @Test fun aPastProgrammeWithoutAnArchiveHasOnlyTheFavourite() {
+        assertEquals(listOf(FAVOURITE), actions(programme(ch(), past)))
+    }
+
+    @Test fun aPastProgrammeOlderThanTheArchiveCannotBeWatched() {
+        val old = Programme("e", now - 3 * day, now - 3 * day + 3_600_000, "Old")
+        assertEquals(listOf(FAVOURITE), actions(programme(ch(catchupDays = 2), old)))
+    }
+
+    @Test fun aFutureProgrammeRemindsOrCancels() {
+        assertEquals(listOf(REMIND, FAVOURITE), actions(programme(ch(), future)))
+        assertEquals("Remind me", labels(programme(ch(), future)).first())
+        assertEquals("Cancel reminder", labels(programme(ch(), future, reminder = true)).first())
+    }
+
+    @Test fun detailsOnlyWithADescription() {
+        assertEquals(listOf(REMIND, DETAILS, FAVOURITE), actions(programme(ch(), future.copy(description = "A quiz."))))
+        assertEquals(listOf(REMIND, FAVOURITE), actions(programme(ch(), future.copy(description = "  "))))
+    }
+
+    @Test fun aFavouriteChannelOffersToRemoveItFromTheProgramme() {
+        assertEquals("Remove channel from favourites", labels(programme(ch(), live, favourite = true)).last())
+    }
+}

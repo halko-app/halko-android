@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import tv.halko.app.ui.theme.ListItem
+import tv.halko.app.ui.theme.onMenuKey
 import tv.halko.app.ui.theme.halkoSurfaceBorder
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
@@ -91,6 +92,7 @@ fun TvLiveTvScreen(
     onAddPlaylist: () -> Unit,
     onToggleReminder: (Channel, Programme) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {},
+    onHideChannel: (Channel) -> Unit = {},
 ) {
     // The clock for progress bars and the guide's "now" line.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -113,7 +115,9 @@ fun TvLiveTvScreen(
         return
     }
 
-    val grid = state.settings.guideGrid
+    // "Open the guide here" from the list shows the guide until Back, without changing the layout setting.
+    var guideHere by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val grid = state.settings.guideGrid || guideHere
     var groupsOpen by remember { mutableStateOf(false) }
     var groupsHadFocus by remember { mutableStateOf(false) }
     var gridFocusTick by remember { mutableStateOf(0) }
@@ -123,6 +127,37 @@ fun TvLiveTvScreen(
         groupsHadFocus = false
         gridFocusTick++
     }
+    // The channel a menu sent focus to (the guide opened on it, or the one after a hidden channel); else the one
+    // watched last.
+    var menuFocusKey by remember { mutableStateOf<String?>(null) }
+    var listFocusTick by remember { mutableStateOf(0) }
+    val focusKey = menuFocusKey ?: state.currentKey
+    var menu by remember { mutableStateOf<LiveMenuTarget?>(null) }
+    menu?.let { target ->
+        TvLiveMenu(
+            target = target,
+            now = now,
+            reminders = state.reminders,
+            onDismiss = { menu = null },
+            onPlay = onPlay,
+            onPlayFromStart = onPlayCatchup,
+            onToggleFavourite = onToggleFavourite,
+            onToggleReminder = onToggleReminder,
+            onOpenGuide = { channel ->
+                menuFocusKey = tv.halko.app.ui.live.channelKey(channel)
+                guideHere = true
+            },
+            onHide = { channel ->
+                // Focus moves to the next channel (the previous one at the end) before this one leaves the list.
+                val i = state.rows.indexOfFirst { it.channel == channel }
+                val next = state.rows.getOrNull(i + 1) ?: state.rows.getOrNull(i - 1)
+                menuFocusKey = next?.channel?.let { tv.halko.app.ui.live.channelKey(it) }
+                if (grid) gridFocusTick++ else listFocusTick++
+                onHideChannel(channel)
+            },
+        )
+    }
+    androidx.activity.compose.BackHandler(enabled = guideHere && !state.settings.guideGrid) { guideHere = false }
     androidx.activity.compose.BackHandler(enabled = grid && groupsOpen) { closeGroups() }
     LaunchedEffect(groupsOpen) { if (groupsOpen) runCatching { selectedGroupFocus.requestFocus() } }
 
@@ -190,7 +225,9 @@ fun TvLiveTvScreen(
                 earliestMs = state.windowStartMs,
                 onPlayLive = onPlay,
                 onPlayCatchup = onPlayCatchup,
-                onToggleFavourite = onToggleFavourite,
+                onOpenMenu = { row, programme ->
+                    menu = if (programme == null) LiveMenuTarget.ChannelMenu(row, inGuide = true) else LiveMenuTarget.ProgrammeMenu(row, programme)
+                },
                 reminders = state.reminders,
                 onToggleReminder = onToggleReminder,
                 now = now,
@@ -198,20 +235,27 @@ fun TvLiveTvScreen(
                 onOpenGroups = { groupsOpen = true },
                 focusTick = gridFocusTick,
                 groupsOpen = groupsOpen,
-                currentKey = state.currentKey,
+                currentKey = focusKey,
             )
             return@Row
         }
         // The list starts on the channel being watched, as the guide does.
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val currentFocus = remember { FocusRequester() }
-        val currentIndex = state.rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == state.currentKey }
+        val currentIndex = state.rows.indexOfFirst { tv.halko.app.ui.live.channelKey(it.channel) == focusKey }
         LaunchedEffect(state.currentKey, state.rows.isNotEmpty()) {
             if (currentIndex >= 0) {
                 listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
                 androidx.compose.runtime.withFrameNanos { }
                 runCatching { currentFocus.requestFocus() }
             }
+        }
+        // A menu moved focus (a channel hidden): only scroll when that channel is off screen.
+        LaunchedEffect(listFocusTick) {
+            if (listFocusTick == 0 || currentIndex < 0) return@LaunchedEffect
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == currentIndex }) listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { currentFocus.requestFocus() }
         }
         LazyColumn(
             state = listState,
@@ -225,7 +269,7 @@ fun TvLiveTvScreen(
                     now,
                     showNumber = state.settings.showChannelNumbers,
                     onClick = { onPlay(row.channel) },
-                    onLongClick = { onToggleFavourite(row.channel) },
+                    onLongClick = { menu = LiveMenuTarget.ChannelMenu(row, inGuide = false) },
                     modifier = if (index == currentIndex) Modifier.focusRequester(currentFocus) else Modifier,
                 )
             }
@@ -246,7 +290,7 @@ private fun TvChannelRow(row: LiveChannelRow, now: Long, showNumber: Boolean, on
             focusedContainerColor = colors.surfaceVariant,
         ),
         border = halkoSurfaceBorder(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
-        modifier = modifier.fillMaxWidth().height(50.dp),
+        modifier = modifier.onMenuKey(onLongClick).fillMaxWidth().height(50.dp),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showNumber) {

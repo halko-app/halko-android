@@ -113,23 +113,23 @@ fun TvCard(
     // The remote's Menu key does what holding OK does, for remotes that can't hold a press reliably.
     modifier = modifier
         .let { m -> if (onPlay == null) m else m.onPlayKey(onPlay) }
-        .let { m ->
-            if (onLongClick == null) {
-                m
-            } else {
-                m.onPreviewKeyEvent { e ->
-                    if (e.key != Key.Menu) return@onPreviewKeyEvent false
-                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onLongClick()
-                    true
-                }
-            }
-        },
+        .let { m -> if (onLongClick == null) m else m.onMenuKey(onLongClick) },
     onLongClick = onLongClick,
     shape = CardDefaults.shape(shape),
     scale = CardDefaults.scale(focusedScale = FocusStyle.cardScale),
     border = CardDefaults.border(focusedBorder = Border(BorderStroke(FocusStyle.ring, HalkoColors.Focus), shape = shape)),
     content = content,
 )
+
+/**
+ * The remote's Menu key runs [onMenu] once per press (what holding OK does), for remotes that can't hold a press
+ * reliably. Both halves of the press are used up.
+ */
+fun Modifier.onMenuKey(onMenu: () -> Unit): Modifier = onPreviewKeyEvent { e ->
+    if (e.key != Key.Menu) return@onPreviewKeyEvent false
+    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onMenu()
+    true
+}
 
 /**
  * The remote's play button (Play/Pause or Play) runs [onPlay] once per press; both halves of the press are used up,
