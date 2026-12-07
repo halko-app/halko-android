@@ -26,8 +26,8 @@
 </p>
 
 > [!NOTE]
-> The first release is on its way, and nothing can be downloaded yet. Halko is pre-release software: expect rough
-> edges, and changes that may need you to set it up again.
+> Halko is in beta. [Download it from the releases page](https://github.com/halko-app/halko-android/releases), and
+> expect rough edges and changes that may need you to set it up again.
 
 ## One library from all your servers
 
@@ -84,8 +84,9 @@ and what is planned, with an issue for each item. Add a thumbs-up to the ones yo
 
 ## Install
 
-Needs Android 9 or later. From the first release, download `halko-<version>.apk` from the releases page, or the
-smaller file for your processor (`arm64-v8a` or `armeabi-v7a`). Each file will have a `.sha256` checksum beside it.
+Needs Android 9 or later. Download `halko-<version>.apk` from the
+[releases page](https://github.com/halko-app/halko-android/releases), or the smaller file for your processor
+(`arm64-v8a` or `armeabi-v7a`). Each file has a `.sha256` checksum beside it.
 
 ## Setting up from a browser
 
