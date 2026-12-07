@@ -366,6 +366,7 @@ fun TvPlaylistsScreen(
             ),
             value = "${playlistKindLabel(playlist.factoryKind)} · $summary",
             sample = tv.halko.app.ui.live.logoFor(playlist.factoryKind),
+            key = "playlist:${playlist.id.value}",
         )
     }
     TvLiveSettingsScreen(

@@ -77,10 +77,15 @@ class WatchHistory(context: Context) : SQLiteOpenHelper(context, "history.db", n
     /** Records a session; anything under 30 seconds is channel surfing and isn't kept. */
     fun record(profile: String, kind: String, title: String, subtitle: String?, startedAt: Long, watchedMs: Long) {
         if (watchedMs < MIN_WATCH_MS) return
-        writableDatabase.insert("play", null, ContentValues().apply {
-            put("profile", profile); put("kind", kind); put("title", title); put("subtitle", subtitle)
-            put("started_at", startedAt); put("watched_ms", watchedMs)
-        })
+        // Opening the file throws when it can't be written (a full disk); losing one entry is better than closing.
+        try {
+            writableDatabase.insert("play", null, ContentValues().apply {
+                put("profile", profile); put("kind", kind); put("title", title); put("subtitle", subtitle)
+                put("started_at", startedAt); put("watched_ms", watchedMs)
+            })
+        } catch (e: android.database.SQLException) {
+            android.util.Log.w("WatchHistory", "couldn't record a session", e)
+        }
     }
 
     fun recent(profile: String, limit: Int = 50): List<PlayRecord> = readableDatabase.rawQuery(

@@ -27,6 +27,16 @@ data class LibraryGrid(
     /** The key [rememberFocus] knows a card by. */
     fun focusKey(index: Int): String = spine?.let { "g:${it.keys[index]}" } ?: live[index].let { "p:${it.ref.source.value}/${it.ref.itemId}" }
 
+    /**
+     * The grid with [page], the next page read from a server, added to the end of [live]. Titles already there are left
+     * out: pages are read by position, so a title added or watched between two reads, or a tie in the sort, can come
+     * back on the next page.
+     */
+    fun withLivePage(page: List<MediaItem>): LibraryGrid {
+        val seen = live.mapTo(HashSet()) { "${it.ref.source.value}/${it.ref.itemId}" }
+        return copy(live = live + page.filter { seen.add("${it.ref.source.value}/${it.ref.itemId}") })
+    }
+
     /** The title at [index], or null while its page hasn't been read. */
     fun item(index: Int): MediaItem? = if (spine == null) live.getOrNull(index) else pages[index / PAGE]?.getOrNull(index % PAGE)
 
