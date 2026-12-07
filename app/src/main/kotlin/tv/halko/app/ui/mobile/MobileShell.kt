@@ -667,10 +667,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     servers = servers,
                     libraries = libraries,
                     warning = load?.takeIf { it.large }?.let { tv.halko.app.data.catalog.LibraryLoad.warning(it.titles, television = false, light = it.light) },
-                    onLoaded = { library, on ->
-                        val place = if (on) tv.halko.app.data.sections.Placement.Auto else tv.halko.app.data.sections.Placement.Off
-                        container.appScope.launch { container.libraryPlaces.setPlace(library.key, place) }
-                    },
+                    onLoaded = { library, on -> container.appScope.launch { container.libraryPlaces.setLoaded(library.key, on) } },
                     onBack = { nav.popBackStack() },
                 )
             }
