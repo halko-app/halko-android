@@ -201,8 +201,9 @@ private fun MobileHomeBody(
                                         title = item.showTitle ?: item.title,
                                         subtitle = tv.halko.app.ui.tv.continueSubtitle(item),
                                         progress = item.watchState.progress,
-                                        onClick = { onPlay(item.ref) },
-                                        onLongClick = { onOpenItem(item.ref) },
+                                        // Tap opens the title page with Resume first; press and hold resumes straight away.
+                                        onClick = { onOpenItem(item.ref) },
+                                        onLongClick = { onPlay(item.ref) },
                                         item = item,
                                     )
                                 } else {
