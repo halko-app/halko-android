@@ -574,13 +574,14 @@ open class CatalogStore(private val open: () -> CatalogSql) {
      */
     fun window(scope: TitleScope, keys: Collection<Long>): Map<Long, MergedTitle> {
         if (keys.isEmpty() || scope.libraries.isEmpty()) return emptyMap()
-        val (where, whereArgs) = LibraryQuery.where(scope)
+        // Found by row id or merged-title number, then checked against the scope, never the other way round.
+        val (where, whereArgs) = LibraryQuery.where(scope, byKey = true)
         val rank = scope.priority.withIndex().associate { (i, id) -> id to i }
         val rows = ArrayList<Triple<Long, Long, MediaItem>>()
         val pool = ValuePool()
         for (chunk in keys.distinct().chunked(MAX_ARGS)) {
             val wanted = if (!scope.merged) "rowid IN (${chunk.joinToString(",")})" else listOfNotNull(
-                chunk.filter { it > 0 }.takeIf { it.isNotEmpty() }?.let { "gid IN (${it.joinToString(",")})" },
+                chunk.filter { it > 0 }.takeIf { it.isNotEmpty() }?.let { "(type IN ${LibraryQuery.ALL_TYPES} AND gid IN (${it.joinToString(",")}))" },
                 // A copy not yet numbered; once numbered, its old key stands for nothing.
                 chunk.filter { it < 0 }.takeIf { it.isNotEmpty() }?.let { k -> "(rowid IN (${k.joinToString(",") { (-it).toString() }}) AND (gid IS NULL OR gid < 1))" },
             ).joinToString(" OR ")
