@@ -98,6 +98,11 @@ class HomeViewModel(
     private val warmImages: suspend (List<String>) -> Unit = {},
     /** Light mode skips the rows built from the catalogue; an out-of-memory error in one is noted for the next start. */
     private val safety: tv.halko.app.data.catalog.HeapSafety = tv.halko.app.data.catalog.HeapSafety.NONE,
+    /**
+     * Returns once the saved servers have been read at start-up (or the wait has given up). Until then the server list is
+     * empty, which is not the same as having none.
+     */
+    private val serversRead: suspend () -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -154,13 +159,15 @@ class HomeViewModel(
             }
         }
         viewModelScope.launch {
+            // Home stays loading (under the launch screen) until it can tell an empty server list from no servers.
+            serversRead()
             val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
             val allLists = combine(smartLists, onlineLists, hiddenLibraries) { smart, online, hidden -> Triple(smart, online, hidden) }
             combine(registry.sources, refreshes, layout, allLists, catalogue) { sources, _, layout, lists, _ ->
                 Triple(sources, layout, lists)
             }.collectLatest { (sources, layout, both) ->
                 val (lists, online, hidden) = both
-                val live = if (HomeRowType.ON_NOW in layout.shownRows) runCatching { onNow() }.getOrDefault(emptyList()) else emptyList()
+                val live = if (HomeRowType.ON_NOW in layout.shownRows) tv.halko.app.provider.runCatchingCancellable { onNow() }.getOrDefault(emptyList()) else emptyList()
                 if (sources.isEmpty() && live.isEmpty()) {
                     _state.value = HomeUiState.NoSources
                     return@collectLatest
