@@ -79,11 +79,8 @@ object LibraryPlacer {
     )
 
     /** Children's age ratings, as servers report them (US, UK, Australia and similar). */
-    private val KIDS_RATINGS = setOf("g", "pg", "tv-y", "tv-y7", "tv-y7-fv", "tv-g", "u", "uc", "pg-8", "p", "c", "all", "0", "6", "7", "kids", "children")
-    private val ADULT_RATINGS = setOf("x", "xxx", "nc-17", "r18", "r18+", "x18+", "adult", "aos")
-
-    fun isKidsRating(rating: String?): Boolean = rating?.trim()?.lowercase()?.removePrefix("us/")?.removePrefix("gb/")?.removePrefix("au/") in KIDS_RATINGS
-    fun isAdultRating(rating: String?): Boolean = rating?.trim()?.lowercase()?.removePrefix("us/")?.removePrefix("gb/")?.removePrefix("au/") in ADULT_RATINGS
+    fun isKidsRating(rating: String?): Boolean = tv.halko.app.core.model.AgeRatings.isKids(rating)
+    fun isAdultRating(rating: String?): Boolean = tv.halko.app.core.model.AgeRatings.isAdult(rating)
     fun isAdultGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("adult", "erotic", "erotica", "xxx")
     fun isAnimeGenre(genre: String): Boolean = genre.trim().equals("anime", ignoreCase = true)
     fun isSportGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("sport", "sports")

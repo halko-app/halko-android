@@ -10,7 +10,7 @@ import tv.halko.app.core.model.MediaItem
  * What a screen reader says for a poster card: the name, then what the picture shows only by its badges. "Trinity, 2026,
  * rated TV-14, 40 percent watched". A card that only said the name left out whether a film was watched or half seen.
  */
-fun MediaItem.cardLabel(): String {
+fun MediaItem.cardLabel(country: String? = null): String {
     val parts = mutableListOf<String>()
     val name = showTitle ?: title
     parts += name
@@ -20,7 +20,7 @@ fun MediaItem.cardLabel(): String {
     } else {
         year?.let { y -> if (!name.contains(y.toString())) parts += y.toString() }
     }
-    contentRating?.takeIf { it.isNotBlank() }?.let { parts += "rated $it" }
+    displayRating(contentRating, country)?.let { parts += "rated $it" }
     val progress = watchState.progress
     when {
         watchState.watched -> parts += "watched"
