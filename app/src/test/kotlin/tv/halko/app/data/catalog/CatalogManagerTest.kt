@@ -19,7 +19,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.Library
+import tv.halko.app.core.model.ListedTitle
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
@@ -29,6 +31,11 @@ import tv.halko.app.data.catalog.CatalogStoreTest.Companion.A
 import tv.halko.app.data.catalog.CatalogStoreTest.Companion.film
 import tv.halko.app.data.catalog.CatalogStoreTest.Companion.read
 import tv.halko.app.data.sections.LibraryLoading
+import tv.halko.app.data.smart.SmartList
+import tv.halko.app.ui.library.LibraryFacets
+import tv.halko.app.ui.library.LibraryFilters
+import tv.halko.app.ui.library.LibrarySort
+import tv.halko.app.ui.library.SortChoice
 import tv.halko.app.provider.BrowseQuery
 import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.PlaybackRequest
@@ -211,6 +218,57 @@ class CatalogManagerTest {
             // Waits for the stopped round to let go: rounds take turns. The library is fresh, so this one reads nothing.
             manager.refreshDue()
             assertTrue("the library's new row ids were never announced", manager.revision.value > told.get())
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun `reads that fail give an empty answer rather than closing the app`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        val library = Library(MediaRef(A, "films"), "Films", MediaType.MOVIE)
+        val item = film(A, "1", "Old")
+        val crashes = crashes(listOf("SELECT")) { manager ->
+            val scope = manager.scopeOf(listOf(library), merged = false)
+            assertEquals(0, manager.titleCount())
+            assertEquals(0, manager.libraryCount(A, "films"))
+            assertEquals(false, manager.synced(library))
+            assertEquals(0, manager.spine(scope, LibraryFilters(), SortChoice(LibrarySort.TITLE)).size)
+            assertEquals(emptyMap<Long, MergedTitle>(), manager.window(scope, listOf(1L)))
+            assertEquals(LibraryFacets(), manager.facets(scope).first)
+            assertEquals(emptyList<Any>(), manager.builtRows(scope, emptyList()))
+            assertEquals(emptyList<Any>(), manager.smartRows(listOf(SmartList("1", "Mine"))))
+            assertEquals(emptyList<String>() to emptyList<String>(), manager.smartChoices())
+            assertEquals(emptyList<Any>(), manager.mergedFor(listOf(ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 1))), byTitle = true))
+            assertEquals(listOf(item), manager.hydrate(listOf(item)))
+            assertEquals(emptyList<Any>(), manager.libraryRefs(A, "films"))
+            assertEquals(emptyList<Any>(), manager.cinemaTrailers(item, 3))
+            assertEquals(emptyList<Any>(), manager.recentShows(setOf(A), since = 0L, limit = 5))
+            assertEquals(null, manager.libraryContents(A, "films"))
+            assertEquals(null, manager.find(A, MediaType.MOVIE, ExternalIds(tmdb = 1)))
+            assertEquals(null, manager.owned(MediaType.MOVIE, listOf(1L)))
+            assertEquals(emptyList<Any>(), manager.copiesOf(item.copy(externalIds = ExternalIds(tmdb = 1))))
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun `running out of memory in a pass over the catalogue marks the next start for light mode`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        var marked = false
+        sql.error = { OutOfMemoryError("made up") }
+        val crashes = crashes(listOf("SELECT source"), HeapSafety(memoryError = { marked = true })) { manager ->
+            assertEquals(emptyList<Any>(), manager.smartRows(listOf(SmartList("1", "Mine"))))
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+        assertTrue(marked)
+    }
+
+    @Test
+    fun `in light mode, smart rows don't read the whole catalogue`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        val crashes = crashes(listOf("SELECT source"), HeapSafety(light = { true })) { manager ->
+            assertEquals(emptyList<Any>(), manager.smartRows(listOf(SmartList("1", "Mine"))))
+            assertEquals(emptyList<String>(), sql.failed.toList())
         }
         assertEquals(emptyList<Throwable>(), crashes)
     }
