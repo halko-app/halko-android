@@ -203,11 +203,11 @@ class IptvManager(
         if (!startRefresh(id)) return
         try {
             val catalog = source.load()
-            withContext(Dispatchers.IO) { db.replaceCatalog(id, catalog) }
+            if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
 
-            val programmes = importGuide(id, source)
+            val programmes = importGuide(id, source) ?: return removedMeanwhile(id)
             val now = System.currentTimeMillis()
             withContext(Dispatchers.IO) { db.pruneGuide(now - MAX_ARCHIVE_MS) }
             prefs.edit().putLong(id.value, now).apply()
@@ -223,13 +223,27 @@ class IptvManager(
 
     /**
      * Downloads the guide into a staging area and swaps it in at the end ([GuideImport]), so nothing holds the database
-     * while the download runs. If the download fails or is cancelled, the previous guide stays.
+     * while the download runs. If the download fails or is cancelled, the previous guide stays. Null if the playlist
+     * was removed meanwhile.
      */
-    private suspend fun importGuide(id: SourceId, source: IptvSource): Int = withContext(Dispatchers.IO) {
+    private suspend fun importGuide(id: SourceId, source: IptvSource): Int? = withContext(Dispatchers.IO) {
         db.startGuide(id).use { guide ->
             source.loadEpg({ ensureActive(); guide.add(it) }, guide::name)
-            guide.publish()
+            whileListed(id) { guide.publish() }
         }
+    }
+
+    /**
+     * Runs [write] unless playlist [id] has been removed (null then). It holds [lock], so a removal can't come between
+     * the check and the write; a removal after it deletes what was written.
+     */
+    private suspend fun <T> whileListed(id: SourceId, write: () -> T): T? = lock.withLock {
+        if (_playlists.value.none { it.id == id }) null else withContext(Dispatchers.IO) { write() }
+    }
+
+    /** A refresh whose playlist was removed while it ran ends without a trace. */
+    private fun removedMeanwhile(id: SourceId) {
+        _status.update { it - id }
     }
 
     fun refreshAll() {
