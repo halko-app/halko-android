@@ -156,6 +156,7 @@ fun PlayerScreen(
                     onTracksPicked = { media?.onTracksPicked() },
                     subtitleSearch = media?.subtitleSearch?.collectAsStateWithLifecycle()?.value,
                     focusHeld = overlay.trailer,
+                    onClose = if (isTelevision) null else onExit,
                 )
             }
             is PlayerUiState.Failed -> Column(
