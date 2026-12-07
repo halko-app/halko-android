@@ -11,6 +11,9 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.catalog.CatalogStoreTest.Companion.read
+import tv.halko.app.data.catalog.CatalogStores
+import tv.halko.app.data.catalog.JdbcCatalogSql
 
 class CalendarScopeTest {
     private fun ref(id: String) = MediaRef(SourceId("s"), id)
@@ -29,6 +32,16 @@ class CalendarScopeTest {
             // TMDB airings use the show itself.
             CalendarEntry(nba.copy(seasonNumber = 2, episodeNumber = 1), "2026-12-07"),
         )
-        assertEquals(listOf("e1", "e3", "nba"), CalendarScope.within(entries, listOf(nba)).map { it.item.ref.itemId })
+        val sql = JdbcCatalogSql()
+        try {
+            val store = CatalogStores.fresh(sql)
+            store.read(SourceId("s"), "sport", nba)
+            store.read(SourceId("s"), "drama", show("fallout", "Fallout"))
+            val (refs, names) = CalendarScope.asked(entries)
+            val held = store.heldIn(listOf(SourceId("s") to "sport"), refs, names)
+            assertEquals(listOf("e1", "e3", "nba"), CalendarScope.within(entries, held).map { it.item.ref.itemId })
+        } finally {
+            sql.close()
+        }
     }
 }

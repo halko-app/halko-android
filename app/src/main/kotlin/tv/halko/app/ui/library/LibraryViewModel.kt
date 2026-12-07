@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -155,6 +156,31 @@ class LibraryViewModel(
                 )
                 load()
             }
+        }
+        // Watching here leaves the titles as they are, so only what shows it is read again.
+        viewModelScope.launch { catalog.watched.drop(1).debounce(SETTLE_MS).collect { watchedChanged() } }
+    }
+
+    /**
+     * Something was watched or partly watched on this device. The spine's keys still stand, so the pages near the
+     * screen are read again in place (keeping the scroll position), unless the order or the filters depend on watching.
+     */
+    private fun watchedChanged() {
+        val s = _state.value
+        val scope = titles
+        if (scope == null || s.filters.watched != WatchedFilter.ANY || s.sort.sort == LibrarySort.UNWATCHED) return load()
+        if (s.section == LibrarySection.RECOMMENDED) loadSection()
+        // The titles changed as well: the reload that change starts reads everything again.
+        if (catalog.revision.value != spineRevision) return
+        val forSpine = spine
+        val near = shown
+        viewModelScope.launch {
+            val read = attempt { readPages(scope, forSpine, near) } ?: return@launch
+            if (forSpine !== spine) return@launch
+            // Pages further away were read before the change: dropped, and read again when the grid comes to them.
+            pages.keys.retainAll(read.keys)
+            pages.putAll(read)
+            _state.update { it.copy(grid = it.grid.copy(pages = pages.toMap())) }
         }
     }
 
@@ -365,7 +391,11 @@ class LibraryViewModel(
                     val today = LocalDate.now()
                     val entries = attempt { calendarRepo?.entries(today.minusDays(CalendarDay.PAST_DAYS), today.plusDays(CalendarDay.AHEAD_DAYS), sources) }.orEmpty()
                         .filter { e -> if (e.item.type == MediaType.MOVIE) MediaType.MOVIE in types else MediaType.SHOW in types }
-                        .let { all -> tv.halko.app.data.CalendarScope.within(all, libraries.flatMap { lib -> catalog.library(lib.ref.source, lib.ref.itemId, lib.type).orEmpty() }) }
+                        .let { all ->
+                            val (refs, names) = tv.halko.app.data.CalendarScope.asked(all)
+                            val held = attempt { catalog.heldIn(libraries, refs, names) } ?: tv.halko.app.data.catalog.CatalogStore.Held(emptySet(), emptySet())
+                            tv.halko.app.data.CalendarScope.within(all, held)
+                        }
                     _state.update { it.copy(calendar = CalendarDay.group(entries, today), sectionLoading = false) }
                 }
                 LibrarySection.PLAYLISTS -> {

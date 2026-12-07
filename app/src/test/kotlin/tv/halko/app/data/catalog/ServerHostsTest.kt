@@ -42,6 +42,6 @@ class ServerHostsTest {
     @Test
     fun titlesWithoutIdsStayOnTheirOwnServer() {
         assertEquals(listOf(silo), hosts.of(movie(silo, ExternalIds())))
-        assertEquals(listOf(silo), ServerHosts.EMPTY.of(movie(silo, ExternalIds(imdb = "tt1"))))
+        assertEquals(listOf(silo), ServerHosts.of(emptyList()).of(movie(silo, ExternalIds(imdb = "tt1"))))
     }
 }

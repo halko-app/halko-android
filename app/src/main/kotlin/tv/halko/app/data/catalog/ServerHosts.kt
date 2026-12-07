@@ -9,8 +9,9 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.SourceId
 
 /**
- * Which servers have each catalogued title, matched as the merged library matches copies: the same type and a shared
- * IMDb, TMDB or TVDB id. Built from the catalogue so every poster can show all the servers a title is on.
+ * Which servers have some titles, matched as copies are matched: the same type and a shared IMDb, TMDB or TVDB id.
+ * Built from the copies [CatalogStore.hostRows] finds for a few titles at a time ([ServerBadges]), never the whole
+ * catalogue.
  */
 class ServerHosts private constructor(private val byId: Map<String, List<SourceId>>) {
     data class Row(val source: SourceId, val type: String, val ids: ExternalIds)
@@ -39,8 +40,6 @@ class ServerHosts private constructor(private val byId: Map<String, List<SourceI
     }
 
     companion object {
-        val EMPTY = ServerHosts(emptyMap())
-
         fun of(rows: List<Row>): ServerHosts = Builder().apply { rows.forEach { add(it.source, it.type, it.ids) } }.build()
 
         private fun keys(type: String, ids: ExternalIds): List<String> = listOfNotNull(
