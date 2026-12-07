@@ -31,6 +31,7 @@ import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.runCatchingCancellable
 
 /** One Silo server, acting as one household profile. */
 class SiloSource internal constructor(
@@ -297,7 +298,7 @@ class SiloSource internal constructor(
 
     override suspend fun related(ref: MediaRef): List<Shelf> = coroutineScope {
         val boxSet = async {
-            runCatching { http.get("/api/v2/catalog/items/${ref.itemId}/box-set", emptyMap(), ItemBoxSet.serializer()).boxSet }.getOrNull()
+            runCatchingCancellable { http.get("/api/v2/catalog/items/${ref.itemId}/box-set", emptyMap(), ItemBoxSet.serializer()).boxSet }.getOrNull()
                 ?.takeIf { it.items.size > 1 }
                 ?.let { Shelf("box-set", it.title, remember(it.items.map(mapper::item))) }
         }
