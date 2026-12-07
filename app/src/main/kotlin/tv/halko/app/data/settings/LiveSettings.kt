@@ -226,6 +226,18 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    /** The default order again; what is shown and hidden stays. */
+    suspend fun resetHomeOrder() {
+        dataStore.edit { p ->
+            val next = readHomeLayout(p).inDefaultOrder(
+                SmartList.decode(p[SMART_LISTS]).map { it.id },
+                tv.halko.app.data.lists.OnlineList.decode(p[ONLINE_LISTS]).map { it.id },
+            )
+            // Written as it is: a list switched off loses its old place, and takes the default one when switched on again.
+            p[HOME_ROWS] = HomeLayout.encode(next.rows)
+        }
+    }
+
     private fun readHomeLayout(p: androidx.datastore.preferences.core.Preferences): HomeLayout =
         HomeLayout(
             featured = p[HOME_FEATURED] ?: true,
@@ -337,9 +349,9 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val HOME_FEATURED = booleanPreferencesKey("home_featured")
         val LARGE_TOLD = booleanPreferencesKey("large_libraries_told")
         val HOME_FEATURED_COUNT = androidx.datastore.preferences.core.intPreferencesKey("home_featured_count")
-        val SMART_LISTS = androidx.datastore.preferences.core.stringPreferencesKey("smart_lists")
+        val SMART_LISTS = SMART_LISTS_KEY
         val ONLINE_LISTS = androidx.datastore.preferences.core.stringPreferencesKey("online_lists")
-        val HOME_ROWS = androidx.datastore.preferences.core.stringPreferencesKey("home_rows")
+        val HOME_ROWS = HOME_ROWS_KEY
         val POSTER_SCORE = androidx.datastore.preferences.core.stringPreferencesKey("poster_score_shown")
         val EARLIER_SCORE = androidx.datastore.preferences.core.stringPreferencesKey("poster_score")
         val POSTER_RESOLUTION = booleanPreferencesKey("poster_resolution")

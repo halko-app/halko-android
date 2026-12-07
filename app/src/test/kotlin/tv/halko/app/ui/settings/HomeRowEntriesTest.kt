@@ -35,4 +35,14 @@ class HomeRowEntriesTest {
         assertEquals("Uploaded list", entries[2].detail)
         assertNull(entries[0].logo)
     }
+
+    @Test
+    fun `Trending now says what it needs when it has nothing to draw on`() {
+        val only = HomeLayout(rows = listOf(HomeRowPref(HomeRowType.TRENDING)))
+        assertEquals("This week's trending films and shows that your servers have", homeRowEntries(only, emptyList()).single().detail)
+        assertEquals(
+            "Needs a TMDB key or Trakt. Set one up in Settings › Discover or Sync",
+            homeRowEntries(only, emptyList(), trendingAvailable = false).single().detail,
+        )
+    }
 }

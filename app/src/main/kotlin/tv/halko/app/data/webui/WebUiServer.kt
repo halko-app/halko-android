@@ -266,6 +266,10 @@ internal class WebUiServer(
                     c.settings.updateHomeLayout { it.reordered(order) }
                     ok(homeRows())
                 }
+                path == "/api/home/reset" && method == Method.POST -> {
+                    c.settings.resetHomeOrder()
+                    ok(homeRows())
+                }
                 path == "/api/home/shown" && method == Method.POST -> {
                     val b = body(s)
                     val shown = (b["shown"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
@@ -897,7 +901,7 @@ internal class WebUiServer(
     /** Home screen rows in order, named as the TV names them. */
     private suspend fun homeRows(): JsonObject {
         val layout = c.settings.homeLayout.first()
-        val entries = tv.halko.app.ui.settings.homeRowEntries(layout, c.settings.smartLists.first(), c.onlineLists.lists.first())
+        val entries = tv.halko.app.ui.settings.homeRowEntries(layout, c.settings.smartLists.first(), c.onlineLists.lists.first(), c.onlineLists.hasTrendingCharts())
         val kinds = layout.rows.associate { it.key to it.type }
         return buildJsonObject {
             put("rows", buildJsonArray {

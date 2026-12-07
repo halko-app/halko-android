@@ -20,7 +20,14 @@ import tv.halko.app.ui.live.SettingRow
 import tv.halko.app.ui.live.settingsGroup
 
 /** Settings › Appearance: the home screen and what poster cards show. Each row cycles or toggles on OK / tap. */
-class AppearanceSettingsViewModel(private val repository: SettingsRepository) : ViewModel() {
+class AppearanceSettingsViewModel(
+    private val repository: SettingsRepository,
+    hasTrendingCharts: suspend () -> Boolean = { true },
+) : ViewModel() {
+    /** Whether Trending now has any chart to draw on; its row says what it needs when not. */
+    private val trendingAvailable: StateFlow<Boolean> =
+        kotlinx.coroutines.flow.flow { emit(hasTrendingCharts()) }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val overlays: StateFlow<PosterOverlays> =
         repository.posterOverlays.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PosterOverlays())
 
@@ -75,7 +82,7 @@ class AppearanceSettingsViewModel(private val repository: SettingsRepository) : 
         layout: tv.halko.app.data.settings.HomeLayout,
         lists: List<tv.halko.app.data.smart.SmartList>,
         online: List<tv.halko.app.data.lists.OnlineList> = emptyList(),
-    ): List<tv.halko.app.ui.common.ReorderEntry> = tv.halko.app.ui.settings.homeRowEntries(layout, lists, online)
+    ): List<tv.halko.app.ui.common.ReorderEntry> = tv.halko.app.ui.settings.homeRowEntries(layout, lists, online, trendingAvailable.value)
 
     fun toggleHomeRow(entry: tv.halko.app.ui.common.ReorderEntry) = updateHome { it.toggled(entry.key) }
 
@@ -86,6 +93,10 @@ class AppearanceSettingsViewModel(private val repository: SettingsRepository) : 
     fun showHomeRow(key: String) = updateHome { it.withShown(key, true) }
 
     fun moveHomeRow(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) = updateHome { it.moved(entry.key, delta) }
+
+    fun resetHomeOrder() {
+        viewModelScope.launch { repository.resetHomeOrder() }
+    }
 
     private fun update(change: (PosterOverlays) -> PosterOverlays) {
         viewModelScope.launch { repository.updatePosterOverlays(change) }
@@ -287,6 +298,7 @@ fun homeRowEntries(
     layout: tv.halko.app.data.settings.HomeLayout,
     lists: List<tv.halko.app.data.smart.SmartList>,
     online: List<tv.halko.app.data.lists.OnlineList> = emptyList(),
+    trendingAvailable: Boolean = true,
 ): List<tv.halko.app.ui.common.ReorderEntry> {
     val names = lists.associate { tv.halko.app.data.settings.HomeRowPref.LIST_PREFIX + it.id to it.name } +
         online.associate { tv.halko.app.data.settings.HomeRowPref.ONLINE_PREFIX + it.id to it.name }
@@ -296,7 +308,10 @@ fun homeRowEntries(
             key = it.key,
             name = names[it.key] ?: it.type.label,
             // The service's logo says where an online list comes from, so the line under it doesn't have to.
-            detail = list?.let { o -> if (o.source.isUpload) "Uploaded list" else "Online list" } ?: it.type.detail,
+            detail = list?.let { o -> if (o.source.isUpload) "Uploaded list" else "Online list" }
+                ?: "Needs a TMDB key or Trakt. Set one up in Settings › Discover or Sync"
+                    .takeIf { _ -> it.type == tv.halko.app.data.settings.HomeRowType.TRENDING && !trendingAvailable }
+                ?: it.type.detail,
             hidden = !it.shown,
             logo = list?.let { o -> tv.halko.app.ui.common.Integration.forList(o.source) },
         )

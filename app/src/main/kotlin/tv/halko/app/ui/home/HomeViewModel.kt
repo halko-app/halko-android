@@ -4,7 +4,6 @@
 
 package tv.halko.app.ui.home
 
-import tv.halko.app.data.attempt
 import tv.halko.app.data.smart.SmartList
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
@@ -82,6 +81,8 @@ class HomeViewModel(
      * (no recently added row, never the featured title). Null while still unknown, when new titles aren't used at all.
      */
     private val hiddenLibraries: Flow<Set<String>?> = flowOf(emptySet()),
+    /** Whether Discover is set up, so Trending now can lead to it. */
+    private val discoverReady: suspend () -> Boolean = { false },
     /** Titles on the servers that are trending worldwide, most widely first, leaving out copies in the given set. */
     private val trending: suspend (Set<MediaRef>) -> List<MediaItem> = { emptyList() },
     /** Every catalogued title in a library outside Movies and TV Shows: never featured. */
@@ -106,6 +107,7 @@ class HomeViewModel(
         val smart: List<HomeRow>,
         val online: List<HomeRow>,
         val featured: List<MediaItem>,
+        val trending: HomeRow?,
     )
 
     @Volatile private var lastPass: Pass? = null
@@ -141,7 +143,7 @@ class HomeViewModel(
             layout.collect { changed ->
                 val pass = lastPass ?: return@collect
                 if (_state.value !is HomeUiState.Content) return@collect
-                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured)
+                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending)
                     .takeUnless { it.isEmpty }?.let { _state.value = it }
             }
         }
@@ -179,9 +181,15 @@ class HomeViewModel(
                 val smart = if (light || wanted.isEmpty()) emptyList() else guarded { smartRows(wanted) }.orEmpty()
                 val onlineWanted = online.filter { list -> layout.rows.any { it.type == HomeRowType.ONLINE_LIST && it.list == list.id && it.shown } }
                 val onlineShown = if (light || onlineWanted.isEmpty()) emptyList() else guarded { onlineRows(onlineWanted) }.orEmpty()
-                val featuredTitles = if (light) emptyList() else guarded { featured(content, layout, hidden != null) }.orEmpty()
-                _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles)
-                lastPass = Pass(content, live, smart, onlineShown, featuredTitles)
+                // The featured titles and Trending now draw on the same charts, read from the device. Nothing until the
+                // libraries outside Movies and TV Shows are known, so none of their titles slips through meanwhile.
+                val wantsTrending = HomeRowType.TRENDING in layout.shownRows
+                val excluded = if (light || hidden == null || !(layout.featured || wantsTrending)) null else guarded { excludedTitles() }
+                val hot = excluded?.let { guarded { trending(it) } }.orEmpty()
+                val featuredTitles = excluded?.takeIf { layout.featured }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
+                val trendingShown = if (wantsTrending) trendingRow(hot, discover = guarded { discoverReady() } == true) else null
+                _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown)
+                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown)
                 // Home got through the reads that closed the app before: this start counts as good.
                 safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()
@@ -210,14 +218,8 @@ class HomeViewModel(
         }
     }.filterNotNull().distinct()
 
-    /**
-     * The featured titles: trending titles the servers have, then new and recommended ones, none from a library
-     * outside Movies and TV Shows. Nothing until those libraries are known, so none slips through meanwhile.
-     */
-    private suspend fun featured(content: HomeContent, layout: HomeLayout, placementsKnown: Boolean): List<MediaItem> {
-        if (!layout.featured || !placementsKnown) return emptyList()
-        val excluded = attempt { excludedTitles() } ?: return emptyList()
-        val hot = attempt { trending(excluded) }.orEmpty()
+    /** The featured titles: [hot] (trending titles the servers have), then new and recommended ones, none of [excluded]. */
+    private fun featured(content: HomeContent, layout: HomeLayout, hot: List<MediaItem>, excluded: Set<MediaRef>): List<MediaItem> {
         val fresh = content.rows.filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }.map { it.items } +
             content.rows.filter { it.kind == HomeRow.Kind.RECOMMENDED }.map { it.items }
         return tv.halko.app.data.FeaturedPicks.pick(hot, fresh, excluded, layout.featuredCount)
@@ -230,6 +232,14 @@ class HomeViewModel(
         /** The longest the launch screen waits for the first pictures once the rows are there. */
         private const val WARM_IMAGES_MS = 2_000L
 
+        /** Fewer matches than this and there is no Trending now row. */
+        private const val TRENDING_MINIMUM = 6
+
+        /** The Trending now row from the trending titles the servers have, or null when there are too few. */
+        fun trendingRow(items: List<MediaItem>, discover: Boolean): HomeRow? =
+            if (items.size < TRENDING_MINIMUM) null
+            else HomeRow(HomeRow.Kind.TRENDING, items.take(tv.halko.app.data.lists.ListMatcher.ROW_LIMIT), opensDiscover = discover)
+
         /** Puts the loaded rows in the user's order, leaving out hidden and empty ones. */
         fun arrange(
             content: HomeContent,
@@ -238,7 +248,10 @@ class HomeViewModel(
             smart: List<HomeRow> = emptyList(),
             online: List<HomeRow> = emptyList(),
             featured: List<MediaItem> = emptyList(),
+            trending: HomeRow? = null,
         ): HomeUiState.Content {
+            // A server's own row of the same name would say the same thing twice.
+            val ours = trending?.takeIf { HomeRowType.TRENDING in layout.shownRows }
             val sections = layout.rows.filter { it.shown }.flatMap { pref ->
                 when (pref.type) {
                     HomeRowType.SMART_LIST -> smart.filter { it.id == pref.key && !it.isEmpty }.map { HomeSection.Media(it) }
@@ -251,6 +264,8 @@ class HomeViewModel(
                     HomeRowType.FAVOURITES -> media(content, HomeRow.Kind.FAVOURITES)
                     HomeRowType.FOR_YOU -> media(content, HomeRow.Kind.FOR_YOU)
                     HomeRowType.SERVER_ROWS -> media(content, HomeRow.Kind.SERVER)
+                        .filterNot { ours != null && (it as HomeSection.Media).row.title.trim().equals(ours.title, ignoreCase = true) }
+                    HomeRowType.TRENDING -> listOfNotNull(ours?.let { HomeSection.Media(it) })
                 }
             }
             return HomeUiState.Content(

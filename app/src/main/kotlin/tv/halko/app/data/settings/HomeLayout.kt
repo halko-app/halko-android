@@ -14,6 +14,7 @@ enum class HomeRowType(
 ) {
     CONTINUE_WATCHING("Continue watching", "Titles you're part-way through, and the next episode of shows you're watching"),
     ON_NOW("On now", "What's on your favourite and recent live TV channels"),
+    TRENDING("Trending now", "This week's trending films and shows that your servers have"),
     /** Off unless chosen; saved under a new name so layouts from before drop it too. */
     RECENTLY_ADDED("Recently added", "One row for each movie and TV library", shownByDefault = false, savedAs = "LIBRARY_ADDED"),
     WATCHLIST("Watchlist", "Your server and tracking service watchlists"),
@@ -77,7 +78,7 @@ data class HomeLayout(
 
     /**
      * The layout with a row for each smart list in [smart] and online list in [online]: rows keep their places, rows of
-     * lists that are gone are left out, and new ones join after the last list, or under Continue watching.
+     * lists that are gone are left out, and new ones join after the last list, or after More for you.
      */
     fun withLists(smart: List<String>, online: List<String> = emptyList()): HomeLayout {
         fun wanted(p: HomeRowPref) = when (p.type) {
@@ -88,10 +89,18 @@ data class HomeLayout(
         val kept = rows.filter(::wanted).toMutableList()
         val missing = smart.filter { id -> kept.none { it.type == HomeRowType.SMART_LIST && it.list == id } }.map { HomeRowPref(HomeRowType.SMART_LIST, list = it) } +
             online.filter { id -> kept.none { it.type == HomeRowType.ONLINE_LIST && it.list == id } }.map { HomeRowPref(HomeRowType.ONLINE_LIST, list = it) }
-        val after = kept.indexOfLast { it.list != null }.takeIf { it >= 0 }
-            ?: kept.indexOfFirst { it.type == HomeRowType.CONTINUE_WATCHING }
-        kept.addAll(after + 1, missing)
-        return copy(rows = kept)
+        return copy(rows = adding(kept, missing, under = HomeRowType.FOR_YOU))
+    }
+
+    /**
+     * The default order, with the lists in the order made (smart lists, then online lists). What is shown and hidden
+     * stays as it is.
+     */
+    fun inDefaultOrder(smart: List<String>, online: List<String>): HomeLayout {
+        val byKey = withLists(smart, online).rows.associateBy { it.key }
+        val builtIn = DEFAULT_ROWS.map { byKey[it.key] ?: it }
+        val lists = smart.mapNotNull { byKey[HomeRowPref.LIST_PREFIX + it] } + online.mapNotNull { byKey[HomeRowPref.ONLINE_PREFIX + it] }
+        return copy(rows = adding(builtIn, lists, under = HomeRowType.FOR_YOU))
     }
 
     /**
@@ -110,20 +119,61 @@ data class HomeLayout(
 
     companion object {
         /**
-         * Watchlist then Recommended between Continue watching and On now. A saved
-         * order is kept.
+         * What you were watching or can watch now, then suggestions, then your lists (see [withLists]) and the servers'
+         * own rows. A saved order is kept.
          */
         val DEFAULT_ROWS = listOf(
             HomeRowPref(HomeRowType.CONTINUE_WATCHING),
             HomeRowPref(HomeRowType.WATCHLIST),
-            HomeRowPref(HomeRowType.RECOMMENDED),
             HomeRowPref(HomeRowType.ON_NOW),
-            HomeRowPref(HomeRowType.RECENTLY_ADDED, shown = false),
-            // Last, where saved layouts from before them get them too.
-            HomeRowPref(HomeRowType.FAVOURITES),
+            HomeRowPref(HomeRowType.TRENDING),
+            HomeRowPref(HomeRowType.RECOMMENDED),
             HomeRowPref(HomeRowType.FOR_YOU),
             HomeRowPref(HomeRowType.SERVER_ROWS),
+            HomeRowPref(HomeRowType.FAVOURITES),
+            HomeRowPref(HomeRowType.RECENTLY_ADDED, shown = false),
         )
+
+        /** The default order of earlier versions, to tell a home that was never arranged from one that was. */
+        private val EARLIER_ORDER = listOf(
+            HomeRowType.CONTINUE_WATCHING,
+            HomeRowType.WATCHLIST,
+            HomeRowType.RECOMMENDED,
+            HomeRowType.ON_NOW,
+            HomeRowType.RECENTLY_ADDED,
+            HomeRowType.FAVOURITES,
+            HomeRowType.FOR_YOU,
+            HomeRowType.SERVER_ROWS,
+        )
+
+        /** [rows] with [lists] after the last list row, or under the row of type [under], or at the end. */
+        private fun adding(rows: List<HomeRowPref>, lists: List<HomeRowPref>, under: HomeRowType): List<HomeRowPref> {
+            val after = rows.indexOfLast { it.list != null }.takeIf { it >= 0 }
+                ?: rows.indexOfFirst { it.type == under }.takeIf { it >= 0 }
+                ?: rows.lastIndex
+            return rows.toMutableList().apply { addAll(after + 1, lists) }
+        }
+
+        /**
+         * A layout saved by an earlier version, as it should be saved now, or null to leave it alone. A home whose order
+         * was never changed takes the new default order and keeps what it hid. An arranged one keeps its order; a smart
+         * list that was showing under Continue watching without having been saved is saved there. [smart] is the smart
+         * lists' ids.
+         */
+        fun upgradeSaved(saved: String?, smart: List<String>): String? {
+            if (saved.isNullOrBlank()) return null
+            val stored = decode(saved)
+            val unsaved = smart.filter { id -> stored.none { it.type == HomeRowType.SMART_LIST && it.list == id } }
+                .map { HomeRowPref(HomeRowType.SMART_LIST, list = it) }
+            val rows = adding(stored, unsaved, under = HomeRowType.CONTINUE_WATCHING)
+            val lists = rows.filter { it.list != null }
+            // Never arranged: the built-in rows in the earlier order, and any lists together where they first appeared.
+            val untouched = rows.filter { it.list == null && it.type in EARLIER_ORDER }.map { it.type } == EARLIER_ORDER &&
+                rows.first().type == HomeRowType.CONTINUE_WATCHING && rows.drop(1).take(lists.size) == lists
+            if (!untouched) return if (unsaved.isEmpty()) null else encode(rows)
+            val byKey = rows.associateBy { it.key }
+            return encode(adding(DEFAULT_ROWS.map { byKey[it.key] ?: it }, lists, under = HomeRowType.FOR_YOU))
+        }
 
         /**
          * What to save as the Home rows after the lists change: new lists' rows get their places now, and rows of lists
@@ -135,7 +185,10 @@ data class HomeLayout(
         /** "CONTINUE_WATCHING,!ON_NOW,…": order as listed, "!" marks a hidden row. */
         fun encode(rows: List<HomeRowPref>): String = rows.joinToString(",") { (if (it.shown) "" else "!") + if (it.list != null) it.key else it.type.savedName }
 
-        /** Unknown names are dropped; row types added in later versions are appended as they are by default. */
+        /**
+         * Unknown names are dropped; row types added in later versions are appended as they are by default, except
+         * Trending now, which joins under the last of Continue watching, Watchlist and On now, wherever they are.
+         */
         fun decode(value: String?): List<HomeRowPref> {
             if (value.isNullOrBlank()) return DEFAULT_ROWS
             val parsed = value.split(',').mapNotNull { token ->
@@ -152,7 +205,12 @@ data class HomeLayout(
                     ?: HomeRowType.entries.firstOrNull { it.name == name }?.let { HomeRowPref(it, shown = it.shownByDefault) }
             }.distinctBy { it.key }
             val missing = HomeRowType.entries.filter { t -> t != HomeRowType.SMART_LIST && t != HomeRowType.ONLINE_LIST && parsed.none { it.type == t } }.map { HomeRowPref(it, shown = it.shownByDefault) }
-            return parsed + missing
+            val rows = (parsed + missing.filter { it.type != HomeRowType.TRENDING }).toMutableList()
+            missing.firstOrNull { it.type == HomeRowType.TRENDING }?.let { trending ->
+                val watching = setOf(HomeRowType.CONTINUE_WATCHING, HomeRowType.WATCHLIST, HomeRowType.ON_NOW)
+                rows.add(rows.indexOfLast { it.type in watching } + 1, trending)
+            }
+            return rows
         }
     }
 }

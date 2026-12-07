@@ -273,6 +273,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             onRetry = vm::refresh,
                             onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
                             onOpenGroup = { nav.navigate(Routes.group(it)) },
+                            onOpenDiscover = { nav.navigateTopLevel(TopLevel.DISCOVER) },
                         )
                     }
                 }
@@ -588,10 +589,12 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val onlineRows by vm.onlineLists.collectAsStateWithLifecycle()
                     tv.halko.app.ui.common.ReorderScreen(
                         title = "Home screen rows",
-                        description = "Choose which rows Home shows and in what order. Empty rows are skipped.",
+                        description = "Choose which rows Home shows and in what order. Empty rows are skipped. " +
+                            "Home shows what you can play. Titles your servers don't have are in Discover.",
                         entries = vm.homeRowEntries(home, smart.lists, onlineRows),
                         onToggle = vm::toggleHomeRow,
                         onMove = vm::moveHomeRow,
+                        onReset = vm::resetHomeOrder,
                         initiallyCarried = entry.arguments?.getString("pick")?.takeIf { it.isNotEmpty() },
                     )
                 }
