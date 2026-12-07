@@ -6,6 +6,8 @@ package tv.halko.app
 
 import android.app.Application
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import tv.halko.app.data.HomeAggregator
 import tv.halko.app.data.ProfileManager
@@ -24,6 +26,7 @@ import tv.halko.app.provider.jellyfin.JellyfinSourceFactory
 import tv.halko.app.provider.jellyfin.JfFlavour
 import tv.halko.app.provider.plex.PlexSourceFactory
 import tv.halko.app.provider.silo.SiloSourceFactory
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,8 +38,16 @@ import java.util.concurrent.TimeUnit
 
 private val Context.settingsStore by preferencesDataStore(
     name = "halko",
+    // A settings file that can't be read starts again empty, rather than closing Halko at every start.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
     produceMigrations = { listOf(tv.halko.app.data.settings.HomeOrderUpgrade) },
 )
+
+/**
+ * For [AppContainer.appScope]: a failure in background work goes to [record] instead of closing Halko. Without it a
+ * failure in start-up's first steps would close Halko at every start.
+ */
+internal fun backgroundFailures(record: (Throwable) -> Unit) = CoroutineExceptionHandler { _, e -> record(e) }
 
 class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
     val container: AppContainer by lazy { AppContainer(this) }
@@ -104,7 +115,12 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
 
 /** Manual dependency container. Swap for Hilt once the graph grows. */
 class AppContainer(val app: Application) {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + backgroundFailures { e ->
+            // Addresses and keys are taken out, as in a crash report.
+            runCatching { android.util.Log.w("Halko", tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
+        },
+    )
 
     /** Completes once profiles, servers, playlists and sync have started (see [HalkoApplication.onCreate]). */
     val started = kotlinx.coroutines.CompletableDeferred<Unit>()
