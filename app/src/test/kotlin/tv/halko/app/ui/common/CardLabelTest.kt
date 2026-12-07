@@ -36,6 +36,16 @@ class CardLabelTest {
     }
 
     @Test
+    fun aRatingIsSpokenTidily() {
+        assertEquals("Trinity, 2026, rated MA 15+", film(rating = "au/MA15+").cardLabel())
+    }
+
+    @Test
+    fun noRatingMeansNothingIsSaid() {
+        assertEquals("Trinity, 2026", film(rating = "Not Rated").cardLabel())
+    }
+
+    @Test
     fun aFilmPartWayThroughSaysHowFar() {
         assertEquals("Trinity, 2026, 40 percent watched", film(state = WatchState(positionMs = 4_000, durationMs = 10_000)).cardLabel())
     }
