@@ -14,7 +14,12 @@ import tv.halko.app.core.model.SourceId
 import tv.halko.app.core.model.WatchState
 import tv.halko.app.data.sections.LibraryContents
 import tv.halko.app.data.sections.LibraryPlacer
+import tv.halko.app.ui.library.Category
 import tv.halko.app.ui.library.LibraryFacets
+import tv.halko.app.ui.library.LibraryFilters
+import tv.halko.app.ui.library.LibrarySort
+import tv.halko.app.ui.library.QualityFilter
+import tv.halko.app.ui.library.SortChoice
 
 /**
  * Local copy of every movie and show on every server, so the merged library can be sorted and filtered instantly and
@@ -165,9 +170,49 @@ open class CatalogStore(private val open: () -> CatalogSql) {
      */
     fun forEachTitle(type: MediaType, sources: List<SourceId>, hidden: Set<String> = emptySet(), page: Int = TITLE_PAGE, each: (MergedTitle) -> Unit) {
         if (sources.isEmpty()) return
-        val rank = sources.withIndex().associate { (i, id) -> id to i }
         val where = "type = ? AND source IN (${marks(sources.size)})${without(hidden)}"
-        val args = listOf(type.name) + sources.map { it.value } + hidden
+        eachTitle(type, where, listOf(type.name) + sources.map { it.value } + hidden, sources, page, each)
+    }
+
+    /**
+     * As [forEachTitle], over one screen's libraries: merged titles (copies held elsewhere left out), or for one
+     * library's screen each copy on its own, read [page] at a time in row order (copies not yet numbered included).
+     */
+    fun forEachTitle(scope: TitleScope, page: Int = TITLE_PAGE, each: (MergedTitle) -> Unit) {
+        if (scope.libraries.isEmpty()) return
+        val (where, args) = LibraryQuery.where(scope)
+        if (scope.merged) {
+            val types = sql.query("SELECT DISTINCT type FROM item WHERE $where", args) { c -> buildList { while (c.next()) add(c.string(0)) } }
+            for (type in types.mapNotNull { t -> MediaType.entries.firstOrNull { it.name == t } }) {
+                eachTitle(type, "type = '${type.name}' AND $where", args, scope.priority, page, each)
+            }
+            return
+        }
+        val pool = ValuePool()
+        var after = 0L
+        while (true) {
+            var last = after
+            val read = sql.query("SELECT $SLIM, type, rowid AS rid FROM item WHERE $where AND rowid > ? ORDER BY rowid LIMIT $page", args + after.toString()) { c ->
+                val columns = columnsOf(c)
+                val typeAt = columns.getValue("type")
+                val ridAt = columns.getValue("rid")
+                var n = 0
+                while (c.next()) {
+                    n++
+                    last = c.long(ridAt)
+                    val type = MediaType.entries.firstOrNull { it.name == c.string(typeAt) } ?: continue
+                    val item = item(c, type, columns, pool)
+                    each(MergedTitle(item, listOf(item)))
+                }
+                n
+            }
+            if (read < page) return
+            after = last
+        }
+    }
+
+    private fun eachTitle(type: MediaType, where: String, args: List<String>, sources: List<SourceId>, page: Int, each: (MergedTitle) -> Unit) {
+        val rank = sources.withIndex().associate { (i, id) -> id to i }
         val pool = ValuePool()
         fun read(condition: String, extra: String, limit: String): List<Pair<Long, MediaItem>> =
             sql.query("SELECT $SLIM, gid FROM item WHERE $where AND $condition ORDER BY gid$limit", args + extra) { c ->
@@ -461,6 +506,141 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     }
 
     private fun marks(n: Int) = List(n) { "?" }.joinToString(",")
+
+    /** Whether one library has been read at least once. */
+    fun synced(source: SourceId, library: String): Boolean =
+        sql.query("SELECT 1 FROM library_sync WHERE source = ? AND library = ?", listOf(source.value, library)) { it.next() }
+
+    /**
+     * [scope]'s titles that pass [filters], in [sort] order, as keys; at most [limit]. Random comes back in no set
+     * order, for the caller to order. Run once however long (see [CatalogSql.numbers]).
+     */
+    fun spine(scope: TitleScope, filters: LibraryFilters, sort: SortChoice, now: Long = System.currentTimeMillis(), limit: Int? = null): Spine {
+        if (scope.libraries.isEmpty() || scope.types.isEmpty()) return Spine.EMPTY
+        val wanted = tv.halko.app.core.model.AgeRatings.facet(filters.ageRating)
+        val ratings = if (wanted == null) emptyList() else distinctRatings(scope).filter { tv.halko.app.core.model.AgeRatings.facet(it).equals(wanted, ignoreCase = true) }
+        val (query, args) = LibraryQuery.spine(scope, filters, sort, ratings, now, limit)
+        val values = sql.numbers(query, args)
+        return if (LibraryQuery.letters(sort)) Spine.ofPacked(values) else Spine(values)
+    }
+
+    /** The age ratings stored in [scope], each once, as the servers wrote them. */
+    fun distinctRatings(scope: TitleScope): List<String> {
+        val (where, args) = LibraryQuery.where(scope)
+        return sql.query("SELECT DISTINCT content_rating FROM item WHERE $where AND content_rating IS NOT NULL", args) { c ->
+            buildList { while (c.next()) add(c.string(0)) }
+        }
+    }
+
+    /**
+     * The titles behind [keys] (from [spine]), copies in [scope]'s priority order; overviews and backdrops are left out.
+     * A key that no longer stands for anything (its copies dropped, or numbered since the spine was read) is missing
+     * from the answer.
+     */
+    fun window(scope: TitleScope, keys: Collection<Long>): Map<Long, MergedTitle> {
+        if (keys.isEmpty() || scope.libraries.isEmpty()) return emptyMap()
+        val (where, whereArgs) = LibraryQuery.where(scope)
+        val rank = scope.priority.withIndex().associate { (i, id) -> id to i }
+        val rows = ArrayList<Triple<Long, Long, MediaItem>>()
+        val pool = ValuePool()
+        for (chunk in keys.distinct().chunked(MAX_ARGS)) {
+            val wanted = if (!scope.merged) "rowid IN (${chunk.joinToString(",")})" else listOfNotNull(
+                chunk.filter { it > 0 }.takeIf { it.isNotEmpty() }?.let { "gid IN (${it.joinToString(",")})" },
+                // A copy not yet numbered; once numbered, its old key stands for nothing.
+                chunk.filter { it < 0 }.takeIf { it.isNotEmpty() }?.let { k -> "(rowid IN (${k.joinToString(",") { (-it).toString() }}) AND (gid IS NULL OR gid < 1))" },
+            ).joinToString(" OR ")
+            sql.query("SELECT $SLIM, type, gid, rowid AS rid FROM item WHERE $where AND ($wanted)", whereArgs) { c ->
+                val columns = columnsOf(c)
+                val typeAt = columns.getValue("type")
+                val gidAt = columns.getValue("gid")
+                val ridAt = columns.getValue("rid")
+                while (c.next()) {
+                    val rowid = c.long(ridAt)
+                    val key = when {
+                        !scope.merged -> rowid
+                        c.isNull(gidAt) || c.long(gidAt) < 1 -> -rowid
+                        else -> c.long(gidAt)
+                    }
+                    val type = MediaType.entries.firstOrNull { it.name == c.string(typeAt) } ?: continue
+                    rows += Triple(key, rowid, item(c, type, columns, pool))
+                }
+            }
+        }
+        return rows.groupBy { it.first }.mapValues { (_, copies) ->
+            val ordered = copies.sortedWith(compareBy<Triple<Long, Long, MediaItem>>({ rank[it.third.ref.source] ?: Int.MAX_VALUE }, { it.second })).map { it.third }
+            MergedTitle(ordered.first(), ordered)
+        }
+    }
+
+    /**
+     * The values [scope]'s filters can take, and its genres by how many titles have them (each tile with its
+     * best-rated title's poster), in one pass over the rows and one over their genres. Read over every copy, not only
+     * each title's first, so a value only a second copy has may be offered (and then match nothing).
+     */
+    fun facets(scope: TitleScope): Pair<LibraryFacets, List<Category>> {
+        if (scope.libraries.isEmpty()) return LibraryFacets() to emptyList()
+        val (where, args) = LibraryQuery.where(scope)
+        val decades = sortedSetOf<Int>(reverseOrder())
+        val ranks = HashSet<Int>()
+        val ratings = HashSet<String>()
+        val flags = BooleanArray(8)
+        // One row for each mix of decade, resolution and age rating, with the rest as flags.
+        sql.query(
+            "SELECT CASE WHEN year > 1800 THEN year / 10 * 10 END, res_rank, content_rating, MAX(rating IS NOT NULL), " +
+                "MAX(added_at IS NOT NULL), MAX(status_kind IS NOT NULL), MAX(type = 'MOVIE' AND duration IS NOT NULL), " +
+                "MAX(critic IS NOT NULL), MAX(bitrate IS NOT NULL), MAX(unwatched IS NOT NULL AND watched = 0), " +
+                "MAX(hdr IS NOT NULL AND TRIM(hdr) <> '') FROM item WHERE $where GROUP BY 1, 2, 3",
+            args,
+        ) { c ->
+            while (c.next()) {
+                c.longOrNull(0)?.let { decades += it.toInt() }
+                c.longOrNull(1)?.let { ranks += it.toInt() }
+                c.stringOrNull(2)?.let { ratings += it }
+                for (i in flags.indices) if (!c.isNull(3 + i) && c.long(3 + i) == 1L) flags[i] = true
+            }
+        }
+        val resolutions = buildSet {
+            if (5 in ranks) add(QualityFilter.UHD)
+            if (3 in ranks || 4 in ranks) add(QualityFilter.FHD)
+            if (2 in ranks) add(QualityFilter.HD)
+            if (1 in ranks) add(QualityFilter.SD)
+        }
+
+        // Each genre spelling with its titles and, as SQLite reads a bare column beside one MAX, its best-rated poster.
+        val (gWhere, gArgs) = LibraryQuery.where(scope, "i.")
+        class Spelling(val key: String, val name: String, val titles: Int, val score: Double?, val poster: String?)
+        val spellings = sql.query(
+            "SELECT g.key, g.name, COUNT(DISTINCT ${LibraryQuery.key(scope, "i.")}), " +
+                "MAX(CASE WHEN i.poster IS NOT NULL THEN COALESCE(i.rating, -1) END), i.poster " +
+                "FROM item i JOIN item_genre g ON g.source = i.source AND g.id = i.id WHERE $gWhere GROUP BY g.key, g.name",
+            gArgs,
+        ) { c -> buildList { while (c.next()) add(Spelling(c.string(0), c.string(1), c.long(2).toInt(), if (c.isNull(3)) null else c.double(3), c.stringOrNull(4))) } }
+        val categories = spellings.groupBy { it.key }.map { (key, theirs) ->
+            val best = theirs.filter { it.score != null }.maxByOrNull { it.score!! }
+            Category(
+                genre = LibraryFacets.commonSpellings(theirs.associate { it.name to it.titles }).firstOrNull() ?: key,
+                count = theirs.sumOf { it.titles },
+                poster = best?.poster,
+            )
+        }.sortedWith(compareByDescending<Category> { it.count }.thenBy { it.genre })
+
+        val facets = LibraryFacets(
+            genres = LibraryFacets.commonSpellings(spellings.associate { it.name to it.titles }),
+            decades = decades.toList(),
+            rated = flags[0],
+            ageRatings = LibraryFacets.ageRatingChoices(ratings.toList()),
+            qualities = QualityFilter.entries.filter { it in resolutions } + listOfNotNull(QualityFilter.HDR.takeIf { flags[7] }),
+            added = flags[1],
+            status = flags[2],
+            length = flags[3],
+            sorts = buildSet {
+                if (flags[4]) add(LibrarySort.CRITIC)
+                if (flags[5]) add(LibrarySort.BITRATE)
+                if (flags[6]) add(LibrarySort.UNWATCHED)
+            },
+        )
+        return facets to categories
+    }
 
     /** Every copy of a title on the given sources, matched on any shared IMDb / TMDB / TVDB id. */
     fun copies(type: MediaType, ids: ExternalIds, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {

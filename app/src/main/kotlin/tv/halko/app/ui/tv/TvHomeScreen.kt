@@ -456,19 +456,34 @@ fun TvPosterCard(
     fillCell: Boolean = false,
     /** Replaces the second line (the year, or season and episode). */
     caption: String? = null,
+) = TvPosterCard(item, onClick, modifier, fillCell, caption, focusKey = null)
+
+/**
+ * A poster card that may still be waiting for its title ([item] null): the same card, focusable and the same size,
+ * drawn empty until the title arrives, so focus stays on it when it does. [focusKey] is what [rememberFocus] knows it
+ * by (its server and id when null).
+ */
+@Composable
+fun TvPosterCard(
+    item: MediaItem?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    fillCell: Boolean = false,
+    caption: String? = null,
+    focusKey: String?,
 ) {
     val menu = LocalMediaMenu.current
     val row = LocalHomeRow.current
     val backdrop = LocalFocusBackdrop.current
-    val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
+    val label = item?.cardLabel(tv.halko.app.ui.common.LocalCountry.current) ?: "Loading"
     Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
         TvCard(
-            onClick = onClick,
+            onClick = { if (item != null) onClick() },
             // Hold OK: play, go to show, watched, watchlist.
-            onLongClick = menu?.let { m -> { m.open(item, row = row) } },
+            onLongClick = if (item == null) null else menu?.let { m -> { m.open(item, row = row) } },
             modifier = Modifier
-                .rememberFocus("p:${item.ref.source.value}/${item.ref.itemId}")
-                .followedByBackdrop(backdrop, item)
+                .rememberFocus(focusKey ?: item?.let { "p:${it.ref.source.value}/${it.ref.itemId}" }.orEmpty())
+                .then(if (item != null) Modifier.followedByBackdrop(backdrop, item) else Modifier)
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .semantics { contentDescription = label },
@@ -478,16 +493,24 @@ fun TvPosterCard(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
-                AsyncImage(
-                    model = item.artwork.poster,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                PosterOverlayLayer(item)
+                if (item != null) {
+                    AsyncImage(
+                        model = item.artwork.poster,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PosterOverlayLayer(item)
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
+        if (item == null) {
+            // The two title lines and the detail line, empty, so the row keeps its height.
+            Text("", style = posterTitleStyle(), minLines = 2, maxLines = 2)
+            Text("", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            return@Column
+        }
         val subtitle = when {
             caption != null -> caption
             item.seasonNumber != null && item.episodeNumber != null -> "S${item.seasonNumber} · E${item.episodeNumber}"

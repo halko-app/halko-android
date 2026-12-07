@@ -52,6 +52,8 @@ import tv.halko.app.ui.library.LibraryFilters
 import tv.halko.app.ui.library.LibrarySort
 import tv.halko.app.ui.library.LibraryUiState
 import tv.halko.app.ui.theme.HalkoColors
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Filter callbacks for the library screen. */
@@ -77,6 +79,8 @@ fun TvLibraryScreen(
     onLoadMore: () -> Unit,
     onOpenItem: (MediaRef) -> Unit,
     onSort: (LibrarySort) -> Unit = {},
+    /** The grid shows these positions: their titles are read. */
+    onShowing: (first: Int, last: Int) -> Unit = { _, _ -> },
     filters: LibraryFilterActions = LibraryFilterActions(),
     sections: LibrarySectionActions = LibrarySectionActions(),
     onRetry: () -> Unit = {},
@@ -121,15 +125,15 @@ fun TvLibraryScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 when {
-                    state.items.isEmpty() && state.failed ->
+                    state.grid.isEmpty() && state.failed ->
                         TvInlineMessage("Couldn't load this library. Check the server is online.", action = "Try again", onAction = onRetry)
-                    state.items.isEmpty() && state.loading -> TvLoading(TvSkeleton.GRID, showHeader = false)
-                    state.items.isEmpty() && state.filters.any ->
+                    state.grid.isEmpty() && state.loading -> TvLoading(TvSkeleton.GRID, showHeader = false)
+                    state.grid.isEmpty() && state.filters.any ->
                         TvInlineMessage("Nothing matches these filters.", action = "Clear filters", onAction = filters.onClear)
-                    state.items.isEmpty() -> TvInlineMessage(
+                    state.grid.isEmpty() -> TvInlineMessage(
                         if (state.tabs.getOrNull(state.selected)?.library == null) "Nothing here yet. Your servers are still being indexed." else "Nothing here yet.",
                     )
-                    else -> LibraryGrid(state, onLoadMore, onOpenItem)
+                    else -> LibraryGrid(state, onLoadMore, onShowing, onOpenItem)
                 }
             }
             LibrarySection.RECOMMENDED -> ShelfList(state, onOpenItem)
@@ -141,15 +145,36 @@ fun TvLibraryScreen(
     }
 }
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
-private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onOpenItem: (MediaRef) -> Unit) {
+private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onShowing: (Int, Int) -> Unit, onOpenItem: (MediaRef) -> Unit) {
     val grid = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
     val jumpFocus = remember { FocusRequester() }
     var jumpTarget by remember { mutableStateOf<Int?>(null) }
+    val content = state.grid
+    val current by androidx.compose.runtime.rememberUpdatedState(content)
+    // A new tab, sort or filters starts at the top; a reload (a sync, a watched mark) keeps the place.
+    var generation by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(state.generation) }
+    LaunchedEffect(state.generation) {
+        if (state.generation != generation) {
+            generation = state.generation
+            grid.scrollToItem(0)
+        }
+    }
+    // Titles are read for what is on screen, and a page either side.
+    LaunchedEffect(grid) {
+        androidx.compose.runtime.snapshotFlow {
+            grid.layoutInfo.visibleItemsInfo.let { (it.firstOrNull()?.index ?: 0) to (it.lastOrNull()?.index ?: 0) }
+        }.collect { (first, last) -> onShowing(first, last) }
+    }
+    LaunchedEffect(content.spine) { onShowing(grid.firstVisibleItemIndex, grid.firstVisibleItemIndex + VISIBLE_GUESS) }
     LaunchedEffect(jumpTarget) {
         val target = jumpTarget ?: return@LaunchedEffect
         grid.scrollToItem(target)
+        // Focus moves once the title there has been read, so it lands on a real card.
+        kotlinx.coroutines.withTimeoutOrNull(JUMP_WAIT_MS) {
+            androidx.compose.runtime.snapshotFlow { current.item(target) != null || target >= current.size }.first { it }
+        }
         runCatching { jumpFocus.requestFocus() }
     }
     Row(Modifier.fillMaxSize()) {
@@ -166,29 +191,44 @@ private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onOpenIte
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
-            itemsIndexed(state.items, key = { _, item -> "${item.ref.source.value}/${item.ref.itemId}" }) { index, item ->
-                if (index >= state.items.size - PREFETCH_DISTANCE) {
-                    LaunchedEffect(state.items.size) { onLoadMore() }
+            items(content.size, key = { content.key(it) }) { index ->
+                if (content.spine == null && index >= content.size - PREFETCH_DISTANCE) {
+                    LaunchedEffect(content.size) { onLoadMore() }
                 }
+                val item = content.item(index)
                 TvPosterCard(
                     item = item,
-                    onClick = { onOpenItem(item.ref) },
+                    onClick = { item?.let { onOpenItem(it.ref) } },
                     modifier = if (index == jumpTarget) Modifier.focusRequester(jumpFocus) else Modifier,
                     fillCell = true,
+                    focusKey = content.focusKey(index),
                 )
             }
         }
         if (state.showJumpBar) {
+            // Running down the bar previews only the letter it rests on, so not every letter's titles are read.
+            val preview = remember { kotlinx.coroutines.flow.MutableStateFlow<Char?>(null) }
+            LaunchedEffect(preview) {
+                preview.debounce(PREVIEW_SETTLE_MS).collect { letter ->
+                    letter?.let { current.indexOf(it) }?.let { grid.scrollToItem(it) }
+                }
+            }
             JumpBar(
-                present = remember(state.items) { JumpLetters.present(state.items) },
+                present = remember(content.spine, content.live) { content.letters },
                 // Focusing a letter previews the spot; OK moves focus into the grid there.
-                onPreview = { letter -> JumpLetters.indexOf(state.items, letter)?.let { scope.launch { grid.scrollToItem(it) } } },
-                onJump = { letter -> jumpTarget = JumpLetters.indexOf(state.items, letter) },
+                onPreview = { letter -> preview.value = letter },
+                onJump = { letter -> jumpTarget = content.indexOf(letter) },
                 modifier = Modifier.padding(end = TvSafeHorizontal - 12.dp, bottom = TvSafeVertical),
             )
         }
     }
 }
+
+/** Posters on screen at once, roughly, before the grid has measured. */
+private const val VISIBLE_GUESS = 30
+private const val PREVIEW_SETTLE_MS = 150L
+/** How long a jump waits for its titles before moving focus anyway. */
+private const val JUMP_WAIT_MS = 3_000L
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable

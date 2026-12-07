@@ -399,10 +399,6 @@ class CatalogManager(
 
     private val budget = ReadBudget(blocked = safety.light, dropCached = { reads.clear() })
 
-    /** Whether a screen can read all of [libraries] at once. */
-    suspend fun canReadAll(libraries: List<tv.halko.app.core.model.Library>): Boolean =
-        budget.fits(withContext(Dispatchers.IO) { libraries.sumOf { db.count(it.ref.source, it.ref.itemId) } }.toLong(), "libraries")
-
     /** Thrown inside a shared read that has no room, so the empty answer isn't kept for the next asker. */
     private class NoRoom : Exception()
 
@@ -557,26 +553,47 @@ class CatalogManager(
     }
 
     /**
-     * The merged titles of just [libraries] (a Movies, TV Shows or section screen), copies in server priority order.
-     * A title held in a moved library and an ordinary one still shows in the ordinary library's screen.
+     * A library screen's scope: [libraries] merged (All servers) or one library's own copies, copies in server
+     * priority order.
      */
-    suspend fun mergedIn(libraries: List<tv.halko.app.core.model.Library>): List<MergedTitle> {
-        val priority = registry.sources.value.map { it.id }
-        val key = libraries.map { it.ref to it.type } to priority
-        val rows = withContext(Dispatchers.IO) { libraries.sumOf { db.count(it.ref.source, it.ref.itemId) } }.toLong()
-        return try {
-            reads.get(key, _revision.value) {
-                budget.reading(rows, "mergedIn ${libraries.size} libraries") {
-                    withContext(Dispatchers.IO) {
-                        ReadLog.timed("mergedIn ${libraries.size} libraries", { it.size }) {
-                            merge(libraries.flatMap { db.libraryItems(it.ref.source, it.ref.itemId, it.type).orEmpty() }, priority)
-                        }
-                    }
-                } ?: throw NoRoom()
-            }
-        } catch (_: NoRoom) {
-            emptyList()
+    fun scopeOf(libraries: List<tv.halko.app.core.model.Library>, merged: Boolean): TitleScope = TitleScope(
+        libraries = libraries.map { it.ref.source to it.ref.itemId },
+        types = libraries.map { it.type }.toSet(),
+        priority = registry.sources.value.map { it.id },
+        merged = merged,
+    )
+
+    /** Whether one library has been read into the catalogue yet (until then its screen pages from the server). */
+    suspend fun synced(library: tv.halko.app.core.model.Library): Boolean =
+        withContext(Dispatchers.IO) { db.synced(library.ref.source, library.ref.itemId) }
+
+    /** [scope]'s titles in order, as keys: a few bytes a title, whatever the library's size. */
+    suspend fun spine(scope: TitleScope, filters: tv.halko.app.ui.library.LibraryFilters, sort: tv.halko.app.ui.library.SortChoice, limit: Int? = null): Spine =
+        withContext(Dispatchers.IO) { ReadLog.timed("spine ${sort.sort} ${scope.libraries.size} libraries", { it.size }) { db.spine(scope, filters, sort, limit = limit) } }
+
+    /** The titles behind some of a spine's keys. */
+    suspend fun window(scope: TitleScope, keys: Collection<Long>): Map<Long, MergedTitle> = withContext(Dispatchers.IO) { db.window(scope, keys) }
+
+    /** [scope]'s filter values and genre tiles. */
+    suspend fun facets(scope: TitleScope): Pair<tv.halko.app.ui.library.LibraryFacets, List<tv.halko.app.ui.library.Category>> = withContext(Dispatchers.IO) {
+        val start = System.nanoTime()
+        db.facets(scope).also { ReadLog.note("facets ${scope.libraries.size} libraries", ReadLog.ALWAYS, (System.nanoTime() - start) / 1_000_000) }
+    }
+
+    /**
+     * Rows built from [scope]'s titles (Recently added, Top rated, the biggest [genres] and so on) in one pass that
+     * holds only each row's best. Empty in light mode.
+     */
+    suspend fun builtRows(scope: TitleScope, genres: List<String>): List<tv.halko.app.core.model.Shelf> {
+        if (safety.light()) return emptyList()
+        val picker = tv.halko.app.ui.library.LibraryShelves.Picker(genres)
+        withContext(Dispatchers.IO) {
+            val start = System.nanoTime()
+            var titles = 0
+            db.forEachTitle(scope) { titles++; picker.offer(tv.halko.app.ui.library.LibraryViewModel.combined(it)) }
+            ReadLog.note("built rows", titles, (System.nanoTime() - start) / 1_000_000)
         }
+        return picker.rows().map { it.copy(items = hydrate(it.items)) }
     }
 
     /** One server library from the catalogue; null until it has been synced, or when it is too big to hold. */

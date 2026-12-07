@@ -23,12 +23,15 @@ internal object ReadLog {
         return result
     }
 
+    /** A row count that is always noted: for reads whose cost isn't in the rows they return. */
+    const val ALWAYS = Int.MAX_VALUE
+
     fun note(what: String, rows: Int, millis: Long) {
         if (rows < MIN_ROWS) return
         val runtime = Runtime.getRuntime()
         val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / MB
         val limitMb = runtime.maxMemory() / MB
-        Log.d(TAG, "$what: $rows rows in $millis ms, heap $usedMb of $limitMb MB")
+        Log.d(TAG, "$what: ${if (rows == ALWAYS) "" else "$rows rows "}in $millis ms, heap $usedMb of $limitMb MB")
     }
 
     private const val MB = 1_048_576L

@@ -171,7 +171,7 @@ private fun MobileBrowse(state: LibraryUiState, vm: tv.halko.app.ui.library.Libr
                 trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, contentDescription = null) },
             )
         }
-        MobileLibraryGrid(state, onLoadMore = vm::loadMore, onOpenItem = onOpenItem)
+        MobileLibraryGrid(state, onLoadMore = vm::loadMore, onShowing = vm::showing, onOpenItem = onOpenItem)
     }
 }
 
@@ -228,8 +228,10 @@ private fun MobileFiltersDialog(
 private fun MobileLibraryGrid(
     state: LibraryUiState,
     onLoadMore: () -> Unit,
+    onShowing: (Int, Int) -> Unit,
     onOpenItem: (MediaRef) -> Unit,
 ) {
+    val content = state.grid
     Column(Modifier.fillMaxSize()) {
         state.notice?.let {
             androidx.compose.material3.Text(
@@ -239,7 +241,7 @@ private fun MobileLibraryGrid(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        if (state.items.isEmpty() && !state.loading) {
+        if (content.isEmpty() && !state.loading) {
             MobilePlaceholderScreen(
                 "",
                 when {
@@ -251,6 +253,21 @@ private fun MobileLibraryGrid(
         } else Row(Modifier.fillMaxSize()) {
             val grid = rememberLazyGridState()
             val scope = rememberCoroutineScope()
+            // A new tab, sort or filters starts at the top; a reload keeps the place.
+            var generation by rememberSaveable { mutableIntStateOf(state.generation) }
+            LaunchedEffect(state.generation) {
+                if (state.generation != generation) {
+                    generation = state.generation
+                    grid.scrollToItem(0)
+                }
+            }
+            // Titles are read for what is on screen, and a page either side.
+            LaunchedEffect(grid) {
+                androidx.compose.runtime.snapshotFlow {
+                    grid.layoutInfo.visibleItemsInfo.let { (it.firstOrNull()?.index ?: 0) to (it.lastOrNull()?.index ?: 0) }
+                }.collect { (first, last) -> onShowing(first, last) }
+            }
+            LaunchedEffect(content.spine) { onShowing(grid.firstVisibleItemIndex, grid.firstVisibleItemIndex + 30) }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 92.dp),
                 state = grid,
@@ -259,15 +276,16 @@ private fun MobileLibraryGrid(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) {
-                itemsIndexed(state.items, key = { _, it -> "${it.ref.source.value}/${it.ref.itemId}" }) { index, media ->
-                    if (index >= state.items.size - 18) {
-                        LaunchedEffect(state.items.size) { onLoadMore() }
+                items(content.size, key = { content.key(it) }) { index ->
+                    if (content.spine == null && index >= content.size - 18) {
+                        LaunchedEffect(content.size) { onLoadMore() }
                     }
-                    MobileGridPoster(media, onClick = { onOpenItem(media.ref) })
+                    val media = content.item(index)
+                    if (media != null) MobileGridPoster(media, onClick = { onOpenItem(media.ref) }) else MobileGridPosterWaiting()
                 }
             }
             if (state.showJumpBar) {
-                val present = remember(state.items) { JumpLetters.present(state.items) }
+                val present = remember(content.spine, content.live) { content.letters }
                 Column(
                     Modifier.fillMaxHeight().width(24.dp).padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.SpaceEvenly,
@@ -280,7 +298,7 @@ private fun MobileLibraryGrid(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (has) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                             modifier = Modifier.clickable(enabled = has) {
-                                JumpLetters.indexOf(state.items, letter)?.let { scope.launch { grid.scrollToItem(it) } }
+                                content.indexOf(letter)?.let { scope.launch { grid.scrollToItem(it) } }
                             },
                         )
                     }
@@ -306,6 +324,21 @@ private fun MenuChip(label: String, selected: Boolean, options: List<Pair<String
                 DropdownMenuItem(text = { Text(text) }, onClick = { pick(); open = false })
             }
         }
+    }
+}
+
+/** A grid cell whose title hasn't been read yet: the poster's space and its name line, empty. */
+@Composable
+private fun MobileGridPosterWaiting() {
+    Column {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text("", style = MaterialTheme.typography.bodySmall, maxLines = 1)
     }
 }
 
