@@ -23,6 +23,14 @@ object ServerOrder {
         return first + saved.filter { it !in first }
     }
 
+    /** Server [id] moved [delta] places (negative is up), kept within the list; unchanged if it isn't there. */
+    fun moved(saved: List<SourceConfig>, id: SourceId, delta: Int): List<SourceConfig> {
+        val from = saved.indexOfFirst { it.id == id }
+        if (from < 0) return saved
+        val to = (from + delta).coerceIn(0, saved.lastIndex)
+        return saved.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
     /** Server [id] swapped for [replacement] (another user on it, maybe under a new id), in the place it had. */
     fun replaced(saved: List<SourceConfig>, id: SourceId, replacement: List<SourceConfig>): List<SourceConfig> {
         val newIds = replacement.mapTo(HashSet()) { it.id }

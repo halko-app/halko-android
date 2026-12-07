@@ -35,13 +35,8 @@ class SourcesViewModel(private val manager: SourceManager) : ViewModel() {
 
     /** Moves a server up (negative [delta]) or down the priority list. */
     fun move(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) {
-        val ids = manager.configs.value.map { it.id }.toMutableList()
-        val from = ids.indexOfFirst { it.value == entry.key }
-        if (from < 0) return
-        val to = (from + delta).coerceIn(0, ids.lastIndex)
-        if (to == from) return
-        ids.add(to, ids.removeAt(from))
-        viewModelScope.launch { manager.reorder(ids) }
+        // Worked out under the manager's lock, so a second press before the first is saved moves on from it.
+        viewModelScope.launch { manager.move(SourceId(entry.key), delta) }
     }
 }
 

@@ -22,6 +22,7 @@ import tv.halko.app.data.sections.PlacedLibrary
 import tv.halko.app.data.settings.LibrarySection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import tv.halko.app.provider.BrowseQuery
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -41,7 +42,18 @@ import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
 /** A tab: the merged view across servers ([library] null) or one server library; [kind] is its server's type, for the logo. */
-data class LibraryTab(val library: Library?, val label: String, val kind: String? = null, val server: String? = null)
+data class LibraryTab(val library: Library?, val label: String, val kind: String? = null, val server: String? = null) {
+    companion object {
+        /**
+         * Where the tab chosen at [selected] in [before] is in [after]: found by its library, so tabs arriving or going
+         * before it don't move the choice to another library. A library that has gone goes back to All servers.
+         */
+        fun selectedAfter(before: List<LibraryTab>, selected: Int, after: List<LibraryTab>): Int {
+            val ref = before.getOrNull(selected)?.library?.ref ?: return 0
+            return after.indexOfFirst { it.library?.ref == ref }.coerceAtLeast(0)
+        }
+    }
+}
 
 data class LibraryUiState(
     val hasSources: Boolean = true,
@@ -107,7 +119,8 @@ class LibraryViewModel(
     private val sourceName: (SourceId) -> String,
     /** The server type, drawn as its logo on library tabs. */
     private val sourceKind: (SourceId) -> String? = { null },
-    private val defaultSection: suspend () -> LibrarySection = { LibrarySection.BROWSE },
+    /** "Movies and TV Shows open on": followed until the viewer picks a section here. */
+    private val defaultSection: Flow<LibrarySection> = kotlinx.coroutines.flow.flowOf(LibrarySection.BROWSE),
     private val sorts: SortMemory = InMemorySortMemory(),
     private val calendarRepo: CalendarRepository? = null,
 ) : ViewModel() {
@@ -132,12 +145,17 @@ class LibraryViewModel(
     private var pageJob: Job? = null
     private var sectionJob: Job? = null
 
+    /** True once the viewer has picked a section here; the default section setting no longer moves it. */
+    private var sectionChosen = false
+
     /** Random's order, kept while browsing and changed when Random is picked again. */
     private var seed = System.nanoTime()
 
     init {
         viewModelScope.launch {
-            _state.update { it.copy(section = defaultSection()) }
+            _state.update { it.copy(section = defaultSection.first()) }
+            // This screen stays alive behind the other tabs, so a change to the setting is applied here too.
+            launch { defaultSection.collect(::defaultSectionChanged) }
             // A sync or a run of changes reloads once it settles, not at every step.
             val changes = catalog.revision.withIndex().debounce { if (it.index == 0) 0L else SETTLE_MS }
             combine(registry.sources, libraries.filterNotNull(), changes) { sources, placed, _ -> sources to placed }.collectLatest { (sources, placed) ->
@@ -146,7 +164,7 @@ class LibraryViewModel(
                     LibraryTab(lib, lib.title, kind = sourceKind(lib.ref.source), server = sourceName(lib.ref.source))
                 }
                 val current = _state.value
-                val selected = current.selected.coerceIn(0, tabs.lastIndex)
+                val selected = LibraryTab.selectedAfter(current.tabs, current.selected, tabs)
                 _state.value = current.copy(
                     hasSources = sources.isNotEmpty(),
                     tabs = tabs,
@@ -200,7 +218,14 @@ class LibraryViewModel(
         load()
     }
 
+    private fun defaultSectionChanged(section: LibrarySection) {
+        if (sectionChosen || section == _state.value.section) return
+        _state.update { it.copy(section = section, groups = emptyList()) }
+        loadSection()
+    }
+
     fun selectSection(section: LibrarySection) {
+        sectionChosen = true
         if (section == _state.value.section) return
         _state.update { it.copy(section = section, groups = emptyList()) }
         loadSection()
@@ -208,6 +233,7 @@ class LibraryViewModel(
 
     /** Categories › a genre: Browse, filtered to it. */
     fun openCategory(genre: String) {
+        sectionChosen = true
         _state.update { it.copy(section = LibrarySection.BROWSE) }
         setGenre(genre)
     }
