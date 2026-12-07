@@ -280,11 +280,13 @@ fun MobileLiveSettingsScreen(
     header: (@Composable () -> Unit)? = null,
     /** Shown under the rows (top level only). */
     footer: (@Composable () -> Unit)? = null,
+    /** Groups to open first, by key, outermost first (a list's page, from its menu on Home). */
+    initialPath: List<String> = emptyList(),
 ) {
     var editing by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
     editing?.let { row -> row.edit?.let { tv.halko.app.ui.live.SettingTextDialog(row.title, it) { editing = null } } }
     // Group rows open their rows in place; Back (or the bar's arrow) closes the innermost.
-    var path by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var path by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialPath.joinToString("\n")) }
     val opened = tv.halko.app.ui.live.openedGroups(rows, path.split('\n').filter { it.isNotEmpty() })
     val group = opened.lastOrNull()
     val shown = group?.children ?: rows

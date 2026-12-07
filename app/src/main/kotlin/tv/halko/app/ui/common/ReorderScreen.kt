@@ -6,7 +6,8 @@ package tv.halko.app.ui.common
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +67,7 @@ data class ReorderEntry(
  * On a TV, OK picks a row up, up and down move it, OK puts it down and Back puts it back where it was. Phones get
  * [TouchReorderScreen], made for fingers.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ReorderScreen(
     title: String,
@@ -77,9 +79,11 @@ fun ReorderScreen(
     showToggle: Boolean = true,
     /** The phone's back arrow. */
     onBack: (() -> Unit)? = null,
+    /** The key of a row to start with already picked up (from a card's menu), or null. */
+    initiallyCarried: String? = null,
 ) {
     if (!LocalContext.current.isTelevision()) {
-        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack)
+        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack, highlight = initiallyCarried)
         return
     }
     val first = remember { FocusRequester() }
@@ -87,6 +91,8 @@ fun ReorderScreen(
     val current by rememberUpdatedState(entries)
     // The row being moved with the remote, and where it came from.
     var carry by remember { mutableStateOf<ReorderMoves.Carry?>(null) }
+    val start = remember { FocusRequester() }
+    var started by remember { mutableStateOf(false) }
     // The row just moved, followed so it doesn't slide off screen with the remote's focus on it.
     var moved by remember { mutableStateOf<Pair<String, Int>?>(null) }
 
@@ -118,7 +124,10 @@ fun ReorderScreen(
         item {
             Text(title, style = MaterialTheme.typography.headlineMedium)
             Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Press OK on a row to move it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (showToggle) "Press OK on a row to move it. Hold OK to show or hide it." else "Press OK on a row to move it.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(16.dp))
         }
         itemsIndexed(entries, key = { _, e -> e.key }) { index, entry ->
@@ -126,7 +135,7 @@ fun ReorderScreen(
             val latest by rememberUpdatedState(entry)
             val rowModifier = Modifier
                 .then(if (carried) Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
-                .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                .then(if (entry.key == initiallyCarried) Modifier.focusRequester(start) else if (index == 0) Modifier.focusRequester(first) else Modifier)
                 .onPreviewKeyEvent { e ->
                     if (!carried) return@onPreviewKeyEvent false
                     when (e.key) {
@@ -140,9 +149,11 @@ fun ReorderScreen(
                         else -> false
                     }
                 }
-                .clickable {
-                    carry = if (carried) null else ReorderMoves.pickUp(current, entry.key)
-                }
+                .combinedClickable(
+                    onClick = { carry = if (carried) null else ReorderMoves.pickUp(current, entry.key) },
+                    // Hold OK to show or hide: the button at the end of the line can't be reached with a remote.
+                    onLongClick = if (showToggle && !carried) ({ onToggle(latest) }) else null,
+                )
             ListItem(
                 modifier = rowModifier,
                 colors = if (carried) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer) else ListItemDefaults.colors(),
@@ -170,7 +181,21 @@ fun ReorderScreen(
             HorizontalDivider()
         }
     }
-    LaunchedEffect(entries.isNotEmpty()) { if (entries.isNotEmpty()) runCatching { first.requestFocus() } }
+    // Again when the row to pick up arrives late (online lists and smart lists load after the built-in rows).
+    val carriedArrived = initiallyCarried != null && entries.any { it.key == initiallyCarried }
+    LaunchedEffect(entries.isNotEmpty(), carriedArrived) {
+        if (entries.isEmpty()) return@LaunchedEffect
+        val index = if (initiallyCarried != null && !started) entries.indexOfFirst { it.key == initiallyCarried } else -1
+        if (index >= 0) {
+            started = true
+            // Show the row, then pick it up and put focus on it, as if the viewer had pressed OK on it here.
+            list.scrollToItem((index + 1).coerceAtLeast(0))
+            carry = ReorderMoves.pickUp(entries, initiallyCarried!!)
+            runCatching { start.requestFocus() }
+        } else {
+            runCatching { first.requestFocus() }
+        }
+    }
 }
 
 /** A row's logo or picture, dimmed while it's hidden; null when it has neither. */
