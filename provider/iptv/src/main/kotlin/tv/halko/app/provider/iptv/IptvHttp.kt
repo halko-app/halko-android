@@ -6,9 +6,16 @@ package tv.halko.app.provider.iptv
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.ByteString.Companion.decodeHex
 import java.io.IOException
 
 class IptvHttpException(val code: Int, url: String) : IOException("HTTP $code for $url")
@@ -34,6 +41,21 @@ internal class IptvHttp(
     }
 
     companion object {
+        private val BOM = "efbbbf".decodeHex()
+
+        /**
+         * Decodes a JSON list as it arrives, so a provider's whole channel list isn't held as text beside the
+         * objects made from it. A body in another character set is read as text first.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        fun <T> decodeList(body: ResponseBody, item: KSerializer<T>, json: Json): List<T> {
+            val charset = body.contentType()?.charset()
+            if (charset != null && charset != Charsets.UTF_8) return json.decodeFromString(ListSerializer(item), body.string())
+            val source = body.source()
+            if (source.rangeEquals(0, BOM)) source.skip(BOM.size.toLong())
+            return json.decodeFromStream(ListSerializer(item), source.inputStream())
+        }
+
         /** Keeps credentials out of exception messages and logs. */
         fun redact(url: String): String =
             url.replace(Regex("""(password|username)=[^&]*"""), "$1=***")
