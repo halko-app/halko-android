@@ -547,7 +547,7 @@ class PlayerViewModel(
                 reconnect(current)
                 return
             }
-            if (current != null && recoveries < MAX_RECOVERIES) {
+            if (current != null && recoveries.take()) {
                 recover(current, error)
                 return
             }
@@ -555,11 +555,10 @@ class PlayerViewModel(
         }
     }
 
-    private var recoveries = 0
+    private val recoveries = Recoveries(MAX_RECOVERIES, RECOVERIES_RESET_MS)
 
     /** First asks the server for another stream in the same session; failing that, falls back as before. */
     private fun recover(current: PlaybackSession, error: PlaybackException) {
-        recoveries++
         val position = player?.currentPosition ?: current.startPositionMs
         viewModelScope.launch {
             val next = try {
@@ -965,7 +964,7 @@ class PlayerViewModel(
         if (!isTrailer) player?.currentPosition?.takeIf { it > 0 }?.let { request = request.copy(startPositionMs = it) }
         endSession()
         fellBackToTranscode = false
-        recoveries = 0
+        recoveries.reset()
         intent.viewerAsked()
         start(request)
     }
@@ -1275,6 +1274,7 @@ class PlayerViewModel(
                 val p = player ?: continue
                 if (p.isPlaying) {
                     paused = 0
+                    recoveries.played(REPORT_INTERVAL_MS)
                     report(PlayerState.PLAYING)
                 } else if (p.playbackState == Player.STATE_READY && ++paused % PAUSED_REPORT_EVERY == 0) {
                     // Paused, or held by another app's sound (a call): either way the session is kept alive.
@@ -1383,6 +1383,8 @@ class PlayerViewModel(
         const val REANCHOR_SETTLE_MS = 600L
         /** Replans asked for after playback errors, before falling back to a new session. */
         const val MAX_RECOVERIES = 3
+        /** Playing this long without an error gives the recoveries back. */
+        const val RECOVERIES_RESET_MS = 60_000L
         const val UP_NEXT_FALLBACK_MS = 30_000L
         const val UP_NEXT_COUNTDOWN_S = 10L
         const val MAX_OFFSET_MS = 10_000L
