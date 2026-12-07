@@ -254,5 +254,14 @@ class AppContainer(val app: Application) {
     val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
 
+/**
+ * Waits for [AppContainer.started], so a screen or a link doesn't take the empty server list of the first moments for
+ * having none. Gives up after [timeoutMs], so a store that never answers can't hold start-up; false then.
+ */
+internal suspend fun awaitStartUp(started: kotlinx.coroutines.Deferred<Unit>, timeoutMs: Long = START_UP_WAIT_MS): Boolean =
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { started.await() } != null
+
+private const val START_UP_WAIT_MS = 5_000L
+
 /** How long Halko running without closing counts as a start that got through loading. */
 private const val GOOD_START_MS = 90_000L
