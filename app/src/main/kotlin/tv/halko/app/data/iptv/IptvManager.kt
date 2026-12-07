@@ -319,20 +319,21 @@ class IptvManager(
         _revision.update { it + 1 }
     }
 
-    /** Last 10 channels played, most recent first (per profile). */
-    fun recentChannels(): List<Channel> {
-        val keys = context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE)
-            .getString(profile.value, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
-        return keys.mapNotNull { key ->
-            val playlist = key.substringBefore('\t')
-            val id = key.substringAfter('\t')
-            db.channel(SourceId(playlist), id)
-        }
-    }
+    /** Last 10 channels played, most recent first (per profile); hidden ones are left out, as in every group. */
+    fun recentChannels(): List<Channel> = recentKeys().mapNotNull { (playlist, id) -> db.channel(playlist, id, includeHidden = false) }
 
-    /** The channel watched last and the group it was played in (for channel up / down), or null. */
+    private fun recentKeys(): List<Pair<SourceId, String>> =
+        context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE)
+            .getString(profile.value, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+            .map { SourceId(it.substringBefore('\t')) to it.substringAfter('\t') }
+
+    /**
+     * The channel watched last and the group it was played in (for channel up / down), or null. Null too when that
+     * channel has since been hidden, so Live TV doesn't start a channel the viewer put away.
+     */
     fun lastChannel(): Pair<Channel, String?>? {
-        val channel = recentChannels().firstOrNull() ?: return null
+        val channel = recentKeys().firstNotNullOfOrNull { (playlist, id) -> db.channel(playlist, id) } ?: return null
+        if (db.channel(channel.playlist, channel.id, includeHidden = false) == null) return null
         val group = context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE).getString("group:${profile.value}", null)
         return channel to group?.takeIf { it.isNotBlank() }
     }

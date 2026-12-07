@@ -431,6 +431,10 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
                         onToggleReminder = vm::toggleReminder,
                         onRefresh = vm::refresh,
+                        onHideChannel = { channel ->
+                            vm.hideChannel(channel)
+                            toast = tv.halko.app.ui.live.CHANNEL_HIDDEN_MESSAGE
+                        },
                     )
                 }
                 composable(TopLevel.MOVIES.route) {
