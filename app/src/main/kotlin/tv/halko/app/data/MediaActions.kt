@@ -15,8 +15,9 @@ import tv.halko.app.provider.MediaSource.Capability
 
 /**
  * What can be done to a title from anywhere it's shown (the hold-OK menu, the title page): watched state, the
- * watchlist, and taking it off Continue Watching. The watchlist is the server's own when it has one (Silo),
- * otherwise MDBList's when connected. Screens watch [changes] to refresh after an action.
+ * watchlist, and taking it off Continue Watching. The watchlist is the server's own when it has one (Silo) and the
+ * tracking services' when connected; a title is on it when either has it. Screens watch [changes] to refresh after an
+ * action.
  */
 class MediaActions(
     private val registry: SourceRegistry,
@@ -80,24 +81,51 @@ class MediaActions(
         return attempt { s.children(season.ref) }.orEmpty().minWithOrNull(compareBy { it.episodeNumber ?: 0 })
     }
 
-    /** Whether a film or show is on the watchlist; null when there's no watchlist to use (or it's an episode). */
+    /**
+     * Whether a film or show is on the watchlist: the server's own or a tracking service's, since Home's Watchlist row
+     * shows both. Null when there's no watchlist to use (or it's an episode), or a list couldn't be read and none
+     * says yes.
+     */
     suspend fun inWatchlist(item: MediaItem): Boolean? {
         if (item.type != MediaType.MOVIE && item.type != MediaType.SHOW) return null
         val source = source(item) ?: return null
-        if (Capability.WATCHLIST_EDIT in source.capabilities) return attempt { source.inWatchlist(item.ref) }
-        if (!sync.hasWatchlist) return null
-        val identity = attempt { source.syncIdentity(item.ref) } ?: return null
-        return attempt { sync.watchlistContains(identity) }
+        val own = if (Capability.WATCHLIST_EDIT in source.capabilities) {
+            answerOf(attempt { source.inWatchlist(item.ref) })
+        } else {
+            WatchlistAnswer.NotUsed
+        }
+        val service = if (own == WatchlistAnswer.Read(true) || !sync.hasWatchlist) {
+            WatchlistAnswer.NotUsed
+        } else {
+            val identity = attempt { source.syncIdentity(item.ref) }
+            if (identity == null) WatchlistAnswer.NotUsed else answerOf(attempt { sync.watchlistContains(identity) })
+        }
+        return watchlistAnswer(own, service)
     }
 
-    /** Adds to or removes from the watchlist. Throws when it fails, so callers can say so. */
+    /**
+     * Adds to the server's own watchlist when it has one, otherwise the tracking services'. Removes from every list
+     * that has the title. Throws when a change fails, so callers can say so.
+     */
     suspend fun setInWatchlist(item: MediaItem, add: Boolean) {
         val source = source(item) ?: return
-        if (Capability.WATCHLIST_EDIT in source.capabilities) {
-            source.setInWatchlist(item.ref, add)
+        val own = Capability.WATCHLIST_EDIT in source.capabilities
+        if (add) {
+            if (own) source.setInWatchlist(item.ref, true) else sync.addToWatchlist(source.syncIdentity(item.ref) ?: return)
         } else {
-            val identity = source.syncIdentity(item.ref) ?: return
-            if (add) sync.addToWatchlist(identity) else sync.removeFromWatchlist(identity)
+            var removed = false
+            if (own && attempt { source.inWatchlist(item.ref) } != false) {
+                source.setInWatchlist(item.ref, false)
+                removed = true
+            }
+            if (sync.hasWatchlist) {
+                val identity = attempt { source.syncIdentity(item.ref) }
+                if (identity != null && (!own || attempt { sync.watchlistContains(identity) } != false)) {
+                    sync.removeFromWatchlist(identity)
+                    removed = true
+                }
+            }
+            if (!removed) return
         }
         _changes.update { it + 1 }
     }
@@ -163,5 +191,29 @@ class MediaActions(
     suspend fun hideFromContinue(item: MediaItem) {
         source(item)?.hideFromContinueWatching(item.ref) ?: return
         _changes.update { it + 1 }
+    }
+}
+
+/** One watchlist's answer for a title: not in use, read, or a read that failed. */
+sealed interface WatchlistAnswer {
+    data object NotUsed : WatchlistAnswer
+    data object Failed : WatchlistAnswer
+    data class Read(val member: Boolean) : WatchlistAnswer
+}
+
+private fun answerOf(member: Boolean?): WatchlistAnswer =
+    if (member == null) WatchlistAnswer.Failed else WatchlistAnswer.Read(member)
+
+/**
+ * A title is on the watchlist when either list says so. When a list in use couldn't be read and none says yes, the
+ * answer is unknown (null), as it is when neither list is in use.
+ */
+fun watchlistAnswer(server: WatchlistAnswer, service: WatchlistAnswer): Boolean? {
+    val used = listOf(server, service).filter { it != WatchlistAnswer.NotUsed }
+    return when {
+        used.isEmpty() -> null
+        used.any { it == WatchlistAnswer.Read(true) } -> true
+        used.any { it == WatchlistAnswer.Failed } -> null
+        else -> false
     }
 }
