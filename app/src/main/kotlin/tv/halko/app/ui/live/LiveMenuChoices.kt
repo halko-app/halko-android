@@ -51,6 +51,7 @@ data class ProgrammeMenuFacts(
     val reminder: Boolean,
     val hasDescription: Boolean,
     val channelFavourite: Boolean,
+    val confirmHide: Boolean = false,
 )
 
 fun programmeMenuFacts(channel: Channel, programme: Programme, now: Long, reminder: Boolean, channelFavourite: Boolean): ProgrammeMenuFacts {
@@ -65,17 +66,25 @@ fun programmeMenuFacts(channel: Channel, programme: Programme, now: Long, remind
     )
 }
 
-/** A guide programme's menu: watch, then the reminder, the full description, and the channel's favourite last. */
+/** A guide programme's own entries: watch, then the reminder and the full description. */
 fun programmeMenuChoices(f: ProgrammeMenuFacts): List<LiveMenuChoice> = listOfNotNull(
     LiveMenuChoice(LiveMenuAction.WATCH, "Watch").takeIf { f.live },
     LiveMenuChoice(LiveMenuAction.WATCH_FROM_START, WATCH_FROM_START).takeIf { f.fromStart },
     LiveMenuChoice(LiveMenuAction.REMIND, if (f.reminder) "Cancel reminder" else "Remind me").takeIf { f.upcoming },
     LiveMenuChoice(LiveMenuAction.DETAILS, "Details").takeIf { f.hasDescription },
-    LiveMenuChoice(
-        LiveMenuAction.FAVOURITE,
-        if (f.channelFavourite) "Remove channel from favourites" else "Add channel to favourites",
-    ),
 )
+
+/**
+ * The section under a programme's entries, headed [THIS_CHANNEL_HEADING]: the channel's favourite, then Hide channel,
+ * which asks for a second press as in the channel's own menu. The guide's channel names take no focus, so this is
+ * how a guide row with programmes reaches its channel.
+ */
+fun programmeChannelChoices(f: ProgrammeMenuFacts): List<LiveMenuChoice> = channelMenuChoices(
+    ChannelMenuFacts(favourite = f.channelFavourite, canStartOver = false, inGuide = true, confirmHide = f.confirmHide),
+)
+
+/** The heading over a programme menu's channel entries. */
+const val THIS_CHANNEL_HEADING = "This channel"
 
 /**
  * Which entry of a live menu takes the focus: Details again on the way back from its description, else the first.

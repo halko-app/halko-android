@@ -50,9 +50,11 @@ import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.Programme
 import tv.halko.app.ui.live.LiveChannelRow
 import tv.halko.app.ui.live.LiveMenuAction
+import tv.halko.app.ui.live.THIS_CHANNEL_HEADING
 import tv.halko.app.ui.live.channelMenuChoices
 import tv.halko.app.ui.live.channelMenuFacts
 import tv.halko.app.ui.live.liveMenuFocus
+import tv.halko.app.ui.live.programmeChannelChoices
 import tv.halko.app.ui.live.programmeMenuChoices
 import tv.halko.app.ui.live.programmeMenuFacts
 import tv.halko.app.ui.live.reminderKey
@@ -70,7 +72,8 @@ internal sealed interface LiveMenuTarget {
 
 /**
  * The hold-OK menu on a live channel or a guide programme (the remote's Menu key opens it too). Entries come from
- * [channelMenuChoices] and [programmeMenuChoices]; Details shows a programme's whole description, and Back returns.
+ * [channelMenuChoices] and [programmeMenuChoices]; a programme's menu ends with its channel's entries
+ * ([programmeChannelChoices]) under their own heading. Details shows a programme's whole description, and Back returns.
  * Choosing an entry closes the menu first, so only one action runs.
  */
 @Composable
@@ -92,19 +95,22 @@ internal fun TvLiveMenu(
     var confirmHide by remember(target) { mutableStateOf(false) }
     var showingDetails by remember(target) { mutableStateOf(false) }
     var backFromDetails by remember(target) { mutableStateOf(false) }
+    val programmeFacts = programme?.let {
+        programmeMenuFacts(
+            channel,
+            it,
+            now,
+            reminder = reminderKey(channel, it.startEpochMs) in reminders,
+            channelFavourite = row.favourite,
+        ).copy(confirmHide = confirmHide)
+    }
     val choices = when (target) {
         is LiveMenuTarget.ChannelMenu ->
             channelMenuChoices(channelMenuFacts(channel, row.now, row.favourite, target.inGuide).copy(confirmHide = confirmHide))
-        is LiveMenuTarget.ProgrammeMenu -> programmeMenuChoices(
-            programmeMenuFacts(
-                channel,
-                target.programme,
-                now,
-                reminder = reminderKey(channel, target.programme.startEpochMs) in reminders,
-                channelFavourite = row.favourite,
-            ),
-        )
+        is LiveMenuTarget.ProgrammeMenu -> programmeFacts?.let(::programmeMenuChoices).orEmpty()
     }
+    // A programme's menu ends with its channel's entries, under their own heading.
+    val channelChoices = programmeFacts?.let(::programmeChannelChoices).orEmpty()
 
     fun run(action: LiveMenuAction) {
         if (action == LiveMenuAction.HIDE && !confirmHide) {
@@ -127,7 +133,7 @@ internal fun TvLiveMenu(
         }
     }
 
-    val actions = choices.map { it.action }
+    val actions = (choices + channelChoices).map { it.action }
     // The entry that has (or last had) the focus. When the clock takes that entry away, the focus goes to the top.
     var focused by remember(target) { mutableStateOf<LiveMenuAction?>(null) }
     val focusGone = focused != null && focused !in actions
@@ -172,6 +178,16 @@ internal fun TvLiveMenu(
             ProgrammeDetails(programme, Modifier.focusRequester(details))
         } else {
             choices.forEach { choice -> Entry(choice) }
+            if (channelChoices.isNotEmpty()) {
+                if (choices.isNotEmpty()) androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                Text(
+                    THIS_CHANNEL_HEADING,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+                )
+                channelChoices.forEach { choice -> Entry(choice) }
+            }
         }
     }
     // On opening, focus the first entry; in and out of Details, focus the description, then Details again. When the
