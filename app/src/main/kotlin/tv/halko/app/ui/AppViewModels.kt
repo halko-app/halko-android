@@ -290,6 +290,12 @@ fun discoverServiceViewModel(id: Int): tv.halko.app.ui.discover.DiscoverServiceV
 }
 
 @Composable
+fun servicesViewModel(): tv.halko.app.ui.discover.ServicesViewModel {
+    val container = appContainer()
+    return viewModel { tv.halko.app.ui.discover.ServicesViewModel(container.discover) }
+}
+
+@Composable
 fun discoverServicesViewModel(): tv.halko.app.ui.discover.DiscoverServicesViewModel {
     val container = appContainer()
     return viewModel { tv.halko.app.ui.discover.DiscoverServicesViewModel(container.discover) }

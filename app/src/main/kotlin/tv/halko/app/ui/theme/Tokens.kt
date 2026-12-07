@@ -74,6 +74,17 @@ object FocusStyle {
 }
 
 /**
+ * A streaming service's card on the Services page: a poster's height and a little wider, the service's logo in the
+ * middle and its name under it. The cards under "More services" are smaller.
+ */
+object ServiceCardSize {
+    /** The card's width, in posters. */
+    const val widthInPosters = 1.3f
+    val logo = 72.dp
+    val smallLogo = 48.dp
+}
+
+/**
  * The TV type scale: tighter than the tv-material defaults, with semibold headings, so screens read cleanly at
  * 4K without the oversized look of the defaults. Body sizes stay sofa-readable.
  */

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,6 +37,8 @@ enum class TopLevel(
     DISCOVER("discover", "Discover", Icons.Rounded.Explore),
     SEARCH("search", "Search", Icons.Rounded.Search),
     LIVE_TV("livetv", "Live TV", Icons.Rounded.LiveTv),
+    /** What is on the viewer's streaming services (TMDB). TV only for now. */
+    SERVICES("services", "Services", Icons.Rounded.Subscriptions),
     MOVIES("movies", "Movies", Icons.Rounded.Movie),
     SHOWS("shows", "TV Shows", Icons.Rounded.Tv),
     KIDS("section/kids", "Kids", Icons.Rounded.ChildCare, tv.halko.app.data.sections.RailSection.KIDS),
@@ -56,19 +59,23 @@ enum class TopLevel(
 
 /** Left rail on TV. Settings is pinned to the bottom of the rail. */
 // Search sits above Home; Home stays the start screen.
-val TvNav = listOf(TopLevel.SEARCH, TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.MOVIES, TopLevel.SHOWS, TopLevel.SETTINGS)
+val TvNav = listOf(TopLevel.SEARCH, TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.SERVICES, TopLevel.MOVIES, TopLevel.SHOWS, TopLevel.SETTINGS)
 
 /**
  * The TV rail with the library sections that are showing ([visible], any order) below TV Shows. A section that's on
- * screen ([current]) stays while it's open, even if its library has just gone (a server not answering).
+ * screen ([current]) stays while it's open, even if its library has just gone (a server not answering). Live TV
+ * needs a playlist ([liveTv]) and Services a TMDB key and a chosen service ([services]); each stays while it's open.
  */
 fun railItems(
     visible: List<tv.halko.app.data.sections.RailSection>,
     current: TopLevel? = null,
     liveTv: Boolean = true,
+    services: Boolean = true,
 ): List<TopLevel> {
     val shown = visible.toSet() + listOfNotNull(current?.section)
-    return TvNav.dropLast(1).filter { it != TopLevel.LIVE_TV || liveTv || current == TopLevel.LIVE_TV } +
+    return TvNav.dropLast(1)
+        .filter { it != TopLevel.LIVE_TV || liveTv || current == TopLevel.LIVE_TV }
+        .filter { it != TopLevel.SERVICES || services || current == TopLevel.SERVICES } +
         tv.halko.app.data.sections.RailSection.entries.filter { it in shown }.map(TopLevel::forSection) + TopLevel.SETTINGS
 }
 

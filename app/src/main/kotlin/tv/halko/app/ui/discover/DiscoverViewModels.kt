@@ -44,10 +44,10 @@ fun withRequestsRow(rows: List<DiscoverRow>, requests: List<tv.halko.app.core.mo
 }
 
 /** What to say when TMDB couldn't be asked: only a rejected key (HTTP 401) is blamed on the key. */
-internal fun discoverFailureMessage(e: Throwable): String {
+internal fun discoverFailureMessage(e: Throwable, page: String = "Discover"): String {
     val rejected = generateSequence(e) { it.cause }.any { it is TmdbHttpException && it.code == 401 }
     return if (rejected) "TMDB rejected your key. Check your TMDB key in Settings › Discover."
-    else "Couldn't load Discover. Check your connection and try again."
+    else "Couldn't load $page. Check your connection and try again."
 }
 
 sealed interface DiscoverState {

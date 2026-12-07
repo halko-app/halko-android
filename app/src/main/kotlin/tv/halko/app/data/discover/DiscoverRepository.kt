@@ -140,11 +140,20 @@ class DiscoverRepository(
     val savedServices: StateFlow<String?> =
         dataStore.data.map { it[SERVICES] }.stateIn(scope, SharingStarted.Eagerly, null)
 
+    /** The Services page's filter, for the whole device. */
+    val servicesFilter: StateFlow<ServicesFilter> =
+        dataStore.data.map { ServicesFilter.decode(it[SERVICES_FILTER]) }.stateIn(scope, SharingStarted.Eagerly, ServicesFilter())
+
+    suspend fun saveServicesFilter(filter: ServicesFilter) {
+        dataStore.edit { it[SERVICES_FILTER] = filter.encode() }
+    }
+
     // Discover's main page is cached in parts, so showing or hiding a service only reassembles it.
     @Volatile private var fixedRows: Pair<Long, List<DiscoverRow>>? = null
     private val popularOn = ConcurrentHashMap<String, Pair<Long, DiscoverRow>>()
     @Volatile private var available: Pair<Long, List<StreamingService>>? = null
     private val pages = ConcurrentHashMap<Int, Pair<Long, List<DiscoverRow>>>()
+    private val serviceRows = ConcurrentHashMap<String, Pair<Long, List<DiscoverTitle>>>()
     // Which titles the servers have, for the servers registered now: a server added or removed, or another
     // profile's servers, start them afresh (see [localFor]).
     private val localCache = ConcurrentHashMap<String, MediaRef>()
@@ -175,6 +184,7 @@ class DiscoverRepository(
                 popularOn.clear()
                 available = null
                 pages.clear()
+                serviceRows.clear()
             }
         }
     }
@@ -213,6 +223,7 @@ class DiscoverRepository(
         popularOn.clear()
         available = null
         pages.clear()
+        serviceRows.clear()
     }
 
     /** Every service in the region, in the user's order, with whether each is shown. */
@@ -265,6 +276,37 @@ class DiscoverRepository(
             general.take(1) + perService.awaitAll() + general.drop(1)
         }
         return DiscoverHome(services, shownRows(rows, fetches.toList()))
+    }
+
+    /**
+     * The titles for one service's row on the Services page, by [filter] (films and shows mixed for "All"): one
+     * request per kind, kept for an hour. Throws when TMDB couldn't be asked and there is nothing to show.
+     */
+    suspend fun serviceRow(service: StreamingService, filter: ServicesFilter): List<DiscoverTitle> {
+        val api = tmdb() ?: return emptyList()
+        val key = "${service.id}:${service.region.orEmpty()}:${filter.fetchKey}"
+        serviceRows[key]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second }
+        val f = RowFetches()
+        val lists = coroutineScope {
+            filter.kind.types.map { type -> async { f.titles { api.onService(service, type, filter.sort.sort) } } }.awaitAll()
+        }
+        val titles = lists.reduce { a, b -> interleave(a, b) }
+        if (titles.isEmpty()) f.failure?.let { throw it }
+        if (f.complete) serviceRows[key] = System.currentTimeMillis() to titles
+        return titles
+    }
+
+    /**
+     * Which of [titles] the servers have, by "TYPE:tmdbId", from the catalogue only: one lookup per type and never a
+     * request to a server, as the Services page asks about many titles at once. Empty when the catalogue can't say.
+     */
+    suspend fun catalogueMatches(titles: List<DiscoverTitle>): Map<String, MediaRef> {
+        val found = HashMap<String, MediaRef>()
+        for ((type, group) in titles.distinctBy { "${it.type}:${it.tmdbId}" }.groupBy { it.type }) {
+            val fromCatalog = attempt { owned(type, group.map { it.tmdbId }) } ?: continue
+            for (t in group) fromCatalog[t.tmdbId]?.let { found["${t.type}:${t.tmdbId}"] = it }
+        }
+        return found
     }
 
     /**
@@ -435,6 +477,7 @@ class DiscoverRepository(
         val SEERR_KEY = stringPreferencesKey("discover_seerr_key")
         const val CACHE_MS = 60 * 60_000L
         val SERVICES = stringPreferencesKey("discover_services")
+        val SERVICES_FILTER = stringPreferencesKey("services_filter")
         const val SERVICE_ROWS = 6
         /** How many of the region's services are offered in Settings, and how many show by default. */
         const val AVAILABLE_SERVICES = 24

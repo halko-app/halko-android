@@ -244,11 +244,18 @@ private fun TvDiscoverSetupPrompt(onConfigure: () -> Unit) {
 }
 
 @Composable
-internal fun TvDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TvDiscoverCard(
+    title: DiscoverTitle,
+    owned: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** For focus memory: unique on the screen, so a title in two rows comes back to the right one. */
+    focusKey: String = "d:${title.type}:${title.tmdbId}",
+) {
     Column(modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
-            modifier = Modifier.rememberFocus("d:${title.type}:${title.tmdbId}").fillMaxWidth().aspectRatio(2f / 3f),
+            modifier = Modifier.rememberFocus(focusKey).fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
                 AsyncImage(model = title.poster, contentDescription = title.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
