@@ -4,6 +4,7 @@
 
 package tv.halko.app.player
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -147,6 +148,8 @@ fun PlayerControls(
     subtitleSearch: SubtitleSearch? = null,
     /** Buttons drawn over the player (cinema mode's) keep the remote: the controls stay away and leave focus alone. */
     focusHeld: Boolean = false,
+    /** A back button at the top left, for a touch screen (a remote has its Back key); null draws none. */
+    onClose: (() -> Unit)? = null,
 ) {
     var visible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
@@ -231,6 +234,11 @@ fun PlayerControls(
                         .padding(horizontal = tv.halko.app.ui.tv.TvSafeHorizontal, vertical = 24.dp),
                 ) {
                     Row(verticalAlignment = Alignment.Top) {
+                        onClose?.let { close ->
+                            IconButton(onClick = close, modifier = Modifier.padding(end = 8.dp).size(48.dp)) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                            }
+                        }
                         Column(Modifier.weight(1f)) {
                             subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.titleSmall) }
                             title?.let { Text(it, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
