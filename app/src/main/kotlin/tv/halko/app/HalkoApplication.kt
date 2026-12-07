@@ -170,7 +170,7 @@ class AppContainer(val app: Application) {
     /** The viewer's country: age ratings, Discover's services and release dates follow it. */
     val country = tv.halko.app.data.settings.CountrySetting(app.settingsStore, appScope)
 
-    val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope)
+    val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope) { type, ids -> catalog.owned(type, ids) }
 
     /** The start-up guard as the catalogue and Home see it. */
     val heapSafety = (app as HalkoApplication).startGuard.let { guard ->

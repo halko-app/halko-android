@@ -482,6 +482,20 @@ class CatalogManager(
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =
         withContext(Dispatchers.IO) { db.copies(type, ids, listOf(source)).firstOrNull()?.ref }
 
+    /**
+     * Which of [tmdbIds] the servers have, each with the highest-priority server's copy, read from the catalogue's id
+     * index in one query rather than by asking each server. Titles in libraries that are Off or not read yet aren't
+     * found. Null in light mode, when the catalogue may not be filled.
+     */
+    suspend fun owned(type: MediaType, tmdbIds: Collection<Long>): Map<Long, tv.halko.app.core.model.MediaRef>? {
+        if (safety.light()) return null
+        if (tmdbIds.isEmpty() || (type != MediaType.MOVIE && type != MediaType.SHOW)) return emptyMap()
+        val priority = registry.sources.value.map { it.id }
+        return withContext(Dispatchers.IO) {
+            ownedCopies(db.byExternalIds(type, emptyList(), tmdbIds, emptyList(), priority, off.hidden), tmdbIds, priority)
+        }
+    }
+
     /** Every server copy of [item] (including itself when catalogued), for the details page's server picker. */
     suspend fun copiesOf(item: MediaItem): List<MediaItem> = withContext(Dispatchers.IO) {
         val ids = registry.sources.value.map { it.id }
@@ -498,6 +512,19 @@ class CatalogManager(
         /** A server's reported changes are acted on once it has been quiet this long. */
         private const val CHANGES_SETTLE_MS = 30_000L
         private const val CHECK_TICK_MS = 60_000L
+
+        /** For each of [wanted], the copy in [items] on the highest-priority server (servers [priority] doesn't name last). */
+        fun ownedCopies(
+            items: List<MediaItem>,
+            wanted: Collection<Long>,
+            priority: List<tv.halko.app.core.model.SourceId>,
+        ): Map<Long, tv.halko.app.core.model.MediaRef> {
+            val asked = wanted.toSet()
+            val rank = priority.withIndex().associate { (i, id) -> id to i }
+            return items.filter { it.externalIds.tmdb in asked }
+                .groupBy { it.externalIds.tmdb!! }
+                .mapValues { (_, copies) -> copies.minBy { rank[it.ref.source] ?: Int.MAX_VALUE }.ref }
+        }
         private const val OFF_SETTLE_MS = 4_000L
         private const val WATCHED_AT = 0.9
         private const val MIN_PROGRESS_MS = 60_000L
