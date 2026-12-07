@@ -1164,6 +1164,8 @@ class PlayerViewModel(
             .setUri(s.url)
             .apply { if (s.isTranscode) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .setSubtitleConfigurations(subtitles)
+            // A replan or reconnect loads a new item: it carries the title so the system's "now playing" keeps it.
+            .apply { _nowPlaying.value?.let { setMediaMetadata(metadataFor(it)) } }
             .build()
     }
 
@@ -1352,12 +1354,18 @@ class PlayerViewModel(
     private fun publishMetadata(item: HalkoItem) {
         val p = player ?: return
         val current = p.currentMediaItem ?: return
-        val metadata = androidx.media3.common.MediaMetadata.Builder()
+        p.replaceMediaItem(p.currentMediaItemIndex, current.buildUpon().setMediaMetadata(metadataFor(item)).build())
+    }
+
+    private fun metadataFor(item: HalkoItem): androidx.media3.common.MediaMetadata {
+        val second = nowPlayingSubtitle(item)
+        return androidx.media3.common.MediaMetadata.Builder()
             .setTitle(item.title)
             .setDisplayTitle(item.title)
+            .setSubtitle(second)
+            .setArtist(second)
             .apply { (item.artwork.backdrop ?: item.artwork.poster)?.let { setArtworkUri(Uri.parse(it)) } }
             .build()
-        p.replaceMediaItem(p.currentMediaItemIndex, current.buildUpon().setMediaMetadata(metadata).build())
     }
 
     override fun onCleared() {
