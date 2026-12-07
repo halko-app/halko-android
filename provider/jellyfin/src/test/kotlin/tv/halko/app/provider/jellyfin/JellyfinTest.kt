@@ -71,6 +71,13 @@ class JellyfinTest {
         assertEquals("http://h:8096/Videos/1/stream.srt", emby.resolve("/Videos/1/stream.srt").toString())
     }
 
+    @Test fun `an item id can't climb out of its request path`() {
+        val jf = JellyfinHttp(OkHttpClient(), host, JfFlavour.JELLYFIN, "http://192.168.1.20:8096/".toHttpUrl())
+        assertEquals("http://192.168.1.20:8096/Items/abc", jf.url("Items/abc").toString())
+        assertThrows { jf.url("Items/../../System/Info") }
+        assertThrows { jf.url("Items/%2e%2e/System/Info") }
+    }
+
     @Test fun `each server reads its own sign-in header`() {
         val jf = JellyfinHttp(OkHttpClient(), host, JfFlavour.JELLYFIN, "http://h:8096/".toHttpUrl(), token = "tok", deviceId = "dev")
         val auth = jf.headers().getValue("Authorization")

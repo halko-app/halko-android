@@ -23,6 +23,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.ServerRefusal
 import tv.halko.app.provider.decodeReply
 
@@ -110,7 +111,7 @@ internal class SiloHttp(
     }
 
     fun url(path: String, params: Map<String, String> = emptyMap()): HttpUrl =
-        base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path).apply {
+        base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + RequestPaths.checked(path)).apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
 

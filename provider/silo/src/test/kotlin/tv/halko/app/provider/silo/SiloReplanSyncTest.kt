@@ -273,6 +273,14 @@ class SiloReplanSyncTest {
     }
 
     @Test
+    fun anItemIdCantSendARequestElsewhereOnTheServer() = runTest {
+        val server = FakeServer { _, _ -> "{}" }
+        val e = runCatching { silo(server).item(MediaRef(source, "../../auth/sessions")) }.exceptionOrNull()
+        assertTrue("$e", e is tv.halko.app.provider.ProviderException)
+        assertEquals(emptyList<Triple<String, String, String?>>(), server.requests)
+    }
+
+    @Test
     fun olderServersGetNoArtworkWidths() = runTest {
         val queries = HashMap<String, String?>()
         val server = FakeServer { path, query ->

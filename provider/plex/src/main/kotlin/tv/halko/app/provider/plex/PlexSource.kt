@@ -20,6 +20,7 @@ import tv.halko.app.provider.MediaSource.Capability
 import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.decodeReply
 import kotlinx.serialization.builtins.ListSerializer
@@ -100,7 +101,7 @@ class PlexSource internal constructor(
 
     /** On a network failure the connection is re-resolved on the next call. */
     private suspend fun send(base: HttpUrl, path: String, params: Map<String, String>): String {
-        val url = base.resolve(path)!!.newBuilder().apply {
+        val url = base.resolve(RequestPaths.checked(path))!!.newBuilder().apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         return try {

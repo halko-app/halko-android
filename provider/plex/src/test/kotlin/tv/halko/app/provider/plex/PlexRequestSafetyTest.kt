@@ -17,6 +17,7 @@ import org.junit.Test
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.HostContext
+import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import java.io.IOException
 
@@ -54,6 +55,13 @@ class PlexRequestSafetyTest {
         PlexHttp(client, host),
         host,
     )
+
+    @Test
+    fun anItemIdCantSendARequestElsewhereOnTheServer() = runBlocking {
+        val e = runCatching { plex.item(MediaRef(den, "../../:/scrobble?key=1&identifier=com.plexapp.plugins.library")) }.exceptionOrNull()
+        assertTrue("$e", e is ProviderException)
+        assertFalse(paths.any { "scrobble" in it })
+    }
 
     @Test
     fun aReplyThatCantBeReadIsNotQuoted() = runBlocking {
