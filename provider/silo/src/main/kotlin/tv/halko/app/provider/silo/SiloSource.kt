@@ -148,18 +148,23 @@ class SiloSource internal constructor(
             Shelf("home:${s.id}", s.title, remember(s.items.map(mapper::item)), s.collections.mapNotNull(mapper::collection))
         }
 
+    /**
+     * Owns the shared home request, so it keeps running if the screen that asked first goes away while others wait
+     * for it. A failure stays in the request and reaches each caller that awaits it.
+     */
+    private val requests = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
     private var sectionsInFlight: kotlinx.coroutines.Deferred<List<Section>>? = null
     private val sectionsLock = kotlinx.coroutines.sync.Mutex()
 
     /** Home asks for Continue Watching and the other rows at once; they share the request in flight. */
-    private suspend fun homeSections(): List<Section> = coroutineScope {
+    private suspend fun homeSections(): List<Section> {
         val pending = sectionsLock.withLock {
             sectionsInFlight?.takeIf { !it.isCompleted }
-                ?: async(kotlinx.coroutines.NonCancellable) {
+                ?: requests.async {
                     http.get("/api/v2/home/sections", mapOf("item_limit" to "30"), SectionList.serializer()).sections
                 }.also { sectionsInFlight = it }
         }
-        pending.await()
+        return pending.await()
     }
 
     override suspend fun watchlist(): List<MediaItem> =

@@ -171,7 +171,7 @@ internal class SiloHttp(
             if (e.code != 401 || credentials == null) throw e
         }
         refresh(staleToken = token)
-        return execute(method, url, json, credentials!!.accessToken)
+        return execute(method, url, json, credentials.accessToken)
     }
 
     private suspend fun refresh(staleToken: String?) = refreshLock.withLock {

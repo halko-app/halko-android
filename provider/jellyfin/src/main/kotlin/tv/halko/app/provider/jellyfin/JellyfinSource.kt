@@ -436,7 +436,7 @@ class JellyfinSource internal constructor(
 
         val transcoding = source.transcodingUrl != null && !(source.supportsDirectPlay || source.supportsDirectStream)
         val url = if (transcoding) {
-            withToken(http.resolve(source.transcodingUrl!!))
+            withToken(http.resolve(source.transcodingUrl))
         } else {
             withToken(
                 http.url(

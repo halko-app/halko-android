@@ -88,7 +88,7 @@ data class SubtitlePreference(
     private companion object {
         /** ISO 639-2 codes, including the bibliographic ones, to their two-letter form. */
         val SHORT: Map<String, String> = Locale.getISOLanguages().mapNotNull { two ->
-            runCatching { Locale(two).isO3Language }.getOrNull()?.takeIf { it.length == 3 }?.let { it to two }
+            runCatching { Locale.forLanguageTag(two).isO3Language }.getOrNull()?.takeIf { it.length == 3 }?.let { it to two }
         }.toMap() + mapOf(
             "alb" to "sq", "arm" to "hy", "baq" to "eu", "bur" to "my", "chi" to "zh", "cze" to "cs", "dut" to "nl",
             "fre" to "fr", "geo" to "ka", "ger" to "de", "gre" to "el", "ice" to "is", "mac" to "mk", "mao" to "mi",

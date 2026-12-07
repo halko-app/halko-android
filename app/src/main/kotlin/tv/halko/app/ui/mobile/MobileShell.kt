@@ -305,7 +305,6 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                             SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                             SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                             SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
-                            else -> Unit
                         }
                     },
                 )

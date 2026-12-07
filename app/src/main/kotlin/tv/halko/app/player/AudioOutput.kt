@@ -82,6 +82,8 @@ object AudioOutput {
 
     /** Server codec names the TV or receiver takes as-is, so the server can leave them alone. */
     fun passthroughCodecs(context: Context, mode: AudioPassthrough): Set<String> {
+        // The context-based lookup is the only way to ask the device; media3 marks it deprecated without a replacement.
+        @Suppress("DEPRECATION")
         val caps by lazy { runCatching { AudioCapabilities.getCapabilities(context) }.getOrNull() }
         return passthroughCodecs(mode) { encoding -> caps?.supportsEncoding(encoding) == true }
     }
@@ -104,6 +106,7 @@ object AudioOutput {
         return listOf(abi, ffmpeg).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
+    @Suppress("DEPRECATION") // Forcing the list needs this constructor; media3 offers no other.
     internal fun forcedCapabilities(): AudioCapabilities =
         AudioCapabilities(intArrayOf(C.ENCODING_PCM_16BIT) + PASSTHROUGH.map { it.first }.distinct(), MAX_CHANNELS)
 }

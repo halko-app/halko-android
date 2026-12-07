@@ -413,7 +413,6 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                                 SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                                 SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                                 SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
-                                else -> Unit
                             }
                         },
                     )
@@ -840,7 +839,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val themeKey = shown?.let { (it.showRef ?: it.ref).let { r -> "${r.source.value}/${r.itemId}" } }
                     androidx.compose.runtime.DisposableEffect(themeKey, themeOn) {
                         val item = shown
-                        if (themeKey != null && item != null && themeOn) {
+                        if (themeKey != null && themeOn) {
                             themeMusic.hold(themeKey) { mediaActions.themeMusic(item) }
                         }
                         onDispose { if (themeKey != null && themeOn) themeMusic.release(themeKey) }

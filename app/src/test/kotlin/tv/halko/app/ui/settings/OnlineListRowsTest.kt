@@ -54,7 +54,7 @@ class OnlineListRowsTest {
     fun nothingSetUpShowsTheHint() {
         val suggested = build(OnlineListsState(loaded = true)).child("Suggested")
         assertEquals(1, suggested.children!!.size)
-        assertTrue(suggested.children!!.single().title.startsWith("Connect MDBList, Trakt or TMDB"))
+        assertTrue(suggested.children.single().title.startsWith("Connect MDBList, Trakt or TMDB"))
     }
 
     @Test
@@ -89,7 +89,7 @@ class OnlineListRowsTest {
         val upload = OnlineList("upload:1", "Faves", ListSource.LETTERBOXD_FILE, "upload:1", ListOrigin.UPLOAD)
         val group = build(OnlineListsState(lists = listOf(upload))).child("Faves")
         assertNotNull(group.children!!.firstOrNull { it.title == "Matched by title and year" })
-        assertTrue(group.children!!.none { it.title == "Refresh now" })
+        assertTrue(group.children.none { it.title == "Refresh now" })
     }
 
     @Test
