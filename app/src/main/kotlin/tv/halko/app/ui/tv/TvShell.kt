@@ -895,7 +895,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         redirect?.let { to -> nav.navigate(Routes.item(to)) { popUpTo(Routes.ITEM) { inclusive = true } } }
                     }
                     val changes by mediaActions.changes.collectAsStateWithLifecycle()
-                    LaunchedEffect(changes) { if (changes > 0) vm.load() }
+                    // Reload only when a change happens while the page is shown; on opening, the resume load covers it.
+                    var seenChanges by remember { mutableStateOf(changes) }
+                    LaunchedEffect(changes) {
+                        if (changes != seenChanges) {
+                            seenChanges = changes
+                            vm.load()
+                        }
+                    }
                     val playOptions by vm.playOptions.collectAsStateWithLifecycle()
                     // Watchlist state for the title page's button: checked on open and after any change.
                     val shown = (state as? tv.halko.app.ui.detail.DetailState.Loaded)?.item
