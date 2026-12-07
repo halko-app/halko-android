@@ -421,6 +421,7 @@ fun TvPosterCard(
 ) {
     val menu = LocalMediaMenu.current
     val backdrop = LocalFocusBackdrop.current
+    val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
@@ -431,7 +432,7 @@ fun TvPosterCard(
                 .followedByBackdrop(backdrop, item)
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .semantics { contentDescription = item.cardLabel() },
+                .semantics { contentDescription = label },
         ) {
             Box(
                 Modifier

@@ -252,6 +252,7 @@ private fun MobileWideCard(
 
 @Composable
 private fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
+    val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(Modifier.width(96.dp)) {
         Card(
             onClick = onClick,
@@ -259,7 +260,7 @@ private fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .semantics { contentDescription = item.cardLabel() },
+                .semantics { contentDescription = label },
         ) {
             Box(Modifier.fillMaxSize()) {
                 AsyncImage(
