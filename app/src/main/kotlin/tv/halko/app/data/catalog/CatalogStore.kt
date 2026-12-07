@@ -388,6 +388,23 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             buildList { while (c.next()) add(MediaRef(source, c.string(0))) }
         }
 
+    /** The IMDb, TMDB and TVDB ids of [refs] where the catalogue holds any. */
+    fun externalIds(refs: Collection<MediaRef>): Map<MediaRef, tv.halko.app.core.model.ExternalIds> {
+        val found = HashMap<MediaRef, tv.halko.app.core.model.ExternalIds>()
+        for ((source, theirs) in refs.groupBy { it.source }) {
+            for (chunk in theirs.map { it.itemId }.distinct().chunked(MAX_ARGS)) {
+                val marks = chunk.joinToString(",") { "?" }
+                sql.query("SELECT id, imdb, tmdb, tvdb FROM item WHERE source = ? AND id IN ($marks)", listOf(source.value) + chunk) { c ->
+                    while (c.next()) {
+                        val ids = tv.halko.app.core.model.ExternalIds(c.stringOrNull(1), c.longOrNull(2), c.longOrNull(3))
+                        if (!ids.isEmpty) found[MediaRef(source, c.string(0))] = ids
+                    }
+                }
+            }
+        }
+        return found
+    }
+
     /** The overviews and backdrops the slim reads leave out, for [refs]. */
     fun details(refs: Collection<MediaRef>): Map<MediaRef, Hydration.Details> {
         val found = HashMap<MediaRef, Hydration.Details>()

@@ -103,6 +103,8 @@ class HomeViewModel(
      * empty, which is not the same as having none.
      */
     private val serversRead: suspend () -> Unit = {},
+    /** The catalogue's external ids for the given shows, so one episode on several servers is one Continue watching card. */
+    private val showIds: suspend (Set<MediaRef>) -> Map<MediaRef, tv.halko.app.core.model.ExternalIds> = { emptyMap() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -183,6 +185,7 @@ class HomeViewModel(
                     forYouRows = HomeRowType.FOR_YOU in layout.shownRows,
                     serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                     hiddenLibraries = hidden.orEmpty(),
+                    showIds = showIds,
                 )
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An

@@ -267,6 +267,40 @@ class SiloReplanSyncTest {
         assertEquals("1080p_8m", json.getValue("quality_preference").jsonPrimitive.content)
     }
 
+    private fun attemptFrom(server: FakeServer, startSeconds: Double): SiloAttempt {
+        val request = PlaybackRequest(videoCodecs = setOf("h264"), audioCodecs = setOf("aac"), containers = setOf("mkv"), supportsHdr = false, supportsDolbyVision = false)
+        val start = SiloPlaybackRequests.startBody("inst-1", "file-1", "p1", request, startSeconds, Host())
+        return SiloAttempt(http(server), start, "s1", "42", emptyList())
+    }
+
+    private val okServer get() = FakeServer { _, _ -> "{}" }
+
+    @Test
+    fun leavingSoonAfterStartingOverClearsTheOldResumePoint() = runTest {
+        // The server drops a stop under 5 % of the runtime, which would leave the old resume point in place.
+        val server = okServer
+        attemptFrom(server, 0.0).session(plan).stop(8_000, 5_400_000)
+        assertEquals(listOf("DELETE" to "/api/v2/progress/42/position", "DELETE" to "/api/v2/playback/s1"), server.requests.map { it.first to it.second })
+    }
+
+    @Test
+    fun aResumedPlayOrALongerWatchKeepsItsResumePoint() = runTest {
+        val resumed = okServer
+        attemptFrom(resumed, 590.0).session(plan).stop(8_000, 5_400_000)
+        assertEquals(listOf("/api/v2/playback/s1"), resumed.requests.map { it.second })
+
+        val watched = okServer
+        attemptFrom(watched, 0.0).session(plan).stop(600_000, 5_400_000)
+        assertEquals(listOf("/api/v2/playback/s1"), watched.requests.map { it.second })
+    }
+
+    @Test
+    fun aFailedClearStillEndsTheSession() = runTest {
+        val server = FakeServer { path, _ -> if (path.startsWith("/api/v2/progress/")) error("refused") else "{}" }
+        attemptFrom(server, 0.0).session(plan).stop(8_000, 5_400_000)
+        assertEquals("/api/v2/playback/s1", server.requests.last().second)
+    }
+
     // --- Card actions -----------------------------------------------------------------------------------------
 
     private fun silo(server: FakeServer) =
@@ -342,20 +376,57 @@ class SiloReplanSyncTest {
         assertEquals(listOf("GET", "DELETE", "PUT"), server.requests.map { it.first })
     }
 
+    // Item details carry no progress time; only the Home cards do.
+    private val homeWithOnDeck = """{"sections":[
+        {"id":"cw","section_type":"continue_watching","items":[
+          {"content_id":"m1","title":"Film","type":"movie","progress_updated_at":"2026-12-03T10:00:00.123Z"}]},
+        {"id":"nu","section_type":"next_up","items":[
+          {"content_id":"e2","title":"Two","type":"episode","series_id":"s1","season_number":1,"episode_number":2}]}]}"""
+
     @Test
-    fun continueWatchingDismissalCarriesTheProgressTime() = runTest {
+    fun continueWatchingDismissalCarriesTheCardsProgressTime() = runTest {
         val server = FakeServer { path, _ ->
             when (path) {
-                "/api/v2/catalog/items/m1" -> """{"content_id":"m1","title":"Film","type":"movie","progress_updated_at":"2026-12-03T10:00:00.123Z"}"""
+                "/api/v2/home/sections" -> homeWithOnDeck
+                "/api/v2/catalog/items/m1" -> """{"content_id":"m1","title":"Film","type":"movie"}"""
                 "/api/v2/home/dismissals/continue_watching/m1" -> "{}"
                 else -> error("unexpected $path")
             }
         }
         silo(server).hideFromContinueWatching(MediaRef(source, "m1"))
-        val (method, _, body) = server.requests.last()
+        val (method, path, body) = server.requests.last()
         assertEquals("PUT", method)
+        assertEquals("/api/v2/home/dismissals/continue_watching/m1", path)
         val json = Json.parseToJsonElement(body!!).jsonObject
         assertEquals("2026-12-03T10:00:00.123Z", json.getValue("progress_updated_at").jsonPrimitive.content)
+    }
+
+    @Test
+    fun aNextUpCardIsDismissedByItsShow() = runTest {
+        val server = FakeServer { path, _ ->
+            when (path) {
+                "/api/v2/home/sections" -> homeWithOnDeck
+                "/api/v2/home/dismissals/next_up/e2" -> "{}"
+                else -> error("unexpected $path")
+            }
+        }
+        silo(server).hideFromContinueWatching(MediaRef(source, "e2"))
+        val (method, path, body) = server.requests.last()
+        assertEquals("PUT", method)
+        assertEquals("/api/v2/home/dismissals/next_up/e2", path)
+        assertEquals("s1", Json.parseToJsonElement(body!!).jsonObject.getValue("series_id").jsonPrimitive.content)
+    }
+
+    @Test
+    fun aTitleNoLongerOnHomeNeedsNoDismissal() = runTest {
+        val server = FakeServer { path, _ ->
+            when (path) {
+                "/api/v2/home/sections" -> homeWithOnDeck
+                else -> error("unexpected $path")
+            }
+        }
+        silo(server).hideFromContinueWatching(MediaRef(source, "m9"))
+        assertEquals(listOf("GET"), server.requests.map { it.first })
     }
 
     @Test

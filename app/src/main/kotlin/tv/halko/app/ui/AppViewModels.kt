@@ -56,6 +56,7 @@ fun homeViewModel(): HomeViewModel {
             trending = container.onlineLists::trending,
             safety = container.heapSafety,
             serversRead = { tv.halko.app.awaitStartUp(container.started) },
+            showIds = container.catalog::externalIds,
             warmImages = { urls ->
                 val loader = coil3.SingletonImageLoader.get(container.app)
                 kotlinx.coroutines.coroutineScope {

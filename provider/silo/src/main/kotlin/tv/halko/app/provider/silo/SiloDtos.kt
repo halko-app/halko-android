@@ -405,9 +405,9 @@ internal data class ThemeAudioFormat(val container: String, val audioCodec: Stri
 @Serializable
 internal data class ThemePlayback(val url: String)
 
-/** dismissHomeItem body for Continue Watching. */
+/** dismissHomeItem body: the card's progress time for Continue Watching, its show for Next Up. */
 @Serializable
-internal data class ContinueDismissal(val progressUpdatedAt: String? = null)
+internal data class HomeDismissal(val progressUpdatedAt: String? = null, val seriesId: String? = null)
 
 /** getCalendar: the window's days, ascending; days without events are absent. */
 @Serializable

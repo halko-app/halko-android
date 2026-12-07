@@ -940,8 +940,9 @@ class PlayerViewModel(
         val current = session ?: return
         val position = player?.currentPosition ?: 0L
         viewModelScope.launch {
-            val next = replanned(current, Replan.Quality(position, label ?: "auto")) ?: return@launch
+            val next = replanned(current, Replan.Quality(position, label ?: "auto"))
             if (session !== current) return@launch
+            if (next == null) return@launch showNotice("Couldn't change the quality", "The server didn't offer that quality. Playing on as before.")
             swap(next)
             _stream.value = _stream.value?.copy(quality = label)
             rememberSeries()

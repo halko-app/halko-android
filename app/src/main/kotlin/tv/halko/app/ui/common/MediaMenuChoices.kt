@@ -139,3 +139,13 @@ fun copyName(copy: tv.halko.app.core.model.MediaItem, serverName: (tv.halko.app.
 /** What the catalogue or server knows of a copy's picture and sound: "4K", "DV", "Atmos". */
 fun copyChips(copy: tv.halko.app.core.model.MediaItem): List<String> =
     listOfNotNull(copy.resolution, copy.hdr, copy.audio).map { it.trim() }.filter { it.isNotEmpty() }
+
+/** A failure the menu explains in its own words. */
+class MenuFailure(message: String) : Exception(message)
+
+/** What the menu says when [action] fails: its own words, never a server's error text. */
+fun menuErrorText(action: MenuAction?, e: Exception): String = when {
+    e is MenuFailure && e.message != null -> e.message!!
+    action == MenuAction.REMOVE_CONTINUE -> "Couldn't remove it from Continue watching. Try again."
+    else -> "That didn't work. Try again."
+}

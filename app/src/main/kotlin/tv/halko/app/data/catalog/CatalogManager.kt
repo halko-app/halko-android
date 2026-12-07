@@ -464,6 +464,10 @@ class CatalogManager(
     suspend fun hydrate(items: List<MediaItem>): List<MediaItem> =
         if (items.isEmpty()) items else read("details", items) { Hydration.fill(items, db.details(items.map { it.ref })) }
 
+    /** The external ids the catalogue holds for [refs] (shows, for matching their episodes across servers). */
+    suspend fun externalIds(refs: Collection<tv.halko.app.core.model.MediaRef>): Map<tv.halko.app.core.model.MediaRef, tv.halko.app.core.model.ExternalIds> =
+        if (refs.isEmpty()) emptyMap() else withContext(Dispatchers.IO) { db.externalIds(refs) }
+
     /** Which titles one library holds. */
     suspend fun libraryRefs(source: tv.halko.app.core.model.SourceId, library: String): List<tv.halko.app.core.model.MediaRef> =
         read("library refs", emptyList()) { ReadLog.timed("library refs", { it.size }) { db.libraryRefs(source, library) } }

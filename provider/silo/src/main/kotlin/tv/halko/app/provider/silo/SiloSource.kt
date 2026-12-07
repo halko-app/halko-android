@@ -278,11 +278,20 @@ class SiloSource internal constructor(
         return http.absolute(grant.url)
     }
 
-    /** The dismissal is anchored to the card's progress time, so it lasts until the title is played again. */
+    /**
+     * Dismisses the title's Home card. A Continue Watching dismissal is anchored to the progress time on the card (item
+     * details don't carry it), so it lasts until the title is played again; a Next Up card is dismissed by its show.
+     * A title no longer on either row needs nothing.
+     */
     override suspend fun hideFromContinueWatching(ref: MediaRef) {
-        val card = http.get("/api/v2/catalog/items/${ref.itemId}", emptyMap(), CatalogItem.serializer())
-        val body = SiloJson.encodeToString(ContinueDismissal.serializer(), ContinueDismissal(card.progressUpdatedAt))
-        http.send("PUT", "/api/v2/home/dismissals/continue_watching/${ref.itemId}", body)
+        val (surface, card) = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }
+            .flatMap { s -> s.items.map { s.sectionType to it } }
+            .firstOrNull { it.second.contentId == ref.itemId } ?: return
+        val dismissal = when (surface) {
+            NEXT_UP -> HomeDismissal(seriesId = card.seriesId ?: error("No show on the Next Up card"))
+            else -> HomeDismissal(progressUpdatedAt = card.progressUpdatedAt ?: error("No progress time on the card"))
+        }
+        http.send("PUT", "/api/v2/home/dismissals/$surface/${ref.itemId}", SiloJson.encodeToString(HomeDismissal.serializer(), dismissal))
     }
 
     override suspend fun shelves(library: MediaRef): List<Shelf> =
@@ -458,7 +467,8 @@ class SiloSource internal constructor(
         }
         const val SHELF_SIZE = 30
         const val GROUP_LIMIT = 200
-        val ON_DECK_SECTIONS = setOf("continue_watching", "next_up")
+        const val NEXT_UP = "next_up"
+        val ON_DECK_SECTIONS = setOf("continue_watching", NEXT_UP)
 
         /**
          * Silo's Home sections that Halko doesn't build itself: everything but continue watching, recently added

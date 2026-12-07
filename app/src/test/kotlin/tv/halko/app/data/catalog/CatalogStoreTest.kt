@@ -56,6 +56,14 @@ class CatalogStoreTest {
     }
 
     @Test
+    fun `external ids are read for the titles asked, leaving out those without any`() {
+        store.read(A, "films", film(A, "1", "Alpha").copy(externalIds = ExternalIds(imdb = "tt1", tvdb = 7)), film(A, "2", "Beta"))
+
+        val ids = store.externalIds(listOf(MediaRef(A, "1"), MediaRef(A, "2"), MediaRef(B, "1")))
+        assertEquals(mapOf(MediaRef(A, "1") to ExternalIds(imdb = "tt1", tvdb = 7)), ids)
+    }
+
+    @Test
     fun `titles are found by any external id and by name`() {
         store.read(A, "films", film(A, "1", "Alpha", ExternalIds(imdb = "tt1")), film(A, "2", "Beta", ExternalIds(tmdb = 22)))
         store.read(B, "films", film(B, "3", "Gamma", ExternalIds(tvdb = 33)))
