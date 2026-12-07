@@ -97,16 +97,19 @@ class SiloSource internal constructor(
             put("limit", PAGE_SIZE.toString())
             put("skip_total", "true")
             query.genre?.let { put("genre", it) }
+            if (query.unwatchedOnly) put("groups", UNWATCHED_RULE)
             cursor?.let { put("cursor", it) }
         }
         val page = try {
             cards("/api/v2/catalog", params(query))
         } catch (e: SiloHttpException) {
-            // A server that can't sort by bitrate still gives the library, just without bitrates.
-            if (!query.withBitrate || e.code !in REJECTED) throw e
-            cards("/api/v2/catalog", params(query.copy(withBitrate = false)))
+            // A server that can't sort by bitrate or filter by watched state still gives the library, just without
+            // bitrates; watched titles are then left out below.
+            if (!(query.withBitrate || query.unwatchedOnly) || e.code !in REJECTED) throw e
+            cards("/api/v2/catalog", params(query.copy(withBitrate = false, unwatchedOnly = false)))
         }
         val items = remember(page.items.map(mapper::item))
+            .let { all -> if (query.unwatchedOnly) all.filterNot { it.watchState.watched } else all }
         return Page(items, page.page?.takeIf { it.hasMore }?.nextCursor)
     }
 
@@ -452,6 +455,9 @@ class SiloSource internal constructor(
 
         /** How the server refuses a request it can't make sense of. */
         private val REJECTED = setOf(400, 422)
+
+        /** The catalogue's rule for titles the profile hasn't watched. */
+        private const val UNWATCHED_RULE = """[{"match":"all","rules":[{"field":"watched","op":"is","value":false}]}]"""
 
         /** The catalogue's sort parameter: the server's own field names, "-" for descending. */
         fun sortParam(query: BrowseQuery): String {

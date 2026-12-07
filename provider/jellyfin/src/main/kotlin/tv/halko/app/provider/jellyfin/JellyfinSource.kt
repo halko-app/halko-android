@@ -81,6 +81,11 @@ class JellyfinSource internal constructor(
 
     override fun libraryChanges() = JfLibraryChanges.listen(http)
 
+    /** Ends Halko's session on the server, so its access token stops working there. Best effort: never throws. */
+    override suspend fun signOut() {
+        runCatchingCancellable { http.post("Sessions/Logout") }
+    }
+
     override suspend fun libraries(): List<Library> {
         val (path, params) = routes.views()
         return decode(JfItems.serializer(), http.get(path, params)).items.mapNotNull(mapper::library)
@@ -305,8 +310,9 @@ class JellyfinSource internal constructor(
 
     // region Episodes
 
+    /** A show's episodes that are on disk: a server set to list missing episodes would otherwise add ones that can't play. */
     private suspend fun episodes(seriesId: String, seasonId: String? = null): List<JfItem> =
-        items(routes.episodes(seriesId), cards(mapOf("SeasonId" to seasonId))).items
+        items(routes.episodes(seriesId), cards(mapOf("SeasonId" to seasonId, "IsMissing" to false, "IsVirtualUnaired" to false))).items
 
     override suspend fun upNext(show: MediaRef): MediaItem? =
         tv.halko.app.core.model.upNextEpisode(episodes(show.itemId).map(mapper::item))
