@@ -22,6 +22,7 @@ import tv.halko.app.data.sections.PlacedLibrary
 import tv.halko.app.data.settings.LibrarySection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import tv.halko.app.provider.BrowseQuery
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -118,7 +119,8 @@ class LibraryViewModel(
     private val sourceName: (SourceId) -> String,
     /** The server type, drawn as its logo on library tabs. */
     private val sourceKind: (SourceId) -> String? = { null },
-    private val defaultSection: suspend () -> LibrarySection = { LibrarySection.BROWSE },
+    /** "Movies and TV Shows open on": followed until the viewer picks a section here. */
+    private val defaultSection: Flow<LibrarySection> = kotlinx.coroutines.flow.flowOf(LibrarySection.BROWSE),
     private val sorts: SortMemory = InMemorySortMemory(),
     private val calendarRepo: CalendarRepository? = null,
 ) : ViewModel() {
@@ -143,12 +145,17 @@ class LibraryViewModel(
     private var pageJob: Job? = null
     private var sectionJob: Job? = null
 
+    /** True once the viewer has picked a section here; the default section setting no longer moves it. */
+    private var sectionChosen = false
+
     /** Random's order, kept while browsing and changed when Random is picked again. */
     private var seed = System.nanoTime()
 
     init {
         viewModelScope.launch {
-            _state.update { it.copy(section = defaultSection()) }
+            _state.update { it.copy(section = defaultSection.first()) }
+            // This screen stays alive behind the other tabs, so a change to the setting is applied here too.
+            launch { defaultSection.collect(::defaultSectionChanged) }
             // A sync or a run of changes reloads once it settles, not at every step.
             val changes = catalog.revision.withIndex().debounce { if (it.index == 0) 0L else SETTLE_MS }
             combine(registry.sources, libraries.filterNotNull(), changes) { sources, placed, _ -> sources to placed }.collectLatest { (sources, placed) ->
@@ -211,7 +218,14 @@ class LibraryViewModel(
         load()
     }
 
+    private fun defaultSectionChanged(section: LibrarySection) {
+        if (sectionChosen || section == _state.value.section) return
+        _state.update { it.copy(section = section, groups = emptyList()) }
+        loadSection()
+    }
+
     fun selectSection(section: LibrarySection) {
+        sectionChosen = true
         if (section == _state.value.section) return
         _state.update { it.copy(section = section, groups = emptyList()) }
         loadSection()
@@ -219,6 +233,7 @@ class LibraryViewModel(
 
     /** Categories › a genre: Browse, filtered to it. */
     fun openCategory(genre: String) {
+        sectionChosen = true
         _state.update { it.copy(section = LibrarySection.BROWSE) }
         setGenre(genre)
     }
