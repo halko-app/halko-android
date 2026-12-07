@@ -318,7 +318,11 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     fun lastSync(source: SourceId): Long? =
         sql.query("SELECT MIN(synced_at) FROM library_sync WHERE source = ?", listOf(source.value)) { c -> if (c.next()) c.longOrNull(0) else null }
 
-    /** Every item of [type] on the given sources, without overviews or backdrops (see [details]). */
+    /**
+     * Every item of [type] on the given sources, without overviews or backdrops (see [details]). For tests only: the app
+     * never holds the whole catalogue, whose size has no limit.
+     */
+    @androidx.annotation.VisibleForTesting
     fun items(type: MediaType, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): List<MediaItem> {
         if (sources.isEmpty()) return emptyList()
         val placeholders = sources.joinToString(",") { "?" }
@@ -326,15 +330,6 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             "SELECT $SLIM FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)} ORDER BY sort_title",
             listOf(type.name) + sources.map { it.value } + hidden,
         ) { c -> rows(c, type) }
-    }
-
-    /** Every item in one server library (slim, as [items]), or null when that library hasn't been synced yet. */
-    fun libraryItems(source: SourceId, library: String, type: MediaType): List<MediaItem>? {
-        val synced = sql.query("SELECT 1 FROM library_sync WHERE source = ? AND library = ?", listOf(source.value, library)) { it.next() }
-        if (!synced) return null
-        return sql.query("SELECT $SLIM FROM item WHERE source = ? AND library = ? ORDER BY sort_title", listOf(source.value, library)) { c ->
-            rows(c, type)
-        }
     }
 
     /**
@@ -367,16 +362,6 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     fun count(source: SourceId, library: String): Int =
         number("SELECT COUNT(*) FROM item WHERE source = ? AND library = ?", listOf(source.value, library))
 
-    /** How many titles of [type] the given servers hold, less the [hidden] libraries. */
-    fun count(type: MediaType, sources: Collection<SourceId>, hidden: Set<String> = emptySet()): Int {
-        if (sources.isEmpty()) return 0
-        val placeholders = sources.joinToString(",") { "?" }
-        return number(
-            "SELECT COUNT(*) FROM item WHERE type = ? AND source IN ($placeholders)${without(hidden)}",
-            listOf(type.name) + sources.map { it.value } + hidden,
-        )
-    }
-
     /** Every title held, across every server. */
     fun count(): Int = number("SELECT COUNT(*) FROM item", emptyList())
 
@@ -402,16 +387,60 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         return found
     }
 
-    /** Which servers have each catalogued title, for the poster server badges. */
-    fun hosts(hidden: Set<String> = emptySet()): ServerHosts =
-        sql.query("SELECT source, type, imdb, tmdb, tvdb FROM item WHERE 1${without(hidden)}", hidden.toList()) { c ->
-            val pool = ValuePool()
-            val hosts = ServerHosts.Builder()
-            while (c.next()) {
-                hosts.add(pool.source(c.string(0)), pool.text(c.string(1))!!, ExternalIds(c.stringOrNull(2), c.longOrNull(3), c.longOrNull(4)))
+    /**
+     * The catalogued copies sharing an IMDb, TMDB or TVDB id with any of [items] (of the same type), as rows for
+     * [ServerHosts], looked up through the id indexes in batches. Libraries in [hidden] are left out. A copy can come
+     * back more than once; [ServerHosts] counts each server once.
+     */
+    fun hostRows(items: Collection<MediaItem>, hidden: Set<String> = emptySet()): List<ServerHosts.Row> {
+        val rows = ArrayList<ServerHosts.Row>()
+        val pool = ValuePool()
+        val room = (MAX_ARGS - hidden.size - 1).coerceAtLeast(1)
+        for ((type, theirs) in items.groupBy { it.type }) {
+            fun look(column: String, values: Set<String>) {
+                for (batch in values.chunked(room)) {
+                    sql.query(
+                        // In catalogue order, so a title's other servers come in the same order whichever cards share the batch.
+                        "SELECT source, imdb, tmdb, tvdb FROM item WHERE type = ? AND $column IN (${marks(batch.size)})${without(hidden)} ORDER BY rowid",
+                        listOf(type.name) + batch + hidden,
+                    ) { c ->
+                        while (c.next()) rows += ServerHosts.Row(pool.source(c.string(0)), type.name, ExternalIds(c.stringOrNull(1), c.longOrNull(2), c.longOrNull(3)))
+                    }
+                }
             }
-            hosts.build()
+            look("imdb", theirs.mapNotNullTo(HashSet()) { it.externalIds.imdb })
+            look("tmdb", theirs.mapNotNullTo(HashSet()) { it.externalIds.tmdb?.toString() })
+            look("tvdb", theirs.mapNotNullTo(HashSet()) { it.externalIds.tvdb?.toString() })
         }
+        return rows
+    }
+
+    /** Which of some asked titles a set of libraries holds: by the server's reference, and by stored name ([TitleKey]). */
+    data class Held(val refs: Set<MediaRef>, val names: Set<String>)
+
+    /** Which of [refs] and [names] (each a [TitleKey]) are films or shows in [libraries], through the indexes. */
+    fun heldIn(libraries: List<Pair<SourceId, String>>, refs: Collection<MediaRef>, names: Collection<String>): Held {
+        val foundRefs = HashSet<MediaRef>()
+        val foundNames = HashSet<String>()
+        val room = MAX_ARGS - 2
+        val wantedNames = names.filter { it.isNotEmpty() }.distinct()
+        for ((source, library) in libraries) {
+            for (batch in refs.filter { it.source == source }.map { it.itemId }.distinct().chunked(room)) {
+                sql.query(
+                    "SELECT id FROM item WHERE source = ? AND library = ? AND id IN (${marks(batch.size)}) AND type IN ('MOVIE', 'SHOW')",
+                    listOf(source.value, library) + batch,
+                ) { c -> while (c.next()) foundRefs += MediaRef(source, c.string(0)) }
+            }
+            for (batch in wantedNames.chunked(room)) {
+                sql.query(
+                    "SELECT DISTINCT name_key FROM item WHERE type IN ('MOVIE', 'SHOW') AND name_key IN (${marks(batch.size)}) " +
+                        "AND source = ? AND library = ?",
+                    batch + listOf(source.value, library),
+                ) { c -> while (c.next()) foundNames += c.string(0) }
+            }
+        }
+        return Held(foundRefs, foundNames)
+    }
 
     /**
      * What one library holds, for suggesting its side menu section, counted as [LibraryPlacer.contentsOf] counts it;

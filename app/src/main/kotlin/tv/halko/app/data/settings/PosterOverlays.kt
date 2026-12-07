@@ -210,8 +210,11 @@ data class ServerBadgeLabel(val name: String, val type: String, val kind: String
 /** The media servers by source, provided only when there's more than one (for the server badge). */
 val LocalServerLabels = staticCompositionLocalOf<Map<tv.halko.app.core.model.SourceId, ServerBadgeLabel>> { emptyMap() }
 
-/** The servers that have a title, the one it plays from first; just that one until the catalogue says more. */
-val LocalServerHosts = staticCompositionLocalOf<(MediaItem) -> List<tv.halko.app.core.model.SourceId>> { { listOf(it.ref.source) } }
+/**
+ * Looks up the servers that have a title, the one it plays from first. Null where every badge shows just the title's
+ * own server.
+ */
+val LocalServerHosts = staticCompositionLocalOf<tv.halko.app.data.catalog.ServerBadges?> { null }
 
 /** Provided once at the top of the UI so every poster card reads the same choices. */
 val LocalPosterOverlays = staticCompositionLocalOf { PosterOverlays() }

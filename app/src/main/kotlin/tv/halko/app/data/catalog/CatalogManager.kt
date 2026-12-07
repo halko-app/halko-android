@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.withIndex
 import tv.halko.app.data.sections.LibraryLoading
@@ -67,12 +66,23 @@ class CatalogManager(
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
     private val _revision = MutableStateFlow(0)
-    /** Bumps after each refresh so library screens reload. */
+    /**
+     * Moves on when the titles change (a library read, regrouped, turned Off), so screens built from them read them
+     * again. Not for watching on this device: that is [watched].
+     */
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
-    private val _hosts = MutableStateFlow(ServerHosts.EMPTY)
-    /** Which servers have each title; refreshed with the catalogue. */
-    val hosts: StateFlow<ServerHosts> = _hosts.asStateFlow()
+    private val _watched = MutableStateFlow(0)
+    /**
+     * Moves on when something is watched or partly watched on this device. The titles stay the same (their keys still
+     * stand), so a screen can read again just what shows watching.
+     */
+    val watched: StateFlow<Int> = _watched.asStateFlow()
+
+    /** Which servers have the titles on screen, for server badges; looked up a few cards at a time. */
+    val badges = ServerBadges(scope, { items ->
+        if (safety.light()) null else guarded("server badges", rows = null) { ServerHosts.of(db.hostRows(items, off.hidden), registry.sources.value.map { it.id }) }
+    })
 
     /** Done once titles kept from before an upgrade have their genres and merged-title numbers. */
     private val upToDate = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -117,8 +127,8 @@ class CatalogManager(
                 .debounce { if (it.index == 0) 0L else OFF_SETTLE_MS }
                 .collect { apply(it.value) }
         }
-        // Server badges cost memory in a large library, so they're only built while something shows them (the TV).
-        scope.launch { _hosts.subscriptionCount.map { it > 0 }.distinctUntilChanged().filter { it }.collect { attemptHosts() } }
+        // Badges known before a change may name a server that no longer has the title, or miss one that now does.
+        scope.launch { _revision.collect { badges.clear() } }
         scope.launch {
             registry.sources.debounce(SETTLE_MS).collect { sources -> refresh(sources, force = false) }
         }
@@ -231,7 +241,6 @@ class CatalogManager(
             }
         }
         regroupIfDue(changed)
-        attemptHosts()
     }
 
     /** After a round of reads that changed the catalogue: merged titles brought up to date, screens told. */
@@ -273,7 +282,6 @@ class CatalogManager(
                 }
             }
             regroupIfDue(changed)
-            attemptHosts()
         } finally {
             _syncing.value = false
         }
@@ -301,7 +309,6 @@ class CatalogManager(
             }
         }
         regroupIfDue(changed)
-        if (changed) attemptHosts()
     }
 
     /** How many titles one library holds here. */
@@ -374,23 +381,6 @@ class CatalogManager(
         if (guarded("regroup check", rows = null) { db.waitingForRegroup() } == true) regroupAndTell()
     }
 
-    @Volatile private var hostsFailedForMemory = false
-
-    private suspend fun attemptHosts() = withContext(Dispatchers.IO) {
-        if (_hosts.subscriptionCount.value == 0 || safety.light() || hostsFailedForMemory) return@withContext
-        try {
-            _hosts.value = db.hosts(off.hidden)
-        } catch (e: OutOfMemoryError) {
-            // Not tried again this run: the catalogue is more than the heap can hold, and the next start is light.
-            hostsFailedForMemory = true
-            safety.memoryError()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.w("CatalogRead", "server badges failed", e)
-        }
-    }
-
     /**
      * Throws away Halko's copy of every library and reads them again from the servers. For when starts kept closing
      * (the copy may be what is wrong); leaves light mode first so the read isn't paused.
@@ -398,7 +388,6 @@ class CatalogManager(
     suspend fun rebuild() {
         // Not while a refresh is writing: it would be left holding half a library the clear just emptied.
         lock.withLock { withContext(Dispatchers.IO) { db.clearAll() } }
-        reads.clear()
         safety.tryAgain()
         _revision.update { it + 1 }
         refresh(registry.sources.value, force = true)
@@ -421,33 +410,6 @@ class CatalogManager(
             if (guarded("fill check", rows = null) { db.needsFill() } != true) return@withLock
             // Noted with the titles it filled: its regroup also costs time on a catalogue with none to fill.
             if (guarded("fill after upgrade", rows = { it }, always = true) { db.fill() } != null) _revision.update { it + 1 }
-        }
-    }
-
-    /** Whole-catalogue reads, shared between whoever asks for the same thing. */
-    private val reads = SharedRead<Any, List<MergedTitle>>()
-
-    private val budget = ReadBudget(blocked = safety.light, dropCached = { reads.clear() })
-
-    /** Thrown inside a shared read that has no room, so the empty answer isn't kept for the next asker. */
-    private class NoRoom : Exception()
-
-    /**
-     * The merged library for [type] across the active servers; titles are without overviews and backdrops. Empty when
-     * the catalogue is too big for the free heap.
-     */
-    suspend fun merged(type: MediaType, asker: String = ""): List<MergedTitle> {
-        val ids = registry.sources.value.map { it.id }
-        val hidden = off.hidden
-        val rows = withContext(Dispatchers.IO) { db.count(type, ids, hidden) }.toLong()
-        return try {
-            reads.get(Triple(type, ids, hidden), _revision.value) {
-                budget.reading(rows, "merged $type for $asker") {
-                    withContext(Dispatchers.IO) { ReadLog.timed("merged $type for $asker", { it.size }) { merge(db.items(type, ids, hidden), ids) } }
-                } ?: throw NoRoom()
-            }
-        } catch (_: NoRoom) {
-            emptyList()
         }
     }
 
@@ -567,13 +529,13 @@ class CatalogManager(
         if (durationMs <= 0) return
         when {
             positionMs >= durationMs * WATCHED_AT -> noteWatched(ref, true)
-            positionMs >= MIN_PROGRESS_MS -> withContext(Dispatchers.IO) { db.setProgress(ref, positionMs) }.also { _revision.update { it + 1 } }
+            positionMs >= MIN_PROGRESS_MS -> withContext(Dispatchers.IO) { db.setProgress(ref, positionMs) }.also { _watched.update { it + 1 } }
         }
     }
 
     suspend fun noteWatched(ref: tv.halko.app.core.model.MediaRef, watched: Boolean) {
         withContext(Dispatchers.IO) { db.setWatched(ref, watched) }
-        _revision.update { it + 1 }
+        _watched.update { it + 1 }
     }
 
     /** What one library holds, for suggesting its side menu section; null when it holds nothing catalogued yet. */
@@ -626,12 +588,12 @@ class CatalogManager(
         return picker.rows().map { it.copy(items = hydrate(it.items)) }
     }
 
-    /** One server library from the catalogue; null until it has been synced, or when it is too big to hold. */
-    suspend fun library(source: tv.halko.app.core.model.SourceId, library: String, type: MediaType): List<MediaItem>? {
-        // Too big to hold: null sends the screen to the server's own paging.
-        val rows = withContext(Dispatchers.IO) { db.count(source, library) }.toLong()
-        return budget.reading(rows, "one library") { withContext(Dispatchers.IO) { db.libraryItems(source, library, type) } }
-    }
+    /** Which of [refs] and [names] (each a [TitleKey]) are films or shows in [libraries]: a calendar's scope. Null on failure. */
+    suspend fun heldIn(
+        libraries: List<tv.halko.app.core.model.Library>,
+        refs: Collection<tv.halko.app.core.model.MediaRef>,
+        names: Collection<String>,
+    ): CatalogStore.Held? = guarded("calendar scope", rows = null) { db.heldIn(libraries.map { it.ref.source to it.ref.itemId }, refs, names) }
 
     /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =

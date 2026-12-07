@@ -41,7 +41,6 @@ class CatalogStoreTest {
 
         assertEquals(listOf("Apple", "Mango", "The Zebra"), store.items(MediaType.MOVIE, listOf(A, B)).map { it.title })
         assertEquals(listOf("Apple", "The Zebra"), store.items(MediaType.MOVIE, listOf(A, B), setOf("b/films")).map { it.title })
-        assertEquals(2, store.count(MediaType.MOVIE, listOf(A, B), setOf("b/films")))
     }
 
     @Test

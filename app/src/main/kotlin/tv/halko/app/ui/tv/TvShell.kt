@@ -199,12 +199,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 )
             }
         }
-        val hosts by appContainer().catalog.hosts.collectAsStateWithLifecycle()
-        val hostsOf = remember(hosts) { { item: tv.halko.app.core.model.MediaItem -> hosts.of(item) } }
+        val badges = appContainer().catalog.badges
         val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPosterWidth provides posterWidth,
-            tv.halko.app.data.settings.LocalServerHosts provides hostsOf,
+            tv.halko.app.data.settings.LocalServerHosts provides badges,
             LocalMediaMenu provides mediaMenu,
             tv.halko.app.data.settings.LocalServerLabels provides serverLabels,
         ) {

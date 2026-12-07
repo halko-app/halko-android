@@ -44,8 +44,8 @@ fun homeViewModel(): HomeViewModel {
             container.watchNext::publish,
             container.settings.homeLayout,
             smartLists = container.settings.smartLists,
-            // Lists' titles arriving redraw Home as the catalogue changing does.
-            catalogRevision = kotlinx.coroutines.flow.combine(container.catalog.revision, container.onlineLists.revision) { a, b -> a + b },
+            // Lists' titles arriving redraw Home as the catalogue changing does, and so does watching on this device.
+            catalogRevision = kotlinx.coroutines.flow.combine(container.catalog.revision, container.catalog.watched, container.onlineLists.revision) { a, b, c -> a + b + c },
             smartRows = container.catalog::smartRows,
             onlineLists = container.onlineLists.lists,
             onlineRows = container.onlineLists::rows,
@@ -325,7 +325,8 @@ fun smartListsViewModel(): tv.halko.app.ui.settings.SmartListsViewModel {
     return viewModel {
         tv.halko.app.ui.settings.SmartListsViewModel(
             repository = container.settings,
-            catalogRevision = container.catalog.revision,
+            // Smart lists can choose by watching, so it counts as a change too.
+            catalogRevision = kotlinx.coroutines.flow.combine(container.catalog.revision, container.catalog.watched) { a, b -> a + b },
             matchesOf = container.catalog::smartRows,
             choicesOf = container.catalog::smartChoices,
             servers = container.sourceManager.configs.map { configs ->
