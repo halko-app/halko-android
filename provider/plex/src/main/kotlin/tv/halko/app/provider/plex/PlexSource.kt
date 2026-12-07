@@ -21,7 +21,9 @@ import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SignInExpiredException
+import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.decodeReply
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -91,7 +93,7 @@ class PlexSource internal constructor(
     private suspend fun fetch(path: String, params: Map<String, String> = emptyMap()): Pair<PlexMapper, PlexContainer> {
         val base = base()
         val body = send(base, path, params)
-        return PlexMapper(id, base, token, sizes) to PlexJson.decodeFromString(PlexEnvelope.serializer(), body).container
+        return PlexMapper(id, base, token, sizes) to PlexJson.decodeReply(PlexEnvelope.serializer(), body, config.displayName).container
     }
 
     /** GET [path] for its side effect (timeline, scrobble); the body is ignored. */
@@ -101,7 +103,7 @@ class PlexSource internal constructor(
 
     /** On a network failure the connection is re-resolved on the next call. */
     private suspend fun send(base: HttpUrl, path: String, params: Map<String, String>): String {
-        val url = base.resolve(path)!!.newBuilder().apply {
+        val url = base.resolve(RequestPaths.checked(path))!!.newBuilder().apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         return try {
@@ -263,7 +265,7 @@ class PlexSource internal constructor(
 
     override suspend fun themeMusic(ref: MediaRef): String? {
         val base = base()
-        val m = PlexJson.decodeFromString(PlexEnvelope.serializer(), send(base, "/library/metadata/${ref.itemId}", emptyMap()))
+        val m = PlexJson.decodeReply(PlexEnvelope.serializer(), send(base, "/library/metadata/${ref.itemId}", emptyMap()), config.displayName)
             .container.metadata.firstOrNull() ?: return null
         val path = m.theme ?: m.parentTheme ?: m.grandparentTheme ?: return null
         return base.resolve(path)?.newBuilder()?.addQueryParameter("X-Plex-Token", token)?.build()?.toString()

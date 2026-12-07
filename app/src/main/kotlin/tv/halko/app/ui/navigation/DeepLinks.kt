@@ -12,6 +12,7 @@ import tv.halko.app.AppContainer
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.search.VoiceTarget
+import tv.halko.app.provider.RequestPaths
 
 /**
  * Links into Halko, from Watch Next cards, launcher search and voice:
@@ -33,7 +34,10 @@ object DeepLinks {
         scope.launch {
             tv.halko.app.awaitStartUp(container.started)
             when (link.host) {
-                "item" -> if (segments.size >= 2) nav.navigate(Routes.item(MediaRef(SourceId(segments[0]), segments[1])))
+                // Any app can send this link, and the id goes into a request to the server: it must be just an id.
+                "item" -> if (segments.size >= 2 && RequestPaths.isSafeId(segments[1])) {
+                    nav.navigate(Routes.item(MediaRef(SourceId(segments[0]), segments[1])))
+                }
                 "channel" -> if (segments.size >= 2) nav.navigate(Routes.live(segments[0], segments[1]))
                 "voice" -> {
                     val q = link.getQueryParameter("q").orEmpty().trim()

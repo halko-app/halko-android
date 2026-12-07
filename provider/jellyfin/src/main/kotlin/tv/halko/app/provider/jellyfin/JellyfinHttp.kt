@@ -6,6 +6,7 @@ package tv.halko.app.provider.jellyfin
 
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.ServerAddress
 import tv.halko.app.provider.SignInExpiredException
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,7 @@ internal class JellyfinHttp(
     }
 
     fun url(path: String, params: Map<String, Any?> = emptyMap()): HttpUrl = base.newBuilder().apply {
-        path.trim('/').split('/').filter { it.isNotEmpty() }.forEach { addPathSegment(it) }
+        RequestPaths.checked(path).trim('/').split('/').filter { it.isNotEmpty() }.forEach { addPathSegment(it) }
         params.forEach { (k, v) -> if (v != null) addQueryParameter(k, v.toString()) }
     }.build()
 
