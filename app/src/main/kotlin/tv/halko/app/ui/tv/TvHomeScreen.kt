@@ -168,7 +168,7 @@ private fun TvHomeRows(
             item(key = section.key) {
                 val focusFirst = !hasFeatured && sectionIndex == 0
                 when (section) {
-                    is HomeSection.Media -> TvMediaRow(section.row, onOpenItem, onPlay, onOpenGroup, onOpenDiscover, if (focusFirst) first else null)
+                    is HomeSection.Media -> TvMediaRow(section.row, onOpenItem, onOpenGroup, onOpenDiscover, if (focusFirst) first else null)
                     is HomeSection.OnNow -> TvRowColumn("On now") {
                         itemsIndexed(section.cards, key = { _, c -> "${c.channel.playlist.value}/${c.channel.id}" }) { i, card ->
                             TvOnNowCard(
@@ -209,7 +209,6 @@ private fun TvRowColumn(title: String, content: androidx.compose.foundation.lazy
 private fun TvMediaRow(
     row: HomeRow,
     onOpenItem: (MediaRef) -> Unit,
-    onPlay: (MediaRef) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
     onOpenDiscover: () -> Unit,
     first: FocusRequester?,
@@ -223,8 +222,8 @@ private fun TvMediaRow(
         itemsIndexed(row.items, key = { _, it -> "${it.ref.source.value}/${it.ref.itemId}" }) { i, item ->
             val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
             if (row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
-                // Select resumes straight away; a long press opens the title page.
-                TvContinueCard(item, onClick = { onPlay(item.ref) }, modifier = modifier)
+                // OK opens the title page, where Resume comes first; holding OK offers Resume in the menu.
+                TvContinueCard(item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
             } else {
                 TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
             }
@@ -376,7 +375,7 @@ fun TvContinueCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Mo
     Column(modifier.width(ContinueCardWidth)) {
         TvCard(
             onClick = onClick,
-            // Hold OK: details, go to show, watched, watchlist, remove from Continue Watching.
+            // Hold OK: resume, go to show, watched, watchlist, remove from Continue Watching.
             onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true, row = row) } },
             modifier = Modifier.rememberFocus("cw:${item.ref.source.value}/${item.ref.itemId}").followedByBackdrop(backdrop, item).fillMaxWidth().aspectRatio(16f / 9f),
         ) {

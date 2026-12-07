@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -72,7 +71,7 @@ class MediaMenuController {
     internal var target by mutableStateOf<Target?>(null)
 
     /**
-     * [continueRow]: the card is in Continue Watching, so OK already plays and the menu can take it off the row.
+     * [continueRow]: the card is in Continue Watching, so the menu can take it off the row.
      * [row]: the Home row the card sits in, which adds that row's own actions under the title's.
      */
     fun open(item: MediaItem, continueRow: Boolean = false, row: HomeRowContext? = null) {
@@ -136,9 +135,7 @@ fun TvMediaMenuHost(
     }
 
     val entries = buildList {
-        if (target.continueRow) {
-            add(MenuEntry("Details", Icons.Rounded.Info) { onOpenItem(item.ref) })
-        } else if (item.type == MediaType.MOVIE || item.type == MediaType.EPISODE) {
+        if (item.type == MediaType.MOVIE || item.type == MediaType.EPISODE) {
             val resume = item.watchState.positionMs > 0 && !item.watchState.watched
             add(MenuEntry(if (resume) "Resume" else "Play", Icons.Rounded.PlayArrow) { onPlay(item.ref) })
         }
