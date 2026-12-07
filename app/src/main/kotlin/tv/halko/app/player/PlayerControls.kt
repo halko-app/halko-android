@@ -212,8 +212,12 @@ fun PlayerControls(
                     Key.DirectionLeft -> { seekBy(-SEEK_MS); true }
                     Key.DirectionRight -> { seekBy(SEEK_MS); true }
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
-                        if (player.isPlaying) player.pause() else player.play()
-                        poke()
+                        // A held key repeats: only its first press counts, so a press that opened the player from a
+                        // card doesn't go on to pause it.
+                        if (event.nativeKeyEvent.repeatCount == 0) {
+                            if (player.isPlaying) player.pause() else player.play()
+                            poke()
+                        }
                         true
                     }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown, Key.Menu -> { poke(); true }

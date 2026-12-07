@@ -222,6 +222,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             val next = change(readHomeLayout(p))
             p[HOME_FEATURED] = next.featured
             p[HOME_FEATURED_COUNT] = next.featuredCount
+            p[HOME_CONTINUE_RESUMES] = next.continueResumes
             p[HOME_ROWS] = HomeLayout.encode(next.keepingAbsentLists(HomeLayout.decode(p[HOME_ROWS])))
         }
     }
@@ -242,7 +243,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         HomeLayout(
             featured = p[HOME_FEATURED] ?: true,
             featuredCount = p[HOME_FEATURED_COUNT] ?: tv.halko.app.data.FeaturedPicks.DEFAULT_COUNT,
-            rows = HomeLayout.decode(p[HOME_ROWS]))
+            rows = HomeLayout.decode(p[HOME_ROWS]),
+            continueResumes = p[HOME_CONTINUE_RESUMES] ?: false)
             .withLists(SmartList.decode(p[SMART_LISTS]).map { it.id }, tv.halko.app.data.lists.OnlineList.decode(p[ONLINE_LISTS]).map { it.id })
 
     /** The viewer's own Home rows made from rules. */
@@ -349,6 +351,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val HOME_FEATURED = booleanPreferencesKey("home_featured")
         val LARGE_TOLD = booleanPreferencesKey("large_libraries_told")
         val HOME_FEATURED_COUNT = androidx.datastore.preferences.core.intPreferencesKey("home_featured_count")
+        val HOME_CONTINUE_RESUMES = booleanPreferencesKey("home_continue_resumes")
         val SMART_LISTS = SMART_LISTS_KEY
         val ONLINE_LISTS = androidx.datastore.preferences.core.stringPreferencesKey("online_lists")
         val HOME_ROWS = HOME_ROWS_KEY

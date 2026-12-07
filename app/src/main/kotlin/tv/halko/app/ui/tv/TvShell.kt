@@ -181,6 +181,12 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         // Sized against the width beside the collapsed rail, so cards don't resize as the rail animates.
         val posterWidth = posterWidthFor(maxWidth - RailContentStart, perRow)
         val mediaMenu = remember { MediaMenuController() }
+        // Playing a title straight from a card or its menu: no queue left over from a shuffle, and a second quick press
+        // doesn't open a second player.
+        val playTitle: (MediaRef) -> Unit = { ref ->
+            tv.halko.app.player.PlayQueue.clear()
+            nav.navigate(Routes.play(ref)) { launchSingleTop = true }
+        }
         val appearanceVm = tv.halko.app.ui.appearanceSettingsViewModel()
         var toast by remember { mutableStateOf<String?>(null) }
         val mediaActions = appContainer().mediaActions
@@ -205,13 +211,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
             LocalPosterWidth provides posterWidth,
             tv.halko.app.data.settings.LocalServerHosts provides badges,
             LocalMediaMenu provides mediaMenu,
+            LocalPlayTitle provides playTitle,
             tv.halko.app.data.settings.LocalServerLabels provides serverLabels,
         ) {
             TvMediaMenuHost(
                 controller = mediaMenu,
                 actions = mediaActions,
                 onOpenItem = { nav.navigate(Routes.item(it)) },
-                onPlay = { nav.navigate(Routes.play(it)) },
+                onPlay = playTitle,
                 onRowAction = { row, action ->
                     when (action) {
                         tv.halko.app.ui.home.RowAction.HIDE -> {
@@ -262,17 +269,19 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     // Watched, watchlist and Continue Watching changes from the hold-OK menu.
                     val changes by mediaActions.changes.collectAsStateWithLifecycle()
                     LaunchedEffect(changes) { if (changes > 0) vm.refresh() }
+                    val homeLayout by appearanceVm.homeLayout.collectAsStateWithLifecycle()
                     TvFocusBackdropScreen {
                         TvHomeScreen(
                             state = state,
                             onOpenItem = { nav.navigate(Routes.item(it)) },
                             onAddSource = { nav.navigate(Routes.SOURCES) },
-                            onPlay = { nav.navigate(Routes.play(it)) },
+                            onPlay = playTitle,
                             onOpenChannel = { nav.navigate(Routes.live(it.playlist.value, it.id)) },
                             onRetry = vm::refresh,
                             onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
                             onOpenGroup = { nav.navigate(Routes.group(it)) },
                             onOpenDiscover = { nav.navigateTopLevel(TopLevel.DISCOVER) },
+                            continueOkResumes = homeLayout.continueResumes,
                         )
                     }
                 }
@@ -571,7 +580,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val sideMenu = vm.sideMenuRow(placedLibs.orEmpty(), sectionModes) { section, mode ->
                         shellScope.launch { container.libraryPlaces.setSection(section, mode) }
                     }
-                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays), title = "Appearance",
+                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home, onTv = true) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays), title = "Appearance",
                         initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()))
                 }
                 composable(Routes.LIBRARY_REVIEW) {

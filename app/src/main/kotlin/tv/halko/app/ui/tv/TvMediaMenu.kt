@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -73,18 +74,27 @@ class MediaMenuController {
     /**
      * [continueRow]: the card is in Continue Watching, so the menu can take it off the row.
      * [row]: the Home row the card sits in, which adds that row's own actions under the title's.
+     * [okResumes]: OK on the card already resumes, so the menu leads with the title page instead of Resume.
      */
-    fun open(item: MediaItem, continueRow: Boolean = false, row: HomeRowContext? = null) {
-        target = Target(item, continueRow, row)
+    fun open(item: MediaItem, continueRow: Boolean = false, row: HomeRowContext? = null, okResumes: Boolean = false) {
+        target = Target(item, continueRow, row, okResumes)
     }
 
-    internal data class Target(val item: MediaItem, val continueRow: Boolean, val row: HomeRowContext? = null)
+    internal data class Target(
+        val item: MediaItem,
+        val continueRow: Boolean,
+        val row: HomeRowContext? = null,
+        val okResumes: Boolean = false,
+    )
 }
 
 /** The Home row the cards being drawn belong to; null away from Home, where a card's menu has title actions only. */
 val LocalHomeRow = staticCompositionLocalOf<HomeRowContext?> { null }
 
 val LocalMediaMenu = staticCompositionLocalOf<MediaMenuController?> { null }
+
+/** Plays or resumes a title: what the remote's play button does on a focused film or episode card. */
+val LocalPlayTitle = staticCompositionLocalOf<((MediaRef) -> Unit)?> { null }
 
 /**
  * A menu opened by holding OK gets the rest of that press: the remote's repeats while it is still held, then the
@@ -102,7 +112,8 @@ internal class OpeningPressGuard {
     }
 }
 
-private data class MenuEntry(val label: String, val icon: ImageVector, val run: suspend () -> Unit)
+/** [hint]: a quieter second line, such as another way to do the same thing. */
+private data class MenuEntry(val label: String, val icon: ImageVector, val hint: String? = null, val run: suspend () -> Unit)
 
 /**
  * The hold-OK menu over any poster, episode or Continue Watching card: play or details, go to the show, mark
@@ -135,9 +146,18 @@ fun TvMediaMenuHost(
     }
 
     val entries = buildList {
-        if (item.type == MediaType.MOVIE || item.type == MediaType.EPISODE) {
+        if (target.okResumes) {
+            // OK on the card resumes already; the menu leads with what OK no longer does.
+            add(MenuEntry("Details", Icons.Rounded.Info) { onOpenItem(item.ref) })
+        } else if (item.type == MediaType.MOVIE || item.type == MediaType.EPISODE) {
             val resume = item.watchState.positionMs > 0 && !item.watchState.watched
-            add(MenuEntry(if (resume) "Resume" else "Play", Icons.Rounded.PlayArrow) { onPlay(item.ref) })
+            add(
+                MenuEntry(
+                    if (resume) "Resume" else "Play",
+                    Icons.Rounded.PlayArrow,
+                    hint = PLAY_KEY_HINT.takeIf { target.continueRow },
+                ) { onPlay(item.ref) },
+            )
         }
         item.showRef?.let { show -> add(MenuEntry("Go to show", Icons.Rounded.Tv) { onOpenItem(show) }) }
         if (actions.canMarkWatched(item)) {
@@ -213,6 +233,7 @@ fun TvMediaMenuHost(
                             },
                             leadingContent = { Icon(entry.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
                             headlineContent = { Text(entry.label) },
+                            supportingContent = entry.hint?.let { hint -> { Text(hint) } },
                             modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
                         )
                     }
@@ -257,3 +278,6 @@ internal fun rowActionIcon(action: RowAction): ImageVector = when (action) {
     RowAction.HIDE -> Icons.Rounded.VisibilityOff
     RowAction.EDIT_LIST -> Icons.Rounded.Edit
 }
+
+/** Under Resume on a Continue watching card: the one place the remote's play button is taught. */
+internal const val PLAY_KEY_HINT = "Or press play on the remote"

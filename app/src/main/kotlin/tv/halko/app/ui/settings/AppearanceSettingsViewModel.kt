@@ -42,8 +42,11 @@ class AppearanceSettingsViewModel(
         viewModelScope.launch { repository.updateHomeLayout(change) }
     }
 
-    /** Home screen settings, listed first: the featured title and a link to the row order. */
-    fun homeRows(layout: tv.halko.app.data.settings.HomeLayout, onOpenRows: () -> Unit): List<SettingRow> = listOfNotNull(
+    /**
+     * Home screen settings, listed first: the featured title and a link to the row order. [onTv] adds what only the TV
+     * has: what OK does on a Continue watching card (the phone card has a play button and opens the page elsewhere).
+     */
+    fun homeRows(layout: tv.halko.app.data.settings.HomeLayout, onTv: Boolean = false, onOpenRows: () -> Unit): List<SettingRow> = listOfNotNull(
         SettingRow("Featured title on Home", onOff(layout.featured)) { updateHome { it.copy(featured = !it.featured) } },
         SettingRow(
             "Featured titles",
@@ -52,6 +55,16 @@ class AppearanceSettingsViewModel(
         ) { updateHome { it.copy(featuredCount = tv.halko.app.data.FeaturedPicks.nextCount(it.featuredCount)) } }
             .takeIf { layout.featured },
         SettingRow("Home screen rows", "${layout.shownRows.size} shown · choose and reorder", onClick = onOpenRows),
+        SettingRow(
+            "OK on Continue watching",
+            if (layout.continueResumes) "Resumes" else "Opens the title page",
+            detail = if (layout.continueResumes) {
+                "Playback starts at once. Hold OK for Details and more."
+            } else {
+                "Resume is first on the page. The remote's play button resumes from the row."
+            },
+        ) { updateHome { it.copy(continueResumes = !it.continueResumes) } }
+            .takeIf { onTv },
     )
 
     /** Side menu sections: each one Automatic, Always show or Off, saying whether it shows now. */
