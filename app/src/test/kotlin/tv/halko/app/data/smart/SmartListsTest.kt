@@ -96,6 +96,13 @@ class SmartListsTest {
     }
 
     @Test
+    fun `a list saved with a rating the reader skips still matches the same text`() {
+        val items = arrayOf(film("a", rated = "Not Rated"), film("b", rated = "G"))
+        assertEquals(listOf("a"), ids(base.copy(contentRatings = setOf("Not Rated")), *items))
+        assertEquals(listOf("a"), ids(base.copy(contentRatings = setOf("not rated")), *items))
+    }
+
+    @Test
     fun `type, watch state, recently added and server rules`() {
         val items = arrayOf(
             film("started", position = 100_000, addedDaysAgo = 3),

@@ -50,7 +50,7 @@ data class LibraryFilters(
      */
     private fun ageRatingMatches(item: MediaItem): Boolean {
         val wanted = tv.halko.app.core.model.AgeRatings.facet(ageRating) ?: return true
-        return tv.halko.app.core.model.AgeRatings.facet(item.contentRating) == wanted
+        return tv.halko.app.core.model.AgeRatings.facet(item.contentRating).equals(wanted, ignoreCase = true)
     }
 
     fun matches(item: MediaItem, now: Long = System.currentTimeMillis()): Boolean =
@@ -164,7 +164,7 @@ data class LibraryFacets(
                 genres = common(items.flatMap { it.genres }),
                 decades = decades,
                 rated = items.any { it.rating != null },
-                ageRatings = items.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it.contentRating) }.distinct()
+                ageRatings = items.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it.contentRating) }.distinctBy { it.lowercase() }
                     .sortedWith(compareBy<String>({ tv.halko.app.core.model.AgeRatings.maturity(it) ?: Int.MAX_VALUE }, { it })),
                 qualities = qualities,
                 added = items.any { it.addedAtEpochMs != null },

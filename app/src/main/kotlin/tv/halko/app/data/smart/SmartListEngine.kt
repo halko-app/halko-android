@@ -59,8 +59,14 @@ object SmartListEngine {
         if (list.minScore != null && (score(title) ?: -1f) < list.minScore) return null
         if (list.contentRatings.isNotEmpty()) {
             // A rule saved as "au/MA15+" and a title rated "MA 15+" are the same rating.
-            val wanted = list.contentRatings.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it) }.toSet()
-            if (title.copies.none { tv.halko.app.core.model.AgeRatings.facet(it.contentRating) in wanted }) return null
+            // A saved value the reader doesn't understand (an old "Not Rated") still matches the same text, as it used to.
+            val wanted = list.contentRatings.mapNotNull { tv.halko.app.core.model.AgeRatings.facet(it)?.lowercase() }.toSet()
+            val wantedRaw = list.contentRatings.map { it.trim().lowercase() }.toSet()
+            val ratingOk = title.copies.any { c ->
+                tv.halko.app.core.model.AgeRatings.facet(c.contentRating)?.lowercase() in wanted ||
+                    c.contentRating?.trim()?.lowercase() in wantedRaw
+            }
+            if (!ratingOk) return null
         }
         if (list.maxMinutes != null) {
             // Films only carry a length; a show matches no length rule.
