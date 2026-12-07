@@ -170,6 +170,16 @@ class CatalogManagerTest {
     }
 
     @Test
+    fun `a rebuild that can't empty the catalogue leaves it, and light mode, as they were`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        var left = false
+        val crashes = crashes(listOf("DELETE FROM item"), HeapSafety(tryAgain = { left = true })) { it.rebuild() }
+        assertEquals(emptyList<Throwable>(), crashes)
+        assertEquals(listOf("1"), store.libraryRefs(A, "films").map { it.itemId })
+        assertEquals(false, left)
+    }
+
+    @Test
     fun `watching that can't be noted is left for the next read`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
         val crashes = crashes(listOf("UPDATE item SET")) { manager ->

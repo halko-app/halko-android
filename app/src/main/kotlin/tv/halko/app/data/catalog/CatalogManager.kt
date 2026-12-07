@@ -397,8 +397,9 @@ class CatalogManager(
      * (the copy may be what is wrong); leaves light mode first so the read isn't paused.
      */
     suspend fun rebuild() {
-        // Not while a refresh is writing: it would be left holding half a library the clear just emptied.
-        lock.withLock { withContext(Dispatchers.IO) { db.clearAll() } }
+        // Not while a refresh is writing: it would be left holding half a library the clear just emptied. A clear that
+        // fails (a full disk) changes nothing, so light mode and paused reads stay as they were.
+        lock.withLock { guarded("rebuild", rows = null) { db.clearAll() } } ?: return
         safety.tryAgain()
         _revision.update { it + 1 }
         refresh(registry.sources.value, force = true)
