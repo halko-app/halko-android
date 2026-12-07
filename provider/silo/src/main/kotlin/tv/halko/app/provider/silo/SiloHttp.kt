@@ -181,6 +181,9 @@ internal class SiloHttp(
         val fresh = try {
             SiloJson.decodeFromString(Tokens.serializer(), execute("POST", url("/api/v2/auth/refresh"), body, token = null))
         } catch (e: SiloHttpException) {
+            // Only a refused refresh token means the sign-in is gone. A busy or restarting server (429, 5xx) keeps
+            // the token valid: report it as it is, so the next call can try again.
+            if (e.code !in REFRESH_REFUSED) throw e
             throw ProviderException("Your Silo sign-in has expired. Remove the server and add it again.", e)
         }
         creds.accessToken = fresh.accessToken
@@ -223,6 +226,9 @@ internal class SiloHttp(
     companion object {
         private val JSON = "application/json".toMediaType()
         private const val MAX_PROBLEM_BYTES = 64L * 1024
+
+        /** Answers to a refresh that mean the refresh token itself was refused. */
+        private val REFRESH_REFUSED = setOf(400, 401, 403)
 
         /** The app name Silo records for sign-ins, playback and its device list. */
         const val CLIENT_NAME = "Halko"
