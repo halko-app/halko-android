@@ -290,7 +290,9 @@ class SyncManager(
         val pushAllowed = direction.pushes
         val pullAllowed = direction.pulls
 
-        val localPlays = if (pushAllowed) sources.flatMap { src -> attempt { src.watchedSince(since) }.orEmpty() } else emptyList()
+        // A server that can't be read fails the sync rather than being passed over: the sync time then stays put, so
+        // its plays are read again next time instead of being skipped for good.
+        val localPlays = if (pushAllowed) sources.flatMap { src -> src.watchedSince(since) } else emptyList()
         if (localPlays.isNotEmpty()) {
             val plays = SyncEchoes.restore(localPlays.map { SyncEntry(it.identity, it.watchedAtEpochMs) }, echoes(k))
             service.pushWatched(plays.distinctBy { it.identity })

@@ -46,7 +46,9 @@ internal class SiloSync(
     suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> {
         val plays = ArrayList<LocalPlay>()
         var cursor: String? = null
-        for (pageNumber in 0 until MAX_PAGES) {
+        val seen = HashSet<String>()
+        // To the last sync however far back that is: stopping early would leave plays that are never sent.
+        while (true) {
             val params = buildMap {
                 put("limit", PAGE_SIZE.toString())
                 cursor?.let { put("cursor", it) }
@@ -61,7 +63,8 @@ internal class SiloSync(
                 play(card, at)?.let(plays::add)
             }
             cursor = page.page?.takeIf { it.hasMore }?.nextCursor
-            if (older || cursor == null) break
+            // A cursor seen before would go round for ever.
+            if (older || cursor == null || !seen.add(cursor)) break
         }
         return plays
     }
@@ -72,7 +75,13 @@ internal class SiloSync(
             "movie" -> SyncIdentity(MediaType.MOVIE, ids)
             // An episode watch comes as its series card; the episode's numbers come from the episode itself.
             "series" -> {
-                val episode = runCatching { item(MediaRef(source, card.watch.mediaItemId)) }.getOrNull() ?: return null
+                // Only an episode the server no longer has is skipped. Any other failure fails the read, so the sync
+                // doesn't move past a play it couldn't send.
+                val episode = try {
+                    item(MediaRef(source, card.watch.mediaItemId))
+                } catch (e: SiloHttpException) {
+                    if (e.code == 404) return null else throw e
+                }
                 SyncIdentity(MediaType.EPISODE, ids, episode.seasonNumber, episode.episodeNumber)
             }
             else -> return null
@@ -115,6 +124,5 @@ internal class SiloSync(
 
     private companion object {
         const val PAGE_SIZE = 100
-        const val MAX_PAGES = 20
     }
 }

@@ -1,0 +1,115 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.sync
+
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.Library
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.Page
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.SourceRegistry
+import tv.halko.app.provider.BrowseQuery
+import tv.halko.app.provider.LocalPlay
+import tv.halko.app.provider.MediaSource
+import tv.halko.app.provider.PlaybackRequest
+import tv.halko.app.provider.PlaybackSession
+import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.SyncIdentity
+import java.io.File
+import java.io.IOException
+
+/** A whole sync run against fake servers and a fake MDBList and Trakt, with no network. */
+class SyncRunTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private class FakeSource(name: String, private val plays: suspend () -> List<LocalPlay>) : MediaSource {
+        var read = false
+        override val id = SourceId(name)
+        override val capabilities = setOf(MediaSource.Capability.WATCH_SYNC)
+        override suspend fun libraries(): List<Library> = emptyList()
+        override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page<MediaItem>(emptyList())
+        override suspend fun item(ref: MediaRef): MediaItem = error("unused")
+        override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
+        override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
+        override suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> = plays().also { read = true }
+    }
+
+    private fun play(source: String, imdb: String) =
+        LocalPlay(MediaRef(SourceId(source), imdb), SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = imdb)), System.currentTimeMillis())
+
+    private fun config(source: MediaSource) = SourceConfig(source.id, "jellyfin", source.id.value, emptyMap())
+
+    /** Requests the services received, as "host method path". */
+    private val sent = ArrayList<String>()
+
+    private val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val request = chain.request()
+        synchronized(sent) { sent += "${request.url.host} ${request.method} ${request.url.encodedPath}" }
+        val body = if (request.url.host.contains("mdblist")) """{"movies":[],"episodes":[]}""" else "[]"
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(body.toResponseBody("application/json".toMediaType())).build()
+    }.build()
+
+    private val profile = MutableStateFlow("default")
+    private val registry = SourceRegistry()
+    private val configs = MutableStateFlow<List<SourceConfig>>(emptyList())
+
+    private fun run(setUp: suspend (MutablePreferences) -> Unit = {}, test: suspend (SyncManager, androidx.datastore.core.DataStore<Preferences>) -> Unit) =
+        runBlocking {
+            val scope = CoroutineScope(Dispatchers.IO + Job())
+            try {
+                val store = PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "sync.preferences_pb") }
+                store.edit { p ->
+                    p[stringPreferencesKey("mdblist_api_key")] = "test-key"
+                    setUp(p)
+                }
+                test(SyncManager(store, profile, registry, configs, client, scope), store)
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun aServerThatCannotBeReadFailsTheSyncSoItsPlaysAreReadAgainNextTime() = run { sync, store ->
+        val down = FakeSource("down") { throw IOException("Server returned HTTP 503") }
+        val up = FakeSource("up") { listOf(play("up", "tt1")) }
+        listOf(down, up).forEach(registry::register)
+        configs.value = listOf(config(down), config(up))
+
+        sync.sync()
+
+        val p = store.data.first()
+        assertNull("the sync time moved past plays that were never sent", p[longPreferencesKey("sync_last")])
+        assertTrue(p[stringPreferencesKey("sync_last_result")].orEmpty().startsWith("Failed"))
+        assertFalse(sent.any { it.contains("POST") })
+    }
+}
