@@ -97,6 +97,22 @@ class SiloReplanSyncTest {
     }
 
     @Test
+    fun aSeriesIsIdentifiedByItsOwnIds() = runTest {
+        val server = FakeServer { path, _ ->
+            when (path) {
+                "/api/v2/catalog/items/series:c" -> """{"content_id":"series:c","type":"series","imdb_id":"tt9","tvdb_id":"81189"}"""
+                else -> error("unexpected $path")
+            }
+        }
+        val sync = SiloSync(source, http(server), Host(), { error("unused") }, { emptyList() })
+
+        assertEquals(
+            SyncIdentity(MediaType.SHOW, ExternalIds(imdb = "tt9", tvdb = 81189)),
+            sync.identity(MediaRef(source, "series:c")),
+        )
+    }
+
+    @Test
     fun findLocalWalksFromTheCatalogueShowToTheEpisode() = runTest {
         val show = MediaRef(source, "show")
         val host = Host(mapOf((MediaType.SHOW to "tt9") to show, (MediaType.MOVIE to "tt1") to MediaRef(source, "m1")))

@@ -94,11 +94,12 @@ internal class SiloSync(
         else -> null
     }
 
-    /** What MDBList knows a title by: a film's own ids, or an episode's series ids with its numbers. */
+    /** What MDBList knows a title by: a film's or series' own ids, or an episode's series ids with its numbers. */
     suspend fun identity(ref: MediaRef): SyncIdentity? {
         val detail = http.get("/api/v2/catalog/items/${ref.itemId}", emptyMap(), CatalogItem.serializer())
         return when (detail.type) {
             "movie" -> SyncIdentity(MediaType.MOVIE, SiloMapper.externalIds(detail.imdbId, detail.tmdbId, detail.tvdbId))
+            "series" -> SyncIdentity(MediaType.SHOW, SiloMapper.externalIds(detail.imdbId, detail.tmdbId, detail.tvdbId))
             "episode" -> {
                 val series = detail.seriesId ?: return null
                 val show = http.get("/api/v2/catalog/items/$series", emptyMap(), CatalogItem.serializer())
