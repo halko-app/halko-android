@@ -147,6 +147,9 @@ fun TvMediaMenuHost(
     var next by remember(target) { mutableStateOf<MediaItem?>(null) }
     var nextLoaded by remember(target) { mutableStateOf(false) }
     var copies by remember(target) { mutableStateOf<List<MediaItem>>(emptyList()) }
+    // A film's copies come from the local catalogue (quick): the menu waits for them, so "Play from…" never arrives late.
+    var copiesKnown by remember(target) { mutableStateOf(item.type != MediaType.MOVIE) }
+    var busy by remember(target) { mutableStateOf(false) }
     var pickingCopy by remember(target) { mutableStateOf(false) }
     var backFromCopies by remember(target) { mutableStateOf(false) }
     var error by remember(target) { mutableStateOf<String?>(null) }
@@ -155,6 +158,7 @@ fun TvMediaMenuHost(
             if (item.type == MediaType.MOVIE) {
                 launch {
                     copies = attempt { copiesOf(item) }.orEmpty()
+                    copiesKnown = true
                     // A server's library listing may leave out the streams; each copy read on its own has them (Dolby
                     // Vision, Atmos), and its latest progress. Only when there's a choice to make.
                     if (copies.size > 1) copies = copies.map { c -> async { actions.reread(c) ?: c } }.awaitAll()
@@ -187,7 +191,8 @@ fun TvMediaMenuHost(
             favourite = favourite,
             nextLabel = next?.episodePlayLabel(),
             nextLoaded = nextLoaded,
-            copies = playFromEntries(copies, serverName).size,
+            // The catalogue's count, which re-reading the copies doesn't change.
+            copies = copies.size,
         ),
     )
 
@@ -210,7 +215,12 @@ fun TvMediaMenuHost(
         }
     }
 
+    // One action at a time: Shuffle and the next-episode lookup can take a few seconds, and a second press would
+    // start the player twice.
     fun choose(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
         scope.launch {
             try {
                 block()
@@ -219,10 +229,13 @@ fun TvMediaMenuHost(
                 throw e
             } catch (e: Exception) {
                 error = (e as? MenuFailure)?.message ?: e.message ?: "That didn't work. Try again."
+            } finally {
+                busy = false
             }
         }
     }
 
+    if (!copiesKnown) return
     val first = remember(target) { FocusRequester() }
     val playFrom = remember(target) { FocusRequester() }
     val openingPress = remember(target) { OpeningPressGuard() }
@@ -231,6 +244,7 @@ fun TvMediaMenuHost(
             if (pickingCopy) {
                 pickingCopy = false
                 backFromCopies = true
+                error = null
             } else {
                 close()
             }
@@ -272,7 +286,9 @@ fun TvMediaMenuHost(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (pickingCopy) {
+                        // Keyed by copy: re-reads can re-sort the list, and focus must stay on the copy it was on.
                         playFromEntries(copies, serverName).forEachIndexed { i, (copy, name, chips) ->
+                          androidx.compose.runtime.key(copy.ref) {
                             ListItem(
                                 selected = false,
                                 onClick = { choose { onPlay(copy.ref) } },
@@ -296,6 +312,7 @@ fun TvMediaMenuHost(
                                     ?.let { w -> { Text("Resume from ${formatTimestamp(w.positionMs)}") } },
                                 modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
                             )
+                          }
                         }
                     } else {
                         choices.forEachIndexed { i, choice ->
@@ -359,9 +376,7 @@ fun TvMediaMenuHost(
 /** The dialog's entries may be attached a frame or two after they are composed: try for a few frames. */
 private suspend fun focusSoon(requester: FocusRequester) {
     repeat(4) {
-        // A requester not yet attached throws on some Compose versions and answers false on others.
-        val result: Any? = runCatching { requester.requestFocus() }.getOrNull()
-        if (result != null && result != false) return
+        if (runCatching { requester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return
         androidx.compose.runtime.withFrameNanos { }
     }
 }
@@ -371,8 +386,9 @@ private class MenuFailure(message: String) : Exception(message)
 
 private const val NOTHING_TO_PLAY = "There's nothing to play here yet."
 
+/** A read that failed keeps the entry in its place as "Add to …": adding again is harmless, and nothing moves. */
 private fun toggleOf(value: Boolean?): MenuToggle = when (value) {
-    null -> MenuToggle.NONE
+    null -> MenuToggle.OFF
     true -> MenuToggle.ON
     false -> MenuToggle.OFF
 }
