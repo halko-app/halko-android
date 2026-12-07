@@ -306,8 +306,9 @@ class PlayerViewModel(
         val view = player ?: return false
         when (command) {
             RemoteCommand.Pause -> view.pause()
-            RemoteCommand.Resume -> view.play()
-            RemoteCommand.TogglePause -> if (view.isPlaying) view.pause() else view.play()
+            // The server can pause a playback Halko has left, but not start it again.
+            RemoteCommand.Resume -> if (intent.foreground) view.play()
+            RemoteCommand.TogglePause -> if (view.isPlaying) view.pause() else if (intent.foreground) view.play()
             is RemoteCommand.Message -> showNotice(command.title, command.text)
             is RemoteCommand.Stop -> {
                 view.pause()
@@ -480,7 +481,14 @@ class PlayerViewModel(
     /** A stream has played in this viewing, so a network error now is a lost connection rather than a bad route. */
     private var hasPlayed = false
 
+    /** Playback starts or resumes by itself only while the player is on screen and the viewer wants it. */
+    private val intent = PlayIntent()
+
     private val listener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            intent.viewerChose(playWhenReady)
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             markPlaying(isPlaying)
             report(if (isPlaying) PlayerState.PLAYING else PlayerState.PAUSED)
@@ -690,6 +698,7 @@ class PlayerViewModel(
             seriesThere = null
             // Choosing this server over the show's own moves the show here.
             tv.halko.app.data.series.ChosenServer.mark(ref)
+            intent.viewerAsked()
             start(request)
             return
         }
@@ -954,6 +963,7 @@ class PlayerViewModel(
         endSession()
         fellBackToTranscode = false
         recoveries = 0
+        intent.viewerAsked()
         start(request)
     }
 
@@ -1017,7 +1027,8 @@ class PlayerViewModel(
             attach(view, newSession)
             profileSubtitlesDue = true
             view.exo.prepare()
-            view.playWhenReady = true
+            // Not while Halko is out of sight (Home pressed while this loaded), nor after the viewer paused.
+            view.playWhenReady = intent.playOnLoad()
             _state.value = PlayerUiState.Ready(view)
             startPeriodicReports()
             startOverlay(source, newSession)
@@ -1315,6 +1326,17 @@ class PlayerViewModel(
 
     fun pause() {
         player?.pause()
+    }
+
+    /** The player went out of sight (Home, or another app on top): pause, and start nothing until it is back. */
+    fun onBackground() {
+        intent.onStop(hasPlayer = player != null)
+        player?.pause()
+    }
+
+    /** The player is on screen again: a stream that loaded while away starts now; a paused one stays paused. */
+    fun onForeground() {
+        if (intent.onStart(playerWants = player?.playWhenReady)) player?.play()
     }
 
     /** Google TV's "now playing", plus remote, headset and voice control ("pause", "skip forward 30 seconds"). */
