@@ -151,6 +151,8 @@ private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onShowing
     val grid = rememberLazyGridState()
     val jumpFocus = remember { FocusRequester() }
     var jumpTarget by remember { mutableStateOf<Int?>(null) }
+    // Counts presses, so pressing the letter already jumped to jumps again.
+    var jumps by remember { mutableStateOf(0) }
     val content = state.grid
     val current by androidx.compose.runtime.rememberUpdatedState(content)
     // A new tab, sort or filters starts at the top; a reload (a sync, a watched mark) keeps the place.
@@ -168,7 +170,7 @@ private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onShowing
         }.collect { (first, last) -> onShowing(first, last) }
     }
     LaunchedEffect(content.spine) { onShowing(grid.firstVisibleItemIndex, grid.firstVisibleItemIndex + VISIBLE_GUESS) }
-    LaunchedEffect(jumpTarget) {
+    LaunchedEffect(jumps) {
         val target = jumpTarget ?: return@LaunchedEffect
         grid.scrollToItem(target)
         // Focus moves once the title there has been read, so it lands on a real card.
@@ -217,7 +219,7 @@ private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onShowing
                 present = remember(content.spine, content.live) { content.letters },
                 // Focusing a letter previews the spot; OK moves focus into the grid there.
                 onPreview = { letter -> preview.value = letter },
-                onJump = { letter -> jumpTarget = content.indexOf(letter) },
+                onJump = { letter -> jumpTarget = content.indexOf(letter); jumps++ },
                 modifier = Modifier.padding(end = TvSafeHorizontal - 12.dp, bottom = TvSafeVertical),
             )
         }
