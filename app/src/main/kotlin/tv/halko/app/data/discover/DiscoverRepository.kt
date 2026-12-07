@@ -145,8 +145,27 @@ class DiscoverRepository(
     private val popularOn = ConcurrentHashMap<String, Pair<Long, DiscoverRow>>()
     @Volatile private var available: Pair<Long, List<StreamingService>>? = null
     private val pages = ConcurrentHashMap<Int, Pair<Long, List<DiscoverRow>>>()
+    // Which titles the servers have, for the servers registered now: a server added or removed, or another
+    // profile's servers, start them afresh (see [localFor]).
     private val localCache = ConcurrentHashMap<String, MediaRef>()
     private val missing = ConcurrentHashMap.newKeySet<String>()
+    private var localSources: List<MediaSource>? = null
+
+    /** The servers registered now, with the caches cleared when they differ from those the caches were filled for. */
+    private fun localFor(): List<MediaSource> = synchronized(localCache) {
+        val now = registry.sources.value
+        if (now !== localSources) {
+            localCache.clear()
+            missing.clear()
+            localSources = now
+        }
+        now
+    }
+
+    /** Keeps an answer only while the servers it came from are still the registered ones. */
+    private fun remember(sources: List<MediaSource>, write: () -> Unit) = synchronized(localCache) {
+        if (localSources === sources) write()
+    }
 
     init {
         // The cached rows, services and pages belong to one country: a change in Settings › Country starts them afresh.
@@ -317,12 +336,13 @@ class DiscoverRepository(
     /** The user's own copy of a title, if any connected server has it. */
     suspend fun findLocal(title: DiscoverTitle, extra: ExternalIds = ExternalIds()): MediaRef? {
         val key = "${title.type}:${title.tmdbId}"
+        val registered = localFor()
         localCache[key]?.let { return it }
         if (key in missing && extra.isEmpty) return null
         val identity = SyncIdentity(title.type, ExternalIds(imdb = extra.imdb, tmdb = title.tmdbId, tvdb = extra.tvdb))
-        val sources = registry.sources.value.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
+        val sources = registered.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
         val ref = sources.firstNotNullOfOrNull { attempt { it.findLocal(identity) } }
-        if (ref != null) localCache[key] = ref else missing += key
+        remember(registered) { if (ref != null) localCache[key] = ref else missing += key }
         return ref
     }
 
@@ -331,6 +351,7 @@ class DiscoverRepository(
      * send a request per title to every server. Only when the catalogue can't answer (light mode) are the servers asked.
      */
     suspend fun localMatches(titles: List<DiscoverTitle>): Map<String, MediaRef> = coroutineScope {
+        val registered = localFor()
         val wanted = titles.distinctBy { "${it.type}:${it.tmdbId}" }
         val found = HashMap<String, MediaRef>()
         val unanswered = ArrayList<DiscoverTitle>()
@@ -342,7 +363,7 @@ class DiscoverRepository(
             }
             for (t in group) {
                 val key = "${t.type}:${t.tmdbId}"
-                (fromCatalog[t.tmdbId] ?: localCache[key])?.let { found[key] = it; localCache[key] = it }
+                (fromCatalog[t.tmdbId] ?: localCache[key])?.let { ref -> found[key] = ref; remember(registered) { localCache[key] = ref } }
             }
         }
         unanswered.map { t -> async { findLocal(t)?.let { "${t.type}:${t.tmdbId}" to it } } }
