@@ -29,6 +29,19 @@ import tv.halko.app.provider.SyncIdentity
 
 fun DiscoverTitle.key() = "$type:$tmdbId"
 
+/**
+ * [rows] with the profile's requests still on their way as the first row, "Your requests": one card for each title
+ * (a show can have a request for each season), and the row only once however many times Discover loads.
+ */
+fun withRequestsRow(rows: List<DiscoverRow>, requests: List<tv.halko.app.core.model.TitleRequest>): List<DiscoverRow> {
+    if (requests.isEmpty()) return rows
+    val row = DiscoverRow(
+        "Your requests",
+        requests.map { r -> DiscoverTitle(r.tmdbId, r.type, r.title, r.year, null, r.poster, null, null) }.distinctBy { it.key() },
+    )
+    return listOf(row) + rows.filterNot { it.title == row.title }
+}
+
 sealed interface DiscoverState {
     data object NotConfigured : DiscoverState
     data object Loading : DiscoverState
@@ -87,11 +100,7 @@ class DiscoverViewModel(
         // The profile's requests still on their way, first, once the server answers.
         val requests = repository.myRequests()
         if (requests.isNotEmpty()) {
-            val row = DiscoverRow(
-                "Your requests",
-                requests.map { r -> DiscoverTitle(r.tmdbId, r.type, r.title, r.year, null, r.poster, null, null) },
-            )
-            _state.update { s -> if (s is DiscoverState.Ready) s.copy(rows = listOf(row) + s.rows) else s }
+            _state.update { s -> if (s is DiscoverState.Ready) s.copy(rows = withRequestsRow(s.rows, requests)) else s }
         }
         // Titles from the viewer's online lists that no server has, after the first row.
         val fromLists = try {
