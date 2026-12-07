@@ -4,9 +4,13 @@
 
 package tv.halko.app.data.sync
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaType
+import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.SyncEntry
 import tv.halko.app.provider.SyncIdentity
 
@@ -52,4 +56,56 @@ object SyncEchoes {
     private const val SAME_MOMENT_MS = 10 * 60_000L
     private const val KEPT_MS = 45L * 24 * 60 * 60_000L
     private const val MAX_KEPT = 1_000
+}
+
+/** The pull half of a sync: plays from a tracking service copied onto the servers. */
+internal object SyncPull {
+    /**
+     * Marks each of [remote] watched on the [sources] that have it unwatched; returns how many were marked.
+     *
+     * The echoes go to [save] in batches as it goes, and what is left when it ends or is cut off (the background
+     * job's time limit, the app closing). Saved only at the end, a sync stopped part-way would leave those titles
+     * dated today on the servers with no echo, and the next sync would send them out again as new plays.
+     */
+    suspend fun markWatched(
+        remote: List<SyncEntry>,
+        sources: List<MediaSource>,
+        save: suspend (List<SyncEcho>) -> Unit,
+        now: () -> Long = System::currentTimeMillis,
+    ): Int {
+        var pulled = 0
+        val marked = ArrayList<SyncEcho>()
+        suspend fun flush() = withContext(NonCancellable) {
+            if (marked.isNotEmpty()) {
+                save(marked.toList())
+                marked.clear()
+            }
+        }
+        try {
+            for (entry in remote) {
+                for (src in sources) {
+                    val ref = attempt { src.findLocal(entry.identity) } ?: continue
+                    val item = attempt { src.item(ref) } ?: continue
+                    if (!item.watchState.watched && attempt { src.setWatched(ref, true) } != null) {
+                        marked += SyncEcho.of(entry, now())
+                        pulled++
+                        if (marked.size >= SAVE_EVERY) flush()
+                    }
+                }
+            }
+        } finally {
+            flush()
+        }
+        return pulled
+    }
+
+    private const val SAVE_EVERY = 50
+
+    private suspend inline fun <T> attempt(crossinline block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 }

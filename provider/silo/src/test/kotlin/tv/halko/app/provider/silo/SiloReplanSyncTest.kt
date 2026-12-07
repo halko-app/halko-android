@@ -138,6 +138,24 @@ class SiloReplanSyncTest {
         assertNull(sync.findLocal(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt404"))))
     }
 
+    @Test
+    fun episodesOfOneShowAreFoundWithoutReadingItsListsAgain() = runTest {
+        val host = Host(mapOf((MediaType.SHOW to "tt9") to MediaRef(source, "show")))
+        val read = ArrayList<String>()
+        val sync = SiloSync(source, http(FakeServer { p, _ -> error(p) }), host, { error("unused") }) { ref ->
+            read += ref.itemId
+            when (ref.itemId) {
+                "show" -> listOf(MediaItem(MediaRef(source, "s1"), MediaType.SEASON, "Season 1", seasonNumber = 1))
+                "s1" -> (1..3).map { MediaItem(MediaRef(source, "e$it"), MediaType.EPISODE, "$it", seasonNumber = 1, episodeNumber = it) }
+                else -> emptyList()
+            }
+        }
+
+        for (n in 1..3) assertEquals("e$n", sync.findLocal(SyncIdentity(MediaType.EPISODE, ExternalIds(imdb = "tt9"), 1, n))?.itemId)
+        assertNull(sync.findLocal(SyncIdentity(MediaType.EPISODE, ExternalIds(imdb = "tt9"), 1, 9)))
+        assertEquals(listOf("show", "s1"), read)
+    }
+
     // --- Plans, sidecars and replans ------------------------------------------------------------------------
 
     private val planJson = """

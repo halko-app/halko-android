@@ -91,10 +91,15 @@ data class SyncSettings(
     val latestSyncEpochMs: Long? get() = syncTimes.filterNotNull().maxOrNull()
 
     /** Some connected service that syncs watched history hasn't for [intervalMs]. */
-    fun due(now: Long): Boolean {
-        val times = (if (mdblistConnected && options(SyncServiceIds.MDBLIST).direction != SyncDirection.OFF) listOf(lastSyncEpochMs) else emptyList()) +
-            trackers.filter { (t, s) -> s.signedIn && options(t.id).direction != SyncDirection.OFF }.map { it.value.lastSyncEpochMs }
-        return times.any { it == null || now - it > intervalMs }
+    fun due(now: Long): Boolean = (listOf(SyncServiceIds.MDBLIST) + Tracker.entries.map { it.id }).any { isDue(it, now) }
+
+    /** [service] is connected, syncs watched history, and hasn't for [intervalMs]. */
+    fun isDue(service: String, now: Long): Boolean {
+        val tracker = Tracker.entries.firstOrNull { it.id == service }
+        val connected = if (tracker == null) mdblistConnected else trackers[tracker]?.signedIn == true
+        if (!connected || options(service).direction == SyncDirection.OFF) return false
+        val last = if (tracker == null) lastSyncEpochMs else trackers[tracker]?.lastSyncEpochMs
+        return last == null || now - last > intervalMs
     }
 
     fun includes(config: SourceConfig): Boolean =
@@ -166,7 +171,7 @@ class SyncManager(
             delay(STARTUP_DELAY_MS) // let sources load and the UI settle first
             while (true) {
                 val s = settings.value
-                if (s.due(System.currentTimeMillis())) sync()
+                if (s.due(System.currentTimeMillis())) sync(onlyIfDue = true)
                 delay(CHECK_INTERVAL_MS)
             }
         }
@@ -250,8 +255,11 @@ class SyncManager(
         // Read afresh rather than from [settings]: a service may have been connected a moment ago.
         val s = read(dataStore.data.first(), profileId)
         // Checked under the lock, so a sync that just finished isn't repeated.
-        if (onlyIfDue && !s.due(System.currentTimeMillis())) return@withLock
-        val services = linked(s, profileId).filter { s.options(it.id).direction != SyncDirection.OFF }
+        val now = System.currentTimeMillis()
+        if (onlyIfDue && !s.due(now)) return@withLock
+        // When only what is due syncs, a service that keeps failing doesn't bring the others along every time.
+        val syncing = linked(s, profileId).filter { s.options(it.id).direction != SyncDirection.OFF }
+        val services = syncing.filter { !onlyIfDue || s.isDue(it.id, now) }
         if (services.isEmpty()) return@withLock
         _syncing.value = true
         try {
@@ -274,7 +282,7 @@ class SyncManager(
                 } catch (e: Exception) {
                     "Failed: ${e.message ?: "unknown error"}"
                 }
-                if (services.size == 1) result else "${link.label}: $result"
+                if (syncing.size == 1) result else "${link.label}: $result"
             }
             dataStore.edit { it[k.lastResult] = results.joinToString(" · ") }
         } finally {
@@ -299,21 +307,12 @@ class SyncManager(
         if (pullAllowed) {
             val pushedIdentities = localPlays.map { it.identity }.toSet()
             val remote = service.pullWatched(since.takeIf { it > 0 }).filter { it.identity !in pushedIdentities }.distinctBy { it.identity }
-            val marked = ArrayList<SyncEcho>()
-            for (entry in remote) {
-                for (src in sources) {
-                    val ref = attempt { src.findLocal(entry.identity) } ?: continue
-                    val item = attempt { src.item(ref) } ?: continue
-                    if (!item.watchState.watched && attempt { src.setWatched(ref, true) } != null) {
-                        marked += SyncEcho.of(entry, System.currentTimeMillis())
-                        pulled++
-                    }
+            pulled = SyncPull.markWatched(remote, sources, save = { marked ->
+                dataStore.edit { p ->
+                    val old = p[k.echoes]?.let { runCatching { json.decodeFromString(echoSerializer, it) }.getOrNull() }.orEmpty()
+                    p[k.echoes] = json.encodeToString(echoSerializer, SyncEchoes.remember(old, marked, System.currentTimeMillis()))
                 }
-            }
-            if (marked.isNotEmpty()) {
-                val kept = SyncEchoes.remember(echoes(k), marked, System.currentTimeMillis())
-                dataStore.edit { it[k.echoes] = json.encodeToString(echoSerializer, kept) }
-            }
+            })
         }
         return "Sent $pushed, marked $pulled watched"
     }
