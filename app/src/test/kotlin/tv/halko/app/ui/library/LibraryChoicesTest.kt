@@ -116,6 +116,14 @@ class LibraryChoicesTest {
     }
 
     @Test
+    fun `a rating the reader does not know is one choice however its case is written`() {
+        val items = listOf(item("A", ageRating = "Kids"), item("B", ageRating = "kids"))
+        assertEquals(1, LibraryFacets.of(items).ageRatings.size)
+        val filter = LibraryFilters(ageRating = LibraryFacets.of(items).ageRatings.first())
+        assertTrue(items.all { filter.matches(it, now) })
+    }
+
+    @Test
     fun `facets offer only what the library has`() {
         val facets = LibraryFacets.of(
             listOf(

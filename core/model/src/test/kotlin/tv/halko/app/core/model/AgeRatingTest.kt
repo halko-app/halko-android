@@ -136,4 +136,11 @@ class AgeRatingTest {
         assertEquals(AgeRatings.facet("us/PG-13"), AgeRatings.facet("PG-13"))
         assertNull(AgeRatings.facet("Not Rated"))
     }
+
+    @Test fun `spaced adult labels and bare signs are handled`() {
+        assertTrue(AgeRatings.isAdult("R 18+"))
+        assertTrue(AgeRatings.isAdult("X 18+"))
+        assertNull(AgeRatings.read("+"))
+        assertNull(AgeRatings.facet("-"))
+    }
 }

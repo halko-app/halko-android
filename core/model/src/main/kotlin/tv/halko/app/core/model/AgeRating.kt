@@ -76,10 +76,10 @@ object AgeRatings {
     }
 
     /** Children's ratings, as servers report them. */
-    fun isKids(raw: String?): Boolean = bareText(raw) in KIDS
+    fun isKids(raw: String?): Boolean = bareText(raw)?.replace(" ", "") in KIDS
 
     /** Ratings that mean adults only, as servers report them. */
-    fun isAdult(raw: String?): Boolean = bareText(raw) in ADULT_ONLY
+    fun isAdult(raw: String?): Boolean = bareText(raw)?.replace(" ", "") in ADULT_ONLY
 
     /** The facet a filter groups a rating under: how it reads properly, or the server's own text when it is not understood. */
     fun facet(raw: String?, country: String? = null): String? = read(raw, country)?.label
@@ -89,7 +89,7 @@ object AgeRatings {
     private val NOT_RATED = setOf("NR", "NOTRATED", "UNRATED", "NA", "NONE", "APPROVED", "PASSED", "REVOKED")
 
     private val KIDS = setOf("g", "pg", "tv-y", "tv-y7", "tv-y7-fv", "tv-g", "u", "uc", "pg-8", "p", "c", "all", "0", "6", "7", "kids", "children")
-    private val ADULT_ONLY = setOf("x", "xxx", "nc-17", "r18", "r18+", "x18+", "x18", "nc17", "r-18", "r 18", "adult", "aos")
+    private val ADULT_ONLY = setOf("x", "xxx", "nc-17", "r18", "r18+", "x18+", "x18", "nc17", "r-18", "adult", "aos")
 
     private fun bareText(raw: String?): String? =
         raw?.trim()?.lowercase()?.removePrefix("us/")?.removePrefix("gb/")?.removePrefix("au/")
@@ -171,11 +171,12 @@ object AgeRatings {
     }
 
     /** A rating from a board Halko has no badge for, or a level it doesn't know: its own text, tidied. */
-    private fun other(body: String, prefix: String?): AgeRating {
+    private fun other(body: String, prefix: String?): AgeRating? {
         val trimmed = body.trim()
         val bare = trimmed.trimStart('+', '-')
         // "-16" and "+16" say an age; "16+" is how that reads.
         val text = if (bare != trimmed && bare.isNotEmpty() && bare.all { it.isDigit() }) "$bare+" else bare
+        if (text.isEmpty()) return null
         val label = when (prefix) {
             "DE" -> "FSK $text"
             "AU", "GB", "US", null -> text
