@@ -395,7 +395,7 @@ class PlexSource internal constructor(
         val url = if (direct) {
             base.resolve(part.key)!!.newBuilder().addQueryParameter("X-Plex-Token", token).build()
         } else {
-            PlexPlayback.transcodeUrl(base, ref.itemId, startMs, sessionId, request, http.clientId, token, mediaIndex)
+            PlexPlayback.transcodeUrl(base, ref.itemId, startMs, sessionId, request, http.clientId, token, mediaIndex, media)
         }
         val subtitles = if (direct) PlexPlayback.sidecarSubtitles(part, base, token) else emptyList()
 
