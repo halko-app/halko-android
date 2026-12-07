@@ -248,7 +248,7 @@ async function loadDashboard() {
   renderHistory(d.recent);
   const sync = d.sync;
   $('#sync-state').textContent = sync.connected
-    ? `${sync.services} ${sync.scrobble ? 'scrobbling on' : 'connected'} · synced ${fmtAgo(sync.lastSync)}`
+    ? [`${sync.services} connected`, sync.scrobble ? 'scrobbling on' : '', `synced ${fmtAgo(sync.lastSync)}`].filter(Boolean).join(' · ')
     : '';
   pollTimer = setTimeout(() => loadDashboard().catch(() => {}), 4000);
 }
@@ -380,21 +380,35 @@ document.addEventListener('click', (e) => {
   renderTop();
 });
 
+/** How many recent items show before "Show all": enough to scan, short enough not to bury the page. */
+const HISTORY_SHOWN = 8;
+let historyAll = false;
+
 function renderHistory(items) {
   const ul = $('#history');
   if (!items.length) {
-    ul.replaceChildren(h('li', { class: 'empty', text: 'Your watch history will build up here as you watch.' }));
+    ul.replaceChildren(h('li', { class: 'empty', text: 'Nothing watched yet.' }));
     return;
   }
-  ul.replaceChildren(...items.map((r) => {
+  const shown = historyAll ? items : items.slice(0, HISTORY_SHOWN);
+  const rows = shown.map((r) => {
     const live = r.kind === 'live';
+    // The same colours and words as the chart's legend, not a code of letters.
     return h('li', null,
-      h('div', { class: 'badge ' + (live ? 'live' : 'media'), text: live ? 'LIVE' : 'VOD' }),
+      h('span', { class: 'sw ' + (live ? 'live' : 'media'), title: live ? 'Live TV' : 'Movies & TV' }),
       h('div', { class: 'meta' },
         h('div', { class: 't', text: r.subtitle ? `${r.subtitle} · ${r.title}` : r.title }),
-        h('div', { class: 's', text: fmtWhen(r.startedAtEpochMs) })),
+        h('div', { class: 's', text: `${live ? 'Live TV' : 'Movies & TV'} · ${fmtWhen(r.startedAtEpochMs)}` })),
       h('div', { class: 'w', text: fmtMinutes(Math.round(r.watchedMs / 60000)).join(' ') }));
-  }));
+  });
+  if (items.length > HISTORY_SHOWN) {
+    rows.push(h('li', { class: 'more' }, h('button', {
+      class: 'btn ghost small', type: 'button',
+      text: historyAll ? 'Show fewer' : `Show all ${items.length}`,
+      onclick: () => { historyAll = !historyAll; renderHistory(items); },
+    })));
+  }
+  ul.replaceChildren(...rows);
 }
 
 // ---------- forms ----------
