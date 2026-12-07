@@ -63,7 +63,9 @@ import java.util.concurrent.ConcurrentHashMap
  *  - every API call except pairing needs a session cookie (HttpOnly, SameSite=Strict);
  *  - state-changing calls must carry an `X-Halko` header, which a cross-site form can't send;
  *  - the Host header must be an IP address, which defeats DNS-rebinding from a web page;
- *  - secrets are never sent back to the browser, only masked.
+ *  - secrets are never sent back to the browser, only masked;
+ *  - a saved key goes only to the address it was saved for: a new address needs its key sent again;
+ *  - after five wrong pairing codes, pairing closes for a minute, doubling up to an hour, with a new code on the TV.
  */
 internal class WebUiServer(
     port: Int,
