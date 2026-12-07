@@ -35,7 +35,7 @@ object Catchup {
     ): String {
         val minutes = ((programme.endEpochMs - programme.startEpochMs + 59_999) / 60_000).coerceAtLeast(1)
         val start = XC_START.withZone(serverZone).format(Instant.ofEpochMilli(programme.startEpochMs))
-        return "${server.trimEnd('/')}/timeshift/$username/$password/$minutes/$start/$streamId.ts"
+        return XtreamApi.path(server, "timeshift", username, password, "$minutes", start, "$streamId.ts")
     }
 
     /**

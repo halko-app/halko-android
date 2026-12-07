@@ -57,6 +57,22 @@ class SyncTrackersTest {
     }
 
     @Test
+    fun onlyTheServiceThatIsDueIsDue() {
+        val traktFailing = SyncSettings(
+            apiKey = "k",
+            lastSyncEpochMs = 10 * hour,
+            intervalHours = 1,
+            trackers = mapOf(Tracker.TRAKT to TrackerState(signedIn = true, lastSyncEpochMs = 2 * hour)),
+        )
+        assertTrue(traktFailing.isDue(Tracker.TRAKT.id, 10 * hour))
+        assertFalse(traktFailing.isDue(SyncServiceIds.MDBLIST, 10 * hour))
+        assertFalse("not signed in", traktFailing.isDue(Tracker.SIMKL.id, 10 * hour))
+        assertTrue(traktFailing.isDue(SyncServiceIds.MDBLIST, 12 * hour))
+        val off = traktFailing.copy(services = mapOf(Tracker.TRAKT.id to ServiceSync(direction = SyncDirection.OFF)))
+        assertFalse(off.isDue(Tracker.TRAKT.id, 10 * hour))
+    }
+
+    @Test
     fun aServiceWithoutItsOwnChoicesFollowsTheSharedOnes() {
         val s = SyncSettings(
             policy = tv.halko.app.core.model.SyncConflictPolicy.SERVER_WINS,

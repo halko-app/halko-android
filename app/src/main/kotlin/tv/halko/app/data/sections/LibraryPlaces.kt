@@ -61,6 +61,30 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
 
     suspend fun setPlace(library: String, place: Placement) = editMap(PLACES) { if (place == Placement.Auto) it - library else it + (library to place.code) }
 
+    /**
+     * The phone's Libraries switch: off saves Off and keeps the place it had; on puts that place back (Automatic if
+     * it had none), so a library placed by hand keeps its place after one off and on.
+     */
+    suspend fun setLoaded(library: String, on: Boolean) {
+        val placesKey = key(PLACES)
+        val beforeKey = key(BEFORE_OFF)
+        dataStore.edit { p ->
+            val now = decodeMap(p[placesKey])
+            val before = decodeMap(p[beforeKey])
+            val current = now[library]
+            val off = current == Placement.Off.code
+            if (on == !off) return@edit
+            if (on) {
+                val back = before[library]
+                p[placesKey] = json.encodeToString(MAP, if (back == null) now - library else now + (library to back))
+                p[beforeKey] = json.encodeToString(MAP, before - library)
+            } else {
+                p[placesKey] = json.encodeToString(MAP, now + (library to Placement.Off.code))
+                p[beforeKey] = json.encodeToString(MAP, if (current == null) before - library else before + (library to current))
+            }
+        }
+    }
+
     suspend fun setSection(section: RailSection, mode: SectionMode) =
         editMap(SECTIONS) { if (mode == SectionMode.AUTO) it - section.code else it + (section.code to mode.name) }
 
@@ -76,8 +100,10 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
     suspend fun renameServer(old: String, new: String) {
         val places = key(PLACES)
         val seenKey = key(SEEN)
+        val beforeKey = key(BEFORE_OFF)
         dataStore.edit { p ->
             p[places] = json.encodeToString(MAP, decodeMap(p[places]).mapKeys { (k, _) -> moved(k, old, new) })
+            p[beforeKey]?.let { raw -> p[beforeKey] = json.encodeToString(MAP, decodeMap(raw).mapKeys { (k, _) -> moved(k, old, new) }) }
             p[seenKey]?.let { raw ->
                 val now = runCatching { json.decodeFromString(LIST, raw) }.getOrNull().orEmpty()
                 p[seenKey] = json.encodeToString(LIST, now.map { moved(it, old, new) }.distinct().sorted())
@@ -94,6 +120,8 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         private const val PLACES = "library_places"
         private const val SECTIONS = "rail_sections"
         private const val SEEN = "libraries_seen"
+        /** Where each library that is Off was placed before it was turned off. */
+        private const val BEFORE_OFF = "library_places_before_off"
         private val json = Json { ignoreUnknownKeys = true }
         private val MAP = MapSerializer(String.serializer(), String.serializer())
         private val LIST = ListSerializer(String.serializer())

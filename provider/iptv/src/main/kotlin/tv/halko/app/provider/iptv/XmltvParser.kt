@@ -6,8 +6,11 @@ package tv.halko.app.provider.iptv
 
 import tv.halko.app.core.model.Programme
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.BufferedInputStream
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -17,6 +20,9 @@ import java.util.zip.GZIPInputStream
 /**
  * Streaming XMLTV parser. Guides can be hundreds of megabytes, so nothing is kept
  * in memory: each <programme> is handed to the caller as soon as it closes.
+ *
+ * Guides are often written carelessly (a bare "&" in a title, an HTML entity, markup in a description), so the
+ * parser is lenient where it can be, and a channel or programme that still can't be read is skipped on its own.
  */
 object XmltvParser {
 
@@ -27,25 +33,64 @@ object XmltvParser {
     ) {
         val parser = newParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-        parser.setInput(maybeGunzip(input), null)
+        val tail = Tail(maybeGunzip(input))
+        parser.setInput(tail, null)
 
         var event = parser.eventType
+        var root: String? = null
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
+                if (root == null) root = parser.name
                 when (parser.name) {
-                    "channel" -> readChannel(parser, onChannelName)
-                    "programme" -> readProgramme(parser)?.let(onProgramme)
+                    "channel" -> skipIfBroken { readChannel(parser, onChannelName) }
+                    "programme" -> skipIfBroken { readProgramme(parser) }?.let(onProgramme)
                 }
             }
             event = parser.next()
         }
+        // The lenient parser closes what is open at the end of a file that stopped early; that guide is not complete.
+        if (root == null || !tail.endsNear("</$root>")) throw IOException("The guide ended before it was complete.")
+    }
+
+    /** Keeps the last bytes read, to tell a whole guide from one that stopped early. */
+    private class Tail(input: InputStream) : FilterInputStream(input) {
+        private val last = ByteArray(TAIL_BYTES)
+        private var filled = 0
+
+        override fun read(): Int = super.read().also { if (it >= 0) keep(byteArrayOf(it.toByte()), 0, 1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) keep(b, off, it) }
+
+        private fun keep(b: ByteArray, off: Int, len: Int) {
+            val old = minOf(filled, TAIL_BYTES - minOf(len, TAIL_BYTES))
+            System.arraycopy(last, filled - old, last, 0, old)
+            val new = minOf(len, TAIL_BYTES)
+            System.arraycopy(b, off + len - new, last, old, new)
+            filled = old + new
+        }
+
+        /** Whether [text] is among the last bytes; zero bytes are dropped, so a UTF-16 guide is checked too. */
+        fun endsNear(text: String): Boolean =
+            String(last.copyOf(filled).filter { it != 0.toByte() }.toByteArray(), Charsets.ISO_8859_1).contains(text)
+    }
+
+    /** One element that can't be parsed is left out; the parser carries on from where it stopped. */
+    private inline fun <T> skipIfBroken(read: () -> T): T? = try {
+        read()
+    } catch (e: XmlPullParserException) {
+        null
     }
 
     /** Android provides the factory; plain JVMs (tests) fall back to kXML2 directly. */
     private fun newParser(): XmlPullParser =
         runCatching { XmlPullParserFactory.newInstance().newPullParser() }.getOrElse {
             Class.forName("org.kxml2.io.KXmlParser").getDeclaredConstructor().newInstance() as XmlPullParser
+        }.apply {
+            // Lenient about bare "&" and unknown entities; not every parser offers it, and the strict one still works.
+            runCatching { setFeature(FEATURE_RELAXED, true) }
         }
+
+    private const val FEATURE_RELAXED = "http://xmlpull.org/v1/doc/features.html#relaxed"
 
     private fun readChannel(parser: XmlPullParser, onChannelName: (String, String) -> Unit) {
         val id = parser.getAttributeValue(null, "id").orEmpty()
@@ -140,4 +185,5 @@ object XmltvParser {
     }
 
     private const val DEFAULT_DURATION_MS = 60 * 60 * 1000L
+    private const val TAIL_BYTES = 256
 }

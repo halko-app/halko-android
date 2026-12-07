@@ -452,7 +452,10 @@ private fun TvDiscoverDetail(
             }
         }
     }
+    val focusMemory = currentFocusMemory()
     LaunchedEffect(d.title.tmdbId) {
+        // Coming back to the page: the card the viewer left from takes focus again, and the page keeps its place.
+        if (focusMemory.awaitRestore()) return@LaunchedEffect
         runCatching { primary.requestFocus() }
         listState.scrollToItem(0)
     }

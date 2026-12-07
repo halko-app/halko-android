@@ -30,6 +30,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -149,11 +152,26 @@ private fun TvHomeRows(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val hasFeatured = state.featured.isNotEmpty()
+    // Set once Home has given its first focus, or the viewer has pressed a key on it. Focus the system gives a card
+    // by itself while Home waits doesn't count, so the featured title still takes it when it arrives.
+    val firstFocusDone = remember { booleanArrayOf(false) }
+    // The featured titles can take many seconds on a large catalogue; Home waits for them only briefly, so the remote
+    // always has something to act on.
+    var waitedOut by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(state.featuredPending) {
+        if (state.featuredPending) {
+            kotlinx.coroutines.delay(FEATURED_FOCUS_WAIT_MS)
+            waitedOut = true
+        }
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(RowGap),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().onPreviewKeyEvent {
+            if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) firstFocusDone[0] = true
+            false
+        },
     ) {
         if (hasFeatured) {
             item(key = "featured") {
@@ -192,11 +210,47 @@ private fun TvHomeRows(
             }
         }
     }
-    // Rows can arrive before the featured titles; when those land, start on them so Home opens at the top.
-    LaunchedEffect(hasFeatured) {
-        if (hasFeatured) listState.scrollToItem(0)
-        runCatching { first.requestFocus() }
+    // Home starts on the featured title. The rows can arrive first, so for a moment Home gives no focus (after
+    // [FEATURED_FOCUS_WAIT_MS] it starts on the first card instead, and keeps it): a card
+    // focused meanwhile would lose it to the featured title's Play button seconds later, and OK would play that film.
+    val focusMemory = currentFocusMemory()
+    LaunchedEffect(hasFeatured, state.featuredPending, waitedOut) {
+        val target = homeFirstFocus(hasFeatured, state.featuredPending && !waitedOut, firstFocusDone[0])
+        if (target == HomeFirstFocus.NONE) return@LaunchedEffect
+        // Coming back to Home: the card the viewer left from takes focus again, and Home keeps its place.
+        if (focusMemory.awaitRestore()) {
+            firstFocusDone[0] = true
+            return@LaunchedEffect
+        }
+        if (target == HomeFirstFocus.FEATURED) listState.scrollToItem(0)
+        // A row added in this frame may not be attached yet: try again once on the next frame.
+        var placed = runCatching { first.requestFocus() }.getOrDefault(false)
+        if (!placed) {
+            withFrameNanos { }
+            if (firstFocusDone[0]) return@LaunchedEffect
+            if (target == HomeFirstFocus.FEATURED) listState.scrollToItem(0)
+            placed = runCatching { first.requestFocus() }.getOrDefault(false)
+        }
+        if (placed) firstFocusDone[0] = true
     }
+}
+
+/** How long Home holds first focus back for featured titles still being chosen, before it starts on the first card. */
+internal const val FEATURED_FOCUS_WAIT_MS = 2_000L
+
+/** Where Home puts focus when it opens or its content changes. */
+internal enum class HomeFirstFocus { FEATURED, FIRST_ROW, NONE }
+
+/**
+ * Home's first focus: the featured title's Play button when there is one, else the first card. While the featured
+ * titles are still being chosen it waits. [done]: Home has already given its first focus, or the viewer has pressed a
+ * key on it; focus is then never moved.
+ */
+internal fun homeFirstFocus(hasFeatured: Boolean, featuredPending: Boolean, done: Boolean): HomeFirstFocus = when {
+    done -> HomeFirstFocus.NONE
+    hasFeatured -> HomeFirstFocus.FEATURED
+    featuredPending -> HomeFirstFocus.NONE
+    else -> HomeFirstFocus.FIRST_ROW
 }
 
 private fun Modifier.onFocusScrollTop(onFocus: () -> Unit): Modifier =
@@ -204,10 +258,15 @@ private fun Modifier.onFocusScrollTop(onFocus: () -> Unit): Modifier =
 
 /** A titled horizontal row inside the TV-safe margins. */
 @Composable
-private fun TvRowColumn(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun TvRowColumn(
+    title: String,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
     Column {
         TvRowTitle(title)
         LazyRow(
+            state = state,
             contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
             horizontalArrangement = Arrangement.spacedBy(PosterGap),
             content = content,
@@ -225,14 +284,27 @@ private fun TvMediaRow(
     /** Set when OK on a Continue watching card resumes it rather than opening the title page. */
     onPlay: ((MediaRef) -> Unit)? = null,
 ) {
+    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    fun Modifier.tracked(key: String) = onFocusChanged {
+        if (it.hasFocus) focusedKey = key else if (focusedKey == key) focusedKey = null
+    }
+    val firstKey = row.groups.firstOrNull()?.let(::groupKey) ?: row.items.firstOrNull()?.let(::itemKey)
+    // The title just watched moves to the front of Continue watching while the row keeps its scroll; bring the
+    // focused card back into view rather than leave it under the side rail.
+    LaunchedEffect(focusedKey, firstKey) {
+        if (scrollRowToStart(focusedKey, firstKey, rowState.firstVisibleItemIndex, rowState.firstVisibleItemScrollOffset)) {
+            rowState.scrollToItem(0)
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalHomeRow provides row.rowContext()) {
-    TvRowColumn(row.title) {
-        itemsIndexed(row.groups, key = { _, g -> "${g.ref.source.value}/${g.kind}/${g.ref.itemId}" }) { i, group ->
-            val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
+    TvRowColumn(row.title, rowState) {
+        itemsIndexed(row.groups, key = { _, g -> groupKey(g) }) { i, group ->
+            val modifier = (if (first != null && i == 0) Modifier.focusRequester(first) else Modifier).tracked(groupKey(group))
             Box(Modifier.width(LocalPosterWidth.current)) { GroupCard(group, modifier) { onOpenGroup(group) } }
         }
-        itemsIndexed(row.items, key = { _, it -> "${it.ref.source.value}/${it.ref.itemId}" }) { i, item ->
-            val modifier = if (first != null && i == 0) Modifier.focusRequester(first) else Modifier
+        itemsIndexed(row.items, key = { _, it -> itemKey(it) }) { i, item ->
+            val modifier = (if (first != null && i == 0) Modifier.focusRequester(first) else Modifier).tracked(itemKey(item))
             if (row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
                 // OK opens the title page, where Resume comes first, unless the viewer chose OK to resume. The remote's
                 // play button resumes either way, and holding OK offers what OK doesn't do first.
@@ -249,6 +321,16 @@ private fun TvMediaRow(
     }
     }
 }
+
+private fun groupKey(group: tv.halko.app.core.model.MediaGroup) = "${group.ref.source.value}/${group.kind}/${group.ref.itemId}"
+private fun itemKey(item: MediaItem) = "${item.ref.source.value}/${item.ref.itemId}"
+
+/**
+ * Whether a row should scroll back to its start: the focused card is now its first, but the row is still scrolled, so
+ * that card sits off screen or under the side rail.
+ */
+internal fun scrollRowToStart(focusedKey: String?, firstKey: String?, firstVisibleIndex: Int, firstVisibleOffset: Int): Boolean =
+    focusedKey != null && focusedKey == firstKey && (firstVisibleIndex > 0 || firstVisibleOffset > 0)
 
 /** The end of Trending now: a poster-sized card that opens Discover, where the titles you don't have are. */
 @Composable
@@ -505,6 +587,13 @@ fun TvPosterCard(
 ) = TvPosterCard(item, onClick, modifier, fillCell, caption, focusKey = null)
 
 /**
+ * What focus memory knows a poster by: its server and id, and the row it sits in when there is one, so the same title
+ * in two rows is remembered as two cards.
+ */
+internal fun posterFocusKey(row: String?, source: String, itemId: String): String =
+    if (row == null) "p:$source/$itemId" else "p:$row/$source/$itemId"
+
+/**
  * A poster card that may still be waiting for its title ([item] null): the same card, focusable and the same size,
  * drawn empty until the title arrives, so focus stays on it when it does. [focusKey] is what [rememberFocus] knows it
  * by (its server and id when null).
@@ -533,7 +622,7 @@ fun TvPosterCard(
             onPlay = play?.takeIf { row != null }?.takeIf { item?.type == tv.halko.app.core.model.MediaType.MOVIE || item?.type == tv.halko.app.core.model.MediaType.EPISODE }
                 ?.let { p -> { item?.let { p(it.ref) } } },
             modifier = Modifier
-                .rememberFocus(focusKey ?: item?.let { "p:${it.ref.source.value}/${it.ref.itemId}" }.orEmpty())
+                .rememberFocus(focusKey ?: item?.let { posterFocusKey(row?.let { r -> "${r.key}/${r.title}" }, it.ref.source.value, it.ref.itemId) }.orEmpty())
                 .then(if (item != null) Modifier.followedByBackdrop(backdrop, item) else Modifier)
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)

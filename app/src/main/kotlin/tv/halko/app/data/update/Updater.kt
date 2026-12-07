@@ -135,8 +135,22 @@ class Updater(
     fun start() {
         scope.launch {
             kotlinx.coroutines.delay(START_DELAY_MS)
+            lastQuietCheckAt = System.currentTimeMillis()
             if (settings.value.autoCheck) check(quiet = true)
         }
+    }
+
+    @Volatile private var lastQuietCheckAt: Long? = null
+
+    /**
+     * When Halko comes to the front. A TV box can keep Halko running for days, so the start-up check alone would leave
+     * an update unseen until the next cold start: check again once a day has passed since the last quiet check.
+     */
+    fun onForeground() {
+        val now = System.currentTimeMillis()
+        if (!settings.value.autoCheck || !recheckDue(lastQuietCheckAt, now)) return
+        lastQuietCheckAt = now
+        scope.launch { check(quiet = true) }
     }
 
     /** [quiet] checks don't surface errors (no network at start-up is normal). */
@@ -233,8 +247,17 @@ class Updater(
     }
 
     private fun commit(file: File) {
+        // The checksum comes from the same release as the APK, so it only proves the download is whole. Only Halko may
+        // come in as Halko's update: a file that is some other app is refused here, and the session is pinned to
+        // Halko's package, so Android also refuses it (and refuses Halko signed by another key, as for any update).
+        val downloaded = context.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName
+        notThisApp(own = context.packageName, downloaded = downloaded)?.let { problem ->
+            file.delete()
+            throw IllegalStateException(problem)
+        }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
             session.openWrite("halko.apk", 0, file.length()).use { out ->
@@ -251,9 +274,20 @@ class Updater(
     }
 
     companion object {
+        /** Why a downloaded file can't be installed as this app's update, or null when it is this app. */
+        fun notThisApp(own: String, downloaded: String?): String? = when (downloaded) {
+            own -> null
+            null -> "The download isn't an app Android can read, so it was discarded."
+            else -> "The download isn't Halko, so it was discarded."
+        }
+
         private val BETA = booleanPreferencesKey("update_beta_channel")
         private val AUTO = booleanPreferencesKey("update_auto_check")
         private const val START_DELAY_MS = 20_000L
+        private const val RECHECK_MS = 24 * 60 * 60_000L
+
+        /** A quiet check is due again a day after the last one; never before the start-up check has run. */
+        fun recheckDue(lastCheckAt: Long?, now: Long): Boolean = lastCheckAt != null && now - lastCheckAt >= RECHECK_MS
 
         /** Same scheme as the build: 1.2.3-beta.4 -> 1020304, 1.2.3 -> 1020399. */
         fun versionCode(version: String): Long {

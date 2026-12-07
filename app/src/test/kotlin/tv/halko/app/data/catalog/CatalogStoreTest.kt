@@ -6,7 +6,9 @@ package tv.halko.app.data.catalog
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.halko.app.core.model.Artwork
@@ -51,6 +53,14 @@ class CatalogStoreTest {
         assertNull(slim.overview)
         assertEquals("p", slim.artwork.poster)
         assertEquals(Hydration.Details("About", "b"), store.details(listOf(slim.ref))[slim.ref])
+    }
+
+    @Test
+    fun `external ids are read for the titles asked, leaving out those without any`() {
+        store.read(A, "films", film(A, "1", "Alpha").copy(externalIds = ExternalIds(imdb = "tt1", tvdb = 7)), film(A, "2", "Beta"))
+
+        val ids = store.externalIds(listOf(MediaRef(A, "1"), MediaRef(A, "2"), MediaRef(B, "1")))
+        assertEquals(mapOf(MediaRef(A, "1") to ExternalIds(imdb = "tt1", tvdb = 7)), ids)
     }
 
     @Test
@@ -113,6 +123,46 @@ class CatalogStoreTest {
         store.read(A, "films", film(A, "1", "Alpha").copy(watchState = tv.halko.app.core.model.WatchState(lastWatchedAtEpochMs = 77)))
 
         assertEquals(77L, sql.query("SELECT last_watched FROM item") { r -> r.next(); r.long(0) })
+    }
+
+    @Test
+    fun `passes over the catalogue share values within a page, not over the whole pass`() {
+        store.read(A, "films", *(1..4).map { film(A, "$it", "Film $it").copy(genres = listOf("Drama")) }.toTypedArray())
+        store.regroup()
+        val scope = TitleScope(listOf(A to "films"), setOf(MediaType.MOVIE), listOf(A), merged = false)
+        val merged = ArrayList<List<String>>()
+        val one = ArrayList<List<String>>()
+
+        // Two titles a page each way: a full merged page holds its last title back for the next.
+        store.forEachTitle(MediaType.MOVIE, listOf(A), page = 3) { merged += it.primary.genres }
+        store.forEachTitle(scope, page = 2) { one += it.primary.genres }
+
+        for (titles in listOf(merged, one)) {
+            assertEquals(4, titles.size)
+            assertSame(titles[0], titles[1])
+            assertNotSame(titles[1], titles[2])
+            assertSame(titles[2], titles[3])
+        }
+    }
+
+    @Test
+    fun `a row missing its title is skipped and the rest of the read stands`() {
+        store.read(A, "films", film(A, "1", "Alpha"), film(A, "2", "Beta"))
+        // The schema won't store a title-less row, so the reader is shown one: id 1's title reads as absent.
+        val real: CatalogSql = sql
+        val faulty = object : CatalogSql by real {
+            override fun <T> query(sql: String, args: List<String>, read: (CatalogSql.Rows) -> T): T =
+                real.query(sql, args) { rows ->
+                    read(object : CatalogSql.Rows by rows {
+                        override fun isNull(i: Int): Boolean {
+                            val id = rows.columns.indexOf("id")
+                            return rows.isNull(i) || (rows.columns[i] == "title" && id >= 0 && rows.string(id) == "1")
+                        }
+                    })
+                }
+        }
+
+        assertEquals(listOf("Beta"), CatalogStore { faulty }.items(MediaType.MOVIE, listOf(A)).map { it.title })
     }
 
     companion object {

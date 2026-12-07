@@ -8,6 +8,8 @@ import android.app.Application
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -142,6 +144,11 @@ class LiveTvViewModel(
 
     fun toggleFavourite(channel: Channel) {
         viewModelScope.launch(Dispatchers.IO) { manager.setFavourite(channel, !manager.isFavourite(channel)) }
+    }
+
+    /** Hides [channel] from the lists and the guide, as Settings › Live TV › Manage channels does. */
+    fun hideChannel(channel: Channel) {
+        viewModelScope.launch(Dispatchers.IO) { manager.setChannelHidden(channel.playlist, channel.id, true) }
     }
 
     private suspend fun load(playlists: List<SourceConfig>, requested: LiveGroup?, settings: LiveSettings) {
@@ -306,13 +313,35 @@ class LivePlayerViewModel(
     private var channels: List<Channel> = emptyList()
     private var index = 0
 
+    /** Playback starts or resumes by itself only while the player is on screen and the viewer wants it. */
+    private val intent = LivePlayIntent()
+
+    /**
+     * Every channel change runs here, so a new one cancels the one still loading: with fast changes, a slow guide
+     * read for a channel passed through can no longer finish last and leave that channel playing.
+     */
+    private val plays = LatestOnly(viewModelScope)
+
+    private data class PlayRequest(val channel: Channel, val startOver: Programme?, val offsetMs: Long)
+
+    /** The channel or programme last asked for, which "Try again" plays again. */
+    private var requested: PlayRequest? = null
+
     init {
         start()
     }
 
+    /**
+     * Opens the channel or programme the player was started with, and is "Try again" after a failure: once a channel
+     * has been asked for, it plays that one again (the channel switched to, in the group now shown), not the first.
+     */
     fun start() {
         _state.value = PlayerUiState.Loading
-        viewModelScope.launch {
+        requested?.let { last ->
+            plays.launch { play(last.channel, last.startOver, last.offsetMs) }
+            return
+        }
+        plays.launch {
             val (list, channel) = withContext(Dispatchers.IO) {
                 val list = if (catchupStartMs == null) manager.channelsFor(groupKey) else emptyList()
                 list to manager.channel(playlist, channelId)
@@ -341,7 +370,7 @@ class LivePlayerViewModel(
         if (channels.size < 2 || catchupStartMs != null) return
         rememberCurrent()
         index = (index + delta).mod(channels.size)
-        viewModelScope.launch { play(channels[index]) }
+        plays.launch { play(channels[index]) }
     }
 
     private var previous: Channel? = null
@@ -353,7 +382,7 @@ class LivePlayerViewModel(
     /** Typed channel number: this group first, then every playlist. */
     fun jumpToNumber(number: Int) {
         if (catchupStartMs != null) return
-        viewModelScope.launch {
+        plays.launch {
             val inGroup = channels.indexOfFirst { it.number == number }
             if (inGroup >= 0) {
                 rememberCurrent()
@@ -376,7 +405,7 @@ class LivePlayerViewModel(
         val found = channels.indexOfFirst { it.playlist == target.playlist && it.id == target.id }
         rememberCurrent()
         if (found >= 0) index = found
-        viewModelScope.launch { play(target) }
+        plays.launch { play(target) }
     }
 
     suspend fun invertSwitching(): Boolean = settingsRepository.live.first().invertChannelSwitching
@@ -396,6 +425,8 @@ class LivePlayerViewModel(
      * through still land where the viewer asked.
      */
     private suspend fun play(channel: Channel, startOver: Programme? = null, offsetMs: Long = 0) {
+        requested = PlayRequest(channel, startOver, offsetMs)
+        intent.viewerAsked()
         seekJob?.cancel()
         pendingSeekMs = null
         scrubProgramme = null
@@ -488,7 +519,8 @@ class LivePlayerViewModel(
         stall.newStream()
         exo.setMediaItem(item)
         exo.prepare()
-        exo.playWhenReady = true
+        // Not while Halko is out of sight (Home pressed while the channel loaded).
+        exo.playWhenReady = intent.playOnLoad()
         _state.value = PlayerUiState.Ready(exo)
         startWatchdog()
     }
@@ -509,7 +541,7 @@ class LivePlayerViewModel(
         exo.stop()
         exo.setMediaItem(item)
         exo.prepare()
-        exo.playWhenReady = true
+        exo.playWhenReady = intent.playOnLoad()
     }
 
     private fun startWatchdog() {
@@ -566,6 +598,12 @@ class LivePlayerViewModel(
         return ExoPlayer.Builder(app, renderers)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            // Takes the sound from other apps and gives it up for calls, the voice button and other media: a short
+            // interruption pauses or lowers the channel, another app starting to play pauses it.
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                true,
+            )
             .build()
             .also { p ->
                 p.addAnalyticsListener(object : AnalyticsListener {
@@ -574,6 +612,10 @@ class LivePlayerViewModel(
                     }
                 })
                 p.addListener(object : Player.Listener {
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        intent.viewerChose(playWhenReady)
+                    }
+
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED && _startOver.value != null) playNext()
                         if (playbackState == Player.STATE_READY) {
@@ -596,7 +638,8 @@ class LivePlayerViewModel(
                                 viewModelScope.launch {
                                     delay(wait)
                                     p.prepare()
-                                    p.playWhenReady = true
+                                    // A channel paused because Halko went out of sight stays paused.
+                                    p.playWhenReady = intent.playOnLoad()
                                 }
                             }
                             else -> {
@@ -661,7 +704,7 @@ class LivePlayerViewModel(
         val target = channels.getOrNull(position) ?: return
         rememberCurrent()
         index = position
-        viewModelScope.launch { play(target) }
+        plays.launch { play(target) }
     }
 
     // ---- Start over, recent channels and the channel browser
@@ -676,13 +719,13 @@ class LivePlayerViewModel(
     fun startOverProgramme() {
         val channel = channels.getOrNull(index) ?: _info.value?.channel ?: return
         val programme = _info.value?.now ?: return
-        viewModelScope.launch { play(channel, startOver = programme) }
+        plays.launch { play(channel, startOver = programme) }
     }
 
     /** Back to the live broadcast after starting over. */
     fun backToLive() {
         val channel = _info.value?.channel ?: return
-        viewModelScope.launch { play(channel) }
+        plays.launch { play(channel) }
     }
 
     /** How far into the programme the current catch-up stream begins (a re-requested stream starts part-way in). */
@@ -736,7 +779,7 @@ class LivePlayerViewModel(
                 if (target >= limit) {
                     pendingSeekMs = null // scrubbed back up to live
                 } else {
-                    play(channel, startOver = programme, offsetMs = target / 60_000L * 60_000L)
+                    plays.launch { play(channel, startOver = programme, offsetMs = target / 60_000L * 60_000L) }
                 }
             } else {
                 applySeek(programme, target, forward = deltaMs > 0)
@@ -758,7 +801,7 @@ class LivePlayerViewModel(
         val limit = (minOf(programme.endEpochMs, System.currentTimeMillis() - LIVE_EDGE_MS) - programme.startEpochMs) / minute * minute
         val rounded = if (forward) (target + minute - 1) / minute * minute else target / minute * minute
         val channel = _info.value?.channel ?: return
-        play(channel, startOver = programme, offsetMs = rounded.coerceIn(0, limit.coerceAtLeast(0)))
+        plays.launch { play(channel, startOver = programme, offsetMs = rounded.coerceIn(0, limit.coerceAtLeast(0))) }
     }
 
     /** Pauses or resumes a catch-up programme (live channels keep playing). */
@@ -772,7 +815,7 @@ class LivePlayerViewModel(
     private fun playNext() {
         val programme = _startOver.value ?: return
         val channel = _info.value?.channel ?: return
-        viewModelScope.launch {
+        plays.launch {
             val now = System.currentTimeMillis()
             val next = guideFor(channel).firstOrNull { it.startEpochMs >= programme.endEpochMs }
             when {
@@ -849,7 +892,7 @@ class LivePlayerViewModel(
     /** Plays a programme from the playing channel's archive, from its start. */
     fun playCatchup(programme: Programme) {
         val channel = _info.value?.channel ?: return
-        viewModelScope.launch { play(channel, startOver = programme) }
+        plays.launch { play(channel, startOver = programme) }
     }
 
     private val _recents = MutableStateFlow<List<LiveChannelRow>>(emptyList())
@@ -933,7 +976,7 @@ class LivePlayerViewModel(
     /** Switches to [channel]; Up / Down then move through [groupKey]'s channels. */
     fun playChannel(channel: Channel, groupKey: String?) {
         rememberCurrent()
-        viewModelScope.launch {
+        plays.launch {
             if (groupKey != null && groupKey != groupKeyNow) {
                 channels = withContext(Dispatchers.IO) { manager.channelsFor(groupKey) }
                 groupKeyNow = groupKey
@@ -990,8 +1033,30 @@ class LivePlayerViewModel(
         }
     }
 
+    /** The player went out of sight (Home, or another app on top): pause, and start nothing until it is back. */
     fun pause() {
+        intent.onStop(hasPlayer = player != null)
         player?.pause()
+    }
+
+    /**
+     * The player is on screen again. A live channel that was playing, or one that loaded while away, starts again
+     * from live; a catch-up programme that loaded while away starts where it is, and a paused one stays paused.
+     */
+    fun onForeground() {
+        val live = _startOver.value == null
+        if (!intent.onStart(playerWants = player?.playWhenReady, live = live)) return
+        val exo = player ?: return
+        if (_state.value !is PlayerUiState.Ready) return
+        val item = currentItem
+        if (live && item != null) {
+            // A live stream left paused is out of date: open it again at the live point.
+            stall.newStream()
+            exo.stop()
+            exo.setMediaItem(item)
+            exo.prepare()
+        }
+        exo.playWhenReady = intent.playOnLoad()
     }
 
     override fun onCleared() {

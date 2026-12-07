@@ -9,8 +9,11 @@ import tv.halko.app.core.model.MediaType
 /** What a title's menu can do. The screen showing the menu decides how each one is carried out. */
 enum class MenuAction { PLAY, DETAILS, PLAY_FROM_START, PLAY_NEXT, SHUFFLE, PLAY_FROM, GO_TO_SHOW, WATCHED, WATCHLIST, FAVOURITE, REMOVE_CONTINUE }
 
-/** A yes-or-no fact the menu reads from a server: whether it applies at all, and its value once read. */
-enum class MenuToggle { NONE, LOADING, ON, OFF }
+/**
+ * A yes-or-no fact the menu reads from a server: whether it applies at all, and its value once read. [FAILED]: it
+ * applies but couldn't be read; the entry keeps its place, greyed, rather than offer what may be the wrong action.
+ */
+enum class MenuToggle { NONE, LOADING, ON, OFF, FAILED }
 
 /**
  * What the menu knows about a title when it lists its entries.
@@ -80,16 +83,17 @@ fun mediaMenuChoices(f: MenuFacts): List<MenuChoice> {
             playFrom,
             goToShow,
             watched,
-            toggle(MenuAction.WATCHLIST, f.watchlist, "Add to watchlist", "Remove from watchlist"),
-            toggle(MenuAction.FAVOURITE, f.favourite, "Add to favourites", "Remove from favourites"),
+            toggle(MenuAction.WATCHLIST, f.watchlist, "Add to watchlist", "Remove from watchlist", "Couldn't check the watchlist"),
+            toggle(MenuAction.FAVOURITE, f.favourite, "Add to favourites", "Remove from favourites", "Couldn't check favourites"),
         )
     }
     return entries.take(MENU_MOST)
 }
 
-private fun toggle(action: MenuAction, state: MenuToggle, add: String, remove: String): MenuChoice? = when (state) {
+private fun toggle(action: MenuAction, state: MenuToggle, add: String, remove: String, failed: String): MenuChoice? = when (state) {
     MenuToggle.NONE -> null
     MenuToggle.LOADING -> MenuChoice(action, add, waiting = true)
+    MenuToggle.FAILED -> MenuChoice(action, failed, waiting = true)
     MenuToggle.OFF -> MenuChoice(action, add)
     MenuToggle.ON -> MenuChoice(action, remove)
 }
@@ -135,3 +139,14 @@ fun copyName(copy: tv.halko.app.core.model.MediaItem, serverName: (tv.halko.app.
 /** What the catalogue or server knows of a copy's picture and sound: "4K", "DV", "Atmos". */
 fun copyChips(copy: tv.halko.app.core.model.MediaItem): List<String> =
     listOfNotNull(copy.resolution, copy.hdr, copy.audio).map { it.trim() }.filter { it.isNotEmpty() }
+
+/** A failure the menu explains in its own words. */
+class MenuFailure(message: String) : Exception(message)
+
+/** What the menu says when [action] fails: its own words, never a server's error text. */
+fun menuErrorText(action: MenuAction?, e: Exception): String = when {
+    e is MenuFailure && e.message != null -> e.message!!
+    e is tv.halko.app.data.MediaActions.ActionUnavailable && e.message != null -> e.message!!
+    action == MenuAction.REMOVE_CONTINUE -> "Couldn't remove it from Continue watching. Try again."
+    else -> "That didn't work. Try again."
+}

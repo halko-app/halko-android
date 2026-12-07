@@ -13,6 +13,7 @@ import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.ChannelGroup
 import tv.halko.app.core.model.Programme
 import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.catalog.CatalogDatabase
 import tv.halko.app.provider.IptvCatalog
 
 data class GroupEntry(val group: ChannelGroup, val hidden: Boolean)
@@ -35,24 +36,31 @@ data class ChannelPref(val originalName: String, val originalNumber: Int?, val n
  */
 class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null, VERSION) {
 
+    init {
+        // Readers (Live TV, On now, search) don't wait while a guide is written.
+        setWriteAheadLoggingEnabled(true)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE channel_group (playlist TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
                sort INTEGER NOT NULL, PRIMARY KEY (playlist, id))""",
         )
-        db.execSQL(
-            """CREATE TABLE channel (playlist TEXT NOT NULL, id TEXT NOT NULL, number INTEGER, name TEXT NOT NULL,
-               logo TEXT, group_id TEXT, epg_id TEXT, catchup_days INTEGER NOT NULL DEFAULT 0, url TEXT,
-               catchup_mode TEXT, catchup_source TEXT, sort INTEGER NOT NULL, PRIMARY KEY (playlist, id))""",
-        )
+        db.execSQL(IptvSql.CHANNEL_TABLE)
         db.execSQL(
             """CREATE TABLE programme (playlist TEXT NOT NULL, epg_id TEXT NOT NULL, start INTEGER NOT NULL,
                stop INTEGER NOT NULL, title TEXT NOT NULL, description TEXT, category TEXT, episode TEXT, icon TEXT)""",
         )
         db.execSQL("CREATE INDEX programme_lookup ON programme (playlist, epg_id, start)")
-        db.execSQL(FAVOURITE_V2)
+        db.execSQL(IptvSql.FAVOURITE_TABLE)
         createV3Tables(db)
         createV4Tables(db)
+        createV5Tables(db)
+    }
+
+    /** v5: the guide import's staging table, name matches, and one programme per channel and start. */
+    private fun createV5Tables(db: SQLiteDatabase) {
+        GuideImport.VERSION_5.forEach(db::execSQL)
     }
 
     /**
@@ -60,17 +68,8 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
      * playlist refresh never loses the user's changes.
      */
     private fun createV4Tables(db: SQLiteDatabase) {
-        db.execSQL(
-            """CREATE TABLE IF NOT EXISTS channel_pref (playlist TEXT NOT NULL, channel_id TEXT NOT NULL,
-               hidden INTEGER NOT NULL DEFAULT 0, name TEXT, number INTEGER, PRIMARY KEY (playlist, channel_id))""",
-        )
-        db.execSQL(
-            """CREATE VIEW IF NOT EXISTS channel_view AS
-               SELECT c.playlist, c.id, COALESCE(p.number, c.number) AS number, COALESCE(p.name, c.name) AS name,
-                      c.name AS original_name, c.number AS original_number, c.logo, c.group_id, c.epg_id, c.catchup_days,
-                      c.url, c.catchup_mode, c.catchup_source, c.sort, COALESCE(p.hidden, 0) AS hidden
-               FROM channel c LEFT JOIN channel_pref p ON p.playlist = c.playlist AND p.channel_id = c.id""",
-        )
+        db.execSQL(IptvSql.CHANNEL_PREF_TABLE)
+        db.execSQL(IptvSql.CHANNEL_VIEW)
     }
 
     /** v3: per-playlist group visibility/order, and programme reminders. */
@@ -89,9 +88,10 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 3) createV3Tables(db)
         if (oldVersion < 4) createV4Tables(db)
+        if (oldVersion < 5) createV5Tables(db)
         if (oldVersion < 2) {
             // v2: favourites belong to a Halko profile; existing ones go to the default profile.
-            db.execSQL(FAVOURITE_V2.replace("TABLE favourite", "TABLE favourite_v2"))
+            db.execSQL(IptvSql.FAVOURITE_TABLE.replace("TABLE favourite", "TABLE favourite_v2"))
             db.execSQL("INSERT INTO favourite_v2 (profile, playlist, channel_id, sort) SELECT 'default', playlist, channel_id, sort FROM favourite")
             db.execSQL("DROP TABLE favourite")
             db.execSQL("ALTER TABLE favourite_v2 RENAME TO favourite")
@@ -102,6 +102,8 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     fun replaceCatalog(playlist: SourceId, catalog: IptvCatalog) = writableDatabase.inTransaction {
         val p = playlist.value
+        // Channels matched to the guide by name keep their match until the next guide arrives, even if it fails.
+        val matched = GuideImport.keepNameMatches(CatalogDatabase.AndroidCatalogSql(this), p, catalog.channels)
         delete("channel_group", "playlist = ?", arrayOf(p))
         delete("channel", "playlist = ?", arrayOf(p))
         catalog.groups.forEachIndexed { i, g ->
@@ -112,7 +114,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         catalog.channels.forEachIndexed { i, c ->
             insertWithOnConflict("channel", null, ContentValues().apply {
                 put("playlist", p); put("id", c.id); put("number", c.number); put("name", c.name)
-                put("logo", c.logo); put("group_id", c.groupId); put("epg_id", c.epgId)
+                put("logo", c.logo); put("group_id", c.groupId); put("epg_id", c.epgId ?: matched[c.id])
                 put("catchup_days", c.catchupDays); put("url", c.url)
                 put("catchup_mode", c.catchupMode); put("catchup_source", c.catchupSource); put("sort", i)
             }, SQLiteDatabase.CONFLICT_REPLACE)
@@ -162,10 +164,14 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun removeReminder(profile: String, channel: Channel, startMs: Long) {
+    fun removeReminder(profile: String, channel: Channel, startMs: Long) =
+        removeReminder(profile, channel.playlist, channel.id, startMs)
+
+    /** Deletes by key alone, so a reminder for a channel that has since gone can still be removed. */
+    fun removeReminder(profile: String, playlist: SourceId, channelId: String, startMs: Long) {
         writableDatabase.delete(
             "reminder", "profile = ? AND playlist = ? AND channel_id = ? AND start = ?",
-            arrayOf(profile, channel.playlist.value, channel.id, startMs.toString()),
+            arrayOf(profile, playlist.value, channelId, startMs.toString()),
         )
     }
 
@@ -255,13 +261,13 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         }
     }
 
-    fun favourites(profile: String): List<Channel> = readableDatabase.rawQuery(
-        "SELECT c.* FROM favourite f JOIN channel_view c ON c.playlist = f.playlist AND c.id = f.channel_id WHERE f.profile = ? ORDER BY f.sort",
-        arrayOf(profile),
-    ).use { c -> c.map(::channel) }
+    fun favourites(profile: String): List<Channel> =
+        readableDatabase.rawQuery(IptvSql.FAVOURITES, arrayOf(profile)).use { c -> c.map(::channel) }
 
-    fun channel(playlist: SourceId, id: String): Channel? = readableDatabase.query(
-        "channel_view", null, "playlist = ? AND id = ?", arrayOf(playlist.value, id), null, null, null,
+    /** One channel; hidden ones too unless [includeHidden] is false. */
+    fun channel(playlist: SourceId, id: String, includeHidden: Boolean = true): Channel? = readableDatabase.rawQuery(
+        if (includeHidden) IptvSql.CHANNEL else IptvSql.VISIBLE_CHANNEL,
+        arrayOf(playlist.value, id),
     ).use { c -> c.map(::channel).firstOrNull() }
 
     fun isFavourite(profile: String, channel: Channel): Boolean = readableDatabase.rawQuery(
@@ -282,7 +288,7 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     fun removePlaylist(playlist: SourceId) = writableDatabase.inTransaction {
         val p = arrayOf(playlist.value)
-        listOf("channel_group", "channel", "programme", "group_pref", "channel_pref", "reminder").forEach { delete(it, "playlist = ?", p) }
+        listOf("channel_group", "channel", "programme", "programme_staging", "name_match", "group_pref", "channel_pref", "reminder").forEach { delete(it, "playlist = ?", p) }
         delete("favourite", "playlist = ?", p)
     }
 
@@ -290,46 +296,8 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
 
     // region Guide
 
-    /** Replaces a playlist's guide; [load] streams programmes into the returned sink inside one transaction. */
-    fun replaceGuide(
-        playlist: SourceId,
-        load: (sink: (Programme) -> Unit, names: (String, String) -> Unit) -> Unit,
-    ): Int {
-        val db = writableDatabase
-        var count = 0
-        val names = HashMap<String, String>()
-        db.inTransaction {
-            delete("programme", "playlist = ?", arrayOf(playlist.value))
-            val insert = compileStatement(
-                "INSERT INTO programme (playlist, epg_id, start, stop, title, description, category, episode, icon) VALUES (?,?,?,?,?,?,?,?,?)",
-            )
-            load(
-                { p ->
-                    insert.clearBindings()
-                    insert.bindString(1, playlist.value)
-                    insert.bindString(2, p.channelEpgId)
-                    insert.bindLong(3, p.startEpochMs)
-                    insert.bindLong(4, p.endEpochMs)
-                    insert.bindString(5, p.title)
-                    p.description?.let { insert.bindString(6, it) }
-                    p.category?.let { insert.bindString(7, it) }
-                    p.episodeLabel?.let { insert.bindString(8, it) }
-                    p.icon?.let { insert.bindString(9, it) }
-                    insert.executeInsert()
-                    count++
-                },
-                { id, name -> names.putIfAbsent(name.lowercase(), id) },
-            )
-            // Channels without a tvg-id are matched to the guide by display name.
-            query("channel", arrayOf("id", "name"), "playlist = ? AND epg_id IS NULL", arrayOf(playlist.value), null, null, null).use { c ->
-                while (c.moveToNext()) {
-                    val epgId = names[c.getString(1).lowercase()] ?: continue
-                    update("channel", ContentValues().apply { put("epg_id", epgId) }, "playlist = ? AND id = ?", arrayOf(playlist.value, c.getString(0)))
-                }
-            }
-        }
-        return count
-    }
+    /** Starts replacing a playlist's guide: add programmes as they arrive, then publish (see [GuideImport]). */
+    internal fun startGuide(playlist: SourceId) = GuideImport(CatalogDatabase.AndroidCatalogSql(writableDatabase), playlist.value)
 
     /** Programmes overlapping [fromMs, toMs) for the given channels, grouped by EPG id. */
     fun programmes(playlist: SourceId, epgIds: Collection<String>, fromMs: Long, toMs: Long): Map<String, List<Programme>> {
@@ -425,8 +393,36 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
     }
 
     private companion object {
-        const val VERSION = 4
-        const val FAVOURITE_V2 = """CREATE TABLE favourite (profile TEXT NOT NULL, playlist TEXT NOT NULL, channel_id TEXT NOT NULL,
-            sort INTEGER NOT NULL, PRIMARY KEY (profile, playlist, channel_id))"""
+        const val VERSION = 5
     }
+}
+
+/** The channel tables and the lookups on them, shared with the tests that run them on a desktop SQLite driver. */
+internal object IptvSql {
+    const val CHANNEL_TABLE = """CREATE TABLE channel (playlist TEXT NOT NULL, id TEXT NOT NULL, number INTEGER, name TEXT NOT NULL,
+               logo TEXT, group_id TEXT, epg_id TEXT, catchup_days INTEGER NOT NULL DEFAULT 0, url TEXT,
+               catchup_mode TEXT, catchup_source TEXT, sort INTEGER NOT NULL, PRIMARY KEY (playlist, id))"""
+
+    /** v2: favourites belong to a Halko profile. */
+    const val FAVOURITE_TABLE = """CREATE TABLE favourite (profile TEXT NOT NULL, playlist TEXT NOT NULL, channel_id TEXT NOT NULL,
+            sort INTEGER NOT NULL, PRIMARY KEY (profile, playlist, channel_id))"""
+
+    const val CHANNEL_PREF_TABLE = """CREATE TABLE IF NOT EXISTS channel_pref (playlist TEXT NOT NULL, channel_id TEXT NOT NULL,
+               hidden INTEGER NOT NULL DEFAULT 0, name TEXT, number INTEGER, PRIMARY KEY (playlist, channel_id))"""
+
+    const val CHANNEL_VIEW = """CREATE VIEW IF NOT EXISTS channel_view AS
+               SELECT c.playlist, c.id, COALESCE(p.number, c.number) AS number, COALESCE(p.name, c.name) AS name,
+                      c.name AS original_name, c.number AS original_number, c.logo, c.group_id, c.epg_id, c.catchup_days,
+                      c.url, c.catchup_mode, c.catchup_source, c.sort, COALESCE(p.hidden, 0) AS hidden
+               FROM channel c LEFT JOIN channel_pref p ON p.playlist = c.playlist AND p.channel_id = c.id"""
+
+    /** A profile's favourite channels in the profile's order, hidden ones left out as in every group. Args: profile. */
+    const val FAVOURITES = "SELECT c.* FROM favourite f JOIN channel_view c ON c.playlist = f.playlist AND c.id = f.channel_id " +
+        "WHERE f.profile = ? AND c.hidden = 0 ORDER BY f.sort"
+
+    /** One channel, hidden or not (the player opens a channel it is given). Args: playlist, id. */
+    const val CHANNEL = "SELECT * FROM channel_view WHERE playlist = ? AND id = ?"
+
+    /** One channel, unless it is hidden: for the lists a viewer picks from. Args: playlist, id. */
+    const val VISIBLE_CHANNEL = "$CHANNEL AND hidden = 0"
 }

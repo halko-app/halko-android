@@ -42,6 +42,12 @@ data class SearchResults(
     val isEmpty: Boolean get() = library.isEmpty() && channels.isEmpty() && programmes.isEmpty() && discover.isEmpty()
 }
 
+/** A guide result's key: its channel and start time. */
+fun guideRowKey(row: Pair<Channel, Programme>): String = "${row.first.playlist.value}/${row.first.id}/${row.second.startEpochMs}"
+
+/** Guide results with a programme the guide lists twice (two overlapping guides, say) shown once. */
+fun distinctGuideRows(rows: List<Pair<Channel, Programme>>): List<Pair<Channel, Programme>> = rows.distinctBy(::guideRowKey)
+
 /** The Search screen: [tv.halko.app.data.search.HalkoSearch] as you type, and queries handed over by voice. */
 @OptIn(FlowPreview::class)
 class SearchViewModel(private val search: tv.halko.app.data.search.HalkoSearch) : ViewModel() {
@@ -73,7 +79,7 @@ class SearchViewModel(private val search: tv.halko.app.data.search.HalkoSearch) 
             return
         }
         _results.value = _results.value.copy(query = q, searching = true)
-        _results.value = search.all(q).copy(presetId = _results.value.presetId)
+        _results.value = search.all(q).let { it.copy(programmes = distinctGuideRows(it.programmes), presetId = _results.value.presetId) }
     }
 
     private companion object {

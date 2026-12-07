@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +48,7 @@ import tv.halko.app.core.model.MediaGroup
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.data.settings.LibrarySection
 import tv.halko.app.ui.library.GroupState
+import tv.halko.app.ui.library.groupItemKey
 import tv.halko.app.ui.library.LibraryUiState
 
 /** Recommended / Browse / Collections / Playlists / Categories. */
@@ -188,7 +190,7 @@ fun MobileGroupScreen(group: MediaGroup, state: GroupState, onBack: () -> Unit, 
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(state.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                itemsIndexed(state.items, key = ::groupItemKey) { _, item ->
                     MobileGridPoster(item, onClick = { onOpenItem(item.ref) })
                 }
             }

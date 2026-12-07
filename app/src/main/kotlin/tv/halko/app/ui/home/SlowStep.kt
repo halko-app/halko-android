@@ -10,6 +10,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -30,19 +32,31 @@ internal class SlowStep<T>(
     private val work = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
 
     private var run: Deferred<T>? = null
+    private var runKey: Any? = null
     private var gaveUp = false
 
-    /** The step's result if it comes within the wait, or one already waiting from last time; otherwise [fallback]. */
-    suspend fun get(start: suspend () -> T): T {
+    /**
+     * The step's result if it comes within the wait, or one already waiting from last time; otherwise [fallback]. [key]
+     * names what the step is started from (for a watchlist, the profile and its servers): work under way or a result
+     * waiting for a different key is dropped, never handed to the new caller.
+     */
+    suspend fun get(key: Any?, start: suspend () -> T): T {
         val job = synchronized(this) {
-            run ?: work.async { start() }.also { started ->
-                run = started
-                started.invokeOnCompletion { cause -> if (takeGaveUp() && cause == null) onLate() }
+            run?.takeIf { runKey == key } ?: let {
+                run?.cancel()
+                gaveUp = false
+                runKey = key
+                work.async { start() }.also { started ->
+                    run = started
+                    started.invokeOnCompletion { cause -> if (cause == null && takeGaveUp(started)) onLate() }
+                }
             }
         }
         val done: Done<T>? = try {
             if (job.isCompleted) Done(job.await()) else withTimeoutOrNull(waitMs) { Done(job.await()) }
         } catch (e: CancellationException) {
+            // The work was dropped for a newer key while this caller carries on: it gets the fallback.
+            if (job.isCancelled && currentCoroutineContext().isActive) return fallback
             throw e
         } catch (e: Exception) {
             forget(job)
@@ -52,13 +66,16 @@ internal class SlowStep<T>(
             forget(job)
             return done.value
         }
-        synchronized(this) { gaveUp = true }
+        synchronized(this) { if (run === job) gaveUp = true }
         // It may have finished between the wait ending and the flag being set: then nobody else will say so.
-        if (job.isCompleted && !job.isCancelled && takeGaveUp()) onLate()
+        if (job.isCompleted && !job.isCancelled && takeGaveUp(job)) onLate()
         return fallback
     }
 
-    private fun takeGaveUp(): Boolean = synchronized(this) { gaveUp.also { gaveUp = false } }
+    /** Whether a caller gave up on [job] and is still waiting to hear; only the current run counts. */
+    private fun takeGaveUp(job: Deferred<T>): Boolean = synchronized(this) {
+        if (run !== job) false else gaveUp.also { gaveUp = false }
+    }
 
     private fun forget(job: Deferred<T>) {
         synchronized(this) { if (run === job) run = null }

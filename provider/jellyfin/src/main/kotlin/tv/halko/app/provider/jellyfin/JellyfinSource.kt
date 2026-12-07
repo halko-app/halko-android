@@ -27,12 +27,12 @@ import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.decodeReply
 import tv.halko.app.provider.SyncIdentity
 import tv.halko.app.provider.runCatchingCancellable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.io.IOException
 
 /** One user on a Jellyfin or Emby server. */
 class JellyfinSource internal constructor(
@@ -63,8 +63,7 @@ class JellyfinSource internal constructor(
     }
 
     private fun <T> decode(serializer: kotlinx.serialization.KSerializer<T>, body: String): T =
-        runCatching { JfJson.decodeFromString(serializer, body) }
-            .getOrElse { throw IOException("${http.flavour.label} sent a reply Halko can't read", it) }
+        JfJson.decodeReply(serializer, body, http.flavour.label)
 
     /** Emby lists the last-played date only when asked (Jellyfin rejects field names it doesn't know). */
     private val userDataFields = if (http.flavour == JfFlavour.EMBY) ",UserDataPlayCount,UserDataLastPlayedDate" else ""
@@ -81,6 +80,11 @@ class JellyfinSource internal constructor(
     // region Browsing
 
     override fun libraryChanges() = JfLibraryChanges.listen(http)
+
+    /** Ends Halko's session on the server, so its access token stops working there. Best effort: never throws. */
+    override suspend fun signOut() {
+        runCatchingCancellable { http.post("Sessions/Logout") }
+    }
 
     override suspend fun libraries(): List<Library> {
         val (path, params) = routes.views()
@@ -254,16 +258,40 @@ class JellyfinSource internal constructor(
         if (favourite) http.post(path, params) else http.delete(path, params)
     }
 
-    override suspend fun hideFromContinueWatching(ref: MediaRef) {
-        when (http.flavour) {
-            JfFlavour.EMBY -> http.post("Users/$userId/Items/${ref.itemId}/HideFromResume", mapOf("Hide" to true))
-            // Jellyfin has no hide: clearing the resume point takes it off Continue Watching.
-            JfFlavour.JELLYFIN -> http.post(
+    override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
+        if (http.flavour == JfFlavour.EMBY) {
+            http.post("Users/$userId/Items/${ref.itemId}/HideFromResume", mapOf("Hide" to true))
+            return true
+        }
+        // Jellyfin has no hide. A part-watched title leaves Continue Watching when its resume point is cleared.
+        val item = one(ref.itemId, "ProviderIds")
+        if ((item.userData?.positionTicks ?: 0) > 0) {
+            http.post(
                 "UserItems/${ref.itemId}/UserData",
                 mapOf("userId" to userId),
                 buildJsonObject { put("PlaybackPositionTicks", 0) }.toString(),
             )
+            return true
         }
+        return item.type == "Episode" && dropFromNextUp(item.seriesId ?: return false)
+    }
+
+    /**
+     * Jellyfin's Next Up lists a show while any of its episodes has a last-played date, even one started and stopped
+     * at once, and then offers the first unwatched episode. A user-data update can't clear that date (an empty value
+     * leaves it as it is); marking an episode unwatched does, and changes nothing else for an episode that isn't
+     * watched. So the show is dropped by doing that for its unwatched episodes that carry a date. A show with a
+     * watched episode can't be dropped this way without changing what was watched, so it is left alone.
+     */
+    private suspend fun dropFromNextUp(seriesId: String): Boolean {
+        val dated = items(routes.episodes(seriesId), mapOf("Fields" to "ProviderIds", "EnableUserData" to true))
+            .items.filter { it.userData?.lastPlayed != null }
+        if (dated.isEmpty() || dated.any { it.userData?.played == true }) return false
+        for (episode in dated) {
+            val (path, params) = routes.played(episode.id)
+            http.delete(path, params)
+        }
+        return true
     }
 
     override suspend fun themeMusic(ref: MediaRef): String? {
@@ -306,8 +334,9 @@ class JellyfinSource internal constructor(
 
     // region Episodes
 
+    /** A show's episodes that are on disk: a server set to list missing episodes would otherwise add ones that can't play. */
     private suspend fun episodes(seriesId: String, seasonId: String? = null): List<JfItem> =
-        items(routes.episodes(seriesId), cards(mapOf("SeasonId" to seasonId))).items
+        items(routes.episodes(seriesId), cards(mapOf("SeasonId" to seasonId, "IsMissing" to false, "IsVirtualUnaired" to false))).items
 
     override suspend fun upNext(show: MediaRef): MediaItem? =
         tv.halko.app.core.model.upNextEpisode(episodes(show.itemId).map(mapper::item))
@@ -351,40 +380,75 @@ class JellyfinSource internal constructor(
             else -> null
         }?.takeIf { it.isUsable }
 
+    /**
+     * Every play since [sinceEpochMs], read a page at a time, newest first. A lookup that fails throws rather than
+     * dropping the play, so the sync fails and reads it again next time; only a series the server no longer has is
+     * skipped.
+     */
     override suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> {
-        val played = items(
-            routes.items(),
-            mapOf(
-                "Recursive" to true,
-                "IncludeItemTypes" to "Movie,Episode",
-                "Filters" to "IsPlayed",
-                "SortBy" to "DatePlayed",
-                "SortOrder" to "Descending",
-                "Limit" to 500,
-                "Fields" to "ProviderIds$userDataFields",
-                "EnableUserData" to true,
-                "EnableImages" to false,
-            ),
-        ).items
+        val pageSize = 100
         val shows = HashMap<String, tv.halko.app.core.model.ExternalIds>()
-        return played.mapNotNull { item ->
-            val at = JellyfinMapper.epochMs(item.userData?.lastPlayed) ?: return@mapNotNull null
-            if (at < sinceEpochMs) return@mapNotNull null
-            val identity = runCatching { identity(item, shows) }.getOrNull() ?: return@mapNotNull null
-            LocalPlay(MediaRef(id, item.id), identity, at)
+        val plays = ArrayList<LocalPlay>()
+        var offset = 0
+        while (true) {
+            val page = items(
+                routes.items(),
+                mapOf(
+                    "Recursive" to true,
+                    "IncludeItemTypes" to "Movie,Episode",
+                    "Filters" to "IsPlayed",
+                    "SortBy" to "DatePlayed",
+                    "SortOrder" to "Descending",
+                    "StartIndex" to offset,
+                    "Limit" to pageSize,
+                    "Fields" to "ProviderIds$userDataFields",
+                    "EnableUserData" to true,
+                    "EnableImages" to false,
+                ),
+            )
+            var older = false
+            for (item in page.items) {
+                val at = JellyfinMapper.epochMs(item.userData?.lastPlayed) ?: continue
+                // Newest first: once past the last sync, the rest is older still.
+                if (at < sinceEpochMs) { older = true; break }
+                val identity = try {
+                    identity(item, shows)
+                } catch (e: JfHttpException) {
+                    if (e.code == 404) null else throw e
+                } ?: continue
+                plays += LocalPlay(MediaRef(id, item.id), identity, at)
+            }
+            offset += page.items.size
+            if (older || page.items.size < pageSize || offset >= (page.total ?: Int.MAX_VALUE)) break
         }
+        return plays
     }
 
     override suspend fun findLocal(identity: SyncIdentity): MediaRef? = when (identity.type) {
         MediaType.MOVIE, MediaType.SHOW -> host.findInCatalog(id, identity.type, identity.ids)
         MediaType.EPISODE -> {
             val show = host.findInCatalog(id, MediaType.SHOW, identity.ids)
-            show?.let { s ->
-                episodes(s.itemId).firstOrNull { it.seasonNumber == identity.season && it.indexNumber == identity.episode }
-                    ?.let { MediaRef(id, it.id) }
-            }
+            show?.let { s -> episodeNumbers(s.itemId)[identity.season to identity.episode]?.let { MediaRef(id, it) } }
         }
         else -> null
+    }
+
+    private class EpisodeNumbers(val ids: Map<Pair<Int?, Int?>, String>, val readAt: Long)
+
+    private val episodeNumbers = java.util.concurrent.ConcurrentHashMap<String, EpisodeNumbers>()
+
+    /**
+     * A show's episode ids by (season, episode). A sync looks up many episodes of the same show in a row, so the list
+     * is kept for [EPISODE_NUMBERS_KEPT_MS] rather than read again for each one.
+     */
+    private suspend fun episodeNumbers(seriesId: String): Map<Pair<Int?, Int?>, String> {
+        val now = System.currentTimeMillis()
+        episodeNumbers[seriesId]?.takeIf { now - it.readAt < EPISODE_NUMBERS_KEPT_MS }?.let { return it.ids }
+        // Reversed so that, as before, the first episode with a pair of numbers is the one found.
+        val ids = episodes(seriesId).reversed().associate { (it.seasonNumber to it.indexNumber) to it.id }
+        episodeNumbers.values.removeIf { now - it.readAt >= EPISODE_NUMBERS_KEPT_MS }
+        episodeNumbers[seriesId] = EpisodeNumbers(ids, now)
+        return ids
     }
 
     // endregion
@@ -503,6 +567,8 @@ class JellyfinSource internal constructor(
     private companion object {
         const val PAGE_SIZE = 60
         const val SHELF_SIZE = 30
+        /** How long a show's episode numbers are kept for sync lookups; an episode added since is found after this. */
+        const val EPISODE_NUMBERS_KEPT_MS = 10 * 60_000L
         /** The fewest unwatched films a recommendation row needs to be shown. */
         const val MIN_SUGGESTIONS = 3
         // Emby leaves ProductionYear out unless asked. Stream details stay off listings: they're 1–2 MB a page.

@@ -22,6 +22,12 @@ sealed interface GroupState {
     data class Loaded(val items: List<MediaItem>) : GroupState
 }
 
+/**
+ * The grid key for the title at [index] of a collection or playlist. A playlist can hold one title more than once, on
+ * purpose, so the place is part of the key.
+ */
+fun groupItemKey(index: Int, item: MediaItem): String = "$index/${item.ref.source.value}/${item.ref.itemId}"
+
 class GroupViewModel(private val registry: SourceRegistry, val group: MediaGroup) : ViewModel() {
     private val _state = MutableStateFlow<GroupState>(GroupState.Loading)
     val state: StateFlow<GroupState> = _state.asStateFlow()

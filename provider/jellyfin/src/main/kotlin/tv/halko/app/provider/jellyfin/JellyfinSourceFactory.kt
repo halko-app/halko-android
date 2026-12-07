@@ -60,6 +60,7 @@ class JellyfinSourceFactory(private val client: OkHttpClient, private val flavou
             token = v.getValue(JfKeys.TOKEN),
             userId = v.getValue(JfKeys.USER_ID),
             deviceId = v[JfKeys.DEVICE_ID] ?: host.clientId,
+            name = config.displayName,
         )
         return JellyfinSource(config, http, host)
     }

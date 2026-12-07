@@ -23,7 +23,9 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.ServerRefusal
+import tv.halko.app.provider.decodeReply
 
 class SiloHttpException(val code: Int, path: String, problem: SiloProblem? = null, retryAfterMs: Long? = null) : ServerRefusal(
     kind = problem?.kind ?: ServerRefusal.Kind.OTHER,
@@ -109,12 +111,12 @@ internal class SiloHttp(
     }
 
     fun url(path: String, params: Map<String, String> = emptyMap()): HttpUrl =
-        base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path).apply {
+        base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + RequestPaths.checked(path)).apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
 
     suspend fun <T> get(path: String, params: Map<String, String>, deserializer: DeserializationStrategy<T>): T =
-        SiloJson.decodeFromString(deserializer, call("GET", url(path, artworkParams(path) + params), null))
+        SiloJson.decodeReply(deserializer, call("GET", url(path, artworkParams(path) + params), null), SERVER)
 
     private val sizes = tv.halko.app.provider.ArtworkSizes(host.screenWidthPx)
     private val artworkLock = Mutex()
@@ -132,9 +134,10 @@ internal class SiloHttp(
         return artworkLock.withLock {
             artworkWidths ?: run {
                 val caps = try {
-                    SiloJson.decodeFromString(
+                    SiloJson.decodeReply(
                         ImageCapabilities.serializer(),
                         call("GET", url("/api/v2/images/capabilities"), null),
+                        SERVER,
                     )
                 } catch (e: SiloHttpException) {
                     ImageCapabilities() // an older server: keep its default sizes
@@ -157,7 +160,7 @@ internal class SiloHttp(
     }
 
     suspend fun <T> post(path: String, json: String?, deserializer: DeserializationStrategy<T>): T =
-        SiloJson.decodeFromString(deserializer, call("POST", url(path), json))
+        SiloJson.decodeReply(deserializer, call("POST", url(path), json), SERVER)
 
     suspend fun send(method: String, path: String, json: String? = null) {
         call(method, url(path), json)
@@ -179,8 +182,11 @@ internal class SiloHttp(
         if (creds.accessToken != staleToken) return@withLock // another call already refreshed
         val body = SiloJson.encodeToString(RefreshBody.serializer(), RefreshBody(creds.refreshToken))
         val fresh = try {
-            SiloJson.decodeFromString(Tokens.serializer(), execute("POST", url("/api/v2/auth/refresh"), body, token = null))
+            SiloJson.decodeReply(Tokens.serializer(), execute("POST", url("/api/v2/auth/refresh"), body, token = null), SERVER)
         } catch (e: SiloHttpException) {
+            // Only a refused refresh token means the sign-in is gone. A busy or restarting server (429, 5xx) keeps
+            // the token valid: report it as it is, so the next call can try again.
+            if (e.code !in REFRESH_REFUSED) throw e
             throw ProviderException("Your Silo sign-in has expired. Remove the server and add it again.", e)
         }
         creds.accessToken = fresh.accessToken
@@ -223,6 +229,10 @@ internal class SiloHttp(
     companion object {
         private val JSON = "application/json".toMediaType()
         private const val MAX_PROBLEM_BYTES = 64L * 1024
+        private const val SERVER = "The Silo server"
+
+        /** Answers to a refresh that mean the refresh token itself was refused. */
+        private val REFRESH_REFUSED = setOf(400, 401, 403)
 
         /** The app name Silo records for sign-ins, playback and its device list. */
         const val CLIENT_NAME = "Halko"

@@ -97,16 +97,19 @@ class SiloSource internal constructor(
             put("limit", PAGE_SIZE.toString())
             put("skip_total", "true")
             query.genre?.let { put("genre", it) }
+            if (query.unwatchedOnly) put("groups", UNWATCHED_RULE)
             cursor?.let { put("cursor", it) }
         }
         val page = try {
             cards("/api/v2/catalog", params(query))
         } catch (e: SiloHttpException) {
-            // A server that can't sort by bitrate still gives the library, just without bitrates.
-            if (!query.withBitrate || e.code !in REJECTED) throw e
-            cards("/api/v2/catalog", params(query.copy(withBitrate = false)))
+            // A server that can't sort by bitrate or filter by watched state still gives the library, just without
+            // bitrates; watched titles are then left out below.
+            if (!(query.withBitrate || query.unwatchedOnly) || e.code !in REJECTED) throw e
+            cards("/api/v2/catalog", params(query.copy(withBitrate = false, unwatchedOnly = false)))
         }
         val items = remember(page.items.map(mapper::item))
+            .let { all -> if (query.unwatchedOnly) all.filterNot { it.watchState.watched } else all }
         return Page(items, page.page?.takeIf { it.hasMore }?.nextCursor)
     }
 
@@ -278,11 +281,23 @@ class SiloSource internal constructor(
         return http.absolute(grant.url)
     }
 
-    /** The dismissal is anchored to the card's progress time, so it lasts until the title is played again. */
-    override suspend fun hideFromContinueWatching(ref: MediaRef) {
-        val card = http.get("/api/v2/catalog/items/${ref.itemId}", emptyMap(), CatalogItem.serializer())
-        val body = SiloJson.encodeToString(ContinueDismissal.serializer(), ContinueDismissal(card.progressUpdatedAt))
-        http.send("PUT", "/api/v2/home/dismissals/continue_watching/${ref.itemId}", body)
+    /**
+     * Dismisses the title's Home card. A Continue Watching dismissal is anchored to the progress time on the card (item
+     * details don't carry it), so it lasts until the title is played again; a Next Up card is dismissed by its show.
+     * A next episode can sit inside the Continue Watching row (the server's default): the card's own source says which
+     * kind it is, not the row. A title no longer on either row has nothing to dismiss.
+     */
+    override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
+        val (section, card) = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }
+            .flatMap { s -> s.items.map { s.sectionType to it } }
+            .firstOrNull { it.second.contentId == ref.itemId } ?: return false
+        val surface = if (card.itemSource == NEXT_UP) NEXT_UP else section
+        val dismissal = when (surface) {
+            NEXT_UP -> HomeDismissal(seriesId = card.seriesId ?: error("No show on the Next Up card"))
+            else -> HomeDismissal(progressUpdatedAt = card.progressUpdatedAt ?: error("No progress time on the card"))
+        }
+        http.send("PUT", "/api/v2/home/dismissals/$surface/${ref.itemId}", SiloJson.encodeToString(HomeDismissal.serializer(), dismissal))
+        return true
     }
 
     override suspend fun shelves(library: MediaRef): List<Shelf> =
@@ -444,6 +459,9 @@ class SiloSource internal constructor(
         /** How the server refuses a request it can't make sense of. */
         private val REJECTED = setOf(400, 422)
 
+        /** The catalogue's rule for titles the profile hasn't watched. */
+        private const val UNWATCHED_RULE = """[{"match":"all","rules":[{"field":"watched","op":"is","value":false}]}]"""
+
         /** The catalogue's sort parameter: the server's own field names, "-" for descending. */
         fun sortParam(query: BrowseQuery): String {
             if (query.withBitrate) return "-bitrate"
@@ -458,7 +476,8 @@ class SiloSource internal constructor(
         }
         const val SHELF_SIZE = 30
         const val GROUP_LIMIT = 200
-        val ON_DECK_SECTIONS = setOf("continue_watching", "next_up")
+        const val NEXT_UP = "next_up"
+        val ON_DECK_SECTIONS = setOf("continue_watching", NEXT_UP)
 
         /**
          * Silo's Home sections that Halko doesn't build itself: everything but continue watching, recently added

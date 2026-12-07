@@ -86,7 +86,9 @@ fun PlayerScreen(
     var aspect by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val context = LocalContext.current
     if (!isTelevision) ImmersiveLandscape(context)
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onPause() }
+    // A film or episode also holds back a stream that loads while Halko is out of sight, until it is back.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { media?.onForeground() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (media != null) media.onBackground() else onPause() }
     if (isTelevision && matchFrameRate && state is PlayerUiState.Ready) FrameRateMatcher(context, state.player)
     val controlsFocus = remember { FocusRequester() }
     val playerPrefs by tv.halko.app.ui.appContainer().settings.player

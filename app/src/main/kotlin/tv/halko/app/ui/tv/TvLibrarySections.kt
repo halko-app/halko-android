@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,7 @@ import tv.halko.app.data.settings.LocalPosterOverlays
 import tv.halko.app.ui.library.CalendarDay
 import tv.halko.app.ui.library.Category
 import tv.halko.app.ui.library.GroupState
+import tv.halko.app.ui.library.groupItemKey
 import tv.halko.app.ui.library.LibraryUiState
 import tv.halko.app.ui.theme.HalkoColors
 
@@ -140,7 +142,11 @@ internal fun LazyListScope.tvShelfRows(shelves: List<Shelf>, onOpenItem: (MediaR
                 horizontalArrangement = Arrangement.spacedBy(PosterGap),
             ) {
                 items(shelf.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
-                    TvPosterCard(item = item, onClick = { onOpenItem(item.ref) })
+                    TvPosterCard(
+                        item = item,
+                        onClick = { onOpenItem(item.ref) },
+                        focusKey = posterFocusKey("shelf:${shelf.id}", item.ref.source.value, item.ref.itemId),
+                    )
                 }
             }
         }
@@ -338,7 +344,7 @@ fun TvGroupScreen(
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(state.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                    itemsIndexed(state.items, key = ::groupItemKey) { _, item ->
                         TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, fillCell = true)
                     }
                 }

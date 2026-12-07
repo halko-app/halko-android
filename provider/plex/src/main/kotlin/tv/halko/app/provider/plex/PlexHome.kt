@@ -13,6 +13,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.RemoteProfile
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.decodeReply
 
 @Serializable
 internal data class PlexHomeUser(
@@ -50,7 +51,7 @@ internal class PlexHome(private val http: PlexHttp) {
             .apply { if (!pin.isNullOrBlank()) addQueryParameter("pin", pin) }
             .build()
         val user = try {
-            PlexJson.decodeFromString(PlexSwitchedUser.serializer(), http.post(url, accountToken))
+            PlexJson.decodeReply(PlexSwitchedUser.serializer(), http.post(url, accountToken), "Plex")
         } catch (e: PlexHttpException) {
             if (e.code == 401 || e.code == 403) throw ProviderException("That PIN isn't right.", e)
             throw e
