@@ -4,6 +4,8 @@
 
 package tv.halko.app.ui.tv
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
@@ -23,11 +25,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -40,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -60,7 +64,17 @@ import androidx.tv.material3.Text
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.SourceId
+import tv.halko.app.core.model.episodePlayLabel
 import tv.halko.app.data.MediaActions
+import tv.halko.app.data.attempt
+import tv.halko.app.player.PlayOptionsStore
+import tv.halko.app.ui.common.MenuAction
+import tv.halko.app.ui.common.MenuFacts
+import tv.halko.app.ui.common.MenuToggle
+import tv.halko.app.ui.common.mediaMenuChoices
+import tv.halko.app.ui.common.playFromEntries
+import tv.halko.app.ui.detail.formatTimestamp
 import tv.halko.app.ui.home.HomeRowContext
 import tv.halko.app.ui.home.RowAction
 import tv.halko.app.ui.theme.ListItem
@@ -72,7 +86,7 @@ class MediaMenuController {
     internal var target by mutableStateOf<Target?>(null)
 
     /**
-     * [continueRow]: the card is in Continue Watching, so the menu can take it off the row.
+     * [continueRow]: the card is in Continue watching, so the menu can take it off the row.
      * [row]: the Home row the card sits in, which adds that row's own actions under the title's.
      * [okResumes]: OK on the card already resumes, so the menu leads with the title page instead of Resume.
      */
@@ -112,12 +126,10 @@ internal class OpeningPressGuard {
     }
 }
 
-/** [hint]: a quieter second line, such as another way to do the same thing. */
-private data class MenuEntry(val label: String, val icon: ImageVector, val hint: String? = null, val run: suspend () -> Unit)
-
 /**
- * The hold-OK menu over any poster, episode or Continue Watching card: play or details, go to the show, mark
- * watched, add to or remove from the watchlist and favourites, and take it off Continue Watching.
+ * The hold-OK menu over any poster, episode or Continue watching card (the remote's Menu key opens it too): the play
+ * choices, go to the show, mark watched, the watchlist and favourites, and taking it off Continue watching. Its
+ * entries come from [mediaMenuChoices]; "Play from…" turns it into a list of the film's copies, and Back returns.
  */
 @Composable
 fun TvMediaMenuHost(
@@ -126,70 +138,130 @@ fun TvMediaMenuHost(
     onOpenItem: (MediaRef) -> Unit,
     onPlay: (MediaRef) -> Unit,
     onRowAction: (HomeRowContext, RowAction) -> Unit = { _, _ -> },
+    /** Every copy of a film the catalogue holds, across servers, for "Play from…". */
+    copiesOf: suspend (MediaItem) -> List<MediaItem> = { emptyList() },
+    serverName: (SourceId) -> String = { it.value },
+    /** The server's type, whose logo tells apart servers with the same name. */
+    serverKind: (SourceId) -> String? = { null },
 ) {
     val target = controller.target ?: return
     val item = target.item
     val scope = rememberCoroutineScope()
-    var watchlist by remember(target) { mutableStateOf<Boolean?>(null) }
-    var watchlistLoaded by remember(target) { mutableStateOf(false) }
-    var favourite by remember(target) { mutableStateOf<Boolean?>(null) }
+    // Watchlist and favourites hold their places from the start when they apply; Continue watching cards leave them out.
+    var watchlist by remember(target) {
+        mutableStateOf(if (!target.continueRow && actions.watchlistApplies(item)) MenuToggle.LOADING else MenuToggle.NONE)
+    }
+    var favourite by remember(target) {
+        mutableStateOf(if (!target.continueRow && actions.favouritesApply(item)) MenuToggle.LOADING else MenuToggle.NONE)
+    }
+    var next by remember(target) { mutableStateOf<MediaItem?>(null) }
+    var nextLoaded by remember(target) { mutableStateOf(false) }
+    var copies by remember(target) { mutableStateOf<List<MediaItem>>(emptyList()) }
+    // A film's copies come from the local catalogue (quick): the menu waits for them, so "Play from…" never arrives late.
+    var copiesKnown by remember(target) { mutableStateOf(item.type != MediaType.MOVIE) }
+    var busy by remember(target) { mutableStateOf(false) }
+    var pickingCopy by remember(target) { mutableStateOf(false) }
+    var backFromCopies by remember(target) { mutableStateOf(false) }
     var error by remember(target) { mutableStateOf<String?>(null) }
     LaunchedEffect(target) {
         coroutineScope {
-            launch { favourite = actions.isFavourite(item) }
-            watchlist = actions.inWatchlist(item)
+            if (item.type == MediaType.MOVIE) {
+                launch {
+                    copies = attempt { copiesOf(item) }.orEmpty()
+                    copiesKnown = true
+                    // A server's library listing may leave out the streams; each copy read on its own has them (Dolby
+                    // Vision, Atmos), and its latest progress. Only when there's a choice to make.
+                    if (copies.size > 1) copies = copies.map { c -> async { actions.reread(c) ?: c } }.awaitAll()
+                }
+            }
+            if (item.type == MediaType.SHOW || item.type == MediaType.SEASON) {
+                launch {
+                    next = actions.nextToPlay(item)
+                    nextLoaded = true
+                }
+            }
+            if (favourite == MenuToggle.LOADING) launch { favourite = toggleOf(actions.isFavourite(item)) }
+            if (watchlist == MenuToggle.LOADING) launch { watchlist = toggleOf(actions.inWatchlist(item)) }
         }
-        watchlistLoaded = true
     }
     fun close() {
         controller.target = null
     }
 
-    val entries = buildList {
-        if (target.okResumes) {
-            // OK on the card resumes already; the menu leads with what OK no longer does.
-            add(MenuEntry("Details", Icons.Rounded.Info) { onOpenItem(item.ref) })
-        } else if (item.type == MediaType.MOVIE || item.type == MediaType.EPISODE) {
-            val resume = item.watchState.positionMs > 0 && !item.watchState.watched
-            add(
-                MenuEntry(
-                    if (resume) "Resume" else "Play",
-                    Icons.Rounded.PlayArrow,
-                    hint = PLAY_KEY_HINT.takeIf { target.continueRow },
-                ) { onPlay(item.ref) },
-            )
-        }
-        item.showRef?.let { show -> add(MenuEntry("Go to show", Icons.Rounded.Tv) { onOpenItem(show) }) }
-        if (actions.canMarkWatched(item)) {
-            val watched = item.watchState.watched
-            add(
-                MenuEntry(if (watched) "Mark as unwatched" else "Mark as watched", if (watched) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle) {
-                    actions.setWatched(item, !watched)
-                },
-            )
-        }
-        watchlist?.let { on ->
-            add(
-                MenuEntry(if (on) "Remove from watchlist" else "Add to watchlist", if (on) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd) {
-                    actions.setInWatchlist(item, !on)
-                },
-            )
-        }
-        favourite?.let { on ->
-            add(
-                MenuEntry(if (on) "Remove from favourites" else "Add to favourites", if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) {
-                    actions.setFavourite(item, !on)
-                },
-            )
-        }
-        if (target.continueRow && actions.canHideFromContinue(item)) {
-            add(MenuEntry("Remove from Continue Watching", Icons.Rounded.RemoveCircleOutline) { actions.hideFromContinue(item) })
+    val choices = mediaMenuChoices(
+        MenuFacts(
+            type = item.type,
+            partWatched = item.watchState.positionMs > 0 && !item.watchState.watched,
+            watched = item.watchState.watched,
+            hasShow = item.showRef != null,
+            continueRow = target.continueRow,
+            canMarkWatched = actions.canMarkWatched(item),
+            canHideFromContinue = target.continueRow && actions.canHideFromContinue(item),
+            watchlist = watchlist,
+            favourite = favourite,
+            nextLabel = next?.episodePlayLabel(),
+            nextLoaded = nextLoaded,
+            okResumes = target.okResumes,
+            // The catalogue's count, which re-reading the copies doesn't change.
+            copies = copies.size,
+        ),
+    )
+
+    suspend fun run(action: MenuAction) {
+        when (action) {
+            MenuAction.PLAY -> onPlay(item.ref)
+            MenuAction.DETAILS -> onOpenItem(item.ref)
+            MenuAction.PLAY_FROM_START -> {
+                PlayOptionsStore.playFromStart(item.ref)
+                onPlay(item.ref)
+            }
+            // Chosen before the lookup finished: wait for it here.
+            MenuAction.PLAY_NEXT -> onPlay((next ?: actions.nextToPlay(item) ?: throw MenuFailure(NOTHING_TO_PLAY)).ref)
+            MenuAction.SHUFFLE -> onPlay(actions.shuffle(item) ?: throw MenuFailure(NOTHING_TO_PLAY))
+            MenuAction.PLAY_FROM -> Unit
+            MenuAction.GO_TO_SHOW -> item.showRef?.let(onOpenItem)
+            MenuAction.WATCHED -> actions.setWatched(item, !item.watchState.watched)
+            MenuAction.WATCHLIST -> actions.setInWatchlist(item, watchlist != MenuToggle.ON)
+            MenuAction.FAVOURITE -> actions.setFavourite(item, favourite != MenuToggle.ON)
+            MenuAction.REMOVE_CONTINUE -> actions.hideFromContinue(item)
         }
     }
 
+    // One action at a time: Shuffle and the next-episode lookup can take a few seconds, and a second press would
+    // start the player twice.
+    fun choose(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block()
+                close()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = (e as? MenuFailure)?.message ?: e.message ?: "That didn't work. Try again."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    if (!copiesKnown) return
     val first = remember(target) { FocusRequester() }
+    val playFrom = remember(target) { FocusRequester() }
     val openingPress = remember(target) { OpeningPressGuard() }
-    androidx.compose.ui.window.Dialog(onDismissRequest = ::close) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = {
+            if (pickingCopy) {
+                pickingCopy = false
+                backFromCopies = true
+                error = null
+            } else {
+                close()
+            }
+        },
+    ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
             colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
@@ -209,57 +281,93 @@ fun TvMediaMenuHost(
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(start = 8.dp, bottom = if (pickingCopy) 2.dp else 12.dp),
                 )
+                if (pickingCopy) {
+                    Text(
+                        "Play from",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
+                    )
+                }
                 // The title's actions and its row's can add up to more than the screen is tall: scroll, and focus follows.
                 Column(
-                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    // 4 dp inside the scroll, so the focused first and last entries' rings aren't cut off.
+                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    entries.forEachIndexed { i, entry ->
-                        ListItem(
-                            selected = false,
-                            onClick = {
-                                scope.launch {
-                                    try {
-                                        entry.run()
-                                        close()
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        error = e.message ?: "That didn't work. Try again."
-                                    }
-                                }
-                            },
-                            leadingContent = { Icon(entry.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
-                            headlineContent = { Text(entry.label) },
-                            supportingContent = entry.hint?.let { hint -> { Text(hint) } },
-                            modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-                        )
-                    }
-                    target.row?.let { row ->
-                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                        Text(
-                            HomeRowContext.MENU_HEADING,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
-                        )
-                        row.actions.forEach { action ->
+                    if (pickingCopy) {
+                        // Keyed by copy: re-reads can re-sort the list, and focus must stay on the copy it was on.
+                        playFromEntries(copies, serverName).forEachIndexed { i, (copy, name, chips) ->
+                          androidx.compose.runtime.key(copy.ref) {
                             ListItem(
                                 selected = false,
-                                onClick = {
-                                    close()
-                                    onRowAction(row, action)
+                                onClick = { choose { onPlay(copy.ref) } },
+                                leadingContent = {
+                                    val kind = serverKind(copy.ref.source)
+                                    if (kind != null) {
+                                        tv.halko.app.ui.common.ServerKindLogo(kind, size = 22.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                                    }
                                 },
-                                leadingContent = { Icon(rowActionIcon(action), contentDescription = null, modifier = Modifier.size(22.dp)) },
-                                headlineContent = { Text(row.label(action)) },
+                                headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingContent = chips.takeIf { it.isNotEmpty() }?.let { list ->
+                                    {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            list.forEach { tv.halko.app.ui.common.PosterBadgeSamples.Format(it, 11f) }
+                                        }
+                                    }
+                                },
+                                supportingContent = copy.watchState.takeIf { it.positionMs > 0 && !it.watched }
+                                    ?.let { w -> { Text("Resume from ${formatTimestamp(w.positionMs)}") } },
+                                modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                            )
+                          }
+                        }
+                    } else {
+                        choices.forEachIndexed { i, choice ->
+                            ListItem(
+                                selected = false,
+                                enabled = !choice.waiting,
+                                onClick = {
+                                    if (choice.action == MenuAction.PLAY_FROM) {
+                                        error = null
+                                        pickingCopy = true
+                                    } else {
+                                        choose { run(choice.action) }
+                                    }
+                                },
+                                leadingContent = { Icon(menuIcon(choice.action, item.watchState.watched, watchlist, favourite), contentDescription = null, modifier = Modifier.size(22.dp)) },
+                                headlineContent = { Text(choice.label) },
+                                supportingContent = if (choice.playKeyHint) ({ Text(PLAY_KEY_HINT) }) else null,
+                                modifier = when {
+                                    i == 0 -> Modifier.focusRequester(first)
+                                    choice.action == MenuAction.PLAY_FROM -> Modifier.focusRequester(playFrom)
+                                    else -> Modifier
+                                },
                             )
                         }
-                    }
-                    if (!watchlistLoaded && (item.type == MediaType.MOVIE || item.type == MediaType.SHOW)) {
-                        Row(Modifier.padding(start = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Checking the watchlist…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        target.row?.let { row ->
+                            androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                            Text(
+                                HomeRowContext.MENU_HEADING,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+                            )
+                            row.actions.forEach { action ->
+                                ListItem(
+                                    selected = false,
+                                    onClick = {
+                                        close()
+                                        onRowAction(row, action)
+                                    },
+                                    leadingContent = { Icon(rowActionIcon(action), contentDescription = null, modifier = Modifier.size(22.dp)) },
+                                    headlineContent = { Text(row.label(action)) },
+                                )
+                            }
                         }
                     }
                 }
@@ -270,7 +378,45 @@ fun TvMediaMenuHost(
             }
         }
     }
-    LaunchedEffect(target) { runCatching { first.requestFocus() } }
+    // On opening, and when the first entry changes (a show with nothing to play loses its play entry), focus the top;
+    // coming back from the copies, focus "Play from…" again.
+    LaunchedEffect(target, pickingCopy, choices.firstOrNull()?.action) {
+        focusSoon(if (!pickingCopy && backFromCopies) playFrom else first)
+        if (!pickingCopy) backFromCopies = false
+    }
+}
+
+/** The dialog's entries may be attached a frame or two after they are composed: try for a few frames. */
+private suspend fun focusSoon(requester: FocusRequester) {
+    repeat(4) {
+        if (runCatching { requester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return
+        androidx.compose.runtime.withFrameNanos { }
+    }
+}
+
+/** A failure the menu explains in its own words. */
+private class MenuFailure(message: String) : Exception(message)
+
+private const val NOTHING_TO_PLAY = "There's nothing to play here yet."
+
+/** A read that failed keeps the entry in its place as "Add to …": adding again is harmless, and nothing moves. */
+private fun toggleOf(value: Boolean?): MenuToggle = when (value) {
+    null -> MenuToggle.OFF
+    true -> MenuToggle.ON
+    false -> MenuToggle.OFF
+}
+
+private fun menuIcon(action: MenuAction, watched: Boolean, watchlist: MenuToggle, favourite: MenuToggle): ImageVector = when (action) {
+    MenuAction.PLAY, MenuAction.PLAY_NEXT -> Icons.Rounded.PlayArrow
+    MenuAction.DETAILS -> Icons.Rounded.Info
+    MenuAction.PLAY_FROM_START -> Icons.Rounded.Replay
+    MenuAction.SHUFFLE -> Icons.Rounded.Shuffle
+    MenuAction.PLAY_FROM -> Icons.Rounded.Dns
+    MenuAction.GO_TO_SHOW -> Icons.Rounded.Tv
+    MenuAction.WATCHED -> if (watched) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle
+    MenuAction.WATCHLIST -> if (watchlist == MenuToggle.ON) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd
+    MenuAction.FAVOURITE -> if (favourite == MenuToggle.ON) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
+    MenuAction.REMOVE_CONTINUE -> Icons.Rounded.RemoveCircleOutline
 }
 
 internal fun rowActionIcon(action: RowAction): ImageVector = when (action) {

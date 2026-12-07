@@ -401,7 +401,7 @@ fun TvContinueCard(
     Column(modifier.width(ContinueCardWidth)) {
         TvCard(
             onClick = onClick,
-            // Hold OK: resume (or the title page), go to show, watched, remove from Continue watching.
+            // Hold OK (or Menu): resume (or the title page), play from start, remove from Continue watching, go to show, watched.
             onLongClick = onLongClick ?: menu?.let { m -> { m.open(item, continueRow = true, row = row, okResumes = okResumes) } },
             onPlay = play?.let { p -> { p(item.ref) } },
             modifier = Modifier
@@ -526,7 +526,7 @@ fun TvPosterCard(
     Column(if (fillCell) modifier.fillMaxWidth() else modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = { if (item != null) onClick() },
-            // Hold OK: play, go to show, watched, watchlist.
+            // Hold OK (or Menu): the play choices, go to show, watched, watchlist, favourites.
             onLongClick = if (item == null) null else menu?.let { m -> { m.open(item, row = row) } },
             // The remote's play button plays a film or episode without opening its page. Home rows only: elsewhere a
             // card can be a title that can't play yet (the calendar's coming episodes).

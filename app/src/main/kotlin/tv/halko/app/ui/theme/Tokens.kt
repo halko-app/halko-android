@@ -110,7 +110,20 @@ fun TvCard(
     content: @Composable ColumnScope.() -> Unit,
 ) = androidx.tv.material3.Card(
     onClick = onClick,
-    modifier = if (onPlay == null) modifier else modifier.onPlayKey(onPlay),
+    // The remote's Menu key does what holding OK does, for remotes that can't hold a press reliably.
+    modifier = modifier
+        .let { m -> if (onPlay == null) m else m.onPlayKey(onPlay) }
+        .let { m ->
+            if (onLongClick == null) {
+                m
+            } else {
+                m.onPreviewKeyEvent { e ->
+                    if (e.key != Key.Menu) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onLongClick()
+                    true
+                }
+            }
+        },
     onLongClick = onLongClick,
     shape = CardDefaults.shape(shape),
     scale = CardDefaults.scale(focusedScale = FocusStyle.cardScale),
