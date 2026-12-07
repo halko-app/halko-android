@@ -520,12 +520,12 @@ function renameButton(sv) {
   return b;
 }
 
-function confirmButton(label, fn) {
-  const b = h('button', { class: 'btn danger small', text: label });
+function confirmButton(label, fn, { style = 'btn danger small', again = 'Confirm' } = {}) {
+  const b = h('button', { class: style, text: label });
   let armed;
   b.addEventListener('click', () => {
     if (!armed) {
-      b.textContent = 'Confirm';
+      b.textContent = again;
       armed = setTimeout(() => { armed = undefined; b.textContent = label; }, 3000);
       return;
     }
@@ -700,8 +700,10 @@ async function loadLists() {
 function renderHomeRows(d) {
   document.querySelectorAll('.home-rows').forEach((card) => card.replaceChildren(
     h('div', { class: 'card-head' }, h('h2', { text: 'Home screen rows' }),
-      h('span', { class: 'muted small', text: 'Drag a row by its handle to move it, or focus the handle and use the arrow keys. Saved as soon as you let go. Empty rows are skipped on Home.' })),
-    homeRowList(d.rows)));
+      h('span', { class: 'muted small', text: 'Drag a row by its handle to move it, or focus the handle and use the arrow keys. Saved as soon as you let go. Empty rows are skipped on Home.' }),
+      h('span', { class: 'muted small', text: 'Home shows what you can play. Titles your servers don\u2019t have are in Discover.' })),
+    homeRowList(d.rows),
+    confirmButton('Reset to the default order', resetHomeOrder, { style: 'btn small', again: 'Press again to reset' })));
 }
 
 async function reloadHomeRows() {
@@ -712,6 +714,10 @@ function saveHomeOrder(keys) {
   // On failure, redraw from the TV so the page doesn't show an order that wasn't saved.
   return act(null, async () => { renderHomeRows(await api('POST', '/api/home/order', { order: keys })); return true; }, 'Order saved')
     .then((saved) => { if (!saved) reloadHomeRows(); });
+}
+
+function resetHomeOrder() {
+  return act(null, async () => renderHomeRows(await api('POST', '/api/home/reset')), 'Default order restored');
 }
 
 function homeRowList(rows) {

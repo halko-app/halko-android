@@ -87,6 +87,10 @@ class AppearanceSettingsViewModel(private val repository: SettingsRepository) : 
 
     fun moveHomeRow(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) = updateHome { it.moved(entry.key, delta) }
 
+    fun resetHomeOrder() {
+        viewModelScope.launch { repository.resetHomeOrder() }
+    }
+
     private fun update(change: (PosterOverlays) -> PosterOverlays) {
         viewModelScope.launch { repository.updatePosterOverlays(change) }
     }

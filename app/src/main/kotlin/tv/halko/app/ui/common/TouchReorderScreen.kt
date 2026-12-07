@@ -74,6 +74,7 @@ fun TouchReorderScreen(
     onBack: (() -> Unit)?,
     /** A row to scroll into view when the page opens (from a row's menu on Home). */
     highlight: String? = null,
+    onReset: (() -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val list = rememberLazyListState()
@@ -239,6 +240,7 @@ fun TouchReorderScreen(
                 }
                 HorizontalDivider()
             }
+            if (onReset != null) item(key = "reorder:reset") { ResetOrderRow(onReset) }
         }
     }
 }

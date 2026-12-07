@@ -266,6 +266,10 @@ internal class WebUiServer(
                     c.settings.updateHomeLayout { it.reordered(order) }
                     ok(homeRows())
                 }
+                path == "/api/home/reset" && method == Method.POST -> {
+                    c.settings.resetHomeOrder()
+                    ok(homeRows())
+                }
                 path == "/api/home/shown" && method == Method.POST -> {
                     val b = body(s)
                     val shown = (b["shown"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()

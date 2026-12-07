@@ -33,7 +33,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-private val Context.settingsStore by preferencesDataStore(name = "halko")
+private val Context.settingsStore by preferencesDataStore(
+    name = "halko",
+    produceMigrations = { listOf(tv.halko.app.data.settings.HomeOrderUpgrade) },
+)
 
 class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
     val container: AppContainer by lazy { AppContainer(this) }

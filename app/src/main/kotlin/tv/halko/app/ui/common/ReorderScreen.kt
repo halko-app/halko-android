@@ -6,6 +6,7 @@ package tv.halko.app.ui.common
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -81,9 +83,11 @@ fun ReorderScreen(
     onBack: (() -> Unit)? = null,
     /** The key of a row to start with already picked up (from a card's menu), or null. */
     initiallyCarried: String? = null,
+    /** Given for a list with a default order: a last row puts it back, on a second press. */
+    onReset: (() -> Unit)? = null,
 ) {
     if (!LocalContext.current.isTelevision()) {
-        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack, highlight = initiallyCarried)
+        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack, highlight = initiallyCarried, onReset = onReset)
         return
     }
     val first = remember { FocusRequester() }
@@ -180,6 +184,7 @@ fun ReorderScreen(
             )
             HorizontalDivider()
         }
+        if (onReset != null) item(key = "reorder:reset") { ResetOrderRow(onReset) }
     }
     // Again when the row to pick up arrives late (online lists and smart lists load after the built-in rows).
     val carriedArrived = initiallyCarried != null && entries.any { it.key == initiallyCarried }
@@ -196,6 +201,22 @@ fun ReorderScreen(
             runCatching { first.requestFocus() }
         }
     }
+}
+
+/** Puts the default order back; the first press asks for a second, and moving away forgets it. */
+@Composable
+internal fun ResetOrderRow(onReset: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    ListItem(
+        modifier = Modifier
+            .onFocusChanged { if (!it.hasFocus) armed = false }
+            .clickable {
+                if (armed) onReset()
+                armed = !armed
+            },
+        headlineContent = { Text("Reset to the default order") },
+        supportingContent = { Text(if (armed) "Press again to reset" else "What you have shown and hidden stays as it is") },
+    )
 }
 
 /** A row's logo or picture, dimmed while it's hidden; null when it has neither. */

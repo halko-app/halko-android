@@ -58,6 +58,6 @@ class HomeArrangeTest {
         val layout = HomeLayout().withLists(emptyList(), listOf("a"))
         val row = HomeRow(HomeRow.Kind.ONLINE, listOf(film), "Top rated films", "online:a")
         val keys = HomeViewModel.arrange(content, layout, emptyList(), online = listOf(row)).sections.map { it.key }
-        assertEquals(listOf("CONTINUE_WATCHING", "online:a", "WATCHLIST"), keys.take(3))
+        assertEquals(listOf("CONTINUE_WATCHING", "WATCHLIST", "online:a"), keys.take(3))
     }
 }
