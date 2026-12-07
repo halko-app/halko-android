@@ -961,6 +961,8 @@ class PlayerViewModel(
             seriesThere = null
             seriesChecked = false
         }
+        // Start again where the viewer had got to, not where this playback first began.
+        if (!isTrailer) player?.currentPosition?.takeIf { it > 0 }?.let { request = request.copy(startPositionMs = it) }
         endSession()
         fellBackToTranscode = false
         recoveries = 0
