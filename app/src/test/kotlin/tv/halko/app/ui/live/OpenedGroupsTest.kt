@@ -23,4 +23,15 @@ class OpenedGroupsTest {
         assertEquals(listOf("Smart lists"), openedGroups(rows, listOf("Smart lists", "list:gone", "Genres")).map { it.title })
         assertEquals(emptyList<String>(), openedGroups(rows, listOf("Nothing")).map { it.title })
     }
+
+    @Test
+    fun `of two groups with one title, the second one's key opens the second`() {
+        // Two playlists left unnamed share the kind's name.
+        val first = settingsGroup("Xtream Codes", listOf(SettingRow("Remove this playlist", "first")), key = "playlist-1")
+        val second = settingsGroup("Xtream Codes", listOf(SettingRow("Remove this playlist", "second")), key = "playlist-2")
+
+        val opened = openedGroups(listOf(first, second), listOf(second.key))
+
+        assertEquals("second", opened.single().children!!.single().value)
+    }
 }
