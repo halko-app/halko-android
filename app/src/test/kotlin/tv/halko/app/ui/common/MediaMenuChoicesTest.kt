@@ -170,4 +170,12 @@ class MediaMenuChoicesTest {
         assertTrue(mediaMenuChoices(f).first().playKeyHint)
         assertTrue(!mediaMenuChoices(f.copy(continueRow = false)).first().playKeyHint)
     }
+
+    @Test fun aWatchlistThatCouldntBeReadStaysInPlaceGreyed() {
+        val f = film.copy(watchlist = MenuToggle.FAILED, favourite = MenuToggle.ON)
+        val choices = mediaMenuChoices(f)
+        assertEquals(listOf(PLAY, WATCHED, WATCHLIST, FAVOURITE), choices.map { it.action })
+        assertEquals("Couldn't check the watchlist", choices[2].label)
+        assertTrue(choices[2].waiting)
+    }
 }

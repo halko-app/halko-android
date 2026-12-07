@@ -407,9 +407,9 @@ private class MenuFailure(message: String) : Exception(message)
 
 private const val NOTHING_TO_PLAY = "There's nothing to play here yet."
 
-/** A read that failed keeps the entry in its place as "Add to …": adding again is harmless, and nothing moves. */
+/** A read that failed keeps the entry in its place, greyed: nothing moves, and nothing wrong is offered. */
 private fun toggleOf(value: Boolean?): MenuToggle = when (value) {
-    null -> MenuToggle.OFF
+    null -> MenuToggle.FAILED
     true -> MenuToggle.ON
     false -> MenuToggle.OFF
 }
