@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://halko.tv">Website</a> ·
-  <a href="https://github.com/halko-app/halko-android/issues/34">Roadmap</a> ·
+  <a href="#roadmap">Roadmap</a> ·
   <a href="#install">Install</a> ·
   <a href="#building">Build it</a> ·
   <a href="https://github.com/halko-app/halko-android/issues/new/choose">Report or suggest</a>
@@ -78,9 +78,165 @@ remote. On a phone it has its own layout, made for touch, with fewer features th
 
 ## Roadmap
 
-The [roadmap](https://github.com/halko-app/halko-android/issues/34) lists what is built, what is in progress
-and what is planned, with an issue for each item. Add a thumbs-up to the ones you want. A shorter version is on the
-[website](https://halko.tv/#roadmap).
+What is built, what is in progress and what is planned. Each planned item also has an issue with the `roadmap` label:
+add a thumbs-up to the ones you want. A shorter version is on the [website](https://halko.tv/#roadmap).
+
+<details>
+<summary><b>The full roadmap</b></summary>
+
+<!-- roadmap:start -->
+
+**Current stage: 0.8 beta.** The first public release, 0.8.0 beta 1, is out. Plans change, and nothing here is a promise. Halko plays media you add, from your own servers and playlists; it supplies none.
+
+✅ Done · 🧪 Built, still being tested · 🔄 In progress · ⬜ Planned · ⏸ Paused · 💭 Being considered
+
+| Version | Theme | State |
+|---|---|---|
+| Up to 0.4 | Foundations | ✅ |
+| 0.5 | New look for the TV | ✅ |
+| 0.6 | Platform and reliability | ✅ |
+| 0.7 | Media servers | ✅ |
+| **0.8** | **First release and more for media servers** | 🔄 |
+| 0.9 | Live TV | ⬜ |
+| 0.10 | Servers and live TV together | ⬜ |
+| 0.11 | Phone | ⬜ |
+| 1.0 | First stable release | ⬜ |
+
+### Up to 0.4: foundations ✅
+
+- ✅ **Plex and Silo servers, merged into one library**
+- ✅ **Xtream Codes and M3U playlists with XMLTV guides**
+- ✅ **Programme grid, channel list, catch-up, favourites and reminders**
+- ✅ **Channel groups: hide and reorder; channels: rename, renumber and hide**
+- ✅ **Resume points, progress sync, skip intro and credits, up next**
+- ✅ **Extra audio formats, audio passthrough and frame-rate matching**
+- ✅ **Chapters, seek previews, subtitle styling, audio and subtitle delay**
+- ✅ **Title pages with scores, cast, extras, trailers and collections**
+- ✅ **Ratings, shuffle, theme music and poster badges**
+- ✅ **MDBList sync and watchlist**
+- ✅ **Discover, with requests through Overseerr and Jellyseerr**
+- ✅ **Profiles with optional PINs**
+- ✅ **Set-up from a browser, with a dashboard and viewing statistics**
+- ✅ **Built-in updates with stable and beta channels**
+
+### 0.5: new look for the TV ✅
+
+- ✅ **One design across every screen**
+- ✅ **Slimmer side menu and profile switcher**
+- ✅ **New Home, title pages and libraries**
+- ✅ **New player controls and live TV menu**
+- ✅ **Denser guide and channel browser**
+- ✅ **New Settings and Search**
+- ✅ **Streaming service pages in Discover**
+- 🧪 **Smooth motion and scrolling**
+
+### 0.6: platform and reliability ✅
+
+- ✅ **Background refresh and sync**
+- ✅ **Google TV: Continue watching on the home screen and voice search**
+- ✅ **More settings available from the browser**
+
+### 0.7: media servers ✅
+
+#### Servers and libraries
+
+- ✅ **Jellyfin and Emby**
+- 🧪 **Home rows from your Plex and Silo servers**
+- ✅ **Recommendation rows**
+- ✅ **Server priority, and choosing which servers a sign-in adds**
+- ✅ **Side menu sections for libraries; turn libraries off**
+- ✅ **Library filters and more sorts**
+- ✅ **Smart lists and online lists**
+- ✅ **Calendar and favourites**
+- ✅ **Very large libraries, first stage**
+
+#### Playback
+
+- ✅ **Online subtitle search**
+- 🧪 **Silo AI subtitles and translation**
+- 🧪 **Silo profile subtitle style and preferences**
+- 🧪 **Cinema mode**
+- 🧪 **Hand-off to another player**
+
+#### Tracking, Discover and look
+
+- ✅ **Trakt and Simkl sync (you register your own client ID)**
+- ✅ **Sync choices for each service**
+- ✅ **Requests through Silo**
+- ✅ **Poster badges and score colours**
+
+### 0.8: first release and more for media servers 🔄
+
+- ✅ **First public release (0.8.0 beta 1)**: Signed builds for TV and phone, with steps to install and check them.
+
+#### Servers and libraries
+
+- ⏸ **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
+- ⏸ **Better library placement**: When Halko isn't sure which side menu section a library belongs in, it asks.
+- ⬜ **Silo profile choices written back to Silo**: Choices you change in Halko are saved to your Silo profile where they belong there.
+
+#### Playback
+
+- 🔄 **Quality settings**: Pick a resolution or a bitrate limit, test your connection, and choose what happens when a stream buffers.
+
+#### Tracking and Discover
+
+- ⬜ **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
+- ⬜ **TMDB account**: Sign in to TMDB for your watchlist, ratings, favourites and lists.
+- ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
+- ⬜ **A Services section**: Streaming services get their own place in the side menu, showing what you already have.
+
+#### Look and feel
+
+- 🧪 **Row menu on Home**: Move, hide or edit a Home row without opening Settings.
+- 🔄 **Age ratings and country**: One country setting, with age ratings shown in your country's system.
+- ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
+- 🔄 **Touch-first phone screens**: Phone screens that still behave like a remote are reworked for touch.
+- ⏸ **Phone sizing check**: Every phone screen checked for text, artwork and tap targets of the right size.
+
+### 0.9: live TV ⬜
+
+- ⬜ **Smoother channel browsing**: Quicker moves between categories and channels, the same in the player and the guide.
+- ⬜ **Preview in the guide**: See a picture of the channel while you browse the grid.
+- ⬜ **Programme actions from search**: From a search result: set a reminder, watch from catch-up, or open the channel.
+- ⬜ **More catch-up formats**: Start over and catch-up on more playlists.
+- ⬜ **Guide suggested from an M3U playlist**: When a playlist points to its own guide, Halko checks that it works and offers to use it, so you don't have to find the address. It never switches it on without asking.
+
+### 0.10: servers and live TV together ⬜
+
+- ✅ **One search across libraries, channels and the guide**
+- ⬜ **A title page showing every way to watch**: Your servers, a channel showing it now or later, and catch-up, on one page.
+- ⬜ **Catch-up in Continue watching**: Programmes you started from catch-up appear in Continue watching.
+- ⬜ **What's on your channels now, in Discover**: Discover shows when a title is on one of your channels.
+
+### 0.11: phone ⬜
+
+- ⬜ **The TV's features on the phone**: Bring the TV's features to the phone where they suit touch.
+- ⬜ **All set-up in the phone app**: Sign-ins, keys and settings entered in the app. The browser set-up options are hidden on the phone.
+- ⬜ **Control a Halko TV from the phone**: Browse, start titles, control playback and change settings on your TV from your phone, including signing in to servers and services and entering keys, so no browser is needed.
+- ⬜ **Cast to a Google Cast device**: Cast from the phone app.
+- ⬜ **Move your set-up between devices**: Carry settings and sign-ins from one device to another.
+
+### Before 1.0 ⬜
+
+- ⬜ Control a Halko TV from the phone, including sign-ins (see above)
+- ⬜ **HTTPS for set-up from a browser**: Encrypt the connection used to set Halko up from a browser. It is plain HTTP today.
+- ⬜ **Backup and restore**: Save your set-up and bring it back after a reset or on new hardware.
+- ⬜ **Parental controls and kids profiles**: Age limits and PIN-locked content for kids profiles.
+- ⬜ **Accessibility basics**: Screen reader labels and larger text.
+- 🧪 **Final logo**: Replace the placeholder logo.
+- ⬜ **Themes**: Choose how Halko looks from at least six themes in the same clean style. The default is the current black and ivory with purple and gold accents.
+- ⬜ **Testing on low-powered hardware**: Check smoothness on a modest TV box.
+
+### Being considered 💭
+
+No decision to build these yet.
+
+A screensaver · watching together · several guide sources with channel mapping · your own channel logos · music, audiobooks and photos · network folders · tablet layouts · picture-in-picture on the phone · several channels on screen · a scannable code for browser set-up
+
+<!-- roadmap:end -->
+
+</details>
 
 ## Install
 
