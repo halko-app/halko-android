@@ -82,6 +82,11 @@ class JellyfinSource internal constructor(
 
     override fun libraryChanges() = JfLibraryChanges.listen(http)
 
+    /** Ends Halko's session on the server, so its access token stops working there. Best effort: never throws. */
+    override suspend fun signOut() {
+        runCatchingCancellable { http.post("Sessions/Logout") }
+    }
+
     override suspend fun libraries(): List<Library> {
         val (path, params) = routes.views()
         return decode(JfItems.serializer(), http.get(path, params)).items.mapNotNull(mapper::library)
