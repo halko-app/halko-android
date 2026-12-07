@@ -94,6 +94,8 @@ class DiscoverRepository(
     private val client: OkHttpClient,
     private val registry: SourceRegistry,
     scope: CoroutineScope,
+    /** The catalogue's answer to "which of these TMDB ids do the servers have" ([CatalogManager.owned]); null when it can't say. */
+    private val owned: suspend (MediaType, Collection<Long>) -> Map<Long, MediaRef>? = { _, _ -> null },
 ) {
     val settings: StateFlow<DiscoverSettings> = dataStore.data.map { p ->
         DiscoverSettings(
@@ -288,11 +290,27 @@ class DiscoverRepository(
         return ref
     }
 
-    /** Which of [titles] the user has, by "TYPE:tmdbId". Resolved in parallel. */
+    /**
+     * Which of [titles] the user has, by "TYPE:tmdbId": one catalogue lookup per type, so a row of posters doesn't
+     * send a request per title to every server. Only when the catalogue can't answer (light mode) are the servers asked.
+     */
     suspend fun localMatches(titles: List<DiscoverTitle>): Map<String, MediaRef> = coroutineScope {
-        titles.distinctBy { "${it.type}:${it.tmdbId}" }
-            .map { t -> async { findLocal(t)?.let { "${t.type}:${t.tmdbId}" to it } } }
-            .awaitAll().filterNotNull().toMap()
+        val wanted = titles.distinctBy { "${it.type}:${it.tmdbId}" }
+        val found = HashMap<String, MediaRef>()
+        val unanswered = ArrayList<DiscoverTitle>()
+        for ((type, group) in wanted.groupBy { it.type }) {
+            val fromCatalog = owned(type, group.map { it.tmdbId })
+            if (fromCatalog == null) {
+                unanswered += group
+                continue
+            }
+            for (t in group) {
+                val key = "${t.type}:${t.tmdbId}"
+                (fromCatalog[t.tmdbId] ?: localCache[key])?.let { found[key] = it; localCache[key] = it }
+            }
+        }
+        unanswered.map { t -> async { findLocal(t)?.let { "${t.type}:${t.tmdbId}" to it } } }
+            .awaitAll().filterNotNull().toMap(found)
     }
 
     /** A server that takes requests itself (Silo with requests set up), found again whenever the servers change. */
