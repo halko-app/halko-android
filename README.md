@@ -192,6 +192,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🧪 **More play choices in a title's menu**: Play from start, the next episode, Shuffle, and a choice of copy with its picture and sound shown, from the menu on any title. The remote's Menu key opens it too.
 - 🧪 **Play from Continue watching**: Resume a Continue watching card with the remote's Play key or a play button, and choose what OK does there.
 - 🔄 **Age ratings and country**: One country setting, with age ratings shown in your country's system.
+- ⬜ **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
 - 🔄 **Touch-first phone screens**: Phone screens that still behave like a remote are reworked for touch.
 - ⏸ **Phone sizing check**: Every phone screen checked for text, artwork and tap targets of the right size.
