@@ -1147,7 +1147,7 @@ function renderSettings(st) {
     ...APPEARANCE_TOGGLES.map((d) => toggleRow('appearance', d, st.appearance[d[0]])),
     h('h2', { text: 'Poster badges' }),
     choiceRow('appearance', ['badgeSize', 'Badge size', 'One size for every badge.'], ['Small', 'Medium', 'Large'], st.appearance.badgeSize ?? 1),
-    choiceRow('appearance', ['badgeStyle', 'Badge style', 'How every badge is drawn; the same styles Silo offers for its posters.'],
+    choiceRow('appearance', ['badgeStyle', 'Badge style', 'How every badge is drawn.'],
       ['Standard', 'Minimal', 'Classic', 'Vibrant', 'Pill', 'Square', 'Plate', 'Band'], st.appearance.badgeStyle ?? 0),
     choiceRow('appearance', ['badgeShape', 'Shape', 'Badge corners.'], ['Style’s own', 'Pill', 'Rounded', 'Square'], st.appearance.badgeShape ?? 0),
     choiceRow('appearance', ['badgeWeight', 'Text weight', 'How heavy badge text is.'], ['Style’s own', 'Regular', 'Semibold', 'Extra bold'], st.appearance.badgeWeight ?? 0),
