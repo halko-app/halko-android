@@ -299,21 +299,12 @@ class SyncManager(
         if (pullAllowed) {
             val pushedIdentities = localPlays.map { it.identity }.toSet()
             val remote = service.pullWatched(since.takeIf { it > 0 }).filter { it.identity !in pushedIdentities }.distinctBy { it.identity }
-            val marked = ArrayList<SyncEcho>()
-            for (entry in remote) {
-                for (src in sources) {
-                    val ref = attempt { src.findLocal(entry.identity) } ?: continue
-                    val item = attempt { src.item(ref) } ?: continue
-                    if (!item.watchState.watched && attempt { src.setWatched(ref, true) } != null) {
-                        marked += SyncEcho.of(entry, System.currentTimeMillis())
-                        pulled++
-                    }
+            pulled = SyncPull.markWatched(remote, sources, save = { marked ->
+                dataStore.edit { p ->
+                    val old = p[k.echoes]?.let { runCatching { json.decodeFromString(echoSerializer, it) }.getOrNull() }.orEmpty()
+                    p[k.echoes] = json.encodeToString(echoSerializer, SyncEchoes.remember(old, marked, System.currentTimeMillis()))
                 }
-            }
-            if (marked.isNotEmpty()) {
-                val kept = SyncEchoes.remember(echoes(k), marked, System.currentTimeMillis())
-                dataStore.edit { it[k.echoes] = json.encodeToString(echoSerializer, kept) }
-            }
+            })
         }
         return "Sent $pushed, marked $pulled watched"
     }
