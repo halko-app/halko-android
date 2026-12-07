@@ -117,6 +117,12 @@ fun TvGuideGrid(
         viewStart = nowStart
         backToNow++
     }
+    // As the clock passes a half hour, a guide left at now moves with it; focus stays where it is.
+    var lastNowStart by remember { mutableLongStateOf(nowStart) }
+    if (nowStart != lastNowStart) {
+        viewStart = followClock(viewStart, lastNowStart, nowStart)
+        lastNowStart = nowStart
+    }
     var focused by remember { mutableStateOf<Focused?>(null) }
     val initialFocus = remember { FocusRequester() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -491,3 +497,7 @@ private fun ProgrammeCell(
 }
 
 private fun floorHalfHour(ms: Long) = ms - ms % HALF_HOUR
+
+/** Where the guide's window starts once the clock passes a half hour: it follows now unless the viewer scrolled away. */
+internal fun followClock(viewStart: Long, oldNowStart: Long, newNowStart: Long): Long =
+    if (viewStart == oldNowStart) newNowStart else viewStart
