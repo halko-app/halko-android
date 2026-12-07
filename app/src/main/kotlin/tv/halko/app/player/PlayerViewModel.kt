@@ -272,6 +272,8 @@ class PlayerViewModel(
     )
     /** The audio track picked on the title page, applied once the stream's tracks are known. */
     private var pendingAudio: Int? = options.audio
+    /** The subtitle track picked on the title page, found by its place in the server's list once the tracks are known. */
+    private var pendingSubtitle: Int? = options.subtitle?.takeIf { !options.subtitlesOff }
 
     /** The server profile's subtitle choice waits for the stream's tracks; set again for each new stream. */
     private var profileSubtitlesDue = false
@@ -531,6 +533,7 @@ class PlayerViewModel(
                 profileSubtitlesDue = false
                 applyProfileSubtitles(tracks)
             }
+            applyPendingSubtitle(tracks)
             val index = pendingAudio ?: return
             val p = player ?: return
             if (tracks.groups.none { it.type == C.TRACK_TYPE_AUDIO }) return
@@ -999,7 +1002,8 @@ class PlayerViewModel(
             // The title (for its show's remembered languages) loads alongside the server's playback decision.
             val item = if (_nowPlaying.value == null) async { attempt { source.item(ref) } } else null
             val newSession = try {
-                source.startPlayback(ref, playbackRequest)
+                // Leaving while the server answers closes the session it opened, rather than leaving it running.
+                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it, playbackRequest.startPositionMs) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ProviderException) {
@@ -1009,7 +1013,13 @@ class PlayerViewModel(
                 fail("Couldn't start playback. Check the server is online.")
                 return@launch
             }
-            item?.await()?.let { _nowPlaying.value = it }
+            val title = try {
+                item?.await()
+            } catch (e: CancellationException) {
+                closeUnused(newSession, playbackRequest.startPositionMs)
+                throw e
+            }
+            title?.let { _nowPlaying.value = it }
             session = newSession
             if (playerSettings.first().externalMedia) {
                 playElsewhere(newSession)
@@ -1053,7 +1063,7 @@ class PlayerViewModel(
             (PlayOptions.languageTag(options.audioLanguage) ?: remembered?.audioLanguage)?.let { setPreferredAudioLanguage(it) }
             when {
                 options.subtitlesOff -> setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                options.subtitleLanguage != null -> {
+                options.subtitleLanguage != null || options.subtitle != null -> {
                     setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                     PlayOptions.languageTag(options.subtitleLanguage)?.let { setPreferredTextLanguage(it) }
                 }
@@ -1064,6 +1074,17 @@ class PlayerViewModel(
                 }
             }
         }.build()
+    }
+
+    /** Selects the exact subtitle track picked on the title page, once; its language preference stays as the fallback. */
+    private fun applyPendingSubtitle(tracks: androidx.media3.common.Tracks) {
+        val index = pendingSubtitle ?: return
+        val p = player ?: return
+        if (tracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) return
+        pendingSubtitle = null
+        PlayerTracks.textOverride(tracks, index, PlayOptions.languageTag(options.subtitleLanguage))?.let { override ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
+        }
     }
 
     /**
@@ -1163,6 +1184,8 @@ class PlayerViewModel(
             .setUri(s.url)
             .apply { if (s.isTranscode) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .setSubtitleConfigurations(subtitles)
+            // A replan or reconnect loads a new item: it carries the title so the system's "now playing" keeps it.
+            .apply { _nowPlaying.value?.let { setMediaMetadata(metadataFor(it)) } }
             .build()
     }
 
@@ -1329,6 +1352,14 @@ class PlayerViewModel(
         if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }
     }
 
+    /**
+     * Closes a session the viewer left before it played, at the point it was asked to start from: a stop at 0 would make
+     * some servers forget a resume point the viewer never moved.
+     */
+    private fun closeUnused(s: PlaybackSession, startPositionMs: Long?) {
+        appScope.launch { attempt { s.stop(startPositionMs ?: 0L, 0) } }
+    }
+
     fun pause() {
         player?.pause()
     }
@@ -1353,12 +1384,18 @@ class PlayerViewModel(
     private fun publishMetadata(item: HalkoItem) {
         val p = player ?: return
         val current = p.currentMediaItem ?: return
-        val metadata = androidx.media3.common.MediaMetadata.Builder()
+        p.replaceMediaItem(p.currentMediaItemIndex, current.buildUpon().setMediaMetadata(metadataFor(item)).build())
+    }
+
+    private fun metadataFor(item: HalkoItem): androidx.media3.common.MediaMetadata {
+        val second = nowPlayingSubtitle(item)
+        return androidx.media3.common.MediaMetadata.Builder()
             .setTitle(item.title)
             .setDisplayTitle(item.title)
+            .setSubtitle(second)
+            .setArtist(second)
             .apply { (item.artwork.backdrop ?: item.artwork.poster)?.let { setArtworkUri(Uri.parse(it)) } }
             .build()
-        p.replaceMediaItem(p.currentMediaItemIndex, current.buildUpon().setMediaMetadata(metadata).build())
     }
 
     override fun onCleared() {

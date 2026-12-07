@@ -32,4 +32,23 @@ class PlayerTracksTest {
         assertEquals("en", PlayOptions.languageTag("English"))
         assertEquals(null, PlayOptions.languageTag(" "))
     }
+
+    @Test
+    fun `a chosen track is found by its place in the list`() {
+        val languages = listOf("en", "en", "fr")
+        assertEquals(1, PlayerTracks.pick(languages, 1, "eng"))
+        assertEquals(2, PlayerTracks.pick(languages, 2, null))
+    }
+
+    @Test
+    fun `an untagged track is still found by its place`() {
+        assertEquals(1, PlayerTracks.pick(listOf("en", null), 1, null))
+    }
+
+    @Test
+    fun `a place that disagrees with the language falls back to the language`() {
+        assertEquals(2, PlayerTracks.pick(listOf("en", "de", "fr"), 0, "fr"))
+        assertEquals(1, PlayerTracks.pick(listOf("en", "fr"), 5, "fr"))
+        assertEquals(null, PlayerTracks.pick(listOf("en"), 5, null))
+    }
 }
