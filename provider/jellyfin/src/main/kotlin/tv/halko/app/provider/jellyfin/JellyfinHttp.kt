@@ -7,6 +7,7 @@ package tv.halko.app.provider.jellyfin
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.ServerAddress
+import tv.halko.app.provider.SignInExpiredException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import okhttp3.HttpUrl
@@ -38,6 +39,8 @@ internal class JellyfinHttp(
     val userId: String? = null,
     /** One per signed-in user: Jellyfin signs a device's other sessions out when the same DeviceId signs in. */
     val deviceId: String = host.clientId,
+    /** The server's name as Halko shows it, for messages. */
+    private val name: String = flavour.label,
 ) {
     /** `MediaBrowser Client="Halko", Device="…", DeviceId="…", Version="…", Token="…"`. */
     fun authorization(): String = buildString {
@@ -97,6 +100,13 @@ internal class JellyfinHttp(
 
     private suspend fun execute(request: Request): String = runInterruptible(Dispatchers.IO) {
         client.newCall(request).execute().use { response ->
+            // With a saved token, a 401 means the server no longer accepts it (it was signed out or deleted there).
+            // Without one it is a refused password, which the sign-in reports itself.
+            if (response.code == 401 && token != null) {
+                throw SignInExpiredException(
+                    "Your ${flavour.label} sign-in for \"$name\" has expired. Remove the server and add it again to sign in.",
+                )
+            }
             if (!response.isSuccessful) throw JfHttpException(response.code, request.url.encodedPath)
             response.body.string()
         }
@@ -106,7 +116,7 @@ internal class JellyfinHttp(
     fun webSocket(url: HttpUrl, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
         client.newWebSocket(request(url).build(), listener)
 
-    fun signedIn(token: String, userId: String) = JellyfinHttp(client, host, flavour, base, token, userId, deviceId)
+    fun signedIn(token: String, userId: String) = JellyfinHttp(client, host, flavour, base, token, userId, deviceId, name)
 
     private fun quote(s: String) = s.replace("\"", "'")
 
