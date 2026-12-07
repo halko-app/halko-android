@@ -23,12 +23,12 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.People
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.runtime.Composable
@@ -50,7 +50,7 @@ import tv.halko.app.ui.theme.ListItem
 internal val SettingsSection.icon: ImageVector
     get() = when (this) {
         SettingsSection.PROFILES -> Icons.Rounded.People
-        SettingsSection.COUNTRY -> Icons.Rounded.Public
+        SettingsSection.COUNTRY -> Icons.Rounded.Flag
         SettingsSection.MEDIA_SOURCES -> Icons.Rounded.Dns
         SettingsSection.PLAYLISTS -> Icons.AutoMirrored.Rounded.PlaylistPlay
         SettingsSection.EPG -> Icons.Rounded.DateRange
