@@ -452,10 +452,17 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         saving = saving,
                         onSave = vm::save,
                         onServices = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                        onServiceUses = { nav.navigate(Routes.SERVICE_USES) },
                         onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
                         hideMissingApps = vm.hideMissingApps.collectAsStateWithLifecycle().value,
                         onToggleHideMissingApps = vm::toggleHideMissingApps,
                     )
+                }
+                composable(Routes.SERVICE_USES) {
+                    val vm = discoverSettingsViewModel()
+                    val uses by vm.serviceUses.collectAsStateWithLifecycle()
+                    val mine by vm.myServices.collectAsStateWithLifecycle()
+                    TvLiveSettingsScreen(rows = vm.serviceUseRows(uses, mine), title = "Where services show")
                 }
                 composable(Routes.DISCOVER_SERVICES) {
                     val vm = tv.halko.app.ui.discoverServicesViewModel()

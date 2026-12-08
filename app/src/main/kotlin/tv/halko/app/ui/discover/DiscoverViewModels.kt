@@ -274,6 +274,57 @@ class DiscoverSettingsViewModel(private val repository: DiscoverRepository) : Vi
         viewModelScope.launch { repository.setHideMissingApps(!hideMissingApps.value) }
     }
 
+    val serviceUses: StateFlow<tv.halko.app.data.discover.ServiceUses> = repository.serviceUses
+    val myServices: StateFlow<List<tv.halko.app.discover.StreamingService>?> = repository.myServices
+
+    private fun changeUses(edit: (tv.halko.app.data.discover.ServiceUses) -> tv.halko.app.data.discover.ServiceUses) {
+        viewModelScope.launch { repository.setServiceUses(edit(repository.serviceUses.value)) }
+    }
+
+    /**
+     * Settings › Discover & requests › Where services show: a switch for title pages and one for the Services page's
+     * rows, then each chosen service with the same two switches of its own.
+     */
+    fun serviceUseRows(
+        uses: tv.halko.app.data.discover.ServiceUses,
+        mine: List<tv.halko.app.discover.StreamingService>?,
+    ): List<tv.halko.app.ui.live.SettingRow> {
+        fun onOff(on: Boolean) = if (on) "On" else "Off"
+        val all = listOf(
+            tv.halko.app.ui.live.SettingRow(
+                SERVICE_TITLES_ROW,
+                onOff(uses.titles),
+                section = "All your services",
+                detail = "Offer to play a title in the service's app",
+            ) { changeUses { it.copy(titles = !it.titles) } },
+            tv.halko.app.ui.live.SettingRow(
+                SERVICE_ROWS_ROW,
+                onOff(uses.rows),
+                section = "All your services",
+                detail = "A row of each service's titles",
+            ) { changeUses { it.copy(rows = !it.rows) } },
+        )
+        val each = mine.orEmpty().map { service ->
+            val titles = uses.onTitles(service.id)
+            val rows = uses.inRows(service.id)
+            tv.halko.app.ui.live.SettingRow(
+                title = service.name,
+                value = serviceUseValue(titles, rows),
+                section = "Each service",
+                key = "service:${service.id}",
+                children = listOf(
+                    tv.halko.app.ui.live.SettingRow(SERVICE_TITLES_ROW, onOff(titles), detail = if (!uses.titles) "Off for all services" else null) {
+                        changeUses { it.withTitles(service.id, service.id in it.offTitles) }
+                    },
+                    tv.halko.app.ui.live.SettingRow(SERVICE_ROWS_ROW, onOff(rows), detail = if (!uses.rows) "Off for all services" else null) {
+                        changeUses { it.withRows(service.id, service.id in it.offRows) }
+                    },
+                ),
+            )
+        }
+        return all + each
+    }
+
     fun save(new: DiscoverSettings) {
         if (_saving.value) return
         _saving.value = true
@@ -368,8 +419,19 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
     }
 }
 
+const val SERVICE_TITLES_ROW = "On title pages"
+const val SERVICE_ROWS_ROW = "Rows on the Services page"
+
+/** One service's row value in "Where services show". */
+internal fun serviceUseValue(titles: Boolean, rows: Boolean): String = when {
+    titles && rows -> "Title pages and a row"
+    titles -> "Title pages only"
+    rows -> "A row only"
+    else -> "Off"
+}
+
 /** What Manage services says it is for: the services chosen there are also offered on titles. */
-const val MANAGE_SERVICES_NOTE = "Choose your services and their order. Each one you show gets a row on the Services page, and is offered on titles it carries. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia."
+const val MANAGE_SERVICES_NOTE = "Choose your services and their order. Each one you show gets a row on the Services page and is offered on titles it carries; Settings › Discover & requests › Where services show turns either off. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia."
 
 /** Manage services: which services are the viewer's own, and in what order. */
 class DiscoverServicesViewModel(private val repository: DiscoverRepository) : ViewModel() {

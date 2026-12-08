@@ -214,12 +214,13 @@ fun TvDiscoverSettingsScreen(
     saving: Boolean,
     onSave: (DiscoverSettings) -> Unit,
     onServices: () -> Unit = {},
+    onServiceUses: () -> Unit = {},
     onCountry: () -> Unit = {},
     hideMissingApps: Boolean = false,
     onToggleHideMissingApps: () -> Unit = {},
 ) {
     TvLiveSettingsScreen(
-        title = "Discover",
+        title = "Discover & requests",
         rows = listOfNotNull(
             SettingRow(
                 "TMDB API key or read access token",
@@ -231,6 +232,12 @@ fun TvDiscoverSettingsScreen(
             ),
             SettingRow("Country", tv.halko.app.data.settings.countryName(current.region), detail = "Change it in Settings › Country", onClick = onCountry),
             SettingRow("Streaming services", "Choose and order", detail = "The services on the Services page and on titles", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
+            SettingRow(
+                "Where services show",
+                "Title pages, Services page",
+                detail = "Switch title pages and the Services page's rows apart, for all or each service",
+                onClick = onServiceUses,
+            ).takeIf { current.configured },
             SettingRow(
                 "Hide services whose app isn't installed",
                 if (hideMissingApps) "On" else "Off",

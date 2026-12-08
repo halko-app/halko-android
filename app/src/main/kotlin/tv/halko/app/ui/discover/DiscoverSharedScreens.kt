@@ -71,6 +71,7 @@ fun DiscoverSettingsScreen(
     onCountry: () -> Unit = {},
     /** The phone's way to Manage services; null leaves it out. */
     onServices: (() -> Unit)? = null,
+    onServiceUses: () -> Unit = {},
     hideMissingApps: Boolean = false,
     onToggleHideMissingApps: () -> Unit = {},
 ) {
@@ -80,7 +81,7 @@ fun DiscoverSettingsScreen(
     val first = remember { FocusRequester() }
 
     LazyColumn(Modifier.fillMaxSize().widthIn(max = 720.dp), contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { Text("Discover", style = MaterialTheme.typography.headlineMedium) }
+        item { Text("Discover & requests", style = MaterialTheme.typography.headlineMedium) }
         item {
             Text(
                 "Discover uses The Movie Database (TMDB). Create a free account at themoviedb.org, then copy the API key " +
@@ -104,6 +105,7 @@ fun DiscoverSettingsScreen(
         }
         if (onServices != null && current.configured) {
             item { TextButton(onClick = onServices) { Text("Streaming services: the ones on Discover and on titles") } }
+            item { TextButton(onClick = onServiceUses) { Text("Where services show: title pages and the Services page, apart") } }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Hide services whose app isn't installed", modifier = Modifier.weight(1f))

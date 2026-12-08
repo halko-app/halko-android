@@ -66,6 +66,23 @@ data class DiscoverHome(val services: List<StreamingService>, val rows: List<Dis
 data class ServiceChoice(val service: StreamingService, val shown: Boolean)
 
 /**
+ * Where the viewer's services show, chosen apart: offered on title pages ("Watch on"), and given a row on the
+ * Services page. Each has a switch for all services and one per service; both are on by default.
+ */
+data class ServiceUses(
+    val titles: Boolean = true,
+    val rows: Boolean = true,
+    val offTitles: Set<Int> = emptySet(),
+    val offRows: Set<Int> = emptySet(),
+) {
+    fun onTitles(serviceId: Int): Boolean = titles && serviceId !in offTitles
+    fun inRows(serviceId: Int): Boolean = rows && serviceId !in offRows
+
+    fun withTitles(serviceId: Int, on: Boolean) = copy(offTitles = if (on) offTitles - serviceId else offTitles + serviceId)
+    fun withRows(serviceId: Int, on: Boolean) = copy(offRows = if (on) offRows - serviceId else offRows + serviceId)
+}
+
+/**
  * The saved choice of services: "8,337,!9" keeps that order, "!" marks a hidden one. Services the choice doesn't
  * mention are added at the end, shown if they're featured; with nothing saved, the featured ones show (or the first
  * [defaultShown] when none is featured).
@@ -165,6 +182,29 @@ class DiscoverRepository(
     val myServices: StateFlow<List<StreamingService>?> = dataStore.data.map { p ->
         if (p[SERVICES_CHOSEN] == true) decodeMyServices(p[MY_SERVICES].orEmpty()) else null
     }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Where the viewer's services show: on title pages, and as rows on the Services page. */
+    val serviceUses: StateFlow<ServiceUses> = dataStore.data.map { p ->
+        ServiceUses(
+            titles = p[SERVICES_ON_TITLES] != false,
+            rows = p[SERVICES_IN_ROWS] != false,
+            offTitles = p[SERVICES_OFF_TITLES].orEmpty().mapNotNull { it.toIntOrNull() }.toSet(),
+            offRows = p[SERVICES_OFF_ROWS].orEmpty().mapNotNull { it.toIntOrNull() }.toSet(),
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, ServiceUses())
+
+    suspend fun setServiceUses(uses: ServiceUses) {
+        dataStore.edit {
+            it[SERVICES_ON_TITLES] = uses.titles
+            it[SERVICES_IN_ROWS] = uses.rows
+            it[SERVICES_OFF_TITLES] = uses.offTitles.map(Int::toString).toSet()
+            it[SERVICES_OFF_ROWS] = uses.offRows.map(Int::toString).toSet()
+        }
+    }
+
+    /** The viewer's services offered on title pages: chosen, and not switched off there. */
+    private fun titleServices(): List<StreamingService>? =
+        myServices.value?.let { mine -> serviceUses.value.let { uses -> mine.filter { uses.onTitles(it.id) } } }
 
     /** Settings: leave services whose app isn't installed off title pages. Off by default. */
     val hideMissingApps: StateFlow<Boolean> =
@@ -295,7 +335,7 @@ class DiscoverRepository(
             popularOn.clear()
         }
         fun fresh(at: Long) = System.currentTimeMillis() - at < CACHE_MS
-        val services = if (!withServices) emptyList() else attempt { serviceChoices() }.orEmpty().filter { it.shown }.map { it.service }
+        val services = if (!withServices) emptyList() else attempt { serviceChoices() }.orEmpty().filter { it.shown && serviceUses.value.inRows(it.service.id) }.map { it.service }
         // A part with a failed fetch isn't cached, so the next visit asks TMDB again.
         val fetches = java.util.concurrent.ConcurrentLinkedQueue<RowFetches>()
         val rows = coroutineScope {
@@ -420,7 +460,7 @@ class DiscoverRepository(
      * [OFFERS_MS]), and only with a key and once the viewer has chosen their services; empty otherwise.
      */
     suspend fun offers(type: MediaType, tmdbId: Long): List<tv.halko.app.discover.ServiceOffer> {
-        val mine = myServices.value
+        val mine = titleServices()
         if (!WatchOn.applies(settings.value.configured, mine)) return emptyList()
         if (type != MediaType.MOVIE && type != MediaType.SHOW) return emptyList()
         val api = tmdb() ?: return emptyList()
@@ -433,7 +473,7 @@ class DiscoverRepository(
 
     /** The same for a Discover title page, from the details it already has: no request. */
     fun offersIn(detail: TitleDetail): List<tv.halko.app.discover.ServiceOffer> {
-        val mine = myServices.value
+        val mine = titleServices()
         if (!WatchOn.applies(settings.value.configured, mine)) return emptyList()
         keepProviders("${detail.title.type}:${detail.title.tmdbId}", detail.providers)
         return tv.halko.app.discover.offersFor(detail.providers, mine!!, settings.value.region)
@@ -549,6 +589,10 @@ class DiscoverRepository(
         val SERVICES_CHOSEN = booleanPreferencesKey("services_chosen")
         val MY_SERVICES = stringPreferencesKey("services_mine")
         val HIDE_MISSING_APPS = booleanPreferencesKey("services_hide_missing_apps")
+        val SERVICES_ON_TITLES = booleanPreferencesKey("services_on_titles")
+        val SERVICES_IN_ROWS = booleanPreferencesKey("services_in_rows")
+        val SERVICES_OFF_TITLES = androidx.datastore.preferences.core.stringSetPreferencesKey("services_off_titles")
+        val SERVICES_OFF_ROWS = androidx.datastore.preferences.core.stringSetPreferencesKey("services_off_rows")
         /** Where a title streams changes daily: hours, never near TMDB's six-month limit. */
         const val OFFERS_MS = 12 * 60 * 60_000L
         const val PROVIDERS_KEPT = 300

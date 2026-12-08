@@ -69,7 +69,8 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
             combine(
                 repository.settings.map { it.tmdbKey to it.region }.distinctUntilChanged(),
                 repository.savedServices,
-            ) { setup, _ -> setup }.collectLatest { (key, _) -> loadPage(key) }
+                repository.serviceUses,
+            ) { setup, _, _ -> setup }.collectLatest { (key, _) -> loadPage(key) }
         }
         viewModelScope.launch {
             // Another country lists other titles: every row starts again.
@@ -93,7 +94,7 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
         }
         if (_state.value !is ServicesState.Ready) _state.value = ServicesState.Loading
         _state.value = try {
-            val split = splitServices(repository.serviceChoices())
+            val split = splitServices(repository.serviceChoices(), repository.serviceUses.value::inRows)
             ServicesState.Ready(split.mine, split.more)
         } catch (e: CancellationException) {
             throw e

@@ -302,9 +302,16 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onSave = vm::save,
                     onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
                     onServices = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                    onServiceUses = { nav.navigate(Routes.SERVICE_USES) },
                     hideMissingApps = hideMissing,
                     onToggleHideMissingApps = vm::toggleHideMissingApps,
                 )
+            }
+            composable(Routes.SERVICE_USES) {
+                val vm = discoverSettingsViewModel()
+                val uses by vm.serviceUses.collectAsStateWithLifecycle()
+                val mine by vm.myServices.collectAsStateWithLifecycle()
+                MobileLiveSettingsScreen(rows = vm.serviceUseRows(uses, mine), title = "Where services show", onBack = { nav.popBackStack() })
             }
             composable(Routes.DISCOVER_SERVICES) {
                 val vm = tv.halko.app.ui.discoverServicesViewModel()
