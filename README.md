@@ -101,6 +101,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 | 0.10 | Servers and live TV together | ⬜ |
 | 0.11 | Phone | ⬜ |
 | 1.0 | First stable release | ⬜ |
+| After 1.0 | Later | ⬜ |
 
 ### Up to 0.4: foundations ✅
 
@@ -179,7 +180,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Playback
 
 - 🔄 **Quality settings**: Pick a resolution or a bitrate limit, test your connection, and choose what happens when a stream buffers.
-- ⬜ **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box."
+- ⬜ **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box." It also says so when your server ends a play that stayed paused too long.
 - ⬜ **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
 - ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 
@@ -239,6 +240,8 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Catch-up in Continue watching**: Programmes you started from catch-up appear in Continue watching.
 - ⬜ **What's on your channels now, in Discover**: Discover shows when a title is on one of your channels.
 - ⬜ **Watch party**: Watch in step with friends in other homes, using your server's own watch party (Silo first, then Jellyfin).
+- ⬜ **Watched everywhere**: A title you finish on one server is marked watched on your other servers too.
+- ⬜ **Seek previews for every file**: Pictures while you scrub, even when your server hasn't made them.
 
 ### 0.11: phone ⬜
 
@@ -247,6 +250,8 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Control a Halko TV from the phone**: Browse, start titles, control playback and change settings on your TV from your phone, including signing in to servers and services and entering keys, so no browser is needed.
 - ⬜ **Cast to a Google Cast device**: Cast from the phone app.
 - ⬜ **Move your set-up between devices**: Carry settings and sign-ins from one device to another.
+- ⬜ **Picture-in-picture on phones**: Keep watching in a small window while you use another app.
+- ⬜ **Tablet and foldable layouts**: Screens laid out for tablets and unfolded phones.
 
 ### Before 1.0 ⬜
 
@@ -259,11 +264,15 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Themes**: Choose how Halko looks from at least six themes in the same clean style. The default is the current black and ivory with purple and gold accents.
 - ⬜ **Testing on low-powered hardware**: Check smoothness on a modest TV box.
 
+### After 1.0 ⬜
+
+- ⬜ **Music, audiobooks and photos**: Your servers' music, audiobook and photo libraries.
+
 ### Being considered 💭
 
 No decision to build these yet.
 
-A screensaver · several guide sources with channel mapping · your own channel logos · music, audiobooks and photos · network folders · tablet layouts · picture-in-picture on the phone · several channels on screen · films and series from Xtream accounts
+A screensaver · several guide sources with channel mapping · your own channel logos · network folders · several channels on screen · films and series from Xtream accounts
 
 <!-- roadmap:end -->
 
