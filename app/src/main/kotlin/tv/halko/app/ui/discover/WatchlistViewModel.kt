@@ -17,6 +17,7 @@ import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.data.discover.DiscoverRepository
 import tv.halko.app.data.sync.SyncManager
+import tv.halko.app.data.watchlist.WatchlistData
 import tv.halko.app.data.watchlist.WatchlistEntry
 import tv.halko.app.data.watchlist.WatchlistParts
 import tv.halko.app.discover.DiscoverTitle
@@ -74,18 +75,20 @@ class WatchlistViewModel(
         )
     }
 
-    /** Fills in names and pictures a service's list didn't carry, and dates that may have moved; saved for next time. */
+    /**
+     * Fills in names and pictures a service's list didn't carry, and dates that may have moved; saved for next time.
+     * Only those details are written, onto the list as it is when the lookups end, so a sync meanwhile isn't undone.
+     */
     private suspend fun refresh(stale: List<WatchlistEntry>, now: Long) {
         if (stale.isEmpty()) return
+        val profileId = sync.local.profileId
         val updated = coroutineScope {
             stale.chunked(PARALLEL).flatMap { chunk ->
                 chunk.map { e -> async { e to lookUp(e, now) } }.awaitAll()
             }
         }.mapNotNull { (old, new) -> new?.let { old to it } }
         if (updated.isEmpty()) return
-        sync.local.change { data ->
-            data.copy(entries = data.entries.map { e -> updated.firstOrNull { it.first.sameAs(e.type, e.ids) }?.second ?: e })
-        }
+        sync.local.change(profileId) { data -> withDetails(data, updated.map { it.second }) }
     }
 
     private suspend fun lookUp(e: WatchlistEntry, now: Long): WatchlistEntry? {
@@ -118,6 +121,16 @@ class WatchlistViewModel(
             val out = e.released != null && e.released <= today
             return !out && now - e.checkedAt > WEEK_MS
         }
+
+        /** [data] with each looked-up entry's name, year, picture and date copied onto the entry it matches. */
+        internal fun withDetails(data: WatchlistData, looked: List<WatchlistEntry>): WatchlistData =
+            data.copy(
+                entries = data.entries.map { e ->
+                    looked.firstOrNull { it.sameAs(e.type, e.ids) }?.let { l ->
+                        e.copy(title = l.title, year = l.year, poster = l.poster, released = l.released, checkedAt = l.checkedAt)
+                    } ?: e
+                },
+            )
 
         private fun WatchlistEntry.toTitle() = DiscoverTitle(
             tmdbId = tmdb ?: 0,
