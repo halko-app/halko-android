@@ -168,6 +168,9 @@ class PlayerViewModel(
 
     private fun playedSoFarMs(): Long = playedMs + (playingSince?.let { System.currentTimeMillis() - it } ?: 0L)
 
+    /** [playedSoFarMs] when the stream now playing started, so a new conversion's warm-up is judged on its own. */
+    private var streamStartedAtPlayedMs = 0L
+
     private fun publishNowPlaying() {
         val item = _nowPlaying.value ?: return
         val p = player ?: return
@@ -564,7 +567,7 @@ class PlayerViewModel(
             // shared bandwidth meter, real by now since data has flowed).
             val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
                 .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
-            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured, playedSoFarMs())) {
+            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured, playedSoFarMs() - streamStartedAtPlayedMs)) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
                     lowerTo(d.kbps)
@@ -1193,6 +1196,7 @@ class PlayerViewModel(
     }
 
     private fun start(initialRequest: PlaybackRequest) {
+        streamStartedAtPlayedMs = playedSoFarMs()
         reconnectJob?.cancel()
         backoff.reset()
         hasPlayed = false
@@ -1214,7 +1218,10 @@ class PlayerViewModel(
                 if (routeEpisode(source, titleLookup)) return@launch
             }
             val playbackRequest = QualityPlan.apply(
-                AudioOutput.forOutput(request, app, passthrough).copy(assStyling = styledSubtitles),
+                AudioOutput.forOutput(request, app, passthrough).copy(
+                    assStyling = styledSubtitles,
+                    audioPicked = audioPickedByHand || options.audio != null || pendingAudio != null,
+                ),
                 playerSettings.first(),
             )
             outputAudio = playbackRequest

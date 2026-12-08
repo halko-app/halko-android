@@ -8,9 +8,9 @@ import tv.halko.app.data.settings.WhenBuffering
 
 /**
  * Decides when buffering has gone on long enough to lower the quality, and to what. [stall] is told of each time playback
- * stops to buffer after it has started (not the first load or a seek). Stalls in the play's first [SETTLE_MS] of playing
- * don't count: a stream that is starting (a server conversion warming up) often stalls then. After [STALLS] stalls within
- * [WINDOW_MS] it answers: lower to about 70 % of the rate the stream was getting ([measuredKbps]), or one step down when
+ * stops to buffer after it has started (not the first load or a seek). Stalls in a stream's first [SETTLE_MS] of
+ * playing (the play's, or the new one a lowering or quality change starts) don't count: a stream that is starting (a
+ * server conversion warming up) often stalls then. After [STALLS] stalls within [WINDOW_MS] it answers: lower to about 70 % of the rate the stream was getting ([measuredKbps]), or one step down when
  * that isn't known, and never below the lowest step; ask first when the setting says so or the viewer picked the quality
  * themselves; or, already at the lowest step, say so once.
  */
@@ -44,7 +44,7 @@ class BufferWatch(
 
     /**
      * A stall at [nowMs], with the cap in use ([currentKbps]; null or 0 is no limit), the rate the stream was getting
-     * when known, and how long this play has been playing so far ([playedMs]).
+     * when known, and how long the current stream has been playing so far ([playedMs]).
      */
     fun stall(nowMs: Long, currentKbps: Int?, measuredKbps: Int?, playedMs: Long): Decision {
         if (choice == WhenBuffering.NEVER || kept) return Decision.None

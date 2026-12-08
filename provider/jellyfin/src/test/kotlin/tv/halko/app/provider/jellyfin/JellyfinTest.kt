@@ -354,5 +354,7 @@ class JellyfinTest {
         assertEquals("aac,ac3,eac3", target)
         // Nothing avoided: the default track is left to the server as before.
         assertNull(JellyfinPlayback.audioStreamIndex(source, request))
+        // A track picked by hand is kept: the server converts its sound instead.
+        assertNull(JellyfinPlayback.audioStreamIndex(source, dolbyOut.copy(audioPicked = true)))
     }
 }

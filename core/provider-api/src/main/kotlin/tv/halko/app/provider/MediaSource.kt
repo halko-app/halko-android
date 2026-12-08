@@ -237,6 +237,11 @@ data class PlaybackRequest(
      * ([passthroughAlternative]); otherwise the server converts the sound.
      */
     val audioAvoided: Set<String> = emptySet(),
+    /**
+     * The viewer picked the audio track by hand: it is never swapped for another, so a server plans for the file's sound
+     * as it is (converting it if needed) rather than for a [passthroughAlternative].
+     */
+    val audioPicked: Boolean = false,
 )
 
 /** One of a file's audio tracks as a server lists it: its codec (server naming) and language. */
@@ -245,8 +250,10 @@ data class AudioStreamInfo(val codec: String?, val language: String?)
 /**
  * When the track at [chosen] in [tracks] is in a format in [PlaybackRequest.audioAvoided], the index of a track in the
  * same language that the TV or receiver takes as it is (Dolby Digital Plus before Dolby Digital before DTS); else null.
+ * Always null when the viewer picked the track by hand ([PlaybackRequest.audioPicked]).
  */
 fun PlaybackRequest.passthroughAlternative(tracks: List<AudioStreamInfo>, chosen: Int): Int? {
+    if (audioPicked) return null
     val current = tracks.getOrNull(chosen) ?: return null
     if (current.codec?.lowercase() !in audioAvoided) return null
     val language = current.language?.lowercase()

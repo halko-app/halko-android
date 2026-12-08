@@ -31,6 +31,12 @@ class AudioAlternativeTest {
     }
 
     @Test
+    fun `a track the viewer picked by hand is never swapped`() {
+        val tracks = listOf(AudioStreamInfo("truehd", "eng"), AudioStreamInfo("ac3", "eng"))
+        assertNull(request.copy(audioPicked = true).passthroughAlternative(tracks, 0))
+    }
+
+    @Test
     fun `a track in another language never stands in`() {
         val tracks = listOf(AudioStreamInfo("truehd", "eng"), AudioStreamInfo("eac3", "fra"))
         assertNull(request.passthroughAlternative(tracks, 0))

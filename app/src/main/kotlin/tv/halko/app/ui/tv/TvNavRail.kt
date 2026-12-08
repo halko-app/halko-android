@@ -68,7 +68,6 @@ import androidx.tv.material3.Text
 import tv.halko.app.core.model.Profile
 import tv.halko.app.data.update.AvailableUpdate
 import tv.halko.app.data.update.UpdateState
-import tv.halko.app.data.update.updatePending
 import tv.halko.app.ui.navigation.TopLevel
 
 val RailCollapsedWidth = 44.dp
@@ -160,21 +159,23 @@ fun TvNavRail(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Box {
+            // Only an update waiting to be installed marks the logo; one downloading shows in the status line instead.
+            val ready = (update as? UpdateState.Available)?.update ?: (update as? UpdateState.NeedsPermission)?.update
             LogoButton(
                 expanded = expanded,
                 profile = profile.takeIf { profileCount > 1 },
                 profileName = profile?.name,
-                updatePending = update.updatePending,
+                updatePending = ready != null,
                 current = selected == TopLevel.SETTINGS,
                 open = menuOpen,
                 onOpen = { menuOpen = true },
-                onHold = onProfiles,
+                // Holding OK goes where the menu's Profiles entry goes: the picker only when there is more than one.
+                onHold = onProfiles?.let { picker -> if (profileCount > 1) picker else onManageProfiles },
                 modifier = Modifier
                     .focusRequester(logoFocus)
                     .then(if (selected == TopLevel.SETTINGS) Modifier.focusRequester(focusRequester) else Modifier),
             )
             if (menuOpen) {
-                val ready = (update as? UpdateState.Available)?.update ?: (update as? UpdateState.NeedsPermission)?.update
                 LogoMenu(
                     profile = profile,
                     installedVersion = installedVersion,
