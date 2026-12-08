@@ -136,6 +136,7 @@ object Routes {
     const val APPEARANCE_OPEN = "settings/appearance?open={open}"
     fun appearanceOpening(rowKey: String) = "settings/appearance?open=${Uri.encode(rowKey)}"
     const val HOME_ROWS = "settings/appearance/home"
+    const val TITLE_SCORES = "settings/appearance/scores"
     /** The same page with one row already picked up, from a card's menu. */
     const val HOME_ROWS_PICK = "settings/appearance/home?pick={pick}"
     fun homeRows(pick: String) = "settings/appearance/home?pick=${Uri.encode(pick)}"

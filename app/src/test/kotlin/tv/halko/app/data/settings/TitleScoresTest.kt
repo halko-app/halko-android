@@ -20,7 +20,7 @@ class TitleScoresTest {
     )
 
     @Test
-    fun `a title page shows IMDb and both Rotten Tomatoes scores by default, in the order they came`() {
+    fun `a title page shows IMDb and both Rotten Tomatoes scores by default, in that order`() {
         val shown = PosterOverlays().titlePageScores(all).map { it.source }
         assertEquals(listOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.RT_AUDIENCE), shown)
     }
@@ -42,5 +42,27 @@ class TitleScoresTest {
     @Test
     fun `an unknown saved name is skipped`() {
         assertEquals(setOf(Rating.Source.IMDB), PosterOverlays.decodeScores("IMDB,GONE"))
+    }
+
+    @Test
+    fun `scores follow the viewer's order, whatever order they came in`() {
+        val o = PosterOverlays().scoreMoved(Rating.Source.RT_AUDIENCE, -2)
+        assertEquals(listOf(Rating.Source.RT_AUDIENCE, Rating.Source.IMDB, Rating.Source.RT_CRITIC), o.titlePageScores(all).map { it.source })
+    }
+
+    @Test
+    fun `a move stops at either end`() {
+        val o = PosterOverlays().scoreMoved(Rating.Source.IMDB, -5)
+        assertEquals(PosterOverlays().scoreOrder, o.scoreOrder)
+        assertEquals(Rating.Source.IMDB, PosterOverlays().scoreMoved(Rating.Source.IMDB, 99).scoreOrder().last())
+    }
+
+    @Test
+    fun `a saved order missing a service gets it at the end, and the order survives saving`() {
+        val saved = PosterOverlays.decodeOrder("TRAKT,IMDB")!!
+        val o = PosterOverlays(scoreOrder = saved)
+        assertEquals(listOf(Rating.Source.TRAKT, Rating.Source.IMDB), o.scoreOrder().take(2))
+        assertEquals(Rating.Source.entries.size, o.scoreOrder().size)
+        assertEquals(o.scoreOrder(), PosterOverlays.decodeOrder(PosterOverlays.encodeOrder(o.scoreOrder())))
     }
 }
