@@ -8,10 +8,12 @@ import tv.halko.app.provider.SourceConfig
 
 /** Whether a server being removed shares its sign-in with one that stays. */
 object SignIns {
-    private const val REFRESH_TOKEN = "refreshToken"
+    /** The values that each identify one sign-in: a refresh token, or an access token. */
+    private val SIGN_IN_KEYS = listOf("refreshToken", "token")
 
-    fun shared(removed: SourceConfig, remaining: List<SourceConfig>): Boolean {
-        val token = removed.values[REFRESH_TOKEN] ?: return false
-        return remaining.any { it.values[REFRESH_TOKEN] == token }
-    }
+    fun shared(removed: SourceConfig, remaining: List<SourceConfig>): Boolean =
+        SIGN_IN_KEYS.any { key ->
+            val token = removed.values[key] ?: return@any false
+            remaining.any { it.values[key] == token }
+        }
 }

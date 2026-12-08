@@ -73,6 +73,10 @@ class DetailViewModel(
     allow4kFlow: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true),
     /** The viewer's streaming services that carry a title, by its TMDB id (one TMDB request, kept a while). */
     private val offersLookup: suspend (MediaType, Long) -> List<tv.halko.app.discover.ServiceOffer> = { _, _ -> emptyList() },
+    /** Marks a title watched or not on every server that has it ([tv.halko.app.data.MediaActions.setWatched]). */
+    private val setWatched: suspend (MediaItem, Boolean) -> Unit = { item, watched ->
+        registry[item.ref.source]?.setWatched(item.ref, watched)
+    },
 ) : ViewModel() {
 
     /** The latest value of [allow4kFlow]; read when Play picks a copy. */
@@ -296,9 +300,8 @@ class DetailViewModel(
 
     fun toggleWatched() {
         val loaded = _state.value as? DetailState.Loaded ?: return
-        val source = registry[ref.source] ?: return
         viewModelScope.launch {
-            attempt { source.setWatched(ref, !loaded.item.watchState.watched) }
+            attempt { setWatched(loaded.item, !loaded.item.watchState.watched) }
             load()
         }
     }

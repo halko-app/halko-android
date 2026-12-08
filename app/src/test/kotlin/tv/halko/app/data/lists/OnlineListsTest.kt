@@ -103,6 +103,8 @@ class OnlineListsTest {
         val catalogue = listOf(
             MergedTitle(MediaItem(MediaRef(SourceId("a"), "one"), MediaType.MOVIE, "One", externalIds = ExternalIds(tmdb = 1, imdb = "tt0111161")), emptyList()),
         ).map { it.copy(copies = listOf(it.primary)) }
+        /** The libraries each catalogue lookup was told to leave out. */
+        val leftOut = mutableListOf<Set<String>>()
 
         val http: OkHttpClient = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
             val request: Request = chain.request()
@@ -125,7 +127,7 @@ class OnlineListsTest {
             lists = saved,
             update = { change -> saved.update(change) },
             cacheDir = Files.createTempDirectory("lists").toFile(),
-            catalogue = { _, _ -> catalogue },
+            catalogue = { _, _, leaveOut -> leftOut += leaveOut; catalogue },
             mdbKey = { mdbKey },
             traktClientId = { null },
             traktToken = { null },
@@ -181,8 +183,18 @@ class OnlineListsTest {
         assertEquals("online:tmdb:movie/top_rated", row.id)
         assertEquals("Top rated films", row.title)
         assertEquals(listOf("one"), row.items.map { it.ref.itemId })
-        assertEquals(mapOf(topRated.id to (1 to 2)), f.lists.matchCounts(listOf(topRated)))
+        assertEquals(mapOf(topRated.id to (1 to 2)), f.lists.matchCounts(listOf(topRated), emptySet<String>()))
         assertEquals(listOf(2L), f.lists.missing(listOf(topRated)).map { it.ids.tmdb })
+    }
+
+    @Test
+    fun theEditorsCountsLeaveOutWhatTheRowLeavesOut() = runTest {
+        val f = Fixture(this)
+        f.lists.setOn(topRated, true)
+        f.lists.refresh(force = true)
+        f.leftOut.clear()
+        f.lists.matchCounts(listOf(topRated), setOf("a/hidden"))
+        assertEquals(listOf(setOf("a/hidden")), f.leftOut)
     }
 
     @Test
@@ -281,5 +293,12 @@ class OnlineListsTest {
         assertEquals("Great films", list.name)
         assertEquals(ListOrigin.ADDRESS, list.origin)
         assertEquals(listOf(list), f.saved.value)
+    }
+
+    @Test
+    fun homeRowsLeaveOutTheLibrariesTheyAreToldTo() = runTest {
+        val f = Fixture(this)
+        f.lists.rows(listOf(topRated), leaveOut = setOf("a/late"))
+        assertEquals(listOf(setOf("a/late")), f.leftOut)
     }
 }

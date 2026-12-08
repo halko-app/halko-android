@@ -937,7 +937,8 @@ internal class WebUiServer(
         val lists = c.onlineLists
         val on = lists.lists.first()
         val layout = c.settings.homeLayout.first()
-        val counts = lists.matchCounts(on)
+        // Counted as the Home rows show them: without libraries outside Movies and TV Shows.
+        val counts = lists.matchCounts(on, c.librarySections.outsideMainNow().orEmpty())
         val status = lists.status.value
         val onIds = on.mapTo(HashSet()) { it.id }
         fun offered(list: tv.halko.app.data.lists.OnlineList, group: String?) = buildJsonObject {

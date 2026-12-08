@@ -95,6 +95,8 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             container.updater.start()
             container.webUi.start()
             container.started.complete(Unit)
+            // A profile removed while a clear-up step failed is finished now.
+            container.profileRemoval.finishUnfinished()
             // Running a while without closing counts as a good start, whatever Home was doing.
             kotlinx.coroutines.delay(GOOD_START_MS)
             startGuard.finish()
@@ -146,6 +148,23 @@ class AppContainer(val app: Application) {
         iptvManager.profileChanged()
     }
 
+    /** Removes a profile not in use, with its servers (signed out), sync sign-ins and favourites. */
+    val profileRemoval by lazy {
+        tv.halko.app.data.ProfileRemoval(
+            profileManager,
+            servers = { sourceStoreFor(it).load() },
+            signOut = { sourceManager.signOut(it) },
+            forget = listOf<suspend (String) -> Unit>(
+                { id -> sourceStoreFor(id).clear() },
+                { id -> syncManager.forget(id) },
+                { id -> iptvManager.removeProfile(id) },
+            ),
+            log = { what, e ->
+                runCatching { android.util.Log.w("Halko", "Failed $what: " + tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
+            },
+        )
+    }
+
     /** The User-Agent from Live TV settings, for IPTV requests; kept current by [HalkoApplication]. */
     @Volatile var iptvUserAgent: String = tv.halko.app.provider.iptv.IptvUserAgents.DEFAULT
 
@@ -185,6 +204,7 @@ class AppContainer(val app: Application) {
         syncManager,
         onWatched = { ref, watched -> catalog.noteWatched(ref, watched) },
         continueCopies = homeAggregator::continueCopies,
+        copies = { catalog.copiesOf(it) },
     )
     val themeMusic = tv.halko.app.data.ThemeMusic(app)
 
@@ -244,7 +264,7 @@ class AppContainer(val app: Application) {
         update = settings::updateOnlineLists,
         // Not the cache folder: uploads live here and Android may clear that.
         cacheDir = app.filesDir,
-        catalogue = { listed, byTitle -> catalog.mergedFor(listed, byTitle, "online lists") },
+        catalogue = { listed, byTitle, leaveOut -> catalog.mergedFor(listed, byTitle, "online lists", leaveOut) },
         hydrate = { catalog.hydrate(it) },
         mdbKey = { syncManager.settings.value.apiKey },
         traktClientId = { syncManager.settings.value.trackers[tv.halko.app.data.sync.Tracker.TRAKT]?.clientId },

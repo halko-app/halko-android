@@ -56,8 +56,11 @@ class OnlineLists(
     val lists: Flow<List<OnlineList>>,
     private val update: suspend ((List<OnlineList>) -> List<OnlineList>) -> Unit,
     cacheDir: File,
-    /** The merged titles that [the listed titles][ListedTitle] could match; never the whole catalogue. */
-    private val catalogue: suspend (List<ListedTitle>, Boolean) -> List<MergedTitle>,
+    /**
+     * The merged titles that [the listed titles][ListedTitle] could match, matched by title or not, leaving out the
+     * libraries given ("server/library"); never the whole catalogue.
+     */
+    private val catalogue: suspend (List<ListedTitle>, Boolean, Set<String>) -> List<MergedTitle>,
     private val mdbKey: suspend () -> String?,
     private val traktClientId: suspend () -> String?,
     /** The signed-in viewer's Trakt token, or null when nobody is signed in. */
@@ -250,7 +253,7 @@ class OnlineLists(
         if (due.isNotEmpty()) scope.launch { due.forEach { read(it, force = false) } }
         val titles = charts.mapNotNull { cached(it.id)?.titles?.takeIf { t -> t.isNotEmpty() } }
         if (titles.isEmpty()) return emptyList()
-        val catalogue = catalogue(titles.flatten(), false)
+        val catalogue = catalogue(titles.flatten(), false, emptySet())
         // Hydrated before they're picked from: only a title with a backdrop is featured.
         return hydrate(withContext(Dispatchers.Default) { tv.halko.app.data.FeaturedPicks.trending(titles, catalogue, excluded) })
     }
@@ -263,12 +266,15 @@ class OnlineLists(
 
     private fun chart(source: ListSource, ref: String) = OnlineList(idOf(source, ref), ref, source, ref, ListOrigin.SUGGESTED)
 
-    /** A Home row for each of [lists] from the titles cached so far; lists that are due are read in the background. */
-    suspend fun rows(lists: List<OnlineList>): List<HomeRow> {
+    /**
+     * A Home row for each of [lists] from the titles cached so far, without titles from the libraries in [leaveOut];
+     * lists that are due are read in the background.
+     */
+    suspend fun rows(lists: List<OnlineList>, leaveOut: Set<String> = emptySet()): List<HomeRow> {
         val rows = withContext(Dispatchers.Default) {
             lists.map { list ->
                 val listed = cached(list.id)?.titles.orEmpty()
-                val matched = ListMatcher.items(listed, catalogue(listed, list.byTitle), list.byTitle)
+                val matched = ListMatcher.items(listed, catalogue(listed, list.byTitle, leaveOut), list.byTitle)
                 HomeRow(HomeRow.Kind.ONLINE, matched.items, list.name, HomeRowPref.ONLINE_PREFIX + list.id)
             }
         }
@@ -277,12 +283,15 @@ class OnlineLists(
         return rows.map { it.copy(items = hydrate(it.items)) }
     }
 
-    /** How many of each list's titles the servers have, and how many it holds, by list id. */
-    suspend fun matchCounts(lists: List<OnlineList>): Map<String, Pair<Int, Int>> {
+    /**
+     * How many of each list's titles the servers have, and how many it holds, by list id. Libraries in [leaveOut]
+     * ("server/library") don't count, as in [rows].
+     */
+    suspend fun matchCounts(lists: List<OnlineList>, leaveOut: Set<String>): Map<String, Pair<Int, Int>> {
         return withContext(Dispatchers.Default) {
             lists.associate { list ->
                 val listed = cached(list.id)?.titles.orEmpty()
-                val m = ListMatcher.items(listed, catalogue(listed, list.byTitle), list.byTitle)
+                val m = ListMatcher.items(listed, catalogue(listed, list.byTitle, leaveOut), list.byTitle)
                 list.id to (m.matched to m.total)
             }
         }
@@ -293,7 +302,7 @@ class OnlineLists(
         return withContext(Dispatchers.Default) {
             lists.flatMap {
                 val listed = cached(it.id)?.titles.orEmpty()
-                ListMatcher.items(listed, catalogue(listed, it.byTitle), it.byTitle, limit = 0).missing
+                ListMatcher.items(listed, catalogue(listed, it.byTitle, emptySet()), it.byTitle, limit = 0).missing
             }
                 .distinctBy { Triple(it.type, it.ids.takeUnless { ids -> ids.isEmpty }, if (it.ids.isEmpty) it.title?.lowercase() else null) }
         }

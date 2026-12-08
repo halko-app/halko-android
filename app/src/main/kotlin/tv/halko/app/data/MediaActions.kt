@@ -26,6 +26,8 @@ class MediaActions(
     private val onWatched: suspend (tv.halko.app.core.model.MediaRef, Boolean) -> Unit = { _, _ -> },
     /** The other servers' entries merged into a Continue watching card ([HomeAggregator.continueCopies]). */
     private val continueCopies: (tv.halko.app.core.model.MediaRef) -> List<MediaItem> = { emptyList() },
+    /** Every catalogued server copy of a title ([tv.halko.app.data.catalog.CatalogManager.copiesOf]). */
+    private val copies: suspend (MediaItem) -> List<MediaItem> = { emptyList() },
 ) {
     private val _changes = MutableStateFlow(0)
     /** Bumped after every change, so lists and pages can reload. */
@@ -149,11 +151,19 @@ class MediaActions(
         _changes.update { it + 1 }
     }
 
+    /**
+     * Marks a title watched or unwatched on its own server and on every other server that has a copy, so a merged card
+     * follows. Every copy is tried; the first failure is thrown afterwards.
+     */
     suspend fun setWatched(item: MediaItem, watched: Boolean) {
-        (source(item) ?: throw ActionUnavailable(SERVER_GONE)).setWatched(item.ref, watched)
-        onWatched(item.ref, watched)
-        _changes.update { it + 1 }
-        _lastWatched.value = WatchedChange(item.ref, watched, _changes.value)
+        val others = attempt { copies(item) }.orEmpty() + continueCopies(item.ref)
+        try {
+            markEverywhere(item, others, watched, registry::get) { onWatched(it, watched) }
+        } finally {
+            // Even a partial failure changes the cards.
+            _changes.update { it + 1 }
+            _lastWatched.value = WatchedChange(item.ref, watched, _changes.value)
+        }
     }
 
     fun canRate(item: MediaItem): Boolean =
@@ -238,6 +248,37 @@ class MediaActions(
             failure?.let { throw it }
             if (asked && !hidden) throw ActionUnavailable(NOT_ON_CONTINUE)
             return hidden
+        }
+
+        /**
+         * Marks [item] watched or unwatched on its server, then each of [copies] on another server that can mark. A copy
+         * is sent even when it looks that way already: the catalogue's watched state can be out of date. Every copy is
+         * tried; the first failure is thrown afterwards. [marked] hears each one changed. [ActionUnavailable] when
+         * [item]'s own server is gone.
+         */
+        suspend fun markEverywhere(
+            item: MediaItem,
+            copies: List<MediaItem>,
+            watched: Boolean,
+            sourceOf: (tv.halko.app.core.model.SourceId) -> tv.halko.app.provider.MediaSource?,
+            marked: suspend (tv.halko.app.core.model.MediaRef) -> Unit,
+        ) {
+            val own = sourceOf(item.ref.source) ?: throw ActionUnavailable(SERVER_GONE)
+            val others = copies.filter { it.ref != item.ref }.distinctBy { it.ref }
+                .mapNotNull { copy -> sourceOf(copy.ref.source)?.takeIf { Capability.MARK_WATCHED in it.capabilities }?.let { copy to it } }
+            var failure: Exception? = null
+            for ((entry, source) in listOf(item to own) + others) {
+                try {
+                    source.setWatched(entry.ref, watched)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (failure == null) failure = e
+                    continue
+                }
+                marked(entry.ref)
+            }
+            failure?.let { throw it }
         }
     }
 }

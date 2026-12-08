@@ -45,7 +45,15 @@ class SourceManager(
         return configs
     }
     private val host = AndroidHostContext(context, ::updateValues, catalogLookup)
+    /** For servers of a profile not in use: values they refresh are dropped, never saved over the profile in use. */
+    private val detachedHost = AndroidHostContext(context, { _, _ -> })
     private val lock = Mutex()
+
+    /** Ends [config]'s sign-in on its server without adding it to the servers in use (a removed profile's server). */
+    suspend fun signOut(config: SourceConfig) {
+        val factory = factories[config.factoryKind] ?: return
+        tv.halko.app.provider.runCatchingCancellable { factory.create(config, detachedHost).signOut() }
+    }
 
     private val _configs = MutableStateFlow<List<SourceConfig>>(emptyList())
     val configs: StateFlow<List<SourceConfig>> = _configs.asStateFlow()

@@ -278,6 +278,22 @@ class CatalogManagerTest {
     }
 
     @Test
+    fun `smart rows and list matches leave out the libraries they're told to`() {
+        val now = System.currentTimeMillis()
+        store.read(A, "films", film(A, "1", "Harbour Lights", ExternalIds(tmdb = 1)), at = now)
+        store.read(A, "late", film(A, "2", "Night Shift", ExternalIds(tmdb = 2)), at = now)
+        val listed = listOf(ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 1)), ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 2)))
+        val crashes = crashes(emptyList()) { manager ->
+            val all = manager.smartRows(listOf(SmartList("1", "Mine"))).single().items.map { it.title }.toSet()
+            assertEquals(setOf("Harbour Lights", "Night Shift"), all)
+            val some = manager.smartRows(listOf(SmartList("1", "Mine")), leaveOut = setOf("a/late")).single().items.map { it.title }.toSet()
+            assertEquals(setOf("Harbour Lights"), some)
+            assertEquals(listOf("Harbour Lights"), manager.mergedFor(listed, byTitle = false, leaveOut = setOf("a/late")).map { it.primary.title })
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
     fun `in light mode, smart rows don't read the whole catalogue`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
         val crashes = crashes(listOf("SELECT source"), HeapSafety(light = { true })) { manager ->

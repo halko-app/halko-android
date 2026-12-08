@@ -76,14 +76,15 @@ class HomeViewModel(
     private val smartLists: Flow<List<SmartList>> = flowOf(emptyList()),
     /** Bumps as the local catalogue changes, so smart lists catch up. */
     private val catalogRevision: Flow<Int> = flowOf(0),
-    /** The rows the given smart lists make from the catalogue. */
-    private val smartRows: suspend (List<SmartList>) -> List<HomeRow> = { emptyList() },
-    /** The online lists switched on, and the rows they make from the catalogue. */
+    /** The rows the given smart lists make from the catalogue, leaving out the libraries given. */
+    private val smartRows: suspend (List<SmartList>, Set<String>) -> List<HomeRow> = { _, _ -> emptyList() },
+    /** The online lists switched on, and the rows they make from the catalogue, leaving out the libraries given. */
     private val onlineLists: Flow<List<tv.halko.app.data.lists.OnlineList>> = flowOf(emptyList()),
-    private val onlineRows: suspend (List<tv.halko.app.data.lists.OnlineList>) -> List<HomeRow> = { emptyList() },
+    private val onlineRows: suspend (List<tv.halko.app.data.lists.OnlineList>, Set<String>) -> List<HomeRow> = { _, _ -> emptyList() },
     /**
-     * Libraries ("server/library") outside Movies and TV Shows (in a section, or hidden): their new titles stay off Home
-     * (no recently added row, never the featured title). Null while still unknown, when new titles aren't used at all.
+     * Libraries ("server/library") outside Movies and TV Shows (in a section, or hidden): their titles stay off Home
+     * (no recently added row, never the featured title, nothing in smart or online-list rows). Null while still
+     * unknown, when those rows wait.
      */
     private val hiddenLibraries: Flow<Set<String>?> = flowOf(emptySet()),
     /** Whether Discover is set up, so Trending now can lead to it. */
@@ -200,9 +201,10 @@ class HomeViewModel(
                         ?.let { _state.value = it.copy(featuredPending = layout.featured) }
                 }
                 val wanted = lists.filter { list -> layout.rows.any { it.list == list.id && it.shown } }
-                val smart = if (light || wanted.isEmpty()) emptyList() else guarded { smartRows(wanted) }.orEmpty()
+                // Like the featured titles below: nothing until the libraries outside Movies and TV Shows are known.
+                val smart = if (light || wanted.isEmpty() || hidden == null) emptyList() else guarded { smartRows(wanted, hidden) }.orEmpty()
                 val onlineWanted = online.filter { list -> layout.rows.any { it.type == HomeRowType.ONLINE_LIST && it.list == list.id && it.shown } }
-                val onlineShown = if (light || onlineWanted.isEmpty()) emptyList() else guarded { onlineRows(onlineWanted) }.orEmpty()
+                val onlineShown = if (light || onlineWanted.isEmpty() || hidden == null) emptyList() else guarded { onlineRows(onlineWanted, hidden) }.orEmpty()
                 // The featured titles and Trending now draw on the same charts, read from the device. Nothing until the
                 // libraries outside Movies and TV Shows are known, so none of their titles slips through meanwhile.
                 val wantsTrending = HomeRowType.TRENDING in layout.shownRows

@@ -714,12 +714,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val vm = profilesViewModel()
                     val profiles by vm.profiles.collectAsStateWithLifecycle()
                     val active by vm.active.collectAsStateWithLifecycle()
+                    val error by vm.error.collectAsStateWithLifecycle()
                     TvProfilesSettingsScreen(
                         profiles = profiles,
                         activeId = active,
                         onSwitch = { nav.navigate(Routes.CHOOSE_PROFILE) },
                         onAdd = { nav.navigate(Routes.ADD_PROFILE) },
-                        onDelete = vm::delete,
+                        error = error,
+                        onRemove = { profile, pin -> vm.remove(profile, pin) },
                     )
                 }
                 composable(Routes.ADD_PROFILE) {

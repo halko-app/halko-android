@@ -54,7 +54,7 @@ data class SyncSettings(
     val account: String? = null,
     val policy: SyncConflictPolicy = SyncConflictPolicy.MOST_RECENT_WINS,
     val scrobble: Boolean = true,
-    /** Per-source choice; absent means the default (on, except Silo, which syncs MDBList itself). */
+    /** Per-source choice for every service; absent means the default (on, except Silo with MDBList, which Silo syncs itself). */
     val sourceOverrides: Map<String, Boolean> = emptyMap(),
     val lastSyncEpochMs: Long? = null,
     val lastResult: String? = null,
@@ -102,8 +102,26 @@ data class SyncSettings(
         return last == null || now - last > intervalMs
     }
 
-    fun includes(config: SourceConfig): Boolean =
-        sourceOverrides[config.id.value] ?: (config.factoryKind != SiloSourceFactory.KIND)
+    /** Whether [config]'s plays go to [service] ([SyncServiceIds.MDBLIST] or a [Tracker.id]). */
+    fun includes(config: SourceConfig, service: String): Boolean =
+        sourceOverrides[config.id.value] ?: !(config.factoryKind == SiloSourceFactory.KIND && service == SyncServiceIds.MDBLIST)
+
+    /** The server's one switch: on when a connected service syncs it (Trakt's default when none is connected). */
+    fun includes(config: SourceConfig): Boolean {
+        val services = (if (mdblistConnected) listOf(SyncServiceIds.MDBLIST) else emptyList()) +
+            trackers.filterValues { it.signedIn }.keys.map { it.id }
+        return services.ifEmpty { listOf(Tracker.TRAKT.id) }.any { includes(config, it) }
+    }
+
+    /**
+     * The server's switch set to [on]. Where that matches what the server does by default, the saved choice is dropped,
+     * so the per-service defaults come back (a Silo server stays out of MDBList); otherwise it covers every service.
+     */
+    fun withServerSwitch(config: SourceConfig, on: Boolean): SyncSettings {
+        val byDefault = copy(sourceOverrides = sourceOverrides - config.id.value)
+        return if (byDefault.includes(config) == on) byDefault
+        else copy(sourceOverrides = sourceOverrides + (config.id.value to on))
+    }
 }
 
 /**
@@ -134,12 +152,22 @@ class SyncManager(
         val services = stringPreferencesKey("sync_services$suffix")
         val interval = intPreferencesKey("sync_interval_hours$suffix")
         val lookback = intPreferencesKey("sync_lookback_days$suffix")
+
+        val all: List<Preferences.Key<*>>
+            get() = listOf(apiKey, account, policy, scrobble, overrides, lastSync, lastResult, echoes, services, interval, lookback)
     }
 
     private fun keys(profileId: String = profile.value) = Keys(ProfileManager.scope(profileId))
 
     /** The Trakt and Simkl sign-ins. */
     val trackers: TrackerAccounts = TrackerAccounts(dataStore, profile, client, scope) { sync() }
+
+    /** Deletes a removed profile's MDBList key, Trakt and Simkl sign-ins and sync settings; other profiles' stay. */
+    suspend fun forget(profileId: String) {
+        val k = keys(profileId)
+        dataStore.edit { p -> k.all.forEach { p.remove(it) } }
+        trackers.forget(profileId)
+    }
 
     private fun read(p: Preferences, profileId: String): SyncSettings {
         val k = keys(profileId)
@@ -241,8 +269,9 @@ class SyncManager(
         scope.launch { sync() }
     }
 
-    private fun syncedSources(s: SyncSettings): List<MediaSource> {
-        val included = configs.value.filter { s.includes(it) }.map { it.id }.toSet()
+    /** The servers that sync watched history with [service] ([SyncServiceIds.MDBLIST] or a [Tracker.id]). */
+    private fun syncedSources(s: SyncSettings, service: String): List<MediaSource> {
+        val included = configs.value.filter { s.includes(it, service) }.map { it.id }.toSet()
         return registry.sources.value.filter { it.id in included && MediaSource.Capability.WATCH_SYNC in it.capabilities }
     }
 
@@ -262,7 +291,7 @@ class SyncManager(
         val services = syncing.filter { !onlyIfDue || s.isDue(it.id, now) }
         if (services.isEmpty()) return@withLock
         // Taken once: a profile switch mid-run swaps the registry for the other profile's servers and server users.
-        val sources = syncedSources(s)
+        val sources = services.associate { it.id to syncedSources(s, it.id) }
         _syncing.value = true
         try {
             val results = services.mapNotNull { link ->
@@ -274,7 +303,7 @@ class SyncManager(
                     // A first sync looks back as far as chosen (a month unless changed) rather than a whole history.
                     val since = last?.minus(OVERLAP_MS)
                         ?: if (s.lookbackDays == 0) 0L else startedAt - s.lookbackDays * 24 * 60 * 60_000L
-                    syncWith(link.service, sources, k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
+                    syncWith(link.service, sources.getValue(link.id), k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
                         if (link.tracker == null) dataStore.edit { p -> p[k.lastSync] = startedAt }
                         else trackers.synced(link.tracker, profileId, startedAt)
                     }
@@ -426,11 +455,12 @@ class SyncManager(
         val s = settings.value
         if (!s.connected) return
         val config = configs.value.firstOrNull { it.id == ref.source } ?: return
-        if (!s.includes(config)) return
         val source = registry[ref.source] ?: return
         scope.launch {
+            val links = linked(s).filter { s.includes(config, it.id) && s.options(it.id).scrobble != false }
+            if (links.isEmpty()) return@launch
             val identity = identities[ref] ?: attempt { source.syncIdentity(ref) }?.also { identities[ref] = it } ?: return@launch
-            linked(s).filter { s.options(it.id).scrobble != false }.forEach { link -> launch { attempt { link.service.scrobble(ScrobbleEvent(action, identity, progressPercent)) } } }
+            links.forEach { link -> launch { attempt { link.service.scrobble(ScrobbleEvent(action, identity, progressPercent)) } } }
         }
     }
 
