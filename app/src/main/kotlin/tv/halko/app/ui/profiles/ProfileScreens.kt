@@ -166,22 +166,35 @@ fun WhoIsWatchingScreen(
     LaunchedEffect(profiles.isNotEmpty()) { if (profiles.isNotEmpty()) runCatching { first.requestFocus() } }
 }
 
+/** A PIN field's text and the PIN last tried, so an error shows only while that PIN is still in the field. */
+data class PinPrompt(val pin: String = "", private val triedPin: String? = null) {
+    fun typed(next: String) = copy(pin = next)
+    fun tried() = copy(triedPin = pin)
+
+    /** [message] while the field still holds the PIN it was about; nothing once the PIN is changed or the prompt is new. */
+    fun error(message: String?): String? = message?.takeIf { triedPin == pin }
+}
+
 /**
  * Asks for [profile]'s PIN before it's removed, with the same PIN field as choosing it. [onRemove] gets the PIN.
  */
 @Composable
 fun RemoveProfilePin(profile: Profile, error: String?, onRemove: (String) -> Unit, modifier: Modifier = Modifier) {
-    var pin by remember(profile.id) { mutableStateOf("") }
+    var prompt by remember(profile.id) { mutableStateOf(PinPrompt()) }
     val pinFocus = remember { FocusRequester() }
+    val remove = {
+        prompt = prompt.tried()
+        onRemove(prompt.pin)
+    }
     Column(modifier) {
         Text("Enter the PIN for ${profile.name} to remove it", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PinField(pin, { pin = it }, { if (pin.length == 4) onRemove(pin) }, Modifier.focusRequester(pinFocus))
+            PinField(prompt.pin, { prompt = prompt.typed(it) }, { if (prompt.pin.length == 4) remove() }, Modifier.focusRequester(pinFocus))
             Spacer(Modifier.width(12.dp))
-            Button(onClick = { onRemove(pin) }, enabled = pin.length == 4) { Text("Remove") }
+            Button(onClick = remove, enabled = prompt.pin.length == 4) { Text("Remove") }
         }
-        error?.let {
+        prompt.error(error)?.let {
             Spacer(Modifier.height(8.dp))
             Text(it, color = MaterialTheme.colorScheme.error)
         }
