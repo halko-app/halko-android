@@ -19,7 +19,8 @@ import tv.halko.app.provider.RequestPaths
  * - halko://item/<source>/<id>: a title's page;
  * - halko://channel/<playlist>/<id>: tune in;
  * - halko://voice/search?q=…: the Search screen with the words filled in;
- * - halko://voice/play?q=…: play the best match (see [tv.halko.app.data.search.voiceTarget]).
+ * - halko://voice/play?q=…: play the best match (see [tv.halko.app.data.search.voiceTarget]);
+ * - halko://play/<source>/<id>: play a title, in debug builds only (for scripted playback checks).
  */
 object DeepLinks {
     fun voiceSearch(query: String): Uri = Uri.parse("halko://voice/search?q=${Uri.encode(query)}")
@@ -39,6 +40,10 @@ object DeepLinks {
                     nav.navigate(Routes.item(MediaRef(SourceId(segments[0]), segments[1])))
                 }
                 "channel" -> if (segments.size >= 2) nav.navigate(Routes.live(segments[0], segments[1]))
+                // Debug builds only: release builds never start playback from another app's link.
+                "play" -> if (tv.halko.app.BuildConfig.DEBUG && segments.size >= 2 && RequestPaths.isSafeId(segments[1])) {
+                    nav.navigate(Routes.play(MediaRef(SourceId(segments[0]), segments[1])))
+                }
                 "voice" -> {
                     val q = link.getQueryParameter("q").orEmpty().trim()
                     if (q.isEmpty()) return@launch

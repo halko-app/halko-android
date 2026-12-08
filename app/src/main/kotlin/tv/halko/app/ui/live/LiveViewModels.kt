@@ -327,8 +327,25 @@ class LivePlayerViewModel(
     /** The channel or programme last asked for, which "Try again" plays again. */
     private var requested: PlayRequest? = null
 
+    /** Debug builds only: a state line in the log and commands by broadcast, for scripted playback checks. */
+    private val probe = tv.halko.app.player.PlaybackProbe(
+        app,
+        status = {
+            tv.halko.app.player.PlaybackProbe.Status(
+                ref = "live/${android.net.Uri.encode(playlist.value)}/${channels.getOrNull(index)?.id?.let(android.net.Uri::encode) ?: "-"}",
+                state = _state.value::class.simpleName.orEmpty(),
+                transcoding = null,
+                quality = "live",
+                error = (_state.value as? PlayerUiState.Failed)?.message,
+            )
+        },
+        player = { player },
+        zap = ::zap,
+    )
+
     init {
         start()
+        probe.start()
     }
 
     /**
@@ -1060,6 +1077,7 @@ class LivePlayerViewModel(
     }
 
     override fun onCleared() {
+        probe.stop()
         recordChannel()
         history?.setNowPlaying(null)
         sleepJob?.cancel()
