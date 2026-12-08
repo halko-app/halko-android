@@ -167,6 +167,7 @@ class SyncManager(
         val k = keys(profileId)
         dataStore.edit { p -> k.all.forEach { p.remove(it) } }
         trackers.forget(profileId)
+        local.forget(profileId)
     }
 
     private fun read(p: Preferences, profileId: String): SyncSettings {
@@ -369,8 +370,14 @@ class SyncManager(
         return linked().filter { it.id in on }
     }
 
+    /** Each profile's own watchlist, kept on the device; the services' watchlists mirror it ([syncWatchlist]). */
+    val local = tv.halko.app.data.watchlist.Watchlist(dataStore, profile)
+
+    /** Halko always has a watchlist: its own, whether or not a service is connected. */
+    val hasWatchlist: Boolean get() = true
+
     /** Whether any connected service's watchlist is in use. */
-    val hasWatchlist: Boolean
+    val hasServiceWatchlist: Boolean
         get() = settings.value.let { s -> connectedIds(s).any { s.options(it).watchlist } }
 
     private fun connectedIds(s: SyncSettings): Set<String> =
@@ -381,13 +388,43 @@ class SyncManager(
         identityCache = null
     }
 
-    /** Every connected service's watchlist as one list, without repeats; null when none could be read. */
-    private suspend fun watchlist(): List<SyncIdentity>? {
-        val lists = watchlistLinks().mapNotNull { link -> attempt { link.service.pullWatchlist() } }
-        if (lists.isEmpty()) return null
-        val merged = ArrayList<SyncIdentity>()
-        lists.flatten().forEach { identity -> if (merged.none(identity::matches)) merged += identity }
-        return merged
+    @Volatile private var watchlistSyncedAt = 0L
+
+    /**
+     * Joins Halko's watchlist with each connected service's, both ways ([tv.halko.app.data.watchlist.WatchlistMerge]):
+     * reads each, then sends what each is owed. At most every [WATCHLIST_TTL_MS] unless [force]d.
+     */
+    suspend fun syncWatchlist(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - watchlistSyncedAt < WATCHLIST_TTL_MS) return
+        watchlistSyncedAt = now
+        for (link in watchlistLinks()) {
+            val reply = attempt { link.service.pullWatchlist() }
+            local.change { tv.halko.app.data.watchlist.WatchlistMerge.read(it, link.id, reply, now) }
+            if (reply != null) deliver(link)
+        }
+        forgetWatchlists()
+    }
+
+    /** Sends [link] what it is owed, marking each as done once it got there. */
+    private suspend fun deliver(link: Linked) {
+        val (adds, removes) = tv.halko.app.data.watchlist.WatchlistMerge.owed(local.read(), link.id)
+        for (identity in adds) {
+            if (attempt { link.service.addToWatchlist(identity) } != null) {
+                local.change { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = true) }
+            }
+        }
+        for (identity in removes) {
+            if (attempt { link.service.removeFromWatchlist(identity) } != null) {
+                local.change { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = false) }
+            }
+        }
+    }
+
+    /** Halko's watchlist, newest first, joined with the services' first when they are due. */
+    private suspend fun watchlist(): List<SyncIdentity> {
+        attempt { syncWatchlist() }
+        return local.read().entries.map { it.identity }
     }
 
     /**
@@ -395,10 +432,9 @@ class SyncManager(
      * Cached for 30 minutes to stay well inside the services' limits.
      */
     suspend fun watchlistItems(sources: List<MediaSource>): List<MediaItem> {
-        if (!hasWatchlist) return emptyList()
-        val key = cacheKey()
+        val key = cacheKey() + "|" + local.read().entries.size
         watchlistCache?.takeIf { it.first == key && System.currentTimeMillis() - watchlistAt < WATCHLIST_TTL_MS }?.let { return it.second }
-        val identities = watchlist() ?: return emptyList()
+        val identities = watchlist()
         val candidates = sources.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
         val items = identities.take(WATCHLIST_LIMIT).mapNotNull { identity ->
             candidates.firstNotNullOfOrNull { src ->
@@ -410,18 +446,43 @@ class SyncManager(
         return items
     }
 
-    /** Adds a movie or show to every connected watchlist. Throws [ProviderException] when one couldn't be changed. */
-    suspend fun addToWatchlist(identity: SyncIdentity) = changeWatchlists { it.addToWatchlist(identity) }
-
-    suspend fun removeFromWatchlist(identity: SyncIdentity) = changeWatchlists { it.removeFromWatchlist(identity) }
-
-    private suspend fun changeWatchlists(change: suspend (SyncService) -> Unit) {
-        if (!isConnected) throw ProviderException("Connect MDBList, Trakt or Simkl in Settings › Watch history sync first.")
-        val services = watchlistLinks()
-        if (services.isEmpty()) throw ProviderException("Turn on a service's watchlist in Settings › Watch history sync first.")
-        val failed = services.filter { link -> attempt { change(link.service) } == null }
+    /**
+     * Adds a film or show to Halko's watchlist (always works), with what the page needs to draw it, then sends it to
+     * each connected service whose watchlist is on; one that can't be reached gets it at the next sync.
+     */
+    suspend fun addToWatchlist(
+        identity: SyncIdentity,
+        title: String? = null,
+        year: Int? = null,
+        poster: String? = null,
+        released: String? = null,
+    ) {
+        val links = watchlistLinks()
+        val entry = tv.halko.app.data.watchlist.WatchlistEntry(
+            type = identity.type,
+            tmdb = identity.ids.tmdb,
+            imdb = identity.ids.imdb,
+            tvdb = identity.ids.tvdb,
+            title = title,
+            year = year,
+            poster = poster,
+            addedAt = System.currentTimeMillis(),
+            released = released,
+            checkedAt = if (released != null) System.currentTimeMillis() else 0,
+        )
+        local.change { tv.halko.app.data.watchlist.WatchlistMerge.add(it, entry, links.mapTo(HashSet()) { l -> l.id }) }
+        links.forEach { deliver(it) }
         forgetWatchlists()
-        if (failed.isNotEmpty()) throw ProviderException("Couldn't update the watchlist on ${failed.joinToString { it.label }}.")
+    }
+
+    /** Takes a title off Halko's watchlist and, now or at the next sync, off each connected service's. */
+    suspend fun removeFromWatchlist(identity: SyncIdentity) {
+        val links = watchlistLinks()
+        local.change {
+            tv.halko.app.data.watchlist.WatchlistMerge.remove(it, identity.type, identity.ids, links.mapTo(HashSet()) { l -> l.id }, System.currentTimeMillis())
+        }
+        links.forEach { deliver(it) }
+        forgetWatchlists()
     }
 
     val isConnected: Boolean get() = settings.value.connected
@@ -441,14 +502,8 @@ class SyncManager(
     @Volatile private var identityCache: Triple<String, Long, List<SyncIdentity>>? = null
 
     /** Whether a connected watchlist has this title. */
-    suspend fun watchlistContains(identity: SyncIdentity): Boolean {
-        if (!hasWatchlist) return false
-        val key = cacheKey()
-        val list = identityCache?.takeIf { it.first == key && System.currentTimeMillis() - it.second < WATCHLIST_TTL_MS }?.third
-            ?: (watchlist() ?: throw ProviderException("Couldn't read the watchlist."))
-                .also { identityCache = Triple(key, System.currentTimeMillis(), it) }
-        return list.any(identity::matches)
-    }
+    suspend fun watchlistContains(identity: SyncIdentity): Boolean =
+        local.read().contains(identity.type, identity.ids)
 
     /** Sends live "now playing" to the connected services. Fire-and-forget; failures never affect playback. */
     fun scrobble(ref: MediaRef, action: ScrobbleEvent.Action, progressPercent: Float) {

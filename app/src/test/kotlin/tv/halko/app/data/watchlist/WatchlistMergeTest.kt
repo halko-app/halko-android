@@ -1,0 +1,104 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.watchlist
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.provider.SyncIdentity
+
+class WatchlistMergeTest {
+    private fun film(tmdb: Long, at: Long = tmdb, title: String? = "Film $tmdb") = WatchlistEntry(MediaType.MOVIE, tmdb = tmdb, title = title, addedAt = at)
+    private fun id(tmdb: Long) = SyncIdentity(MediaType.MOVIE, ExternalIds(tmdb = tmdb))
+    private val ids = { tmdb: Long -> ExternalIds(tmdb = tmdb) }
+
+    @Test
+    fun `adding works without any service and is owed to the connected ones`() {
+        val alone = WatchlistMerge.add(WatchlistData(), film(1), emptySet())
+        assertTrue(alone.contains(MediaType.MOVIE, ids(1)))
+        val synced = WatchlistMerge.add(WatchlistData(), film(1), setOf("trakt"))
+        assertEquals(listOf(id(1)) to emptyList<SyncIdentity>(), WatchlistMerge.owed(synced, "trakt"))
+    }
+
+    @Test
+    fun `newest first, no duplicates, at most the cap`() {
+        var data = WatchlistData()
+        (1L..(WatchlistMerge.CAP + 3L)).forEach { data = WatchlistMerge.add(data, film(it), emptySet()) }
+        data = WatchlistMerge.add(data, film(WatchlistMerge.CAP + 3L, title = null), emptySet())
+        assertEquals(WatchlistMerge.CAP, data.entries.size)
+        assertEquals(WatchlistMerge.CAP + 3L, data.entries.first().tmdb)
+        assertEquals("Film ${WatchlistMerge.CAP + 3}", data.entries.first().title)
+    }
+
+    @Test
+    fun `a removal is owed, and an old copy from a service doesn't bring the title back`() {
+        var data = WatchlistMerge.add(WatchlistData(), film(1), setOf("trakt"))
+        data = WatchlistMerge.delivered(data, "trakt", MediaType.MOVIE, ids(1), added = true)
+        data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(1), setOf("trakt"), now = 100)
+        assertEquals(emptyList<SyncIdentity>() to listOf(id(1)), WatchlistMerge.owed(data, "trakt"))
+        data = WatchlistMerge.read(data, "trakt", listOf(id(1)), now = 200)
+        assertFalse(data.contains(MediaType.MOVIE, ids(1)))
+        data = WatchlistMerge.read(data, "trakt", emptyList(), now = 300)
+        assertEquals(emptyList<SyncIdentity>(), WatchlistMerge.owed(data, "trakt").second)
+    }
+
+    @Test
+    fun `a service's own titles come here, and ones removed there go here too`() {
+        var data = WatchlistMerge.read(WatchlistData(), "trakt", listOf(id(1), id(2)), now = 10)
+        assertEquals(setOf(1L, 2L), data.entries.mapNotNull { it.tmdb }.toSet())
+        data = WatchlistMerge.read(data, "trakt", listOf(id(1)), now = 20)
+        assertEquals(listOf(1L), data.entries.map { it.tmdb })
+    }
+
+    @Test
+    fun `a title another service still holds, or still owed, stays`() {
+        var data = WatchlistMerge.read(WatchlistData(), "trakt", listOf(id(1)), now = 10)
+        data = WatchlistMerge.read(data, "simkl", listOf(id(1)), now = 10)
+        data = WatchlistMerge.read(data, "trakt", emptyList(), now = 20)
+        assertTrue(data.contains(MediaType.MOVIE, ids(1)))
+        var owed = WatchlistMerge.add(WatchlistData(), film(2), setOf("trakt"))
+        owed = WatchlistMerge.read(owed, "trakt", emptyList(), now = 20)
+        assertTrue(owed.contains(MediaType.MOVIE, ids(2)))
+    }
+
+    @Test
+    fun `a failed reply changes nothing, and an empty one is doubted when many were there`() {
+        var data = WatchlistMerge.read(WatchlistData(), "trakt", (1L..7L).map(::id), now = 10)
+        assertEquals(data, WatchlistMerge.read(data, "trakt", null, now = 20))
+        assertEquals(data, WatchlistMerge.read(data, "trakt", emptyList(), now = 20))
+    }
+
+    @Test
+    fun `removals are forgotten after ninety days`() {
+        var data = WatchlistMerge.add(WatchlistData(), film(1), emptySet())
+        data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(1), setOf("trakt"), now = 0)
+        data = WatchlistMerge.read(data, "simkl", emptyList(), now = WatchlistMerge.REMOVALS_KEPT_MS + 1)
+        assertEquals(emptyList<WatchlistRemoval>(), data.removals)
+    }
+
+    @Test
+    fun `the page splits ready, coming soon by date, and out elsewhere`() {
+        val entries = listOf(
+            film(1, at = 1).copy(released = "2027-05-14"),
+            film(2, at = 2).copy(released = "2026-12-25"),
+            film(3, at = 3).copy(released = "2020-01-01"),
+            film(4, at = 4).copy(released = "2027-01-01"),
+            film(5, at = 5),
+        )
+        val parts = WatchlistParts.of(entries, "2026-12-08") { it.tmdb == 4L }
+        assertEquals(listOf(4L), parts.ready.map { it.tmdb })
+        assertEquals(listOf(2L, 1L), parts.comingSoon.map { it.tmdb })
+        assertEquals(listOf(5L, 3L), parts.elsewhere.map { it.tmdb })
+    }
+
+    @Test
+    fun `a film counts from its home release, else the cinema`() {
+        assertEquals("2027-03-01", WatchlistParts.filmDate(cinema = listOf("2026-12-20"), home = listOf("2027-04-01", "2027-03-01")))
+        assertEquals("2026-12-20", WatchlistParts.filmDate(cinema = listOf("2026-12-20"), home = emptyList()))
+    }
+}

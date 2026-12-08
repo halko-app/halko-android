@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -501,8 +502,8 @@ private fun TvDiscoverDetail(
                                 }
                                 val watchlistFirst = watchOn == null && (action == DiscoverAction.REQUESTED || action == DiscoverAction.NONE)
                                 TvActionButton(
-                                    Icons.Rounded.Add,
-                                    "Watchlist",
+                                    if (state.inWatchlist) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    if (state.inWatchlist) "On watchlist" else "Watchlist",
                                     onWatchlist,
                                     modifier = if (watchlistFirst) Modifier.focusRequester(primary) else Modifier,
                                 )

@@ -174,6 +174,8 @@ sealed interface DiscoverDetailState {
         val servers: List<tv.halko.app.ui.detail.ServerCopy> = emptyList(),
         /** Review scores: TMDB's own, then MDBList's when it's connected. The page keeps to the viewer's choice. */
         val ratings: List<tv.halko.app.core.model.Rating> = emptyList(),
+        /** Whether it is on Halko's watchlist. */
+        val inWatchlist: Boolean = false,
     ) : DiscoverDetailState
 }
 
@@ -213,6 +215,10 @@ class DiscoverDetailViewModel(
                 return@launch
             }
             val ready = _state.value as? DiscoverDetailState.Ready ?: return@launch
+            launch {
+                val on = runCatching { sync.watchlistContains(identity(ready.detail)) }.getOrDefault(false)
+                _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(inWatchlist = on) else s }
+            }
             // The servers and the other scores arrive after the page is up, so neither holds it back.
             ready.local?.let { ref ->
                 launch {
@@ -235,9 +241,19 @@ class DiscoverDetailViewModel(
         }
     }
 
-    fun addToWatchlist() = act("Added to your watchlist.") {
-        val detail = (_state.value as? DiscoverDetailState.Ready)?.detail ?: return@act
-        sync.addToWatchlist(SyncIdentity(type, ExternalIds(imdb = detail.imdbId, tmdb = tmdbId, tvdb = detail.tvdbId)))
+    private fun identity(detail: TitleDetail) =
+        SyncIdentity(type, ExternalIds(imdb = detail.imdbId, tmdb = tmdbId, tvdb = detail.tvdbId))
+
+    /** Adds the title to Halko's watchlist, or takes it off when it is already there. */
+    fun toggleWatchlist() {
+        val ready = _state.value as? DiscoverDetailState.Ready ?: return
+        val adding = !ready.inWatchlist
+        act(if (adding) "Added to your watchlist." else "Taken off your watchlist.") {
+            val t = ready.detail.title
+            if (adding) sync.addToWatchlist(identity(ready.detail), t.title, t.year, t.poster, t.released)
+            else sync.removeFromWatchlist(identity(ready.detail))
+            _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(inWatchlist = adding) else s }
+        }
     }
 
     fun request() = act("Requested. It will appear on your server once it's downloaded.") {

@@ -349,7 +349,7 @@ fun MobileDiscoverDetailScreen(
                             if (action == DiscoverAction.REQUEST) {
                                 if (watchOn == null) Button(onClick = onRequest) { Text("Request") } else OutlinedButton(onClick = onRequest) { Text("Request") }
                             }
-                            OutlinedButton(onClick = onWatchlist) { Text("Watchlist") }
+                            OutlinedButton(onClick = onWatchlist) { Text(if (state.inWatchlist) "On watchlist" else "Watchlist") }
                             d.trailerYoutubeId?.let { id ->
                                 val context = androidx.compose.ui.platform.LocalContext.current
                                 OutlinedButton(onClick = { tv.halko.app.ui.common.openYoutube(context, id) }) { Text("Trailer") }

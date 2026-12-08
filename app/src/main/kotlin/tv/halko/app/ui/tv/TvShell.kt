@@ -404,7 +404,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         message = message,
                         canRequest = vm.canRequest,
                         onPlay = { ref -> nav.navigate(Routes.play(ref)) { launchSingleTop = true } },
-                        onWatchlist = vm::addToWatchlist,
+                        onWatchlist = vm::toggleWatchlist,
                         onRequest = vm::request,
                         onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
                         onOpenTitle = { t -> nav.navigate(Routes.discoverTitle(t.type, t.tmdbId)) },
