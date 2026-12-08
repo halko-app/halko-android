@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,8 @@ fun MobileLiveTvScreen(
     onPlay: (Channel) -> Unit,
     onToggleFavourite: (Channel) -> Unit,
     onAddPlaylist: () -> Unit,
+    onChannelGroups: () -> Unit = {},
+    onManageChannels: () -> Unit = {},
 ) {
     if (!state.hasPlaylists) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -100,9 +103,26 @@ fun MobileLiveTvScreen(
     }
     val now = System.currentTimeMillis()
     Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.groups, key = { it.key }) { group ->
-                FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.groups, key = { it.key }) { group ->
+                    FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
+                }
+            }
+            // The pages that arrange channels, one tap from the list rather than deep in Settings.
+            var arrange by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { arrange = true }) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Arrange channels")
+                }
+                androidx.compose.material3.DropdownMenu(expanded = arrange, onDismissRequest = { arrange = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Channel groups") }, onClick = { arrange = false; onChannelGroups() })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Manage channels") }, onClick = { arrange = false; onManageChannels() })
+                }
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {

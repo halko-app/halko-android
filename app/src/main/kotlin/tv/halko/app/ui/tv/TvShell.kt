@@ -494,6 +494,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             vm.hideChannel(channel)
                             toast = tv.halko.app.ui.live.CHANNEL_HIDDEN_MESSAGE
                         },
+                        onChannelGroups = { nav.navigate(Routes.LIVE_GROUPS) },
+                        onManageChannels = { nav.navigate(Routes.CHANNEL_MANAGER) },
                     )
                 }
                 composable(TopLevel.MOVIES.route) {

@@ -97,6 +97,8 @@ fun TvLiveTvScreen(
     onToggleReminder: (Channel, Programme) -> Unit = { _, _ -> },
     onRefresh: () -> Unit = {},
     onHideChannel: (Channel) -> Unit = {},
+    onChannelGroups: () -> Unit = {},
+    onManageChannels: () -> Unit = {},
 ) {
     // The clock for progress bars and the guide's "now" line.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -152,6 +154,8 @@ fun TvLiveTvScreen(
             onPlayFromStart = onPlayCatchup,
             onToggleFavourite = onToggleFavourite,
             onToggleReminder = onToggleReminder,
+            onChannelGroups = onChannelGroups,
+            onManageChannels = onManageChannels,
             onOpenGuide = { channel ->
                 menuFocusKey = tv.halko.app.ui.live.channelKey(channel)
                 guideOpenedOn = menuFocusKey

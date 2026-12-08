@@ -14,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationAdd
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -88,6 +90,8 @@ internal fun TvLiveMenu(
     onToggleReminder: (Channel, Programme) -> Unit,
     onOpenGuide: (Channel) -> Unit,
     onHide: (Channel) -> Unit,
+    onChannelGroups: () -> Unit = {},
+    onManageChannels: () -> Unit = {},
 ) {
     val row = target.row
     val channel = row.channel
@@ -111,6 +115,7 @@ internal fun TvLiveMenu(
     }
     // A programme's menu ends with its channel's entries, under their own heading.
     val channelChoices = programmeFacts?.let(::programmeChannelChoices).orEmpty()
+    val listChoices = tv.halko.app.ui.live.channelListChoices()
 
     fun run(action: LiveMenuAction) {
         if (action == LiveMenuAction.HIDE && !confirmHide) {
@@ -130,10 +135,12 @@ internal fun TvLiveMenu(
             LiveMenuAction.HIDE -> onHide(channel)
             LiveMenuAction.REMIND -> programme?.let { onToggleReminder(channel, it) }
             LiveMenuAction.DETAILS -> Unit
+            LiveMenuAction.CHANNEL_GROUPS -> onChannelGroups()
+            LiveMenuAction.MANAGE_CHANNELS -> onManageChannels()
         }
     }
 
-    val actions = (choices + channelChoices).map { it.action }
+    val actions = (choices + channelChoices + listChoices).map { it.action }
     // The entry that has (or last had) the focus. When the clock takes that entry away, the focus goes to the top.
     var focused by remember(target) { mutableStateOf<LiveMenuAction?>(null) }
     val focusGone = focused != null && focused !in actions
@@ -188,6 +195,14 @@ internal fun TvLiveMenu(
                 )
                 channelChoices.forEach { choice -> Entry(choice) }
             }
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            Text(
+                tv.halko.app.ui.live.CHANNEL_LISTS_HEADING,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+            )
+            listChoices.forEach { choice -> Entry(choice) }
         }
     }
     // On opening, focus the first entry; in and out of Details, focus the description, then Details again. When the
@@ -256,4 +271,6 @@ private fun liveMenuIcon(
             Icons.Rounded.NotificationAdd
         }
     LiveMenuAction.DETAILS -> Icons.Rounded.Info
+    LiveMenuAction.CHANNEL_GROUPS -> Icons.Rounded.Folder
+    LiveMenuAction.MANAGE_CHANNELS -> Icons.Rounded.Edit
 }

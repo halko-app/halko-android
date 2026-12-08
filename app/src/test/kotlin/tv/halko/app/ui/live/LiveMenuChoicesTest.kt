@@ -163,4 +163,8 @@ class LiveMenuChoicesTest {
     @Test fun aFavouriteChannelOffersToRemoveItFromTheProgramme() {
         assertEquals("Remove from favourites", labels(programmeChannelChoices(facts(ch(), live, favourite = true))).first())
     }
+
+    @Test fun everyMenuEndsWithThePagesThatArrangeChannels() {
+        assertEquals(listOf("Channel groups", "Manage channels"), labels(channelListChoices()))
+    }
 }

@@ -108,7 +108,7 @@ private fun listGroup(list: OnlineList, s: OnlineListsState, layout: HomeLayout,
     val status = s.status[list.id]
     val counts = s.counts[list.id]
     val rows = buildList {
-        add(SettingRow("On Home", if (onHome) "Yes" else "No") { actions.toggleOnHome(key) })
+        add(SettingRow("On Home", if (onHome) "On" else "Off") { actions.toggleOnHome(key) })
         add(SettingRow("On your servers", counts?.let { "${it.first} of ${it.second}" } ?: "Checking…"))
         add(SettingRow("From", list.owner?.let { "${list.source.label}, ${it}" } ?: list.source.label))
         if (list.byTitle) add(SettingRow("Matched by title and year", "Letterboxd exports have no IDs"))

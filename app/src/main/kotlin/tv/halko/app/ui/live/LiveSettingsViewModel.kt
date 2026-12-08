@@ -111,9 +111,6 @@ class LiveSettingsViewModel(
         SettingRow("Opening Live TV", if (s.resumeLastChannel) "Last channel" else "Guide") {
             update { it.copy(resumeLastChannel = !it.resumeLastChannel) }
         },
-        SettingRow(if (onTv) "Up / Channel+ goes to" else "Channel up goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel") {
-            update { it.copy(invertChannelSwitching = !it.invertChannelSwitching) }
-        },
         SettingRow("Channel info closes after", if (s.overlayTimeoutSec == 0) "Never" else "${s.overlayTimeoutSec} s") {
             val choices = OVERLAY_TIMEOUTS
             update { it.copy(overlayTimeoutSec = choices[(choices.indexOf(it.overlayTimeoutSec) + 1) % choices.size]) }
@@ -122,14 +119,11 @@ class LiveSettingsViewModel(
             "Guide and channels",
             listOf(
                 SettingRow("Guide layout", if (s.guideGrid) "Grid" else "List") { update { it.copy(guideGrid = !it.guideGrid) } },
-                SettingRow("Channel numbers", if (s.showChannelNumbers) "Shown" else "Hidden") {
+                SettingRow("Channel numbers", if (s.showChannelNumbers) "On" else "Off") {
                     update { it.copy(showChannelNumbers = !it.showChannelNumbers) }
                 },
-                SettingRow("Recent and All channels in categories", if (s.showAllAndRecentGroups) "Shown" else "Hidden") {
+                SettingRow("Recent and All channels in categories", if (s.showAllAndRecentGroups) "On" else "Off") {
                     update { it.copy(showAllAndRecentGroups = !it.showAllAndRecentGroups) }
-                },
-                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours)) {
-                    update { it.copy(epgShiftHours = if (it.epgShiftHours >= 12) -12 else it.epgShiftHours + 1) }
                 },
                 SettingRow("Guide shows past", "${s.guidePastHours} h") {
                     update { it.copy(guidePastHours = next(PAST_HOURS, it.guidePastHours)) }
@@ -147,12 +141,25 @@ class LiveSettingsViewModel(
                 SettingRow("Restart stalled streams", if (s.autoRestartStalled) "On" else "Off") {
                     update { it.copy(autoRestartStalled = !it.autoRestartStalled) }
                 },
-                SettingRow("Decoder", if (s.preferSoftwareDecoder) "Prefer software" else "Hardware") {
-                    update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) }
-                },
                 SettingRow("Aspect ratio", ASPECT_LABELS[s.aspectMode.coerceIn(0, 2)]) { update { it.copy(aspectMode = (it.aspectMode + 1) % 3) } },
             ),
             value = BUFFER_LABELS[s.bufferLevel.coerceIn(0, 4)] + " buffer",
+        ),
+        // Rarely changed, each with a safe default: kept out of the way, last on the page.
+        settingsGroup(
+            "Advanced",
+            listOf(
+                SettingRow(if (onTv) "Up / Channel+ goes to" else "Channel up goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel") {
+                    update { it.copy(invertChannelSwitching = !it.invertChannelSwitching) }
+                },
+                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours)) {
+                    update { it.copy(epgShiftHours = if (it.epgShiftHours >= 12) -12 else it.epgShiftHours + 1) }
+                },
+                SettingRow("Decoder", if (s.preferSoftwareDecoder) "Prefer software" else "Hardware") {
+                    update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) }
+                },
+            ),
+            value = "",
         ),
     )
 

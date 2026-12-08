@@ -335,6 +335,8 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onPlay = { channel -> nav.navigate(Routes.live(channel.playlist.value, channel.id, group = state.selected.key)) },
                     onToggleFavourite = vm::toggleFavourite,
                     onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
+                    onChannelGroups = { nav.navigate(Routes.LIVE_GROUPS) },
+                    onManageChannels = { nav.navigate(Routes.CHANNEL_MANAGER) },
                 )
             }
             composable(TopLevel.LIBRARY.route) {

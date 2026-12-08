@@ -58,7 +58,7 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
             tv.halko.app.ui.live.settingsGroup("Subtitles", subtitleRows(s, hasSilo), value = SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize))
                 .copy(section = picture),
             onLiveStreams?.let {
-                SettingRow("Live TV streams", "Buffer, reconnect, decoder", detail = "In Settings › Live TV & guide", section = picture, onClick = it)
+                SettingRow("Live TV streams", "Buffer, reconnect, aspect ratio", detail = "In Settings › Live TV & guide", section = picture, onClick = it)
             },
             SettingRow("Play films and shows in", if (s.externalMedia) "Another app" else "Halko", section = other) {
                 update { it.copy(externalMedia = !it.externalMedia) }
@@ -66,6 +66,19 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
             SettingRow("Play live TV in", if (s.externalLive) "Another app" else "Halko", section = other) {
                 update { it.copy(externalLive = !it.externalLive) }
             },
+            // Rarely changed, each with a safe default: kept out of the way, last on the page.
+            tv.halko.app.ui.live.settingsGroup(
+                "Advanced",
+                listOf(
+                    SettingRow("Convert on the server when a file can't play here", if (s.transcodeFallback) "On" else "Off") {
+                        update { it.copy(transcodeFallback = !it.transcodeFallback) }
+                    },
+                    SettingRow("Maximum bitrate", QualityPlan.bitrateLabel(s.maxBitrateKbps)) {
+                        update { it.copy(maxBitrateKbps = next(QualityPlan.BITRATES, it.maxBitrateKbps)) }
+                    },
+                ),
+                value = "",
+            ).copy(section = other),
         )
     }
 
@@ -79,12 +92,6 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         },
         SettingRow("Play the original file when possible", if (s.directPlay) "On" else "Off") {
             update { it.copy(directPlay = !it.directPlay) }
-        },
-        SettingRow("Convert on the server when a file can't play here", if (s.transcodeFallback) "On" else "Off") {
-            update { it.copy(transcodeFallback = !it.transcodeFallback) }
-        },
-        SettingRow("Maximum bitrate", QualityPlan.bitrateLabel(s.maxBitrateKbps)) {
-            update { it.copy(maxBitrateKbps = next(QualityPlan.BITRATES, it.maxBitrateKbps)) }
         },
     )
 
