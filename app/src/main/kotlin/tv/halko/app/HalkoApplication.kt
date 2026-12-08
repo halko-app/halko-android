@@ -127,8 +127,10 @@ class AppContainer(val app: Application) {
     /** Completes once profiles, servers, playlists and sync have started (see [HalkoApplication.onCreate]). */
     val started = kotlinx.coroutines.CompletableDeferred<Unit>()
 
+    // A server that doesn't take the connection within 5 s isn't there (a live one answers in well under a second, even
+    // over a slow link); one that is there but slow to answer keeps 30 s.
     val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 

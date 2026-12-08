@@ -39,7 +39,6 @@ import tv.halko.app.provider.ScrobbleEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -840,10 +839,10 @@ class PlayerViewModel(
      * Where this episode plays, if its show is being watched on another server: true when it's been sent there or the
      * viewer is being asked. Also applies the quality the show was watched at.
      */
-    private suspend fun routeEpisode(source: MediaSource): Boolean {
+    private suspend fun routeEpisode(source: MediaSource, title: TitleLookup<HalkoItem>?): Boolean {
         val notes = seriesNotes ?: return false
         if (isTrailer || ref in PlayQueue) return false
-        val item = _nowPlaying.value ?: attempt { source.item(ref) }?.also { _nowPlaying.value = it } ?: return false
+        val item = _nowPlaying.value ?: title?.forChecks()?.also { _nowPlaying.value = it } ?: return false
         if (item.type != tv.halko.app.core.model.MediaType.EPISODE) return false
         val showRef = item.showRef ?: return false
         val show = attempt { source.item(showRef) } ?: return false
@@ -968,10 +967,10 @@ class PlayerViewModel(
      * Runs trailers first when cinema mode is on and a film is starting from the beginning. True when playback has
      * been handed to the first trailer.
      */
-    private suspend fun startCinema(source: MediaSource, request: PlaybackRequest): Boolean {
+    private suspend fun startCinema(request: PlaybackRequest, title: TitleLookup<HalkoItem>?): Boolean {
         val settings = playerSettings.first()
         if (settings.cinemaTrailers <= 0 || settings.externalMedia) return false
-        val item = attempt { source.item(ref) } ?: return false
+        val item = _nowPlaying.value ?: title?.forChecks() ?: return false
         if (item.type != tv.halko.app.core.model.MediaType.MOVIE) return false
         val resuming = request.startPositionMs?.let { it > 0 } ?: (!item.watchState.watched && item.watchState.positionMs > 0)
         if (resuming) return false
@@ -1127,9 +1126,11 @@ class PlayerViewModel(
                 fail("This server is no longer available.")
                 return@launch
             }
+            // The title (for its show's remembered languages, and the checks below) loads alongside the rest, once.
+            val titleLookup = if (_nowPlaying.value == null) TitleLookup(this) { source.item(ref) } else null
             if (!seriesChecked) {
                 seriesChecked = true
-                if (routeEpisode(source)) return@launch
+                if (routeEpisode(source, titleLookup)) return@launch
             }
             val playbackRequest = QualityPlan.apply(
                 request.copy(audioPassthrough = AudioOutput.passthroughCodecs(app, passthrough)),
@@ -1137,10 +1138,8 @@ class PlayerViewModel(
             )
             if (!cinemaConsidered) {
                 cinemaConsidered = true
-                if (startCinema(source, playbackRequest)) return@launch
+                if (startCinema(playbackRequest, titleLookup)) return@launch
             }
-            // The title (for its show's remembered languages) loads alongside the server's playback decision.
-            val item = if (_nowPlaying.value == null) async { attempt { source.item(ref) } } else null
             // The last session's stop reaches the server first, or the server can end this one when it handles it.
             PendingStops.shared.await(ref.source.value)
             val newSession = try {
@@ -1156,7 +1155,7 @@ class PlayerViewModel(
                 return@launch
             }
             val title = try {
-                item?.await()
+                titleLookup?.await()
             } catch (e: CancellationException) {
                 closeUnused(newSession, playbackRequest.startPositionMs)
                 throw e
