@@ -171,26 +171,33 @@ fun MobileDiscoverScreen(
     onRetry: () -> Unit,
     /** A title from a server's taste row: its own title page. */
     onOpenItem: (MediaRef) -> Unit = {},
+    /** The servers' taste rows: under TMDB's rows, the set-up prompt or the message. */
+    forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
 ) {
+    val bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current
     when (state) {
         DiscoverState.Loading -> Box(Modifier.fillMaxSize())
-        DiscoverState.NotConfigured -> Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("Discover what's new everywhere", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
-            Text("Add a free TMDB API key to see trending titles and new releases.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onConfigure) { Text("Set up Discover") }
+        DiscoverState.NotConfigured -> if (forYou.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { MobileSetupNote(onConfigure) }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { MobileSetupNote(onConfigure) } }
+                mobileForYouRows(forYou, onOpenItem)
+            }
         }
-        is DiscoverState.Failed -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-            Text(state.message)
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = onRetry) { Text("Try again") }
+        is DiscoverState.Failed -> if (forYou.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) { MobileFailedNote(state.message, onRetry) }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { MobileFailedNote(state.message, onRetry) } }
+                mobileForYouRows(forYou, onOpenItem)
+            }
         }
-        is DiscoverState.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        is DiscoverState.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             items(state.rows, key = { it.title }) { row ->
                 Column {
                     Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
@@ -202,14 +209,35 @@ fun MobileDiscoverScreen(
                 }
             }
             // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
-            items(state.forYou, key = { "foryou:${it.id}" }) { row ->
-                Column {
-                    Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
-                            tv.halko.app.ui.mobile.MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
-                        }
-                    }
+            mobileForYouRows(forYou, onOpenItem)
+        }
+    }
+}
+
+@Composable
+private fun MobileSetupNote(onConfigure: () -> Unit) {
+    Text("Discover what's new everywhere", style = MaterialTheme.typography.titleLarge)
+    Spacer(Modifier.height(8.dp))
+    Text("Add a free TMDB API key to see trending titles and new releases.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(16.dp))
+    Button(onClick = onConfigure) { Text("Set up Discover") }
+}
+
+@Composable
+private fun MobileFailedNote(message: String, onRetry: () -> Unit) {
+    Text(message)
+    Spacer(Modifier.height(12.dp))
+    OutlinedButton(onClick = onRetry) { Text("Try again") }
+}
+
+/** The servers' taste rows as rows of library posters, each opening the title's own page. */
+private fun androidx.compose.foundation.lazy.LazyListScope.mobileForYouRows(rows: List<tv.halko.app.data.HomeRow>, onOpenItem: (MediaRef) -> Unit) {
+    items(rows, key = { "foryou:${it.id}" }) { row ->
+        Column {
+            Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                    tv.halko.app.ui.mobile.MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
                 }
             }
         }

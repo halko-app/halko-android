@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaRef
@@ -61,8 +60,6 @@ sealed interface DiscoverState {
         val local: Map<String, MediaRef> = emptyMap(),
         /** The streaming services to browse (Discover's main page only). */
         val services: List<tv.halko.app.discover.StreamingService> = emptyList(),
-        /** The servers' taste rows ("Because you watched …"), after TMDB's: titles to play now. */
-        val forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
     ) : DiscoverState
 }
 
@@ -78,7 +75,24 @@ class DiscoverViewModel(
     private val _state = MutableStateFlow<DiscoverState>(DiscoverState.Loading)
     val state: StateFlow<DiscoverState> = _state.asStateFlow()
 
+    private val _forYou = MutableStateFlow<List<tv.halko.app.data.HomeRow>>(emptyList())
+
+    /**
+     * The servers' taste rows ("Because you watched …"), read apart from TMDB, so they show under TMDB's rows, under the
+     * set-up prompt when there's no key, and under the message when TMDB can't be reached.
+     */
+    val forYouRows: StateFlow<List<tv.halko.app.data.HomeRow>> = _forYou.asStateFlow()
+
+    private fun loadForYou() {
+        viewModelScope.launch {
+            val found = try { forYou() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            // A failed read keeps what was there.
+            if (found != null) _forYou.value = found
+        }
+    }
+
     init {
+        loadForYou()
         viewModelScope.launch {
             // The key, the region and the chosen services: any change redraws Discover (cached rows are reused).
             kotlinx.coroutines.flow.combine(
@@ -91,37 +105,28 @@ class DiscoverViewModel(
     }
 
     fun reload() {
+        loadForYou()
         viewModelScope.launch { load(force = true) }
     }
 
     private suspend fun load(force: Boolean) = kotlinx.coroutines.coroutineScope {
         if (_state.value !is DiscoverState.Ready) _state.value = DiscoverState.Loading
-        // Asked of the servers while TMDB answers; shown under TMDB's rows once both are in.
-        val taste = async {
-            try { forYou() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
-        }
         val home = try {
             repository.home(force, withServices)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _state.value = DiscoverState.Failed(discoverFailureMessage(e))
-            taste.cancel()
             return@coroutineScope
         }
         val rows = home.rows
         if (rows.isEmpty()) {
             _state.value = DiscoverState.Failed("TMDB has nothing to show right now. Try again later.")
-            taste.cancel()
             return@coroutineScope
         }
         // Keep the in-library ticks already found, so a redraw doesn't flash them off.
         val before = _state.value as? DiscoverState.Ready
-        _state.value = DiscoverState.Ready(rows, local = before?.local.orEmpty(), services = home.services, forYou = before?.forYou.orEmpty())
-        launch {
-            val found = taste.await()
-            _state.update { s -> if (s is DiscoverState.Ready) s.copy(forYou = found) else s }
-        }
+        _state.value = DiscoverState.Ready(rows, local = before?.local.orEmpty(), services = home.services)
         // The profile's requests still on their way, first, once the server answers.
         val requests = repository.myRequests()
         if (requests.isNotEmpty()) {

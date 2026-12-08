@@ -81,13 +81,23 @@ fun TvDiscoverScreen(
     onRetry: () -> Unit,
     /** A title from a server's taste row: its own title page. */
     onOpenItem: (MediaRef) -> Unit = {},
+    /** The servers' taste rows: under TMDB's rows, the set-up prompt or the message. */
+    forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
 ) {
     when (state) {
         DiscoverState.Loading -> TvLoading(TvSkeleton.ROWS)
-        DiscoverState.NotConfigured -> TvDiscoverSetupPrompt(onConfigure)
-        is DiscoverState.Failed -> TvMessage("Discover", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
+        DiscoverState.NotConfigured -> if (forYou.isEmpty()) TvDiscoverSetupPrompt(onConfigure) else TvDiscoverNotice(
+            "Discover what's new everywhere",
+            "Trending titles and new releases across streaming services. Add a free TMDB API key to turn it on.",
+            "Set up Discover", onConfigure, null, {}, forYou, onOpenItem,
+        )
+        is DiscoverState.Failed -> if (forYou.isEmpty()) {
+            TvMessage("Discover", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
+        } else {
+            TvDiscoverNotice("Discover", state.message, "Try again", onRetry, "Discover settings", onConfigure, forYou, onOpenItem)
+        }
         // Streaming services have their own page in the side menu (Services).
-        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem) { _ ->
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem, forYou) { _ ->
             item(key = "title") { TvPageTitle("Discover", Modifier.padding(start = TvSafeHorizontal)) }
         }
     }
@@ -150,6 +160,7 @@ private fun TvDiscoverRows(
     state: DiscoverState.Ready,
     onOpen: (DiscoverTitle) -> Unit,
     onOpenItem: (MediaRef) -> Unit = {},
+    forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
     header: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -183,26 +194,69 @@ private fun TvDiscoverRows(
             }
         }
         // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
-        items(state.forYou, key = { "foryou:${it.id}" }) { row ->
-            Column {
-                Text(
-                    row.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 10.dp),
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
-                    horizontalArrangement = Arrangement.spacedBy(PosterGap),
-                ) {
-                    items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
-                        TvPosterCard(item, onClick = { onOpenItem(item.ref) })
-                    }
+        tvForYouRows(forYou, onOpenItem)
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/** The servers' taste rows as rows of library posters, each opening the title's own page. */
+private fun androidx.compose.foundation.lazy.LazyListScope.tvForYouRows(rows: List<tv.halko.app.data.HomeRow>, onOpenItem: (MediaRef) -> Unit) {
+    items(rows, key = { "foryou:${it.id}" }) { row ->
+        Column {
+            Text(
+                row.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 10.dp),
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(PosterGap),
+            ) {
+                items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                    TvPosterCard(item, onClick = { onOpenItem(item.ref) })
                 }
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/**
+ * Discover without TMDB's rows (no key, or TMDB unreachable) when the servers have taste rows: the note and its buttons
+ * at the top, focused first, then the rows, so what can be played is still there.
+ */
+@Composable
+private fun TvDiscoverNotice(
+    title: String,
+    body: String,
+    action: String,
+    onAction: () -> Unit,
+    secondary: String?,
+    onSecondary: () -> Unit,
+    forYou: List<tv.halko.app.data.HomeRow>,
+    onOpenItem: (MediaRef) -> Unit,
+) {
+    val button = remember { FocusRequester() }
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = TvSafeVertical),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(key = "notice") {
+            Column(Modifier.padding(horizontal = TvSafeHorizontal).widthIn(max = 720.dp)) {
+                TvPageTitle(title)
+                Spacer(Modifier.height(8.dp))
+                Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = onAction, modifier = Modifier.focusRequester(button)) { Text(action) }
+                    secondary?.let { OutlinedButton(onClick = onSecondary) { Text(it) } }
+                }
+            }
+        }
+        tvForYouRows(forYou, onOpenItem)
+    }
+    LaunchedEffect(Unit) { runCatching { button.requestFocus() } }
 }
 
 @Composable

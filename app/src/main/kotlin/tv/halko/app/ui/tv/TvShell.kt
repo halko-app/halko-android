@@ -338,12 +338,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 composable(TopLevel.DISCOVER.route) {
                     val vm = discoverViewModel(withServices = false)
                     val state by vm.state.collectAsStateWithLifecycle()
+                    val forYou by vm.forYouRows.collectAsStateWithLifecycle()
                     TvDiscoverScreen(
                         state = state,
                         onOpen = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
                         onConfigure = { nav.navigate(Routes.DISCOVER_SETTINGS) },
                         onRetry = vm::reload,
                         onOpenItem = { nav.navigate(Routes.item(it)) },
+                        forYou = forYou,
                     )
                 }
                 composable(TopLevel.SERVICES.route) {
