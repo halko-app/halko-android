@@ -41,6 +41,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import tv.halko.app.ui.common.ReorderEntry
+import tv.halko.app.ui.common.TouchReorder
+import tv.halko.app.ui.common.rememberTouchReorder
+import tv.halko.app.ui.common.touchReorderHold
+import tv.halko.app.ui.common.touchReorderLift
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,7 +99,14 @@ fun MobileServicesScreen(
     onKind: (ServicesKind) -> Unit,
     onToggleHideOwned: () -> Unit,
     onManage: () -> Unit,
+    onMoveService: (StreamingService, Int) -> Unit = { _, _ -> },
 ) {
+    // Press and hold a service's header to drag its row to a new place.
+    val list = rememberLazyListState()
+    val mine = (state as? ServicesState.Ready)?.mine.orEmpty()
+    val byKey = remember(mine) { mine.associateBy { rowKey(it) } }
+    val entries = remember(mine) { mine.map { ReorderEntry(rowKey(it), it.label, null, hidden = false) } }
+    val reorder = rememberTouchReorder(list, entries) { entry, delta -> byKey[entry.key]?.let { onMoveService(it, delta) } }
     when (state) {
         ServicesState.Loading -> Box(Modifier.fillMaxSize())
         ServicesState.NotConfigured -> CentredNote(
@@ -98,6 +117,7 @@ fun MobileServicesScreen(
         is ServicesState.Failed -> CentredNote(state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
         is ServicesState.Ready -> LazyColumn(
             Modifier.fillMaxSize(),
+            state = list,
             contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp + LocalBottomBarInset.current),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -117,12 +137,34 @@ fun MobileServicesScreen(
                     }
                 }
             }
-            itemsIndexed(state.mine, key = { _, s -> "mine:${s.id}" }) { index, service ->
+            itemsIndexed(reorder.shown.mapNotNull { byKey[it.key] }, key = { _, s -> rowKey(s) }) { index, service ->
                 // Asked for when the row first comes on screen, and again for a new filter.
                 LaunchedEffect(service.id, filter.fetchKey) { onLoadRow(service) }
-                Column {
-                    if (index == 0) SectionTitle("My services")
-                    ServiceRow(service, rows[ServicesViewModel.rowKey(service, filter)], owned, filter.hideOwned, onOpenService, onOpen)
+                val lifted = reorder.dragging == rowKey(service)
+                Surface(
+                    color = if (lifted) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background,
+                    shadowElevation = if (lifted) 8.dp else 0.dp,
+                    modifier = Modifier
+                        .then(if (lifted) Modifier else Modifier.animateItem())
+                        .touchReorderLift(reorder, rowKey(service)),
+                ) {
+                    Column {
+                        if (index == 0) {
+                            SectionTitle("My services")
+                            if (mine.size > 1) {
+                                Text(
+                                    "Press and hold a service to move it.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
+                                )
+                            }
+                        }
+                        ServiceRow(
+                            service, rows[ServicesViewModel.rowKey(service, filter)], owned, filter.hideOwned, onOpenService, onOpen,
+                            reorder = reorder.takeIf { mine.size > 1 },
+                        )
+                    }
                 }
             }
             if (state.more.isNotEmpty()) {
@@ -192,12 +234,28 @@ private fun ServiceRow(
     hideOwned: Boolean,
     onOpenService: (StreamingService) -> Unit,
     onOpen: (DiscoverTitle) -> Unit,
+    reorder: TouchReorder? = null,
 ) {
+    val latest by rememberUpdatedState(service)
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (reorder == null) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .touchReorderHold(reorder, rowKey(service))
+                            .semantics {
+                                customActions = listOf(
+                                    CustomAccessibilityAction("Move up") { reorder.nudge(rowKey(latest), -1); true },
+                                    CustomAccessibilityAction("Move down") { reorder.nudge(rowKey(latest), 1); true },
+                                )
+                            }
+                    },
+                )
                 .clickable(onClickLabel = "Open ${service.label}", role = Role.Button) { onOpenService(service) }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
@@ -414,3 +472,6 @@ fun MobileServiceScreen(
         }
     }
 }
+
+/** A service's row: its key in the page's list, and in the drag that moves it. */
+private fun rowKey(service: StreamingService) = "mine:${service.id}"

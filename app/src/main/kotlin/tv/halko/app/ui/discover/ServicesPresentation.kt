@@ -50,6 +50,22 @@ fun splitServices(choices: List<ServiceChoice>, inRows: (Int) -> Boolean = { tru
 }
 
 /**
+ * [choices] with the service [serviceId] moved [delta] places among the services that have a row on the Services page
+ * (those [inRows] says yes to, and shown), stopping at either end. The others keep their places in the saved order, so
+ * moving a row never changes where a hidden service or one without a row sits.
+ */
+fun withRowMoved(choices: List<ServiceChoice>, serviceId: Int, delta: Int, inRows: (Int) -> Boolean = { true }): List<ServiceChoice> {
+    val slots = choices.indices.filter { choices[it].shown && inRows(choices[it].service.id) }
+    val rowed = slots.map { choices[it] }.toMutableList()
+    val from = rowed.indexOfFirst { it.service.id == serviceId }
+    if (from < 0) return choices
+    val to = (from + delta).coerceIn(0, rowed.lastIndex)
+    if (to == from) return choices
+    rowed.add(to, rowed.removeAt(from))
+    return choices.toMutableList().apply { slots.forEachIndexed { i, slot -> this[slot] = rowed[i] } }
+}
+
+/**
  * Whether the side menu offers Services: with a TMDB key and at least one chosen service. Nothing saved means the
  * well-known services are chosen; a saved list counts when any entry isn't hidden ("!").
  */

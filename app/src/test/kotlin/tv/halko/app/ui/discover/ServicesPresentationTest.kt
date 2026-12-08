@@ -111,4 +111,25 @@ class ServicesPresentationTest {
         assertTrue(servicesInMenu(tmdbKey = true, savedServices = "!8,9"))
         assertFalse(servicesInMenu(tmdbKey = true, savedServices = "!8,!9"))
     }
+
+    @Test
+    fun movingARowSkipsServicesWithoutOne() {
+        val s = listOf(8, 337, 9, 350, 15).map { StreamingService(it, "S$it", null) }
+        // 337 is hidden and 15 has its row switched off: neither has a row, and neither moves.
+        val choices = listOf(ServiceChoice(s[0], true), ServiceChoice(s[1], false), ServiceChoice(s[2], true), ServiceChoice(s[4], true), ServiceChoice(s[3], true))
+        val inRows = { id: Int -> id != 15 }
+        val down = withRowMoved(choices, 8, 1, inRows)
+        assertEquals(listOf(9, 337, 8, 15, 350), down.map { it.service.id })
+        assertEquals(listOf(true, false, true, true, true), down.map { it.shown })
+        assertEquals(listOf(350, 337, 8, 15, 9), withRowMoved(choices, 350, -2, inRows).map { it.service.id })
+    }
+
+    @Test
+    fun movingARowStopsAtEitherEnd() {
+        val s = listOf(8, 337, 9).map { StreamingService(it, "S$it", null) }
+        val choices = s.map { ServiceChoice(it, true) }
+        assertEquals(choices, withRowMoved(choices, 8, -1))
+        assertEquals(listOf(337, 9, 8), withRowMoved(choices, 8, 5).map { it.service.id })
+        assertEquals(choices, withRowMoved(choices, 999, 1))
+    }
 }

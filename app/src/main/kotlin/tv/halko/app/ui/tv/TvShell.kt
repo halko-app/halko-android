@@ -369,6 +369,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onKind = vm::setKind,
                         onToggleHideOwned = vm::toggleHideOwned,
                         onManage = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                        onMoveService = vm::moveService,
                     )
                 }
                 composable(Routes.WATCHLIST) {
