@@ -272,6 +272,7 @@ fun discoverViewModel(withServices: Boolean = true): tv.halko.app.ui.discover.Di
             container.discover,
             missingFromLists = { container.onlineLists.missing(container.onlineLists.lists.first()) },
             withServices = withServices,
+            forYou = { container.homeAggregator.forYou(container.sourceRegistry.sources.value) },
         )
     }
 }

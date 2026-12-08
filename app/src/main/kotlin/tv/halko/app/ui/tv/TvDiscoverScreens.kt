@@ -79,13 +79,15 @@ fun TvDiscoverScreen(
     onOpen: (DiscoverTitle) -> Unit,
     onConfigure: () -> Unit,
     onRetry: () -> Unit,
+    /** A title from a server's taste row: its own title page. */
+    onOpenItem: (MediaRef) -> Unit = {},
 ) {
     when (state) {
         DiscoverState.Loading -> TvLoading(TvSkeleton.ROWS)
         DiscoverState.NotConfigured -> TvDiscoverSetupPrompt(onConfigure)
         is DiscoverState.Failed -> TvMessage("Discover", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
         // Streaming services have their own page in the side menu (Services).
-        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen) { _ ->
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem) { _ ->
             item(key = "title") { TvPageTitle("Discover", Modifier.padding(start = TvSafeHorizontal)) }
         }
     }
@@ -147,6 +149,7 @@ fun TvDiscoverServiceScreen(
 private fun TvDiscoverRows(
     state: DiscoverState.Ready,
     onOpen: (DiscoverTitle) -> Unit,
+    onOpenItem: (MediaRef) -> Unit = {},
     header: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -175,6 +178,25 @@ private fun TvDiscoverRows(
                             onClick = { onOpen(title) },
                             modifier = if (row == state.rows.first() && title == row.items.first()) Modifier.focusRequester(first) else Modifier,
                         )
+                    }
+                }
+            }
+        }
+        // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
+        items(state.forYou, key = { "foryou:${it.id}" }) { row ->
+            Column {
+                Text(
+                    row.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 10.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                ) {
+                    items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                        TvPosterCard(item, onClick = { onOpenItem(item.ref) })
                     }
                 }
             }

@@ -188,7 +188,6 @@ class HomeViewModel(
                     // the featured title and, if chosen, those rows, from Movies and TV Shows libraries only.
                     recentlyAdded = (layout.featured || HomeRowType.RECENTLY_ADDED in layout.shownRows) && hidden != null,
                     favouritesRow = HomeRowType.FAVOURITES in layout.shownRows,
-                    forYouRows = HomeRowType.FOR_YOU in layout.shownRows,
                     serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                     hiddenLibraries = hidden.orEmpty(),
                     showIds = showIds,
@@ -294,7 +293,6 @@ class HomeViewModel(
                     HomeRowType.WATCHLIST -> media(content, HomeRow.Kind.WATCHLIST)
                     HomeRowType.RECOMMENDED -> media(content, HomeRow.Kind.RECOMMENDED)
                     HomeRowType.FAVOURITES -> media(content, HomeRow.Kind.FAVOURITES)
-                    HomeRowType.FOR_YOU -> media(content, HomeRow.Kind.FOR_YOU)
                     HomeRowType.SERVER_ROWS -> media(content, HomeRow.Kind.SERVER)
                         .filterNot { ours != null && (it as HomeSection.Media).row.title.trim().equals(ours.title, ignoreCase = true) }
                     HomeRowType.TRENDING -> listOfNotNull(ours?.let { HomeSection.Media(it) })

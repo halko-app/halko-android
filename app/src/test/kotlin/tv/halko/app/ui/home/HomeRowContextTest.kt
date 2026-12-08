@@ -19,7 +19,8 @@ class HomeRowContextTest {
     @Test fun `every kind of row maps to a row the layout has`() {
         val layout = HomeLayout(rows = HomeLayout.DEFAULT_ROWS + listOf(HomeRowPref(HomeRowType.SMART_LIST, list = "a"), HomeRowPref(HomeRowType.ONLINE_LIST, list = "b")))
         val keys = layout.rows.map { it.key }.toSet()
-        for (kind in HomeRow.Kind.entries) {
+        // Taste rows are on Discover now, outside Home's layout.
+        for (kind in HomeRow.Kind.entries - HomeRow.Kind.FOR_YOU) {
             val id = when (kind) {
                 HomeRow.Kind.SMART -> HomeRowPref.LIST_PREFIX + "a"
                 HomeRow.Kind.ONLINE -> HomeRowPref.ONLINE_PREFIX + "b"
@@ -34,7 +35,7 @@ class HomeRowContextTest {
     @Test fun `hiding a row by its context key hides that row only`() {
         val layout = HomeLayout()
         val hidden = layout.withShown(row(HomeRow.Kind.WATCHLIST).rowContext().key, false)
-        assertEquals(listOf(HomeRowType.WATCHLIST), hidden.rows.filter { !it.shown && it.type != HomeRowType.RECENTLY_ADDED }.map { it.type })
+        assertEquals(listOf(HomeRowType.WATCHLIST), hidden.rows.filter { !it.shown && it.type != HomeRowType.RECENTLY_ADDED && it.type != HomeRowType.SERVER_ROWS }.map { it.type })
     }
 
     @Test fun `only the rows that share a switch say so`() {
@@ -55,7 +56,6 @@ class HomeRowContextTest {
         val server = row(HomeRow.Kind.SERVER).rowContext()
         assertEquals("Move these rows", server.label(RowAction.MOVE))
         assertEquals("Hide your servers' Home rows", server.label(RowAction.HIDE))
-        assertEquals("Hide the More for you rows", row(HomeRow.Kind.FOR_YOU).rowContext().label(RowAction.HIDE))
         assertEquals("Hide the Recently added rows", row(HomeRow.Kind.RECENTLY_ADDED).rowContext().label(RowAction.HIDE))
         assertEquals("Edit this list", row(HomeRow.Kind.SMART, "list:a").rowContext().label(RowAction.EDIT_LIST))
     }

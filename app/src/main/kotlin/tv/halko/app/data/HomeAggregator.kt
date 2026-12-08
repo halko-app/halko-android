@@ -67,6 +67,16 @@ class HomeAggregator {
     /** The other servers' entries behind the Continue watching card [ref], so taking it off reaches every copy. */
     fun continueCopies(ref: MediaRef): List<MediaItem> = onDeckCopies[ref].orEmpty()
 
+    /**
+     * The servers' taste rows ("Because you watched …", "More like …"), for Discover: each server's in turn, with
+     * repeats under the same name dropped. A server that doesn't answer is left out.
+     */
+    suspend fun forYou(sources: List<MediaSource>): List<HomeRow> = coroutineScope {
+        val rows = sources.map { s -> async { attempt { s.forYouRows() }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
+            .map { (source, shelf) -> HomeRow(HomeRow.Kind.FOR_YOU, shelf.items, shelf.title, "${source.value}/${shelf.id}") }
+        withoutRepeats(emptyList(), rows)
+    }
+
     /** [extraWatchlist] adds watchlist titles from a sync service (MDBList), merged with the servers'. */
     suspend fun load(
         sources: List<MediaSource>,
@@ -75,8 +85,6 @@ class HomeAggregator {
         recentlyAdded: Boolean = true,
         /** Skip the favourites requests when that row is hidden. */
         favouritesRow: Boolean = true,
-        /** Skip the taste-row requests when those rows are hidden. */
-        forYouRows: Boolean = true,
         /** Skip the servers' own Home rows when they're hidden. */
         serverRows: Boolean = true,
         /** Libraries ("server/library") the viewer hid from browsing: no recently-added row for them. */
@@ -98,10 +106,6 @@ class HomeAggregator {
         }
         val recommended = async { gather(sources, Capability.RECOMMENDED) { it.recommended() } }
         val favourites = async { if (favouritesRow) gather(sources, Capability.FAVOURITES) { it.favourites() } else Gathered(emptyList(), emptySet()) }
-        val forYou = async {
-            if (!forYouRows) emptyList()
-            else sources.map { s -> async { attempt { s.forYouRows() }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
-        }
         val server = async {
             if (!serverRows) emptyList()
             else sources.map { s -> async { attempt { s.homeRows() }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
@@ -121,8 +125,7 @@ class HomeAggregator {
             HomeRow(HomeRow.Kind.WATCHLIST, dedupe(interleave(w.lists + listOf(external.await())))),
             HomeRow(HomeRow.Kind.FAVOURITES, dedupe(interleave(f.lists))),
             HomeRow(HomeRow.Kind.RECOMMENDED, recommendedItems),
-        ).filter { it.items.isNotEmpty() } + recentRows +
-            forYou.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.FOR_YOU, shelf.items, shelf.title, "${source.value}/${shelf.id}") }
+        ).filter { it.items.isNotEmpty() } + recentRows
         HomeContent(
             // Home is a list keyed by row id, so a server that sends two rows with one id gives one row.
             rows = (withScoresFromOtherRows(own) + withoutRepeats(

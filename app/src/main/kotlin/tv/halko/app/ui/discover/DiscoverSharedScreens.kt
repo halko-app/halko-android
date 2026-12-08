@@ -164,7 +164,14 @@ fun DiscoverSettingsScreen(
 
 /** Phone Discover rows. */
 @Composable
-fun MobileDiscoverScreen(state: DiscoverState, onOpen: (DiscoverTitle) -> Unit, onConfigure: () -> Unit, onRetry: () -> Unit) {
+fun MobileDiscoverScreen(
+    state: DiscoverState,
+    onOpen: (DiscoverTitle) -> Unit,
+    onConfigure: () -> Unit,
+    onRetry: () -> Unit,
+    /** A title from a server's taste row: its own title page. */
+    onOpenItem: (MediaRef) -> Unit = {},
+) {
     when (state) {
         DiscoverState.Loading -> Box(Modifier.fillMaxSize())
         DiscoverState.NotConfigured -> Column(
@@ -190,6 +197,17 @@ fun MobileDiscoverScreen(state: DiscoverState, onOpen: (DiscoverTitle) -> Unit, 
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(row.items, key = { it.key() }) { title ->
                             MobileDiscoverCard(title, owned = state.local.containsKey(title.key()), onClick = { onOpen(title) })
+                        }
+                    }
+                }
+            }
+            // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
+            items(state.forYou, key = { "foryou:${it.id}" }) { row ->
+                Column {
+                    Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                            tv.halko.app.ui.mobile.MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
                         }
                     }
                 }

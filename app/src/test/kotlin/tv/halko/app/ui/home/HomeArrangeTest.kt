@@ -42,7 +42,9 @@ class HomeArrangeTest {
     fun `a row of collections is shown although it has no titles`() {
         val group = MediaGroup(MediaRef(SourceId("p"), "c"), MediaGroup.Kind.COLLECTION, "Space")
         val rows = listOf(HomeRow(HomeRow.Kind.SERVER, emptyList(), "Franchises", "p/b", listOf(group)))
-        val arranged = HomeViewModel.arrange(HomeContent(rows, emptySet()), HomeLayout(), emptyList())
+        // The servers' own rows are off until chosen.
+        assertTrue(HomeViewModel.arrange(HomeContent(rows, emptySet()), HomeLayout(), emptyList()).sections.isEmpty())
+        val arranged = HomeViewModel.arrange(HomeContent(rows, emptySet()), HomeLayout().toggled(HomeRowType.SERVER_ROWS), emptyList())
         assertEquals(listOf("p/b"), arranged.sections.map { it.key })
     }
 
@@ -79,11 +81,12 @@ class HomeArrangeTest {
         val theirs = HomeRow(HomeRow.Kind.SERVER, listOf(film), "Trending Now", "p/hub")
         val withServer = HomeContent(content.rows + theirs, emptySet())
         val trending = HomeViewModel.trendingRow(films(6), discover = false)
-        val keys = HomeViewModel.arrange(withServer, HomeLayout(), onNow, trending = trending).sections.map { it.key }
+        val serverRowsOn = HomeLayout().toggled(HomeRowType.SERVER_ROWS)
+        val keys = HomeViewModel.arrange(withServer, serverRowsOn, onNow, trending = trending).sections.map { it.key }
         assertEquals(listOf("CONTINUE_WATCHING", "WATCHLIST", "on-now", "TRENDING"), keys)
         // Hidden, or with too few titles, the server's row is left as it is.
-        val hidden = HomeViewModel.arrange(withServer, HomeLayout().toggled(HomeRowType.TRENDING), onNow, trending = trending).sections.map { it.key }
+        val hidden = HomeViewModel.arrange(withServer, serverRowsOn.toggled(HomeRowType.TRENDING), onNow, trending = trending).sections.map { it.key }
         assertTrue("p/hub" in hidden && "TRENDING" !in hidden)
-        assertTrue("p/hub" in HomeViewModel.arrange(withServer, HomeLayout(), onNow).sections.map { it.key })
+        assertTrue("p/hub" in HomeViewModel.arrange(withServer, serverRowsOn, onNow).sections.map { it.key })
     }
 }

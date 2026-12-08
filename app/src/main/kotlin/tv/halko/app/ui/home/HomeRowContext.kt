@@ -24,7 +24,6 @@ data class HomeRowContext(val key: String, val title: String, val shared: Boolea
     fun label(action: RowAction): String = when (action) {
         RowAction.MOVE -> if (shared) "Move these rows" else "Move this row"
         RowAction.HIDE -> when (key) {
-            HomeRowType.FOR_YOU.name -> "Hide the More for you rows"
             HomeRowType.SERVER_ROWS.name -> "Hide your servers' Home rows"
             HomeRowType.RECENTLY_ADDED.name -> "Hide the Recently added rows"
             else -> "Hide this row"
@@ -65,7 +64,8 @@ fun HomeRow.rowContext(): HomeRowContext = when (kind) {
     HomeRow.Kind.RECOMMENDED -> HomeRowContext(HomeRowType.RECOMMENDED.name, title, shared = false, isList = false)
     // Smart and online rows are named by their list in the layout, and carry that name as their id.
     HomeRow.Kind.SMART, HomeRow.Kind.ONLINE -> HomeRowContext(id, title, shared = false, isList = true)
-    HomeRow.Kind.FOR_YOU -> HomeRowContext(HomeRowType.FOR_YOU.name, title, shared = true, isList = false)
+    // Taste rows are on Discover, not in Home's layout; this key matches no Home row.
+    HomeRow.Kind.FOR_YOU -> HomeRowContext("FOR_YOU", title, shared = true, isList = false)
     HomeRow.Kind.SERVER -> HomeRowContext(HomeRowType.SERVER_ROWS.name, title, shared = true, isList = false)
     HomeRow.Kind.RECENTLY_ADDED -> HomeRowContext(HomeRowType.RECENTLY_ADDED.name, title, shared = true, isList = false)
 }

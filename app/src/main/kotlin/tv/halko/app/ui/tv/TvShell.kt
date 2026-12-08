@@ -343,6 +343,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onOpen = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
                         onConfigure = { nav.navigate(Routes.DISCOVER_SETTINGS) },
                         onRetry = vm::reload,
+                        onOpenItem = { nav.navigate(Routes.item(it)) },
                     )
                 }
                 composable(TopLevel.SERVICES.route) {

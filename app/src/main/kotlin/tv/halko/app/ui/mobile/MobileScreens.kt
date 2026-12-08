@@ -332,7 +332,7 @@ private fun ResumeMark(onClick: () -> Unit, label: String, modifier: Modifier = 
 }
 
 @Composable
-private fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
+internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
     val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(Modifier.width(96.dp)) {
         Card(

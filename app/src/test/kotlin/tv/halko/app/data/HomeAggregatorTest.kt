@@ -6,6 +6,7 @@ package tv.halko.app.data
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.Library
@@ -226,10 +227,17 @@ class HomeAggregatorTest {
             ),
         )
 
-        val rows = HomeAggregator().load(listOf(silo)).rows
+        val rows = HomeAggregator().forYou(listOf(silo))
 
         assertEquals(rows.map { it.id }.distinct(), rows.map { it.id })
         assertEquals(listOf("Because you watched Trinity"), rows.filter { it.kind == HomeRow.Kind.FOR_YOU }.map { it.title })
+    }
+
+    @Test
+    fun tasteRowsAreForDiscoverNotHome() = runTest {
+        val silo = FakeSource("silo", forYou = listOf(Shelf("foryou:1", "Because you watched Trinity", listOf(item("silo", "x")))))
+        assertTrue(HomeAggregator().load(listOf(silo)).rows.none { it.kind == HomeRow.Kind.FOR_YOU })
+        assertEquals(1, HomeAggregator().forYou(listOf(silo)).size)
     }
 }
 
