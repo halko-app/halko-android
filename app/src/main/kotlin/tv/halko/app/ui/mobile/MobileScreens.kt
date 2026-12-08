@@ -144,6 +144,9 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
                 Modifier
                     .align(Alignment.TopEnd)
                     .size(10.dp)
+                    // Edged in the logo tile's near-black, so the gold reads on every theme's page.
+                    .background(androidx.compose.ui.graphics.Color(0xFF0B0A12), androidx.compose.foundation.shape.CircleShape)
+                    .padding(1.5.dp)
                     .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
             )
         }

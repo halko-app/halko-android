@@ -177,7 +177,6 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     TvLeaveGuard(enabled = back == ShellBack.ASK_TO_LEAVE)
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
-    val updateReady = updateState.updatePending
 
     val contentStart by animateDpAsState(if (showRail) RailContentStart else 0.dp, label = "contentStart")
 
@@ -1308,10 +1307,17 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 },
                 focusRequester = railFocus,
                 onFocusChanged = { railFocused = it },
-                updateAvailable = updateReady,
-                onUpdate = { nav.navigate(Routes.ABOUT) },
-                profileName = profileList.firstOrNull { it.id == activeProfile }?.name,
+                update = updateState,
+                onInstallUpdate = { update ->
+                    updater.dismissPrompt()
+                    nav.navigate(Routes.ABOUT)
+                    updater.install(update)
+                },
+                installedVersion = updater.installedVersion,
+                profile = profileList.firstOrNull { it.id == activeProfile },
+                profileCount = profileList.size,
                 onProfiles = { showProfiles = true },
+                onManageProfiles = { nav.navigate(Routes.PROFILES) },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
