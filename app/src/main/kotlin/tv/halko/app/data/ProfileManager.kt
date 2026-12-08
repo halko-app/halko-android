@@ -42,8 +42,9 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
     suspend fun load() {
         val prefs = dataStore.data.first()
         val saved = prefs[PROFILES]?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
-        val list = saved.ifEmpty { listOf(Profile(DEFAULT_ID, "Me")) }
-        if (saved.isEmpty()) save(list)
+        // Every profile wears an icon; profiles made before icons get one here, once, unlike the others'.
+        val list = tv.halko.app.data.profiles.ProfileIcon.fillMissing(saved.ifEmpty { listOf(Profile(DEFAULT_ID, "Me")) })
+        if (list != saved) save(list)
         _profiles.value = list
         _active.value = prefs[ACTIVE]?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
         // One profile without a PIN needs no picker.
@@ -62,16 +63,29 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[ACTIVE] = id }
     }
 
-    suspend fun create(name: String, isKids: Boolean, pin: String?): Profile {
+    /** A new profile wearing [icon], or one generated unlike the other profiles' when it's null. */
+    suspend fun create(name: String, isKids: Boolean, pin: String?, icon: tv.halko.app.data.profiles.ProfileIcon? = null): Profile {
         val id = UUID.randomUUID().toString()
+        val worn = icon ?: tv.halko.app.data.profiles.ProfileIcon.generate(id, takenIcons())
         val profile = Profile(
             id = id,
             name = name.trim().ifEmpty { "Profile" },
+            avatar = worn.encode(),
             pinHash = pin?.takeIf { it.isNotBlank() }?.let { hash(id, it) },
             isKids = isKids,
         )
         save(_profiles.value + profile)
         return profile
+    }
+
+    /** The icons the profiles wear now. */
+    fun takenIcons(): List<tv.halko.app.data.profiles.ProfileIcon> =
+        _profiles.value.mapNotNull { tv.halko.app.data.profiles.ProfileIcon.parse(it.avatar) }
+
+    /** Changes a profile's icon. */
+    suspend fun setIcon(id: String, icon: tv.halko.app.data.profiles.ProfileIcon) {
+        if (profile(id) == null) return
+        save(_profiles.value.map { if (it.id == id) it.copy(avatar = icon.encode()) else it })
     }
 
     /** Gives a profile a new name; a blank name changes nothing. */

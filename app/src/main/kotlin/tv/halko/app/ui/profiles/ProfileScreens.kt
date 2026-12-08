@@ -9,6 +9,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -133,7 +136,7 @@ fun WhoIsWatchingScreen(
                     modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
                 ) {
                     Column(Modifier.padding(20.dp).width(120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Avatar(profile.name, index, 88)
+                        ProfileAvatar(profile, 88.dp)
                         Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(profile.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -212,9 +215,14 @@ fun ProfilesSettingsScreen(
     onAdd: () -> Unit,
     /** Removes a profile; the PIN is null for a profile without one. */
     onRemove: (Profile, String?) -> Unit,
+    onSetIcon: (Profile, tv.halko.app.data.profiles.ProfileIcon) -> Unit = { _, _ -> },
 ) {
     val first = remember { FocusRequester() }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+    var editingIcon by remember { mutableStateOf<Profile?>(null) }
+    editingIcon?.let { profile ->
+        ProfileIconDialog(profile, onSave = { onSetIcon(profile, it); editingIcon = null }, onDismiss = { editingIcon = null })
+    }
     LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp), contentPadding = PaddingValues(32.dp)) {
         item {
             Text("Profiles", style = MaterialTheme.typography.headlineMedium)
@@ -234,7 +242,14 @@ fun ProfilesSettingsScreen(
         items(profiles, key = { it.id }) { profile ->
             val index = profiles.indexOf(profile)
             ListItem(
-                leadingContent = { Avatar(profile.name, index, 40) },
+                leadingContent = {
+                    // Tap the icon to change it.
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = "Change icon", role = androidx.compose.ui.semantics.Role.Button) { editingIcon = profile },
+                    ) { ProfileAvatar(profile, 40.dp) }
+                },
                 headlineContent = { Text(profile.name) },
                 supportingContent = {
                     Text(
@@ -280,12 +295,20 @@ fun ProfilesSettingsScreen(
 }
 
 @Composable
-fun AddProfileScreen(error: String?, onCreate: (name: String, isKids: Boolean, pin: String?) -> Unit) {
+fun AddProfileScreen(
+    error: String?,
+    suggested: tv.halko.app.data.profiles.ProfileIcon,
+    onCreate: (name: String, isKids: Boolean, pin: String?, icon: tv.halko.app.data.profiles.ProfileIcon) -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
+    var icon by remember { mutableStateOf(suggested) }
     var kids by rememberSaveable { mutableStateOf(false) }
     var pin by rememberSaveable { mutableStateOf("") }
     val first = remember { FocusRequester() }
-    Column(Modifier.fillMaxSize().padding(32.dp).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(32.dp).widthIn(max = 640.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         Text("Add profile", style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(
             value = name,
@@ -301,7 +324,9 @@ fun AddProfileScreen(error: String?, onCreate: (name: String, isKids: Boolean, p
         }
         Text("Optional four-digit PIN", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         PinField(pin, { pin = it }, {})
-        Button(onClick = { onCreate(name, kids, pin.ifEmpty { null }) }, enabled = name.isNotBlank()) { Text("Create profile") }
+        Text("Icon", style = MaterialTheme.typography.titleSmall)
+        ProfileIconPicker(icon, name.ifBlank { "?" }, { icon = it })
+        Button(onClick = { onCreate(name, kids, pin.ifEmpty { null }, icon) }, enabled = name.isNotBlank()) { Text("Create profile") }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
@@ -437,7 +462,7 @@ fun ProfileSwitcherDialog(
                         ),
                     ) {
                         Column(Modifier.padding(12.dp).width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Avatar(profile.name, index, 56)
+                            ProfileAvatar(profile, 56.dp)
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(profile.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)

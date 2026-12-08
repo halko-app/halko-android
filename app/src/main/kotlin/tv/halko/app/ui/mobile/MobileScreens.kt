@@ -81,13 +81,13 @@ fun MobileHomeScreen(
     onOpenSettings: () -> Unit = {},
     /** Press and hold on the logo: "Who's watching". Null with one profile. */
     onSwitchProfile: (() -> Unit)? = null,
-    /** The active profile's initial, shown on the logo when there are several profiles. */
-    profileInitial: String? = null,
+    /** The active profile, whose icon sits on the logo when there are several profiles. */
+    profile: tv.halko.app.core.model.Profile? = null,
     updatePending: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            HalkoMark(onOpenSettings, onSwitchProfile, profileInitial, updatePending)
+            HalkoMark(onOpenSettings, onSwitchProfile, profile, updatePending)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             androidx.compose.material3.IconButton(onClick = onSearch) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
@@ -99,11 +99,11 @@ fun MobileHomeScreen(
 
 /**
  * The app's icon at the top of Home, and the way into Settings: a tap opens Settings, press and hold switches profile
- * ([onSwitchProfile], with two or more profiles). It carries the active profile's initial and the update dot.
+ * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon and the update dot.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, initial: String?, updatePending: Boolean) {
+private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, profile: tv.halko.app.core.model.Profile?, updatePending: Boolean) {
     val label = if (updatePending) "Settings, update available" else "Settings"
     Box(
         Modifier
@@ -130,18 +130,13 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
                 modifier = Modifier.requiredSize(55.dp),
             )
         }
-        initial?.let {
+        profile?.let {
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .size(18.dp)
                     .background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape)
-                    .padding(1.5.dp)
-                    .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, maxLines = 1)
-            }
+                    .padding(1.5.dp),
+            ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 18.dp) }
         }
         if (updatePending) {
             Box(

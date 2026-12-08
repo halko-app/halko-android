@@ -103,10 +103,10 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     val discoverSetup by appContainer().discover.settings.collectAsStateWithLifecycle()
     val savedServices by appContainer().discover.savedServices.collectAsStateWithLifecycle()
     val servicesShown = tv.halko.app.ui.discover.servicesInMenu(discoverSetup.configured, savedServices)
-    // The logo on Home carries the active profile's initial when there's more than one profile.
+    // The logo on Home carries the active profile's icon when there's more than one profile.
     val profiles by appContainer().profileManager.profiles.collectAsStateWithLifecycle()
     val activeProfile by appContainer().profileManager.active.collectAsStateWithLifecycle()
-    val profileInitial = if (profiles.size > 1) profiles.firstOrNull { it.id == activeProfile }?.name?.trim()?.take(1)?.uppercase() else null
+    val badgeProfile = if (profiles.size > 1) profiles.firstOrNull { it.id == activeProfile } else null
 
     val load = tv.halko.app.ui.common.largeLibraries()
     if (load?.due == true && current == TopLevel.HOME) {
@@ -214,7 +214,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onSearch = { nav.navigate(TopLevel.SEARCH.route) },
                     onOpenSettings = { nav.navigate(TopLevel.MORE.route) { launchSingleTop = true } },
                     onSwitchProfile = if (profiles.size > 1) ({ nav.navigate(Routes.CHOOSE_PROFILE) }) else null,
-                    profileInitial = profileInitial,
+                    profile = badgeProfile,
                     updatePending = updatePending,
                     state = state,
                     onOpenItem = { nav.navigate(Routes.item(it)) },
@@ -629,12 +629,13 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onSwitch = { nav.navigate(Routes.CHOOSE_PROFILE) },
                     onAdd = { nav.navigate(Routes.ADD_PROFILE) },
                     onRemove = { profile, pin -> vm.remove(profile, pin) },
+                        onSetIcon = vm::setIcon,
                 )
             }
             composable(Routes.ADD_PROFILE) {
                 val vm = profilesViewModel()
                 val error by vm.error.collectAsStateWithLifecycle()
-                AddProfileScreen(error = error, onCreate = { name, kids, pin -> vm.create(name, kids, pin) { nav.popBackStack() } })
+                AddProfileScreen(error = error, suggested = remember { vm.suggestedIcon() }, onCreate = { name, kids, pin, icon -> vm.create(name, kids, pin, icon) { nav.popBackStack() } })
             }
             composable(Routes.CHOOSE_PROFILE) {
                 val vm = profilesViewModel()

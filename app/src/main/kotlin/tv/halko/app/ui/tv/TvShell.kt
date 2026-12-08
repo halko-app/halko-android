@@ -758,12 +758,13 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onAdd = { nav.navigate(Routes.ADD_PROFILE) },
                         error = error,
                         onRemove = { profile, pin -> vm.remove(profile, pin) },
+                        onSetIcon = vm::setIcon,
                     )
                 }
                 composable(Routes.ADD_PROFILE) {
                     val vm = profilesViewModel()
                     val error by vm.error.collectAsStateWithLifecycle()
-                    AddProfileScreen(error = error, onCreate = { name, kids, pin -> vm.create(name, kids, pin) { nav.popBackStack() } })
+                    AddProfileScreen(error = error, suggested = remember { vm.suggestedIcon() }, onCreate = { name, kids, pin, icon -> vm.create(name, kids, pin, icon) { nav.popBackStack() } })
                 }
                 composable(Routes.CHOOSE_PROFILE) {
                     val vm = profilesViewModel()
