@@ -660,9 +660,13 @@ class CatalogManager(
         db.heldIn(libraries.filter { LibraryPlaces.keyOf(it) !in others }.map { it.ref.source to it.ref.itemId }, refs, names)
     }
 
-    /** [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves. */
+    /**
+     * [source]'s catalogued title with any of [ids], for servers that can't look titles up by id themselves (watch
+     * history matches incoming plays with it). Every library counts, Off or read as another of the server's users: the
+     * title is the same item on the server whoever read it, and leaving it out would drop the play.
+     */
     suspend fun find(source: tv.halko.app.core.model.SourceId, type: MediaType, ids: tv.halko.app.core.model.ExternalIds): tv.halko.app.core.model.MediaRef? =
-        read("find", null) { db.copies(type, ids, listOf(source), hidden()).firstOrNull()?.ref }
+        read("find", null) { db.copies(type, ids, listOf(source)).firstOrNull()?.ref }
 
     /**
      * Which of [tmdbIds] the servers have, each with the highest-priority server's copy, read from the catalogue's id
