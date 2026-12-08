@@ -1,0 +1,74 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.player
+
+import tv.halko.app.data.settings.WhenBuffering
+
+/**
+ * Decides when buffering has gone on long enough to lower the quality, and to what. [stall] is told of each time playback
+ * stops to buffer after it has started (not the first load or a seek). After [STALLS] stalls within [WINDOW_MS] it answers:
+ * lower to about 70 % of the rate the stream was getting ([measuredKbps]), or one step down when that isn't known; ask
+ * first when the setting says so or the viewer picked the quality themselves; or say it can't go lower.
+ */
+class BufferWatch(
+    private val choice: WhenBuffering,
+    /** The viewer chose this quality for this play: never lowered without asking. */
+    private val viewerPicked: Boolean,
+) {
+    sealed interface Decision {
+        data object None : Decision
+        data class Lower(val kbps: Int) : Decision
+        data class Ask(val kbps: Int) : Decision
+        data object CantLower : Decision
+    }
+
+    private val stalls = ArrayDeque<Long>()
+    private var kept = false
+    private var toldCant = false
+
+    /**
+     * A stall at [nowMs], with the cap in use ([currentKbps]; null or 0 is no limit) and the rate the stream was
+     * getting when known.
+     */
+    fun stall(nowMs: Long, currentKbps: Int?, measuredKbps: Int?): Decision {
+        if (choice == WhenBuffering.NEVER || kept) return Decision.None
+        stalls.addLast(nowMs)
+        while (stalls.isNotEmpty() && nowMs - stalls.first() > WINDOW_MS) stalls.removeFirst()
+        if (stalls.size < STALLS) return Decision.None
+        stalls.clear()
+        val target = target(currentKbps?.takeIf { it > 0 }, measuredKbps)
+        if (target == null) {
+            if (toldCant) return Decision.None
+            toldCant = true
+            return Decision.CantLower
+        }
+        return if (choice == WhenBuffering.ASK_FIRST || viewerPicked) Decision.Ask(target) else Decision.Lower(target)
+    }
+
+    /** The viewer chose to keep the quality: no more asking during this play. */
+    fun keep() {
+        kept = true
+    }
+
+    companion object {
+        const val STALLS = 3
+        const val WINDOW_MS = 60_000L
+        /** Where a stream with no limit goes first when its rate isn't known. */
+        const val FROM_NO_LIMIT = 8_000
+
+        /** The steps, highest first, from the quality settings' bitrate limits. */
+        private val STEPS = QualityPlan.BITRATES.filter { it > 0 }.sortedDescending()
+
+        /** The highest step under both the cap in use and 70 % of the measured rate; null when none is lower. */
+        internal fun target(currentKbps: Int?, measuredKbps: Int?): Int? {
+            val ceiling = listOfNotNull(
+                currentKbps?.let { it - 1 },
+                measuredKbps?.let { it * 7 / 10 },
+                if (currentKbps == null && measuredKbps == null) FROM_NO_LIMIT else null,
+            ).minOrNull() ?: return null
+            return STEPS.firstOrNull { it <= ceiling }
+        }
+    }
+}

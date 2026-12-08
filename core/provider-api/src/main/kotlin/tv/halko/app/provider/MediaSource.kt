@@ -71,6 +71,12 @@ interface MediaSource {
 
     /** The profile's subtitle style on this device, when the server keeps one; null to use Halko's own. */
     suspend fun subtitleAppearance(): SubtitleAppearance? = null
+
+    /**
+     * How fast this server can send to this device, in kilobits per second ([SpeedTest]); null when it can't be measured
+     * or the server is on the home network, where the connection is never the limit.
+     */
+    suspend fun measureSpeedKbps(): Int? = null
     suspend fun search(query: String): List<MediaItem> = emptyList()
 
     suspend fun setWatched(ref: MediaRef, watched: Boolean) {}

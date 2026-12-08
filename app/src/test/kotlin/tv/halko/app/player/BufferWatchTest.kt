@@ -1,0 +1,84 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.player
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import tv.halko.app.data.settings.WhenBuffering
+import tv.halko.app.player.BufferWatch.Decision
+
+class BufferWatchTest {
+    private fun watch(choice: WhenBuffering = WhenBuffering.AUTOMATICALLY, picked: Boolean = false) =
+        BufferWatch(choice, viewerPicked = picked)
+
+    /** Three stalls 10 s apart, as a struggling connection gives. */
+    private fun BufferWatch.struggle(current: Int?, measured: Int? = null): Decision {
+        stall(0, current, measured)
+        stall(10_000, current, measured)
+        return stall(20_000, current, measured)
+    }
+
+    @Test
+    fun `one or two stalls are left alone`() {
+        val w = watch()
+        assertEquals(Decision.None, w.stall(0, null, null))
+        assertEquals(Decision.None, w.stall(10_000, null, null))
+    }
+
+    @Test
+    fun `stalls spread out over more than a minute are left alone`() {
+        val w = watch()
+        w.stall(0, null, null)
+        w.stall(40_000, null, null)
+        assertEquals(Decision.None, w.stall(80_000, null, null))
+    }
+
+    @Test
+    fun `repeated stalls lower to about 70 percent of the measured rate, on a step`() {
+        // 70 % of 10 Mbps is 7 Mbps: the step at or under it is 4 Mbps.
+        assertEquals(Decision.Lower(4_000), watch().struggle(current = null, measured = 10_000))
+        // 70 % of 20 Mbps is 14 Mbps: 12 Mbps.
+        assertEquals(Decision.Lower(12_000), watch().struggle(current = null, measured = 20_000))
+    }
+
+    @Test
+    fun `without a measured rate it steps down once`() {
+        assertEquals(Decision.Lower(8_000), watch().struggle(current = 12_000))
+        assertEquals(Decision.Lower(BufferWatch.FROM_NO_LIMIT), watch().struggle(current = null))
+    }
+
+    @Test
+    fun `the measured rate never raises the cap`() {
+        assertEquals(Decision.Lower(2_000), watch().struggle(current = 4_000, measured = 50_000))
+    }
+
+    @Test
+    fun `at the lowest step it says it can't go lower, once`() {
+        val w = watch()
+        assertEquals(Decision.CantLower, w.struggle(current = 2_000))
+        assertEquals(Decision.None, w.struggle(current = 2_000))
+    }
+
+    @Test
+    fun `never means never, and ask first asks`() {
+        assertEquals(Decision.None, watch(WhenBuffering.NEVER).struggle(current = 12_000))
+        assertEquals(Decision.Ask(8_000), watch(WhenBuffering.ASK_FIRST).struggle(current = 12_000))
+    }
+
+    @Test
+    fun `a quality the viewer picked is only lowered after asking`() {
+        assertEquals(Decision.Ask(8_000), watch(picked = true).struggle(current = 12_000))
+        assertEquals(Decision.None, watch(WhenBuffering.NEVER, picked = true).struggle(current = 12_000))
+    }
+
+    @Test
+    fun `after a decision the count starts again, and keep quality stops the asking`() {
+        val w = watch(WhenBuffering.ASK_FIRST)
+        assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
+        assertEquals(Decision.None, w.stall(25_000, 12_000, null))
+        w.keep()
+        assertEquals(Decision.None, w.struggle(current = 12_000))
+    }
+}

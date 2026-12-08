@@ -523,11 +523,64 @@ class PlayerViewModel(
         scrobble(ScrobbleEvent.Action.START)
     }
 
+    /** Counts stalls once playback has started; made on the first one, kept across restarts of this play. */
+    private var bufferWatch: BufferWatch? = null
+    /** A seek buffers too; that isn't the connection struggling. */
+    private var lastSeekAt = 0L
+    /** The server's speed reading ([tv.halko.app.provider.MediaSource.measureSpeedKbps]), taken once, at the first stall. */
+    @Volatile private var measuredKbps: Int? = null
+    private var measuring: Job? = null
+
+    /**
+     * Playback stopped to buffer after it had started. Repeated stalls lower the quality ([BufferWatch]), or say how to,
+     * per Settings › Playback › Quality › When it keeps buffering. A server that offers its own qualities handles
+     * buffering itself, so it is left alone here.
+     */
+    private fun onStall() {
+        if (_stream.value?.qualities?.isNotEmpty() == true) return
+        if (measuring == null) {
+            val playing = _nowPlaying.value?.ref ?: ref
+            measuring = viewModelScope.launch {
+                measuredKbps = tv.halko.app.provider.runCatchingCancellable { registry[playing.source]?.measureSpeedKbps() }.getOrNull()
+            }
+        }
+        viewModelScope.launch {
+            val watch = bufferWatch ?: BufferWatch(
+                playerSettings.first().whenBuffering,
+                viewerPicked = PlayOptionsStore[ref].maxBitrateKbps != null,
+            ).also { bufferWatch = it }
+            // The server's own reading when it has one; otherwise what the player measured while it played (ExoPlayer's
+            // shared bandwidth meter, real by now since data has flowed).
+            val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
+                .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
+            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured)) {
+                BufferWatch.Decision.None -> Unit
+                is BufferWatch.Decision.Lower -> {
+                    lowerTo(d.kbps)
+                    showNotice("Quality lowered to stop buffering", "Choose Quality in the player to change it back.")
+                }
+                is BufferWatch.Decision.Ask ->
+                    showNotice("Playback keeps buffering", "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}.")
+                BufferWatch.Decision.CantLower -> showNotice(null, "Can't lower quality for this video")
+            }
+        }
+    }
+
+    /** Restarts at the same position at [kbps], without making it the viewer's own choice for this title. */
+    private fun lowerTo(kbps: Int) {
+        val position = player?.currentPosition ?: 0L
+        endSession()
+        fellBackToTranscode = false
+        start(request.copy(maxBitrateKbps = kbps, startPositionMs = position))
+    }
+
     private val listener = object : Player.Listener {
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             when (reason) {
-                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT, Player.DISCONTINUITY_REASON_SKIP ->
+                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT, Player.DISCONTINUITY_REASON_SKIP -> {
+                    lastSeekAt = System.currentTimeMillis()
                     clock.seeked()
+                }
                 Player.DISCONTINUITY_REASON_INTERNAL -> Unit
                 else -> clock.rebase()
             }
@@ -556,7 +609,10 @@ class PlayerViewModel(
                 backoff.reset()
             }
             when (playbackState) {
-                Player.STATE_BUFFERING -> report(PlayerState.BUFFERING)
+                Player.STATE_BUFFERING -> {
+                    report(PlayerState.BUFFERING)
+                    if (hasPlayed && player?.playWhenReady == true && System.currentTimeMillis() - lastSeekAt > SEEK_SETTLE_MS) onStall()
+                }
                 Player.STATE_ENDED -> {
                     endSession()
                     val next = nextEpisode
@@ -1501,6 +1557,9 @@ class PlayerViewModel(
     }
 
     private companion object {
+        /** Buffering this soon after a seek is the seek, not the connection. */
+        private const val SEEK_SETTLE_MS = 3_000L
+
         const val REPORT_INTERVAL_MS = 10_000L
         /** While paused, every third interval: well inside the server's idle limits. */
         const val PAUSED_REPORT_EVERY = 3
