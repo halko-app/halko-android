@@ -112,6 +112,16 @@ data class SyncSettings(
             trackers.filterValues { it.signedIn }.keys.map { it.id }
         return services.ifEmpty { listOf(Tracker.TRAKT.id) }.any { includes(config, it) }
     }
+
+    /**
+     * The server's switch set to [on]. Where that matches what the server does by default, the saved choice is dropped,
+     * so the per-service defaults come back (a Silo server stays out of MDBList); otherwise it covers every service.
+     */
+    fun withServerSwitch(config: SourceConfig, on: Boolean): SyncSettings {
+        val byDefault = copy(sourceOverrides = sourceOverrides - config.id.value)
+        return if (byDefault.includes(config) == on) byDefault
+        else copy(sourceOverrides = sourceOverrides + (config.id.value to on))
+    }
 }
 
 /**

@@ -47,4 +47,29 @@ class SyncServerChoiceTest {
         val mdblistOnly = SyncSettings(apiKey = "key")
         assertFalse(mdblistOnly.includes(silo))
     }
+
+    @Test
+    fun turningTheSwitchOffAndOnAgainLeavesTheDefaults() {
+        val start = SyncSettings(apiKey = "key", trackers = mapOf(Tracker.TRAKT to TrackerState(signedIn = true)))
+        assertTrue(start.includes(silo))
+        val off = start.withServerSwitch(silo, false)
+        assertFalse(off.includes(silo))
+        assertFalse(off.includes(silo, Tracker.TRAKT.id))
+        val back = off.withServerSwitch(silo, true)
+        assertTrue(back.includes(silo))
+        assertTrue(back.includes(silo, Tracker.TRAKT.id))
+        assertFalse(back.includes(silo, SyncServiceIds.MDBLIST))
+        assertTrue(back.sourceOverrides.isEmpty())
+    }
+
+    @Test
+    fun turningTheSwitchOnWhereItsOffByDefaultTurnsItOnForEveryService() {
+        val mdblistOnly = SyncSettings(apiKey = "key")
+        assertFalse(mdblistOnly.includes(silo))
+        val on = mdblistOnly.withServerSwitch(silo, true)
+        assertTrue(on.includes(silo, SyncServiceIds.MDBLIST))
+        val offAgain = on.withServerSwitch(silo, false)
+        assertTrue(offAgain.sourceOverrides.isEmpty())
+        assertFalse(offAgain.includes(silo, SyncServiceIds.MDBLIST))
+    }
 }

@@ -112,7 +112,7 @@ class SyncSettingsViewModel(
                         if (on) "On" else "Off",
                         section = section,
                         sample = logoFor(source.factoryKind),
-                    ) { update { it.copy(sourceOverrides = it.sourceOverrides + (source.id.value to !on)) } },
+                    ) { update { it.withServerSwitch(source, !it.includes(source)) } },
                 )
             }
             add(SettingRow("Sync now", "", section = section) { manager.syncNow() })
