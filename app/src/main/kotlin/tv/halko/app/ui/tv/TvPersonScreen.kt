@@ -131,7 +131,7 @@ private fun TvPerson(
 }
 
 @Composable
-private fun CreditRow(
+internal fun CreditRow(
     title: String,
     titles: List<DiscoverTitle>,
     focus: FocusRequester?,
@@ -154,6 +154,52 @@ private fun CreditRow(
                     }
                 }
             }
+        }
+    }
+}
+
+/** The whole watchlist: ready to watch, coming soon (with its date) and out but on none of the servers. */
+@Composable
+fun TvWatchlistScreen(
+    state: tv.halko.app.ui.discover.WatchlistState,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+) {
+    when (state) {
+        tv.halko.app.ui.discover.WatchlistState.Loading -> TvLoading(TvSkeleton.ROWS)
+        tv.halko.app.ui.discover.WatchlistState.Empty -> TvMessage(
+            "Watchlist",
+            "Nothing on your watchlist yet. Add a film or show from its page, even before it's out.",
+        )
+        is tv.halko.app.ui.discover.WatchlistState.Ready -> {
+            val first = remember { FocusRequester() }
+            val firstRow = listOf(state.ready, state.comingSoon, state.elsewhere).first { it.isNotEmpty() }
+            LazyColumn(
+                contentPadding = PaddingValues(top = TvSafeVertical, bottom = TvSafeVertical),
+                verticalArrangement = Arrangement.spacedBy(32.dp),
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            ) {
+                item { TvPageTitle("Watchlist", Modifier.padding(start = TvSafeHorizontal)) }
+                if (state.ready.isNotEmpty()) item {
+                    CreditRow("Ready to watch", state.ready, first.takeIf { firstRow === state.ready }, owned = true) { t ->
+                        state.local[t.key()]?.let(onOpenLocal) ?: onOpenTitle(t)
+                    }
+                }
+                if (state.comingSoon.isNotEmpty()) item {
+                    CreditRow(
+                        "Coming soon",
+                        state.comingSoon,
+                        first.takeIf { firstRow === state.comingSoon },
+                        owned = false,
+                        caption = { tv.halko.app.ui.discover.PersonCredits.dueLabel(it.released) },
+                        onClick = onOpenTitle,
+                    )
+                }
+                if (state.elsewhere.isNotEmpty()) item {
+                    CreditRow("Out, not on your servers", state.elsewhere, first.takeIf { firstRow === state.elsewhere }, owned = false, onClick = onOpenTitle)
+                }
+            }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
         }
     }
 }

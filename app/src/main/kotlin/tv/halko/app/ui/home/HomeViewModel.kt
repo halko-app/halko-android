@@ -191,7 +191,7 @@ class HomeViewModel(
                     serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                     hiddenLibraries = hidden.orEmpty(),
                     showIds = showIds,
-                )
+                ).withWatchlistEnd(saved = syncManager?.local?.read()?.entries?.isNotEmpty() == true)
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
                 // empty Home waits, so it isn't taken for having nothing.)
@@ -262,7 +262,7 @@ class HomeViewModel(
         /** The Trending now row from the trending titles the servers have, or null when there are too few. */
         fun trendingRow(items: List<MediaItem>, discover: Boolean): HomeRow? =
             if (items.size < TRENDING_MINIMUM) null
-            else HomeRow(HomeRow.Kind.TRENDING, items.take(tv.halko.app.data.lists.ListMatcher.ROW_LIMIT), opensDiscover = discover)
+            else HomeRow(HomeRow.Kind.TRENDING, items.take(tv.halko.app.data.lists.ListMatcher.ROW_LIMIT), end = if (discover) HomeRow.End.DISCOVER else null)
 
         /**
          * Whether the featured titles are still to come after a full pass: they are chosen only once it is known which

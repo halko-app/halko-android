@@ -134,6 +134,8 @@ object Routes {
     const val DISCOVER_SERVICE = "discover-service/{id}"
     fun discoverService(id: Int) = "discover-service/$id"
     const val DISCOVER_SERVICES = "settings/discover/services"
+    /** The whole watchlist, from the end of Home's Watchlist row. */
+    const val WATCHLIST = "watchlist"
     /** Where the viewer's services show: title pages and the Services page's rows, each switched apart. */
     const val SERVICE_USES = "settings/discover/services/uses"
     /** A cast member's page; [tmdb] when known (Discover), otherwise looked up by name (server cast lists). */

@@ -394,6 +394,16 @@ class TmdbClient(
         return BoxOffice(revenue = money("revenue"), budget = money("budget"))
     }
 
+    /**
+     * When a title is out, "2027-05-14": a film's first home release (digital or disc) where TMDB has one, otherwise
+     * its first cinema release; a show's first air date. Null when TMDB has no date.
+     */
+    suspend fun releaseDate(type: MediaType, id: Long): String? = if (type == MediaType.MOVIE) {
+        parseFilmRelease(TmdbJson.parseToJsonElement(get("movie/$id/release_dates")).jsonObject)
+    } else {
+        TmdbJson.parseToJsonElement(get("tv/$id")).jsonObject["first_air_date"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+    }
+
     suspend fun person(id: Long): PersonDetail =
         parsePerson(TmdbJson.parseToJsonElement(get("person/$id", mapOf("append_to_response" to "combined_credits"))).jsonObject)
 
@@ -474,6 +484,23 @@ class TmdbClient(
                 released = date?.takeIf { it.isNotBlank() },
                 popularity = popularity,
             )
+        }
+
+        /** TMDB's release types: 2 and 3 are cinema (limited, wide), 4 and 5 home (digital, disc). */
+        internal fun parseFilmRelease(json: JsonObject): String? {
+            val cinema = ArrayList<String>()
+            val home = ArrayList<String>()
+            (json["results"] as? kotlinx.serialization.json.JsonArray).orEmpty().forEach { country ->
+                ((country as? JsonObject)?.get("release_dates") as? kotlinx.serialization.json.JsonArray).orEmpty().forEach { r ->
+                    val o = r as? JsonObject ?: return@forEach
+                    val date = o["release_date"]?.jsonPrimitive?.contentOrNull?.take(10)?.takeIf { it.length == 10 } ?: return@forEach
+                    when (o["type"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()) {
+                        2, 3 -> cinema += date
+                        4, 5 -> home += date
+                    }
+                }
+            }
+            return home.minOrNull() ?: cinema.minOrNull()
         }
 
         /** [today] as "2026-12-08": work still to come is kept even before it has a poster. */

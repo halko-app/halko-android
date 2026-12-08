@@ -89,4 +89,15 @@ class PersonTest {
         assertEquals(listOf("Announced"), person.credits.map { it.title })
         assertEquals("2027-05-14", person.credits.single().released)
     }
+
+    @Test
+    fun `a film is out at its home release, else the cinema`() {
+        fun json(vararg types: Pair<Int, String>) = TmdbJson.parseToJsonElement(
+            """{"results":[{"iso_3166_1":"US","release_dates":[""" +
+                types.joinToString(",") { (t, d) -> """{"type":$t,"release_date":"${d}T00:00:00.000Z"}""" } + "]}]}",
+        ).jsonObject
+        assertEquals("2027-03-01", TmdbClient.parseFilmRelease(json(3 to "2026-12-20", 4 to "2027-04-01", 5 to "2027-03-01")))
+        assertEquals("2026-12-20", TmdbClient.parseFilmRelease(json(1 to "2026-11-01", 3 to "2026-12-20")))
+        assertNull(TmdbClient.parseFilmRelease(json()))
+    }
 }

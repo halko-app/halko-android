@@ -222,7 +222,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onPlay = { nav.navigate(Routes.play(it)) { launchSingleTop = true } },
                     onOpenChannel = { nav.navigate(Routes.live(it.playlist.value, it.id)) },
                     onOpenGroup = { nav.navigate(Routes.group(it)) },
-                    onOpenDiscover = { nav.navigateTopLevel(TopLevel.DISCOVER) },
+                    onOpenEnd = { end -> if (end == tv.halko.app.data.HomeRow.End.WATCHLIST) nav.navigate(Routes.WATCHLIST) else nav.navigateTopLevel(TopLevel.DISCOVER) },
                     onRowAction = { row, action ->
                         when (action) {
                             tv.halko.app.ui.home.RowAction.HIDE -> {
@@ -396,6 +396,16 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onKind = vm::setKind,
                     onToggleHideOwned = vm::toggleHideOwned,
                     onManage = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                )
+            }
+            composable(Routes.WATCHLIST) {
+                val vm = tv.halko.app.ui.watchlistViewModel()
+                val state by vm.state.collectAsStateWithLifecycle()
+                tv.halko.app.ui.discover.MobileWatchlistScreen(
+                    state = state,
+                    onOpenLocal = { nav.navigate(Routes.item(it)) },
+                    onOpenTitle = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable(

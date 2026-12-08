@@ -30,11 +30,5 @@ data class WatchlistParts(
                 elsewhere = out.sortedByDescending { it.addedAt },
             )
         }
-
-        /**
-         * The date that counts for a film: the first home release (digital or disc) where TMDB has one, otherwise the
-         * first cinema release. Dates are "2027-05-14".
-         */
-        fun filmDate(cinema: List<String>, home: List<String>): String? = home.minOrNull() ?: cinema.minOrNull()
     }
 }

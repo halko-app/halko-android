@@ -440,7 +440,6 @@ class DiscoverRepository(
         return api.detail(type, tmdbId)
     }
 
-    /** A person's page by TMDB id, or by name for cast from a server; null when Discover isn't set up. */
     // Box office by film id: it rarely changes, so it is kept for the session.
     private val boxOffice = ConcurrentHashMap<Long, tv.halko.app.discover.BoxOffice>()
 
@@ -459,6 +458,19 @@ class DiscoverRepository(
         return found
     }
 
+    /** When a title is out ([tv.halko.app.discover.TmdbClient.releaseDate]); null without a key, a date or a reply. */
+    suspend fun releaseDate(type: MediaType, tmdbId: Long): String? {
+        val api = tmdb() ?: return null
+        return try {
+            api.releaseDate(type, tmdbId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** A person's page by TMDB id, or by name for cast from a server; null when Discover isn't set up. */
     suspend fun person(name: String, tmdbId: Long?): tv.halko.app.discover.PersonDetail? {
         val api = tmdb() ?: return null
         val id = tmdbId ?: api.findPerson(name) ?: throw ProviderException("Couldn't find $name on TMDB.")

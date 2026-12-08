@@ -521,7 +521,7 @@ fun MobilePersonScreen(
 }
 
 @Composable
-private fun PersonRow(
+internal fun PersonRow(
     title: String,
     titles: List<DiscoverTitle>,
     owned: Boolean,
@@ -537,6 +537,46 @@ private fun PersonRow(
                     caption(t)?.let {
                         Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The whole watchlist on the phone: ready to watch, coming soon (with its date) and out but on none of the servers. */
+@Composable
+fun MobileWatchlistScreen(
+    state: WatchlistState,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+    onBack: () -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Text("Watchlist", style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        when (state) {
+            WatchlistState.Loading -> Unit
+            WatchlistState.Empty -> item {
+                Text(
+                    "Nothing on your watchlist yet. Add a film or show from its page, even before it's out.",
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+            is WatchlistState.Ready -> {
+                if (state.ready.isNotEmpty()) item {
+                    PersonRow("Ready to watch", state.ready, owned = true) { t -> state.local[t.key()]?.let(onOpenLocal) ?: onOpenTitle(t) }
+                }
+                if (state.comingSoon.isNotEmpty()) item {
+                    PersonRow("Coming soon", state.comingSoon, owned = false, caption = { PersonCredits.dueLabel(it.released) }, onClick = onOpenTitle)
+                }
+                if (state.elsewhere.isNotEmpty()) item {
+                    PersonRow("Out, not on your servers", state.elsewhere, owned = false, onClick = onOpenTitle)
                 }
             }
         }

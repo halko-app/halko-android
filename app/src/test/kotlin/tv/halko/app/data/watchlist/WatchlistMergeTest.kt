@@ -95,10 +95,4 @@ class WatchlistMergeTest {
         assertEquals(listOf(2L, 1L), parts.comingSoon.map { it.tmdb })
         assertEquals(listOf(5L, 3L), parts.elsewhere.map { it.tmdb })
     }
-
-    @Test
-    fun `a film counts from its home release, else the cinema`() {
-        assertEquals("2027-03-01", WatchlistParts.filmDate(cinema = listOf("2026-12-20"), home = listOf("2027-04-01", "2027-03-01")))
-        assertEquals("2026-12-20", WatchlistParts.filmDate(cinema = listOf("2026-12-20"), home = emptyList()))
-    }
 }

@@ -250,7 +250,10 @@ class DiscoverDetailViewModel(
         val adding = !ready.inWatchlist
         act(if (adding) "Added to your watchlist." else "Taken off your watchlist.") {
             val t = ready.detail.title
-            if (adding) sync.addToWatchlist(identity(ready.detail), t.title, t.year, t.poster, t.released)
+            if (adding) {
+                val out = repository.releaseDate(type, tmdbId) ?: t.released
+                sync.addToWatchlist(identity(ready.detail), t.title, t.year, t.poster, out)
+            }
             else sync.removeFromWatchlist(identity(ready.detail))
             _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(inWatchlist = adding) else s }
         }
