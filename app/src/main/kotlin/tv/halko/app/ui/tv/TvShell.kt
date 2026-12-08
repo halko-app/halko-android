@@ -620,11 +620,23 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val sideMenu = vm.sideMenuRow(placedLibs.orEmpty(), sectionModes) { section, mode ->
                         shellScope.launch { container.libraryPlaces.setSection(section, mode) }
                     }
-                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home, onTv = true) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays), title = "Appearance",
+                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home, onTv = true) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays) { nav.navigate(Routes.TITLE_SCORES) }, title = "Appearance",
                         initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()))
                 }
                 composable(Routes.LIBRARY_REVIEW) {
                     TvLibraryReview(onDone = { nav.popBackStack() })
+                }
+                composable(Routes.TITLE_SCORES) {
+                    val vm = tv.halko.app.ui.appearanceSettingsViewModel()
+                    val overlays by vm.overlays.collectAsStateWithLifecycle()
+                    tv.halko.app.ui.common.ReorderScreen(
+                        title = "Scores on title pages",
+                        description = "Choose which review scores a title page shows and in what order. A title shows only the scores its services have.",
+                        entries = vm.titleScoreEntries(overlays),
+                        onToggle = vm::toggleTitleScore,
+                        onMove = vm::moveTitleScore,
+                        onReset = vm::resetTitleScores,
+                    )
                 }
                 composable(
                     Routes.HOME_ROWS_PICK,

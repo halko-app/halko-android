@@ -434,10 +434,23 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val onlineVm = tv.halko.app.ui.onlineListsViewModel()
                 val online by onlineVm.state.collectAsStateWithLifecycle()
                 MobileLiveSettingsScreen(
-                    rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays),
+                    rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays) { nav.navigate(Routes.TITLE_SCORES) },
                     onBack = { nav.popBackStack() },
                     title = "Appearance",
                     initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()),
+                )
+            }
+            composable(Routes.TITLE_SCORES) {
+                val vm = tv.halko.app.ui.appearanceSettingsViewModel()
+                val overlays by vm.overlays.collectAsStateWithLifecycle()
+                tv.halko.app.ui.common.ReorderScreen(
+                    title = "Scores on title pages",
+                    description = "Choose which review scores a title page shows and in what order. A title shows only the scores its services have.",
+                    entries = vm.titleScoreEntries(overlays),
+                    onToggle = vm::toggleTitleScore,
+                    onMove = vm::moveTitleScore,
+                    onReset = vm::resetTitleScores,
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable(
