@@ -174,9 +174,9 @@ fun sourcesViewModel(): SourcesViewModel {
 }
 
 @Composable
-fun deviceLinkViewModel(kind: String, input: Map<String, String>): DeviceLinkViewModel {
+fun deviceLinkViewModel(kind: String, input: Map<String, String>, codeSignIn: Boolean = false): DeviceLinkViewModel {
     val container = appContainer()
-    return viewModel(key = "link:$kind:$input") { DeviceLinkViewModel(container.sourceManager, kind, input) }
+    return viewModel(key = "link:$kind:$input:$codeSignIn") { DeviceLinkViewModel(container.sourceManager, kind, input, codeSignIn) }
 }
 
 

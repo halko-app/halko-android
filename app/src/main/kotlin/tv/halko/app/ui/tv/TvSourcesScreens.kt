@@ -186,7 +186,29 @@ fun TvLinkScreen(
         Spacer(Modifier.height(32.dp))
         when (state) {
             LinkState.Starting -> Text("Getting a code…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is LinkState.ShowCode -> {
+            is LinkState.ShowCode -> if (state.instructions != null) {
+                Text(
+                    state.instructions,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 640.dp),
+                )
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    state.code,
+                    fontSize = 72.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 12.sp,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    "This screen updates automatically once the code is approved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
                 Text(
                     "On your phone or computer, go to",
                     style = MaterialTheme.typography.titleMedium,
@@ -228,6 +250,12 @@ fun TvLinkScreen(
                 }
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = onDone, modifier = Modifier.focusRequester(action)) { Text("Done") }
+                LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
+            }
+            LinkState.Expired -> {
+                Text("This code has expired.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = onRetry, modifier = Modifier.focusRequester(action)) { Text("Get a new code") }
                 LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
             }
             is LinkState.Failed -> {

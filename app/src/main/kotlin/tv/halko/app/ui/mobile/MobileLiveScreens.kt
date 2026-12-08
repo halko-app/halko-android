@@ -231,12 +231,17 @@ fun MobileAddPlaylistScreen(
     onBack: () -> Unit,
     submitLabel: String = "Add playlist",
     help: tv.halko.app.provider.SetupHelp? = null,
+    /** Offered under the address once the server there says it allows signing in with a code. */
+    codeSignIn: tv.halko.app.ui.sources.CodeSignInOffer? = null,
 ) {
     // Kept if Android stops Halko while the viewer is away (copying a password, say); secret fields are never saved.
     val values = androidx.compose.runtime.saveable.rememberSaveable(
         saver = formValuesSaver(fields.filter { it.kind == ConfigField.Kind.SECRET }.mapTo(HashSet()) { it.key }),
     ) { mutableStateMapOf<String, String>() }
     val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
+    val addressField = fields.firstOrNull { it.kind == ConfigField.Kind.URL }
+    val address = addressField?.let { values[it.key] }.orEmpty().trim()
+    val codeAllowed = tv.halko.app.ui.sources.codeSignInAllowed(codeSignIn, address) { values.toMap() }
     LaunchedEffect(state) { if (state == AddPlaylistState.Added) onDone() }
 
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackBar(title, onBack) }) { padding ->
@@ -246,25 +251,30 @@ fun MobileAddPlaylistScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it) } }
-            items(fields, key = { it.key }) { field ->
-                OutlinedTextField(
-                    value = values[field.key].orEmpty(),
-                    onValueChange = { values[field.key] = it },
-                    label = { Text(field.label) },
-                    supportingText = field.hint?.let { hint -> { Text(hint) } },
-                    singleLine = true,
-                    visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = when (field.kind) {
-                            ConfigField.Kind.URL -> KeyboardType.Uri
-                            ConfigField.Kind.SECRET -> KeyboardType.Password
-                            ConfigField.Kind.NUMBER -> KeyboardType.Number
-                            else -> KeyboardType.Text
-                        },
-                        autoCorrectEnabled = false,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            fields.forEach { field ->
+                item(key = field.key) {
+                    OutlinedTextField(
+                        value = values[field.key].orEmpty(),
+                        onValueChange = { values[field.key] = it },
+                        label = { Text(field.label) },
+                        supportingText = field.hint?.let { hint -> { Text(hint) } },
+                        singleLine = true,
+                        visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = when (field.kind) {
+                                ConfigField.Kind.URL -> KeyboardType.Uri
+                                ConfigField.Kind.SECRET -> KeyboardType.Password
+                                ConfigField.Kind.NUMBER -> KeyboardType.Number
+                                else -> KeyboardType.Text
+                            },
+                            autoCorrectEnabled = false,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (field == addressField && codeSignIn != null && codeAllowed != null) {
+                    item(key = "code-sign-in") { MobileCodeSignInOffer(codeSignIn, codeAllowed, address) }
+                }
             }
             item {
                 Button(
@@ -278,6 +288,26 @@ fun MobileAddPlaylistScreen(
                 }
             }
         }
+    }
+}
+
+/** Under a server's address: the button to sign in with a code, or a short note that the server has it off. */
+@Composable
+private fun MobileCodeSignInOffer(offer: tv.halko.app.ui.sources.CodeSignInOffer, allowed: Boolean, address: String) {
+    if (!allowed) {
+        Text(offer.offNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Column {
+        androidx.compose.material3.OutlinedButton(onClick = { offer.onStart(address) }, modifier = Modifier.fillMaxWidth()) {
+            Text(tv.halko.app.ui.sources.CodeSignInOffer.LABEL)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            tv.halko.app.ui.sources.CodeSignInOffer.DETAIL,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

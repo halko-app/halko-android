@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.SourceManager
+import tv.halko.app.provider.CodeExpiredException
+import tv.halko.app.provider.DeviceCode
+import tv.halko.app.provider.DeviceCodeAuth
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.plex.PlexSourceFactory
@@ -54,18 +57,25 @@ fun serverPriorityEntries(configs: List<SourceConfig>): List<tv.halko.app.ui.com
 
 sealed interface LinkState {
     data object Starting : LinkState
-    data class ShowCode(val code: String, val url: String) : LinkState
+    /** [instructions], when set, say where to enter the code in place of "go to [url]". */
+    data class ShowCode(val code: String, val url: String, val instructions: String? = null) : LinkState
+    /** The code ran out before it was approved; a new one is offered rather than made without asking. */
+    data object Expired : LinkState
     /** Signed in; waiting for the viewer to pick servers. */
     data class Choose(val offers: List<ServerOffer>, val picked: Set<String> = emptySet()) : LinkState
     data class Linked(val serverNames: List<String>, val note: String? = null) : LinkState
     data class Failed(val message: String) : LinkState
 }
 
-/** Drives a code-based sign-in: show the code, poll until approved, then save the sources. */
+/**
+ * Drives a code-based sign-in: show the code, poll until approved, then save the sources. With [codeSignIn] it is the
+ * server's own code sign-in, offered beside a form's username and password ([tv.halko.app.provider.CodeSignIn]).
+ */
 class DeviceLinkViewModel(
     private val manager: SourceManager,
     private val kind: String,
     private val input: Map<String, String>,
+    private val codeSignIn: Boolean = false,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<LinkState>(LinkState.Starting)
@@ -80,7 +90,7 @@ class DeviceLinkViewModel(
         job?.cancel()
         job = viewModelScope.launch {
             val auth = try {
-                manager.deviceAuth(kind, input)
+                if (codeSignIn) manager.codeSignIn(kind)?.auth(input) else manager.deviceAuth(kind, input)
             } catch (e: ProviderException) {
                 _state.value = LinkState.Failed(e.message ?: "Sign-in isn't available for this source.")
                 return@launch
@@ -91,27 +101,26 @@ class DeviceLinkViewModel(
             }
             try {
                 _state.value = LinkState.Starting
-                var code = auth.start()
-                _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl)
-                val drops = PollDrops()
-                while (true) {
-                    if (System.currentTimeMillis() >= code.expiresAtEpochMs) {
-                        code = auth.start()
-                        _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl)
+                // Polling stops when the screen closes: the loop runs in this view model's scope.
+                val outcome = CodeLinkLoop(auth).run { code ->
+                    _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl, code.instructions)
+                }
+                val configs = when (outcome) {
+                    CodeLinkLoop.Outcome.Expired -> {
+                        _state.value = LinkState.Expired
+                        return@launch
                     }
-                    delay(code.pollIntervalMs)
-                    val configs = drops.poll { auth.poll(code) } ?: continue
-                    if (configs.isEmpty()) {
-                        _state.value = LinkState.Failed(noSourcesMessage())
+                    is CodeLinkLoop.Outcome.Approved -> outcome.configs
+                }
+                if (configs.isEmpty()) {
+                    _state.value = LinkState.Failed(noSourcesMessage())
+                } else {
+                    val offers = ServerOffers.of(configs, manager.configs.value.map { it.id }.toSet(), auth::about)
+                    if (auth.offersChoice && ServerOffers.needsChoice(offers)) {
+                        _state.value = LinkState.Choose(offers)
                     } else {
-                        val offers = ServerOffers.of(configs, manager.configs.value.map { it.id }.toSet(), auth::about)
-                        if (auth.offersChoice && ServerOffers.needsChoice(offers)) {
-                            _state.value = LinkState.Choose(offers)
-                        } else {
-                            add(configs)
-                        }
+                        add(configs)
                     }
-                    return@launch
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -152,6 +161,38 @@ class DeviceLinkViewModel(
     private fun noSourcesMessage() = when (kind) {
         PlexSourceFactory.KIND -> "Signed in, but no Plex Media Servers are available on this account."
         else -> "Signed in, but nothing was found to add."
+    }
+}
+
+/**
+ * Shows a code and polls until it is approved. An expired code is replaced when the sign-in renews codes by itself
+ * ([DeviceCodeAuth.renewsExpiredCode]); otherwise polling stops and the outcome is [Outcome.Expired].
+ */
+internal class CodeLinkLoop(private val auth: DeviceCodeAuth, private val now: () -> Long = System::currentTimeMillis) {
+    sealed interface Outcome {
+        data class Approved(val configs: List<SourceConfig>) : Outcome
+        data object Expired : Outcome
+    }
+
+    /** Runs until approved or expired; [show] is given each code to put on screen. Refusals throw [ProviderException]. */
+    suspend fun run(show: (DeviceCode) -> Unit): Outcome {
+        var code = auth.start()
+        show(code)
+        val drops = PollDrops()
+        while (true) {
+            delay(code.pollIntervalMs)
+            val expired = now() >= code.expiresAtEpochMs || try {
+                drops.poll { auth.poll(code) }?.let { return Outcome.Approved(it) }
+                false
+            } catch (e: CodeExpiredException) {
+                true
+            }
+            if (expired) {
+                if (!auth.renewsExpiredCode) return Outcome.Expired
+                code = auth.start()
+                show(code)
+            }
+        }
     }
 }
 
