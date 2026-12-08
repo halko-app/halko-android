@@ -391,6 +391,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         state = state,
                         onOpenLocal = { nav.navigate(Routes.item(it)) },
                         onOpenTitle = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
+                        onRemove = vm::remove,
                     )
                 }
                 composable(

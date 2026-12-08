@@ -67,6 +67,14 @@ class WatchlistViewModel(
         loading = viewModelScope.launch { _state.value = build() }
     }
 
+    /** Takes [title] off the active profile's watchlist (and the services'); the page follows the list's change. */
+    suspend fun remove(title: DiscoverTitle) {
+        val entry = sync.local.read().entries.firstOrNull { it.type == title.type && it.tmdb == title.tmdbId } ?: return
+        sync.removeFromWatchlist(
+            tv.halko.app.provider.SyncIdentity(entry.type, ExternalIds(imdb = entry.imdb, tmdb = entry.tmdb, tvdb = entry.tvdb)),
+        )
+    }
+
     private suspend fun build(): WatchlistState {
         runCatchingCancellable { sync.syncWatchlist() }
         val now = System.currentTimeMillis()

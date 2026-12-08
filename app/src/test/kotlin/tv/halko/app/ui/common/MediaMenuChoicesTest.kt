@@ -214,6 +214,21 @@ class MediaMenuChoicesTest {
         assertEquals(listOf(MenuAction.DETAILS), offServerMenuChoices(emptyList()).map { it.action })
     }
 
+    @Test fun aWatchlistPageTitleCanBeTakenOffTheList() {
+        // Out elsewhere: Watch on, the title page, then off the list.
+        assertEquals(
+            listOf("Watch on Netflix", "Details", "Remove from watchlist"),
+            offServerMenuChoices(listOf("Netflix"), onWatchlist = true).map { it.label },
+        )
+        // Coming soon, on no service yet.
+        assertEquals(listOf(MenuAction.DETAILS, MenuAction.WATCHLIST), offServerMenuChoices(emptyList(), onWatchlist = true).map { it.action })
+        // A film a server has: play first.
+        assertEquals(
+            listOf("Play", "Details", "Remove from watchlist"),
+            offServerMenuChoices(emptyList(), playable = true, onWatchlist = true).map { it.label },
+        )
+    }
+
     @Test
     fun aServersOwnErrorTextNeverReachesTheMenu() {
         val raw = IllegalStateException("progress_updated_at is required")
