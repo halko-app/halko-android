@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -145,6 +146,10 @@ fun TvMediaMenuHost(
     serverName: (SourceId) -> String = { it.value },
     /** The server's type, whose logo tells apart servers with the same name. */
     serverKind: (SourceId) -> String? = { null },
+    /** The viewer's streaming services that carry a film or show (empty unless chosen), for "Play from…". */
+    servicesOf: suspend (MediaItem) -> List<tv.halko.app.data.discover.WatchOnOption> = { emptyList() },
+    /** Opens a service's app. */
+    onWatchOn: (tv.halko.app.data.discover.WatchOnOption) -> Unit = {},
 ) {
     val target = controller.target ?: return
     val item = target.item
@@ -169,6 +174,9 @@ fun TvMediaMenuHost(
     var copies by remember(target) { mutableStateOf<List<MediaItem>>(emptyList()) }
     // A film's copies come from the local catalogue (quick): the menu waits for them, so "Play from…" never arrives late.
     var copiesKnown by remember(target) { mutableStateOf(item.type != MediaType.MOVIE) }
+    var services by remember(target) { mutableStateOf<List<tv.halko.app.data.discover.WatchOnOption>>(emptyList()) }
+    // Asked only for films and shows; the menu waits a moment for them, so "Play from…" doesn't appear late.
+    var servicesKnown by remember(target) { mutableStateOf(item.type != MediaType.MOVIE && item.type != MediaType.SHOW) }
     var busy by remember(target) { mutableStateOf(false) }
     var pickingCopy by remember(target) { mutableStateOf(false) }
     var backFromCopies by remember(target) { mutableStateOf(false) }
@@ -182,6 +190,12 @@ fun TvMediaMenuHost(
                     // A server's library listing may leave out the streams; each copy read on its own has them (Dolby
                     // Vision, Atmos), and its latest progress. Only when there's a choice to make.
                     if (copies.size > 1) copies = copies.map { c -> async { actions.reread(c) ?: c } }.awaitAll()
+                }
+            }
+            if (!servicesKnown) {
+                launch {
+                    services = kotlinx.coroutines.withTimeoutOrNull(SERVICES_WAIT_MS) { attempt { servicesOf(item) } }.orEmpty()
+                    servicesKnown = true
                 }
             }
             if (item.type == MediaType.SHOW || item.type == MediaType.SEASON) {
@@ -214,6 +228,7 @@ fun TvMediaMenuHost(
             okResumes = target.okResumes,
             // The catalogue's count, which re-reading the copies doesn't change.
             copies = copies.size,
+            services = services.size,
         ),
     )
 
@@ -234,6 +249,8 @@ fun TvMediaMenuHost(
             MenuAction.WATCHLIST -> actions.setInWatchlist(item, watchlist != MenuToggle.ON)
             MenuAction.FAVOURITE -> actions.setFavourite(item, favourite != MenuToggle.ON)
             MenuAction.REMOVE_CONTINUE -> actions.hideFromContinue(item)
+            // Library titles list their services under "Play from…".
+            MenuAction.WATCH_ON -> Unit
         }
     }
 
@@ -257,13 +274,14 @@ fun TvMediaMenuHost(
         }
     }
 
-    if (!copiesKnown) return
+    if (!copiesKnown || !servicesKnown) return
     val first = remember(target) { FocusRequester() }
     val playFrom = remember(target) { FocusRequester() }
     TvMenuDialog(
         target = target,
         heading = item.showTitle?.takeIf { item.type == MediaType.EPISODE }?.let { "$it · ${item.title}" } ?: item.title,
         subheading = if (pickingCopy) "Play from" else null,
+        footer = if (pickingCopy && services.isNotEmpty()) tv.halko.app.ui.about.Notices.JUSTWATCH_SHORT else null,
         error = error,
         onDismiss = {
             if (pickingCopy) {
@@ -304,6 +322,17 @@ fun TvMediaMenuHost(
                 )
               }
             }
+            if (services.isNotEmpty()) {
+                // After the servers, under their own heading: these open another app.
+                TvMenuHeading(tv.halko.app.ui.common.YOUR_SERVICES, divider = copies.isNotEmpty())
+                services.forEachIndexed { i, option ->
+                    TvWatchOnMenuItem(
+                        option,
+                        onClick = { choose { onWatchOn(option) } },
+                        modifier = if (i == 0 && copies.isEmpty()) Modifier.focusRequester(first) else Modifier,
+                    )
+                }
+            }
         } else {
             choices.forEachIndexed { i, choice ->
                 ListItem(
@@ -328,13 +357,7 @@ fun TvMediaMenuHost(
                 )
             }
             target.row?.let { row ->
-                androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                Text(
-                    HomeRowContext.MENU_HEADING,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
-                )
+                TvMenuHeading(HomeRowContext.MENU_HEADING)
                 row.actions.forEach { action ->
                     ListItem(
                         selected = false,
@@ -370,6 +393,8 @@ internal fun TvMenuDialog(
     onDismiss: () -> Unit,
     subheading: String? = null,
     error: String? = null,
+    /** A small line under the entries (a credit). */
+    footer: String? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val openingPress = remember(target) { OpeningPressGuard() }
@@ -411,6 +436,9 @@ internal fun TvMenuDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     content = content,
                 )
+                footer?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 8.dp))
+                }
                 error?.let {
                     Spacer(Modifier.width(0.dp))
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 8.dp, top = 10.dp))
@@ -430,6 +458,37 @@ internal suspend fun focusSoon(requester: FocusRequester) {
 
 private const val NOTHING_TO_PLAY = "There's nothing to play here yet."
 
+/** How long a menu waits for the viewer's services before opening without them. */
+private const val SERVICES_WAIT_MS = 1_500L
+
+/** A divider and a small heading over a group of menu entries. */
+@Composable
+internal fun TvMenuHeading(text: String, divider: Boolean = true) {
+    if (divider) androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+    )
+}
+
+/** A streaming service in a menu: its name, and an arrow because OK leaves Halko for the service's app. */
+@Composable
+internal fun TvWatchOnMenuItem(option: tv.halko.app.data.discover.WatchOnOption, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ListItem(
+        selected = false,
+        onClick = onClick,
+        leadingContent = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        headlineContent = { Text(option.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(opensApp(option.name)) },
+        modifier = modifier,
+    )
+}
+
+/** The second line of every "Watch on" action: say plainly that it leaves Halko. */
+internal fun opensApp(service: String) = "Opens the $service app"
+
 /** A read that failed keeps the entry in its place, greyed: nothing moves, and nothing wrong is offered. */
 private fun toggleOf(value: Boolean?): MenuToggle = when (value) {
     null -> MenuToggle.FAILED
@@ -448,6 +507,7 @@ private fun menuIcon(action: MenuAction, watched: Boolean, watchlist: MenuToggle
     MenuAction.WATCHLIST -> if (watchlist == MenuToggle.ON) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd
     MenuAction.FAVOURITE -> if (favourite == MenuToggle.ON) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
     MenuAction.REMOVE_CONTINUE -> Icons.Rounded.RemoveCircleOutline
+    MenuAction.WATCH_ON -> Icons.AutoMirrored.Rounded.OpenInNew
 }
 
 internal fun rowActionIcon(action: RowAction): ImageVector = when (action) {

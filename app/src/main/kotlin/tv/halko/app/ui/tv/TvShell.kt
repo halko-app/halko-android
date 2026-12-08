@@ -189,6 +189,9 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         // Sized against the width beside the collapsed rail, so cards don't resize as the rail animates.
         val posterWidth = posterWidthFor(maxWidth - RailContentStart, perRow)
         val mediaMenu = remember { MediaMenuController() }
+        val offServerMenu = remember { OffServerMenuController() }
+        val shellContext = androidx.compose.ui.platform.LocalContext.current
+        val discoverRepo = appContainer().discover
         // Playing a title straight from a card or its menu: no queue left over from a shuffle, and a second quick press
         // doesn't open a second player.
         val playTitle: (MediaRef) -> Unit = { ref ->
@@ -220,6 +223,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
             LocalPosterWidth provides posterWidth,
             tv.halko.app.data.settings.LocalServerHosts provides badges,
             LocalMediaMenu provides mediaMenu,
+            LocalOffServerMenu provides offServerMenu,
             LocalPlayTitle provides playTitle,
             tv.halko.app.data.settings.LocalServerLabels provides serverLabels,
         ) {
@@ -231,6 +235,18 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 copiesOf = { catalog.copiesOf(it) },
                 serverName = { id -> sourceConfigs.firstOrNull { it.id == id }?.let { tv.halko.app.ui.sources.shownName(it) } ?: id.value },
                 serverKind = { id -> sourceConfigs.firstOrNull { it.id == id }?.factoryKind },
+                servicesOf = { item ->
+                    val offers = item.externalIds.tmdb?.let { discoverRepo.offers(item.type, it) }.orEmpty()
+                    tv.halko.app.data.discover.WatchOn.forMenu(
+                        tv.halko.app.data.discover.WatchOn.options(
+                            offers,
+                            tv = true,
+                            installed = { tv.halko.app.data.discover.ServiceApps.isInstalled(shellContext, it, tv = true) },
+                            hideMissing = discoverRepo.hideMissingApps.value,
+                        ),
+                    )
+                },
+                onWatchOn = { tv.halko.app.ui.common.openService(shellContext, it) },
                 onRowAction = { row, action ->
                     when (action) {
                         tv.halko.app.ui.home.RowAction.HIDE -> {
@@ -247,6 +263,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     }
                 },
             )
+            TvOffServerMenuHost(offServerMenu, onOpen = { t -> nav.navigate(Routes.discoverTitle(t.type, t.tmdbId)) })
             tv.halko.app.ui.tv.TvToast(
                 toast,
                 onDone = { toast = null },
@@ -432,6 +449,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onSave = vm::save,
                         onServices = { nav.navigate(Routes.DISCOVER_SERVICES) },
                         onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
+                        hideMissingApps = vm.hideMissingApps.collectAsStateWithLifecycle().value,
+                        onToggleHideMissingApps = vm::toggleHideMissingApps,
                     )
                 }
                 composable(Routes.DISCOVER_SERVICES) {
@@ -439,7 +458,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val choices by vm.choices.collectAsStateWithLifecycle()
                     tv.halko.app.ui.common.ReorderScreen(
                         title = "Manage services",
-                        description = "Choose your services and their order. Each one you show gets a row on the Services page. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia.",
+                        description = tv.halko.app.ui.discover.MANAGE_SERVICES_NOTE,
                         entries = vm.entries(choices),
                         onToggle = vm::toggle,
                         onMove = vm::move,

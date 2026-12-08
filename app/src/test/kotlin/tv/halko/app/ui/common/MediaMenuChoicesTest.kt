@@ -179,6 +179,41 @@ class MediaMenuChoicesTest {
         assertTrue(choices[2].waiting)
     }
 
+    // Streaming services: after the servers, inside "Play from…", never a top-level entry ahead of a server.
+
+    @Test fun aFilmOnOneServerWithAServiceGetsPlayFromAfterPlay() {
+        val f = film.copy(copies = 1, services = 1)
+        assertEquals(listOf(PLAY, PLAY_FROM, WATCHED, WATCHLIST, FAVOURITE), actions(f))
+    }
+
+    @Test fun servicesNeverPushTheMenuPastSixOrAheadOfPlay() {
+        val f = film.copy(partWatched = true, copies = 2, services = 3, hasShow = false)
+        val got = actions(f)
+        assertEquals(MENU_MOST, got.size)
+        assertEquals(listOf(PLAY, PLAY_FROM_START, PLAY_FROM), got.take(3))
+        assertEquals(1, got.count { it == PLAY_FROM })
+    }
+
+    @Test fun aShowWithAServiceGetsPlayFromAfterItsPlayEntries() {
+        val show = MenuFacts(type = MediaType.SHOW, nextLabel = "Play S1 E1", nextLoaded = true, canMarkWatched = true, services = 1)
+        assertEquals(listOf(PLAY_NEXT, SHUFFLE, PLAY_FROM, WATCHED), actions(show))
+        assertEquals(listOf(PLAY_NEXT, SHUFFLE, WATCHED), actions(show.copy(services = 0)))
+    }
+
+    @Test fun episodesAndSeasonsNeverOfferServices() {
+        val episode = MenuFacts(type = MediaType.EPISODE, services = 2)
+        assertTrue(PLAY_FROM !in actions(episode))
+        val season = MenuFacts(type = MediaType.SEASON, nextLoaded = true, nextLabel = "Play S1 E1", services = 2)
+        assertTrue(PLAY_FROM !in actions(season))
+    }
+
+    @Test fun aTitleNoServerHasOffersOneWatchOnEntryFirst() {
+        assertEquals(listOf("Watch on Netflix", "Details"), offServerMenuChoices(listOf("Netflix")).map { it.label })
+        assertEquals(listOf("Watch on…", "Details"), offServerMenuChoices(listOf("Netflix", "Stan")).map { it.label })
+        assertEquals(listOf(MenuAction.WATCH_ON, MenuAction.DETAILS), offServerMenuChoices(listOf("Netflix")).map { it.action })
+        assertEquals(listOf(MenuAction.DETAILS), offServerMenuChoices(emptyList()).map { it.action })
+    }
+
     @Test
     fun aServersOwnErrorTextNeverReachesTheMenu() {
         val raw = IllegalStateException("progress_updated_at is required")

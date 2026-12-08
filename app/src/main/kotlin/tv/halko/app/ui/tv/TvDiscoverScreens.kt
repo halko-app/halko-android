@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
@@ -211,9 +212,12 @@ internal fun TvDiscoverCard(
     /** For focus memory: unique on the screen, so a title in two rows comes back to the right one. */
     focusKey: String = "d:${title.type}:${title.tmdbId}",
 ) {
+    val menu = LocalOffServerMenu.current?.takeIf { it.enabled && !owned }
     Column(modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
+            // Hold OK (or Menu): "Watch on" with the viewer's services, and the title page.
+            onLongClick = menu?.let { m -> { m.open(title) } },
             modifier = Modifier.rememberFocus(focusKey).fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -273,6 +277,11 @@ private fun TvDiscoverDetail(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val action = discoverAction(d.title.type, state.local, state.status, canRequest)
+    val services = tv.halko.app.ui.common.rememberWatchOnOptions(state.offers)
+    // A service leads only when no server has the title; the servers' Play is never moved.
+    val watchOn = tv.halko.app.data.discover.WatchOn.main(services, onServer = state.local != null)
+    val otherServices = services.filter { it !== watchOn }
+    val onService = rememberTvServiceAction()
     Box(Modifier.fillMaxSize().background(background)) {
         AsyncImage(model = d.title.backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to background.copy(alpha = 0.95f), 0.5f to background.copy(alpha = 0.6f), 1f to Color.Transparent)))
@@ -361,14 +370,35 @@ private fun TvDiscoverDetail(
                                         Spacer(Modifier.width(8.dp))
                                         Text("Watch on your server")
                                     }
-                                    DiscoverAction.REQUEST -> Button(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Request")
-                                    }
-                                    DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                                    DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
                                 }
-                                val watchlistFirst = action == DiscoverAction.REQUESTED || action == DiscoverAction.NONE
+                                watchOn?.let { option ->
+                                    Button(onClick = { onService(option) }, modifier = Modifier.focusRequester(primary)) {
+                                        Column {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text("Watch on ${option.name}")
+                                                Spacer(Modifier.width(8.dp))
+                                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            }
+                                            Text(
+                                                if (option.installed) opensApp(option.name) else "The app isn't installed",
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (action == DiscoverAction.REQUEST) {
+                                    if (watchOn == null) {
+                                        Button(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
+                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Request")
+                                        }
+                                    } else {
+                                        TvActionButton(Icons.Rounded.Download, "Request", onRequest)
+                                    }
+                                }
+                                val watchlistFirst = watchOn == null && (action == DiscoverAction.REQUESTED || action == DiscoverAction.NONE)
                                 TvActionButton(
                                     Icons.Rounded.Add,
                                     "Watchlist",
@@ -379,6 +409,12 @@ private fun TvDiscoverDetail(
                                     val context = androidx.compose.ui.platform.LocalContext.current
                                     TvActionButton(Icons.Rounded.Theaters, "Trailer", { tv.halko.app.ui.common.openYoutube(context, id) })
                                 }
+                            }
+                            if (otherServices.isNotEmpty()) {
+                                Spacer(Modifier.height(14.dp))
+                                TvAvailableOn(emptyList(), {}, otherServices, onService)
+                            } else if (watchOn != null) {
+                                TvJustWatchLine(Modifier.padding(top = 8.dp))
                             }
                             message?.let {
                                 Spacer(Modifier.height(12.dp))

@@ -196,6 +196,8 @@ fun TvDiscoverSettingsScreen(
     onSave: (DiscoverSettings) -> Unit,
     onServices: () -> Unit = {},
     onCountry: () -> Unit = {},
+    hideMissingApps: Boolean = false,
+    onToggleHideMissingApps: () -> Unit = {},
 ) {
     TvLiveSettingsScreen(
         title = "Discover",
@@ -209,7 +211,13 @@ fun TvDiscoverSettingsScreen(
                 },
             ),
             SettingRow("Country", tv.halko.app.data.settings.countryName(current.region), detail = "Change it in Settings › Country", onClick = onCountry),
-            SettingRow("Manage services", "Choose and order", detail = "The services on the Services page", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
+            SettingRow("Manage services", "Choose and order", detail = "The services on the Services page and on titles", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
+            SettingRow(
+                "Hide services whose app isn't installed",
+                if (hideMissingApps) "On" else "Off",
+                detail = "On title pages",
+                onClick = onToggleHideMissingApps,
+            ).takeIf { current.configured },
             SettingRow(
                 "Overseerr or Jellyseerr address",
                 current.seerrUrl ?: "Not set",

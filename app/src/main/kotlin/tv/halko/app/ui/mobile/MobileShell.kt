@@ -289,7 +289,29 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val settings by vm.settings.collectAsStateWithLifecycle()
                 val status by vm.status.collectAsStateWithLifecycle()
                 val saving by vm.saving.collectAsStateWithLifecycle()
-                DiscoverSettingsScreen(current = settings, status = status, saving = saving, onSave = vm::save, onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) })
+                val hideMissing by vm.hideMissingApps.collectAsStateWithLifecycle()
+                DiscoverSettingsScreen(
+                    current = settings,
+                    status = status,
+                    saving = saving,
+                    onSave = vm::save,
+                    onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
+                    onServices = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                    hideMissingApps = hideMissing,
+                    onToggleHideMissingApps = vm::toggleHideMissingApps,
+                )
+            }
+            composable(Routes.DISCOVER_SERVICES) {
+                val vm = tv.halko.app.ui.discoverServicesViewModel()
+                val choices by vm.choices.collectAsStateWithLifecycle()
+                tv.halko.app.ui.common.ReorderScreen(
+                    title = "Manage services",
+                    description = tv.halko.app.ui.discover.MANAGE_SERVICES_NOTE,
+                    entries = vm.entries(choices),
+                    onToggle = vm::toggle,
+                    onMove = vm::move,
+                    onBack = { nav.popBackStack() },
+                )
             }
             composable(TopLevel.LIVE_TV.route) {
                 val vm = liveTvViewModel()

@@ -7,7 +7,7 @@ package tv.halko.app.ui.common
 import tv.halko.app.core.model.MediaType
 
 /** What a title's menu can do. The screen showing the menu decides how each one is carried out. */
-enum class MenuAction { PLAY, DETAILS, PLAY_FROM_START, PLAY_NEXT, SHUFFLE, PLAY_FROM, GO_TO_SHOW, WATCHED, WATCHLIST, FAVOURITE, REMOVE_CONTINUE }
+enum class MenuAction { PLAY, DETAILS, PLAY_FROM_START, PLAY_NEXT, SHUFFLE, PLAY_FROM, GO_TO_SHOW, WATCHED, WATCHLIST, FAVOURITE, REMOVE_CONTINUE, WATCH_ON }
 
 /**
  * A yes-or-no fact the menu reads from a server: whether it applies at all, and its value once read. [FAILED]: it
@@ -20,6 +20,8 @@ enum class MenuToggle { NONE, LOADING, ON, OFF, FAILED }
  * [nextLabel]: for a show or season, what its play entry says once the episode is known ("Play S2 E5"); null while it
  * is looked up ([nextLoaded] false) or when there is nothing to play.
  * [copies]: how many copies of a film the catalogue holds, across every server.
+ * [services]: how many of the viewer's streaming services carry a film or show and can be opened now; they are listed
+ * under "Play from…", after the servers' copies.
  */
 data class MenuFacts(
     val type: MediaType,
@@ -36,6 +38,7 @@ data class MenuFacts(
     val copies: Int = 0,
     /** OK on the card resumes already (a Home setting), so the menu leads with the title page in place of Resume. */
     val okResumes: Boolean = false,
+    val services: Int = 0,
 )
 
 /**
@@ -67,7 +70,14 @@ fun mediaMenuChoices(f: MenuFacts): List<MenuChoice> {
             add(MenuChoice(MenuAction.SHUFFLE, "Shuffle"))
         }
     }
-    val playFrom = MenuChoice(MenuAction.PLAY_FROM, PLAY_FROM).takeIf { f.type == MediaType.MOVIE && f.copies > 1 }
+    // One entry for every other way to watch, never one per service: the servers' own entries keep their places.
+    val playFrom = MenuChoice(MenuAction.PLAY_FROM, PLAY_FROM).takeIf {
+        when (f.type) {
+            MediaType.MOVIE -> maxOf(f.copies, 1) + f.services > 1
+            MediaType.SHOW -> f.services > 0
+            else -> false
+        }
+    }
     val goToShow = MenuChoice(MenuAction.GO_TO_SHOW, "Go to show").takeIf { f.hasShow }
     val watched = MenuChoice(MenuAction.WATCHED, if (f.watched) "Mark as unwatched" else "Mark as watched").takeIf { f.canMarkWatched }
     val entries = if (f.continueRow) {
@@ -89,6 +99,28 @@ fun mediaMenuChoices(f: MenuFacts): List<MenuChoice> {
     }
     return entries.take(MENU_MOST)
 }
+
+/**
+ * The menu of a title no server has: one "Watch on" entry first ("Watch on <service>", or "Watch on…" opening the list
+ * when two or more of the viewer's [services] carry it), then the title page.
+ */
+fun offServerMenuChoices(services: List<String>): List<MenuChoice> = listOfNotNull(
+    watchOnLabel(services)?.let { MenuChoice(MenuAction.WATCH_ON, it) },
+    MenuChoice(MenuAction.DETAILS, "Details"),
+)
+
+/** "Watch on <service>" for one service, "Watch on…" for several, null for none. */
+fun watchOnLabel(services: List<String>): String? = when (services.size) {
+    0 -> null
+    1 -> "Watch on ${services.single()}"
+    else -> WATCH_ON_MANY
+}
+
+/** Opens the list of the viewer's services that carry a title. */
+const val WATCH_ON_MANY = "Watch on…"
+
+/** The heading over the viewer's services in "Play from…". */
+const val YOUR_SERVICES = "Your services"
 
 private fun toggle(action: MenuAction, state: MenuToggle, add: String, remove: String, failed: String): MenuChoice? = when (state) {
     MenuToggle.NONE -> null

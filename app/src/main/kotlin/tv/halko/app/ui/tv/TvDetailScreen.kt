@@ -124,6 +124,14 @@ private fun TvDetailContent(
     var moved by remember(media.ref) { androidx.compose.runtime.mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val services = tv.halko.app.ui.common.rememberWatchOnOptions(state.offers)
+    // Play stays the server's: the dialog for a missing app offers this server's copy, never the other way round.
+    val playHere: (() -> Unit)? = if (media.type == MediaType.SHOW || media.type == MediaType.SEASON) {
+        state.upNext?.let { next -> { onPlay(next.ref) } }
+    } else {
+        { onPlay(media.ref) }
+    }
+    val onService = rememberTvServiceAction(playFrom = state.here?.serverName, onPlayServer = playHere)
     Box(Modifier.fillMaxSize().background(background)) {
         AsyncImage(
             model = media.artwork.backdrop,
@@ -180,6 +188,9 @@ private fun TvDetailContent(
                     onPlayFromStart = onPlayFromStart,
                     upNext = state.upNext,
                     onTrailer = tv.halko.app.ui.common.rememberTrailerOpener(onPlay),
+                    here = state.here,
+                    services = services,
+                    onService = onService,
                 )
             }
             if (media.type == MediaType.EPISODE && (state.previousEpisode != null || state.nextEpisode != null)) {
@@ -380,24 +391,6 @@ fun TvEpisodeCard(item: MediaItem, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-/** "Available on" for a title on several servers: the current server is selected; another opens that copy. */
-@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
-@Composable
-internal fun TvServerPicker(servers: List<ServerCopy>, onOpenItem: (MediaRef) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Available on", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        servers.forEach { server ->
-            TvChip(server.serverName, selected = server.current, onClick = {
-                if (!server.current) {
-                    // Picking a server here is a choice: its episodes play from it (series notes).
-                    tv.halko.app.data.series.ChosenServer.mark(server.ref)
-                    onOpenItem(server.ref)
-                }
-            }, serverKind = server.kind)
-        }
     }
 }
 

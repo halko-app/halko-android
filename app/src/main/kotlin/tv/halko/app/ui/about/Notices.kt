@@ -38,6 +38,9 @@ object Notices {
     const val SIMKL = "Powered by Simkl."
     const val JUSTWATCH = "Where to watch information comes from JustWatch, through TMDB."
 
+    /** The short credit that travels with every offer of a streaming service (title pages, "Play from…", dialogs). */
+    const val JUSTWATCH_SHORT = "Streaming availability from JustWatch."
+
     data class Credit(val name: String, val use: String)
 
     val credits = listOf(

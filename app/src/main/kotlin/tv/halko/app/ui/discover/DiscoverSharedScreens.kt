@@ -6,6 +6,7 @@ package tv.halko.app.ui.discover
 
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.ui.draw.clip
 import tv.halko.app.ui.common.PosterOverlayLayer
 import androidx.compose.foundation.background
@@ -68,6 +69,10 @@ fun DiscoverSettingsScreen(
     saving: Boolean,
     onSave: (DiscoverSettings) -> Unit,
     onCountry: () -> Unit = {},
+    /** The phone's way to Manage services; null leaves it out. */
+    onServices: (() -> Unit)? = null,
+    hideMissingApps: Boolean = false,
+    onToggleHideMissingApps: () -> Unit = {},
 ) {
     var tmdb by rememberSaveable { mutableStateOf("") }
     var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
@@ -96,6 +101,15 @@ fun DiscoverSettingsScreen(
         }
         item {
             TextButton(onClick = onCountry) { Text("Country: ${tv.halko.app.data.settings.countryName(current.region)}. Change it in Settings › Country.") }
+        }
+        if (onServices != null && current.configured) {
+            item { TextButton(onClick = onServices) { Text("Manage services: the services on Discover and on titles") } }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Hide services whose app isn't installed", modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = hideMissingApps, onCheckedChange = { onToggleHideMissingApps() })
+                }
+            }
         }
         item {
             Text(
@@ -205,6 +219,11 @@ fun MobileDiscoverDetailScreen(
             val d = state.detail
             val background = MaterialTheme.colorScheme.background
             val action = discoverAction(d.title.type, state.local, state.status, canRequest)
+            val services = tv.halko.app.ui.common.rememberWatchOnOptions(state.offers)
+            // A service leads only when no server has the title.
+            val watchOn = tv.halko.app.data.discover.WatchOn.main(services, onServer = state.local != null)
+            val onService = tv.halko.app.ui.mobile.rememberMobileServiceAction()
+            val context = androidx.compose.ui.platform.LocalContext.current
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
@@ -246,8 +265,17 @@ fun MobileDiscoverDetailScreen(
                                     OutlinedButton(onClick = { onOpenLocal(local!!) }) { Text("Title page") }
                                 }
                                 DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }) { Text("Watch on your server") }
-                                DiscoverAction.REQUEST -> Button(onClick = onRequest) { Text("Request") }
-                                DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                                DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                            }
+                            watchOn?.let { option ->
+                                Button(onClick = { onService(option) }) {
+                                    Text("Watch on ${option.name}")
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (action == DiscoverAction.REQUEST) {
+                                if (watchOn == null) Button(onClick = onRequest) { Text("Request") } else OutlinedButton(onClick = onRequest) { Text("Request") }
                             }
                             OutlinedButton(onClick = onWatchlist) { Text("Watchlist") }
                             d.trailerYoutubeId?.let { id ->
@@ -255,6 +283,20 @@ fun MobileDiscoverDetailScreen(
                                 OutlinedButton(onClick = { tv.halko.app.ui.common.openYoutube(context, id) }) { Text("Trailer") }
                             }
                         }
+                        watchOn?.let {
+                            Text(
+                                if (it.installed) tv.halko.app.ui.tv.opensApp(it.name) else "The ${it.name} app isn't installed",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        // The title on TMDB's where-to-watch page, in the browser: from there each service opens its app at the title.
+                        (watchOn?.offer?.link ?: services.firstOrNull()?.offer?.link)?.let { link ->
+                            androidx.compose.material3.TextButton(onClick = { tv.halko.app.data.discover.ServiceApps.openPage(context, link) }) {
+                                Text("Open where-to-watch page")
+                            }
+                        }
+                        tv.halko.app.ui.mobile.MobileServiceChips(services.filter { it !== watchOn }, onService)
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                         d.title.overview?.let { Text(it) }
                         d.crewLine()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

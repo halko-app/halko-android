@@ -132,6 +132,8 @@ data class TitleDetail(
     val recommendations: List<DiscoverTitle> = emptyList(),
     /** YouTube video id of the official trailer, when TMDB lists one. */
     val trailerYoutubeId: String? = null,
+    /** Every country's watch providers, from the same reply (for "Watch on" with the viewer's services). */
+    val providers: WatchProviders = WatchProviders.NONE,
 )
 
 /** A person's page: who they are and the films and shows they're in, most popular first. */
@@ -206,6 +208,8 @@ internal data class TmdbRegionProviders(
     val flatrate: List<TmdbProvider> = emptyList(),
     val rent: List<TmdbProvider> = emptyList(),
     val buy: List<TmdbProvider> = emptyList(),
+    val free: List<TmdbProvider> = emptyList(),
+    val ads: List<TmdbProvider> = emptyList(),
 )
 
 /** An episode's air date from TMDB, for servers that don't keep a calendar. */
@@ -317,7 +321,8 @@ class TmdbClient(
             .orEmpty().map { it.name }
         val runtime = (json["runtime"] ?: (json["episode_run_time"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull())
             ?.toString()?.toIntOrNull()
-        val regional = (json["watch/providers"] as? JsonObject)?.get("results")?.jsonObject?.get(region)
+        val allRegions = (json["watch/providers"] as? JsonObject)?.get("results") as? JsonObject
+        val regional = allRegions?.get(region)
             ?.let { TmdbJson.decodeFromJsonElement(TmdbRegionProviders.serializer(), it) }
         return TitleDetail(
             title = result.toTitle(type)!!,
@@ -339,8 +344,13 @@ class TmdbClient(
                 ?.let { TmdbJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(TmdbResult.serializer()), it) }
                 .orEmpty().mapNotNull { it.toTitle(type) },
             trailerYoutubeId = trailer(json),
+            providers = parseWatchProviders(allRegions),
         )
     }
+
+    /** Where a title can be watched, every country in one reply: the one request a library title page makes. */
+    suspend fun watchProviders(type: MediaType, tmdbId: Long): WatchProviders =
+        parseWatchProviders(TmdbJson.parseToJsonElement(get("${path(type)}/$tmdbId/watch/providers")).jsonObject["results"] as? JsonObject)
 
     /** A show's last aired and next episode, when TMDB knows them. */
     suspend fun airings(tmdbId: Long): List<TmdbAiring> {
@@ -657,7 +667,7 @@ class TmdbClient(
         }
 
         /** A plan with ads, a Premium tier or an old name ([SERVICE_ALIASES]) is the same service. */
-        internal fun serviceKey(name: String): String {
+        fun serviceKey(name: String): String {
             val key = name.lowercase()
                 .replace("+", " plus")
                 .replace(Regex("""\b(basic|standard|premium)?\s*with ads\b"""), "")

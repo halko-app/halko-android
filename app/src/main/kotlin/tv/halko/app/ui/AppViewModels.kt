@@ -129,6 +129,7 @@ fun detailViewModel(ref: MediaRef): DetailViewModel {
             serverName = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.let { tv.halko.app.ui.sources.serverName(it) } ?: id.value },
             serverKind = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.factoryKind },
             trailerLookup = { type, tmdb -> container.discover.trailer(type, tmdb) },
+            offersLookup = { type, tmdb -> container.discover.offers(type, tmdb) },
             extraRatings = { item ->
                 if (!container.syncManager.hasRatings) {
                     emptyList()
