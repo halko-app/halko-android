@@ -588,9 +588,11 @@ class CatalogManager(
      */
     suspend fun noteProgress(ref: tv.halko.app.core.model.MediaRef, positionMs: Long, durationMs: Long) {
         if (durationMs <= 0) return
+        // The player gives a play finished at the credits as the full runtime, so the runtime alone is enough here.
+        val points = tv.halko.app.player.WatchPoints(durationMs, creditsStartMs = null)
         when {
-            positionMs >= durationMs * WATCHED_AT -> noteWatched(ref, true)
-            positionMs >= MIN_PROGRESS_MS ->
+            points.finished(positionMs) -> noteWatched(ref, true)
+            points.started(positionMs) ->
                 if (guarded("progress", rows = null) { db.setProgress(ref, positionMs) } != null) _watched.update { it + 1 }
         }
     }
@@ -737,8 +739,6 @@ class CatalogManager(
                 .mapValues { (_, copies) -> copies.minBy { rank[it.ref.source] ?: Int.MAX_VALUE }.ref }
         }
         private const val OFF_SETTLE_MS = 4_000L
-        private const val WATCHED_AT = 0.9
-        private const val MIN_PROGRESS_MS = 60_000L
 
         /**
          * Groups copies of the same title (same type and a shared IMDb/TMDB/TVDB id); items without ids stay separate.

@@ -155,12 +155,19 @@ class PlayerViewModel(
     private val sessionStartedAt = System.currentTimeMillis()
     private var playingSince: Long? = null
     private var watchedMs = 0L
+    /** All the time spent playing, kept for the whole viewing (history takes [watchedMs] and starts again). */
+    private var playedMs = 0L
 
     private fun markPlaying(playing: Boolean) {
         val now = System.currentTimeMillis()
-        playingSince?.let { watchedMs += now - it }
+        playingSince?.let {
+            watchedMs += now - it
+            playedMs += now - it
+        }
         playingSince = if (playing) now else null
     }
+
+    private fun playedSoFarMs(): Long = playedMs + (playingSince?.let { System.currentTimeMillis() - it } ?: 0L)
 
     private fun publishNowPlaying() {
         val item = _nowPlaying.value ?: return
@@ -371,12 +378,14 @@ class PlayerViewModel(
             remoteJob?.cancel()
             val offset = s.timelineOffsetMs
             val duration = s.durationMs ?: result.durationMs?.plus(offset) ?: 0L
-            val position = when {
+            val reached = when {
                 result.finished && duration > 0 -> duration
                 result.positionMs != null -> result.positionMs + offset
                 else -> s.startPositionMs + offset
             }
-            onScrobble(ref, ScrobbleEvent.Action.STOP, if (duration > 0) position * 100f / duration else 0f)
+            val points = WatchPoints(duration, s.creditsStartMs())
+            onScrobble(ref, ScrobbleEvent.Action.STOP, points.scrobblePercent(reached))
+            val position = points.stopPosition(reached, startedFromMs = s.startPositionMs + offset)
             appScope.launch { attempt { s.stop(position, duration) } }
         }
         _state.value = PlayerUiState.Finished
@@ -487,7 +496,47 @@ class PlayerViewModel(
     /** Playback starts or resumes by itself only while the player is on screen and the viewer wants it. */
     private val intent = PlayIntent()
 
+    /** Leaps of the position that the viewer didn't make; see [ClockJumps]. */
+    private val clock = ClockJumps()
+
+    /** Reads the position against the time, and gives the one to tell the server and the watch services. */
+    private fun trustedPosition(): Long? {
+        val p = player ?: return null
+        val position = p.currentPosition
+        clock.sample(android.os.SystemClock.elapsedRealtime(), position, p.playbackParameters.speed)
+        return clock.trusted(position)
+    }
+
+    /** Where this viewing began on the title's timeline: a short play is reported back there. */
+    private var startedFromMs: Long? = null
+
+    /** The tracking services have been told this play is being watched; see [WatchPoints.announce]. */
+    private var announced = false
+
+    private fun watchPoints(s: PlaybackSession? = session): WatchPoints =
+        WatchPoints(player?.duration?.takeIf { it != C.TIME_UNSET }, s?.creditsStartMs())
+
+    /** Tells the tracking services about the play once it has run long enough to count, and on each return to playing after. */
+    private fun announcePlaying() {
+        if (!announced && !WatchPoints.announce(playedSoFarMs())) return
+        announced = true
+        scrobble(ScrobbleEvent.Action.START)
+    }
+
     private val listener = object : Player.Listener {
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            when (reason) {
+                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT, Player.DISCONTINUITY_REASON_SKIP ->
+                    clock.seeked()
+                Player.DISCONTINUITY_REASON_INTERNAL -> Unit
+                else -> clock.rebase()
+            }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+            clock.rebase()
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             intent.viewerChose(playWhenReady)
         }
@@ -497,8 +546,8 @@ class PlayerViewModel(
             report(if (isPlaying) PlayerState.PLAYING else PlayerState.PAUSED)
             // Buffering also stops "playing"; only scrobble a pause the user can see.
             val p = player
-            if (isPlaying) scrobble(ScrobbleEvent.Action.START)
-            else if (p != null && p.playbackState == Player.STATE_READY) scrobble(ScrobbleEvent.Action.PAUSE)
+            if (isPlaying) announcePlaying()
+            else if (announced && p != null && p.playbackState == Player.STATE_READY) scrobble(ScrobbleEvent.Action.PAUSE)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -514,7 +563,8 @@ class PlayerViewModel(
                     val queued = if (isTrailer) CinemaQueue.after(ref) else null
                     if (queued != null) {
                         _playNext.value = queued
-                    } else if (next != null && !upNextDismissed && _overlay.value.countdown != null) {
+                    } else if (next != null && !upNextDismissed && _overlay.value.countdown != null && !clock.jumped) {
+                        // Not after the position leapt to the end by itself: the viewer never saw this one finish.
                         _playNext.value = next.ref
                     } else {
                         _state.value = PlayerUiState.Finished
@@ -1021,6 +1071,7 @@ class PlayerViewModel(
             }
             title?.let { _nowPlaying.value = it }
             session = newSession
+            if (startedFromMs == null) startedFromMs = newSession.startPositionMs + newSession.timelineOffsetMs
             if (playerSettings.first().externalMedia) {
                 playElsewhere(newSession)
                 return@launch
@@ -1238,7 +1289,10 @@ class PlayerViewModel(
                 val creditsStart = s.markers.firstOrNull { it.type == PlaybackMarker.Type.CREDITS }?.startMs
                     ?: duration?.minus(UP_NEXT_FALLBACK_MS)
                 val inCredits = next != null && !upNextDismissed && creditsStart != null && position >= creditsStart
-                val countdown = upNext.tick(System.currentTimeMillis(), inCredits, settings.autoPlayNext, p.isPlaying)
+                trustedPosition()
+                // After the position leapt ahead by itself, the next episode waits for the viewer.
+                val autoPlay = settings.autoPlayNext && !clock.jumped
+                val countdown = upNext.tick(System.currentTimeMillis(), inCredits, autoPlay, p.isPlaying)
                 if (countdown == 0 && next != null) {
                     _playNext.value = next.ref
                     break
@@ -1300,6 +1354,7 @@ class PlayerViewModel(
                     paused = 0
                     recoveries.played(REPORT_INTERVAL_MS)
                     report(PlayerState.PLAYING)
+                    if (!announced) announcePlaying()
                 } else if (p.playbackState == Player.STATE_READY && ++paused % PAUSED_REPORT_EVERY == 0) {
                     // Paused, or held by another app's sound (a call): either way the session is kept alive.
                     report(PlayerState.PAUSED)
@@ -1312,8 +1367,9 @@ class PlayerViewModel(
         val s = session ?: return
         val p = player ?: return
         // A trailer leaves no resume point behind.
-        val position = if (isTrailer) 0L else p.currentPosition
         val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: return
+        // Before the play counts as started, the server hears where it began, so a short look can't move a resume point.
+        val position = if (isTrailer) 0L else watchPoints(s).reportPosition(trustedPosition() ?: return, startedFromMs)
         appScope.launch {
             try {
                 s.reportProgress(position, duration, state)
@@ -1327,27 +1383,29 @@ class PlayerViewModel(
         }
     }
 
-    private fun progressPercent(): Float {
-        val p = player ?: return 0f
-        val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return 0f
-        return p.currentPosition * 100f / duration
-    }
+    /** Progress for the tracking services: 100 once finished, otherwise under the point where they'd count it watched. */
+    private fun progressPercent(s: PlaybackSession? = session): Float =
+        watchPoints(s).scrobblePercent(trustedPosition() ?: return 0f)
 
-    private fun scrobble(action: ScrobbleEvent.Action) {
+    private fun scrobble(action: ScrobbleEvent.Action, s: PlaybackSession? = session) {
         if (isTrailer) return
-        onScrobble(ref, action, progressPercent())
+        onScrobble(ref, action, progressPercent(s))
     }
 
     /** Sends the final position and closes the server session (stops any transcode). */
     private fun endSession(keepListening: Boolean = false, tellServer: Boolean = true) {
         val s = session ?: return
-        scrobble(ScrobbleEvent.Action.STOP)
+        val points = watchPoints(s)
+        // A play too short to have been announced isn't sent as a stop either, unless it reached the end.
+        if (announced || trustedPosition()?.let(points::finished) == true) scrobble(ScrobbleEvent.Action.STOP, s)
         session = null
         reportingJob?.cancel()
         if (!keepListening) remoteJob?.cancel()
         val p = player
-        // No player yet: report where playback was to start, so a resume point the viewer never moved is kept.
-        val position = if (isTrailer) 0L else p?.currentPosition ?: request.startPositionMs ?: 0L
+        // A finished play is sent as the full runtime, a short one as where it began; with no player yet, where playback
+        // was to start, so a resume point the viewer never moved is kept.
+        val position = if (isTrailer) 0L else trustedPosition()?.let { points.stopPosition(it, startedFromMs) }
+            ?: request.startPositionMs ?: 0L
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }

@@ -190,10 +190,24 @@ class CatalogManagerTest {
     fun `watching that can't be noted is left for the next read`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
         val crashes = crashes(listOf("UPDATE item SET")) { manager ->
-            manager.noteProgress(MediaRef(A, "1"), positionMs = 120_000, durationMs = 6_000_000)
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 600_000, durationMs = 6_000_000)
             manager.noteProgress(MediaRef(A, "1"), positionMs = 5_900_000, durationMs = 6_000_000)
             manager.noteWatched(MediaRef(A, "1"), watched = false)
             assertEquals(3, sql.failed.count { it.startsWith("UPDATE item SET position") || it.startsWith("UPDATE item SET watched") })
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun `a short look is not noted as progress`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        val crashes = crashes(listOf("UPDATE item SET")) { manager ->
+            // Under 5 % of a 100-minute film: the servers keep no resume point for it either.
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 200_000, durationMs = 6_000_000)
+            assertEquals(0, sql.failed.count { it.startsWith("UPDATE item SET") })
+            // Past 90 %: watched.
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 5_400_000, durationMs = 6_000_000)
+            assertEquals(1, sql.failed.count { it.startsWith("UPDATE item SET watched") })
         }
         assertEquals(emptyList<Throwable>(), crashes)
     }
