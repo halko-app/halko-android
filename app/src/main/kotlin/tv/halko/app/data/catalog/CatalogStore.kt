@@ -353,6 +353,12 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     fun lastSync(source: SourceId): Long? =
         sql.query("SELECT MIN(synced_at) FROM library_sync WHERE source = ?", listOf(source.value)) { c -> if (c.next()) c.longOrNull(0) else null }
 
+    /** When each of [source]'s libraries was last read in full, by library id. */
+    fun librarySyncs(source: SourceId): Map<String, Long> =
+        sql.query("SELECT library, synced_at FROM library_sync WHERE source = ?", listOf(source.value)) { c ->
+            buildMap { while (c.next()) put(c.string(0), c.long(1)) }
+        }
+
     /**
      * Every item of [type] on the given sources, without overviews or backdrops (see [details]). For tests only: the app
      * never holds the whole catalogue, whose size has no limit.
