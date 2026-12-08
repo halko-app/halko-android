@@ -5,6 +5,8 @@
 package tv.halko.app.provider.silo
 
 import tv.halko.app.provider.AiSubtitleKind
+import tv.halko.app.provider.HdrFormats
+import tv.halko.app.provider.HdrSupport
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.PlaybackMarker
@@ -70,7 +72,29 @@ internal data class CodecCapabilities(
     val codecsAudio: List<String>,
     val containers: List<String>,
     val hdr: Boolean,
+    /** What the decoders handle, whatever the display; null when the display couldn't be asked. */
+    val hdrDetails: HdrDetails? = null,
 )
+
+/** Silo's HDR record: the ranges and Dolby Vision profiles supported (with a level bound for each when known). */
+@Serializable
+internal data class HdrDetails(
+    val hdr10: Boolean = false,
+    val hdr10Plus: Boolean = false,
+    val hlg: Boolean = false,
+    val dolbyVisionProfiles: List<Int> = emptyList(),
+    val dolbyVisionProfileLevels: List<DolbyVisionLevel>? = null,
+)
+
+@Serializable
+internal data class DolbyVisionLevel(val profile: Int, val maxLevel: Int)
+
+/**
+ * The display's own HDR facts and how they were found: "exact" when the platform answered (no types then means an
+ * SDR display) or "unknown", which tells the server not to plan any HDR output.
+ */
+@Serializable
+internal data class OutputDisplay(val hdrEvidence: String, val hdrTypes: HdrDetails? = null)
 
 @Serializable
 internal data class PlaybackContext(
@@ -86,7 +110,12 @@ internal data class PlaybackContext(
 internal data class DeviceContext(val platform: String = "android")
 
 @Serializable
-internal data class OutputContext(val outputContextId: String = "default")
+internal data class OutputContext(
+    val outputContextId: String = "default",
+    /** What can be shown as it is: decoders and display together. The server plans native HDR only from this. */
+    val hdrDetails: HdrDetails? = null,
+    val display: OutputDisplay? = null,
+)
 
 @Serializable
 internal data class DeliveryCapability(
@@ -237,6 +266,34 @@ internal data class StopBody(
 
 internal object SiloPlaybackRequests {
 
+    /**
+     * The output's HDR facts. An unknown display is reported as such, with an empty output record so a server that
+     * predates the display record doesn't fall back to the decoders' facts and claim HDR the display may not show.
+     */
+    fun output(hdr: HdrSupport?): OutputContext =
+        if (hdr == null) {
+            OutputContext(hdrDetails = HdrDetails(), display = OutputDisplay(hdrEvidence = "unknown"))
+        } else {
+            OutputContext(
+                hdrDetails = hdrDetails(hdr.output),
+                display = OutputDisplay(hdrEvidence = "exact", hdrTypes = hdrDetails(hdr.display)),
+            )
+        }
+
+    /** Levels go only when every profile has one: once any is bounded, the server refuses a profile without one. */
+    fun hdrDetails(formats: HdrFormats): HdrDetails {
+        val profiles = formats.dolbyVision.keys.filter { it >= 0 }.sorted().take(16)
+        val levels = profiles.map { DolbyVisionLevel(it, formats.dolbyVision.getValue(it)) }
+            .takeIf { list -> list.isNotEmpty() && list.all { it.maxLevel in 1..13 } }
+        return HdrDetails(
+            hdr10 = formats.hdr10,
+            hdr10Plus = formats.hdr10Plus,
+            hlg = formats.hlg,
+            dolbyVisionProfiles = profiles,
+            dolbyVisionProfileLevels = levels,
+        )
+    }
+
     /** Plex/ffmpeg names from [PlaybackRequest] to the names Silo normalises to. */
     private fun audioNames(codecs: Set<String>): List<String> =
         codecs.flatMap { if (it == "dca") listOf("dca", "dts") else listOf(it) }.distinct()
@@ -275,11 +332,13 @@ internal object SiloPlaybackRequests {
                 codecsAudio = audio,
                 containers = containers,
                 hdr = request.supportsHdr,
+                hdrDetails = request.hdr?.decoders?.let(::hdrDetails),
             ),
             clientPlaybackContext = PlaybackContext(
                 formFactor = if (host.isTelevision) "tv" else "phone",
                 appVersion = host.appVersion,
                 device = DeviceContext(),
+                output = output(request.hdr),
                 deliveries = buildMap {
                     // An empty container list means "let the server transcode" (Halko's fallback).
                     if (containers.isNotEmpty() && request.allowDirectPlay) {

@@ -10,6 +10,8 @@ import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.view.Display
 import java.util.Locale
+import tv.halko.app.provider.HdrFormats
+import tv.halko.app.provider.HdrSupport
 import tv.halko.app.provider.PlaybackRequest
 
 /**
@@ -38,15 +40,16 @@ object DeviceCapabilities {
         // A software decoder listing Main 10 can't stand in for a hardware one without it: when a type has hardware
         // decoders, only theirs count.
         val hardware = if (android.os.Build.VERSION.SDK_INT >= 29) infos.filter { it.isHardwareAccelerated } else emptyList()
-        val profiles = buildMap<String, MutableSet<Int>> {
+        val profileLevels = buildMap<String, MutableSet<Pair<Int, Int>>> {
             for (info in infos) for (type in info.supportedTypes) {
                 if (android.os.Build.VERSION.SDK_INT >= 29 && !info.isHardwareAccelerated &&
                     hardware.any { h -> h.supportedTypes.any { it.equals(type, ignoreCase = true) } }
                 ) continue
                 val levels = runCatching { info.getCapabilitiesForType(type).profileLevels }.getOrNull() ?: continue
-                getOrPut(type.lowercase(Locale.ROOT)) { mutableSetOf() }.addAll(levels.map { it.profile })
+                getOrPut(type.lowercase(Locale.ROOT)) { mutableSetOf() }.addAll(levels.map { it.profile to it.level })
             }
         }
+        val profiles = profileLevels.mapValues { (_, pairs) -> pairs.mapTo(mutableSetOf()) { it.first } }
 
         val video = buildSet {
             add("h264")
@@ -66,7 +69,8 @@ object DeviceCapabilities {
             // Formats the device lacks but the built-in FFmpeg decoders handle (Dolby, DTS, MPEG-2 audio).
             addAll(AudioOutput.softwareCodecs())
         }
-        val hdrTypes = hdrTypes(context)
+        val displayHdr = hdrTypes(context)
+        val hdrTypes = displayHdr.orEmpty()
 
         return PlaybackRequest(
             startPositionMs = startPositionMs,
@@ -78,8 +82,52 @@ object DeviceCapabilities {
             supportsHdr = hdrTypes.any { it != Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION },
             supportsDolbyVision = Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes || "video/dolby-vision" in decoders,
             preferredAudioLanguage = Locale.getDefault().language,
+            hdr = hdrSupport(displayHdr, profileLevels),
         )
     }
+
+    private val HDR10_PLUS = mapOf(
+        "video/hevc" to setOf(CodecProfileLevel.HEVCProfileMain10HDR10Plus),
+        "video/av01" to setOf(CodecProfileLevel.AV1ProfileMain10HDR10Plus),
+        "video/x-vnd.on2.vp9" to setOf(CodecProfileLevel.VP9Profile2HDR10Plus, CodecProfileLevel.VP9Profile3HDR10Plus),
+    )
+
+    /**
+     * The HDR formats the decoders handle and the display accepts, from each decoder type's (profile, level) pairs and
+     * the display's HDR types ([Display.HdrCapabilities] constants). Null when the display's types are unknown, so no
+     * HDR is claimed on a guess.
+     *
+     * HDR10 and HLG need a 10-bit profile in HEVC, AV1 or VP9; HDR10+ needs a profile that names it. Dolby Vision lists
+     * each profile a Dolby Vision decoder offers with its highest level. The display reports Dolby Vision without
+     * profiles; a display that takes it is given the decoders' profiles, with no level bound of its own.
+     */
+    internal fun hdrSupport(displayTypes: Set<Int>?, profileLevels: Map<String, Set<Pair<Int, Int>>>): HdrSupport? {
+        displayTypes ?: return null
+        val tenBit = TEN_BIT.values.any { (type, wanted) -> profileLevels[type].orEmpty().any { it.first in wanted } }
+        val hdr10Plus = HDR10_PLUS.any { (type, wanted) -> profileLevels[type].orEmpty().any { it.first in wanted } }
+        val dolbyVision = buildMap<Int, Int> {
+            for ((profile, level) in profileLevels["video/dolby-vision"].orEmpty()) {
+                val number = dolbyVisionNumber(profile, max = 10) ?: continue
+                val levelNumber = dolbyVisionNumber(level, max = 12)?.plus(1) ?: 0
+                put(number, maxOf(get(number) ?: 0, levelNumber))
+            }
+        }
+        val decoders = HdrFormats(hdr10 = tenBit, hdr10Plus = hdr10Plus, hlg = tenBit, dolbyVision = dolbyVision)
+        val display = HdrFormats(
+            hdr10 = Display.HdrCapabilities.HDR_TYPE_HDR10 in displayTypes,
+            hdr10Plus = Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS in displayTypes,
+            hlg = Display.HdrCapabilities.HDR_TYPE_HLG in displayTypes,
+            dolbyVision = if (Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION in displayTypes) dolbyVision.mapValues { 0 } else emptyMap(),
+        )
+        return HdrSupport(decoders = decoders, display = display)
+    }
+
+    /**
+     * Android's Dolby Vision profile and level constants are single bits, in order: the bit's position is the profile
+     * number (dvav.per is 0, dvhe.st is 8) and one less than the level number. Null for anything else.
+     */
+    private fun dolbyVisionNumber(bit: Int, max: Int): Int? =
+        Integer.numberOfTrailingZeros(bit).takeIf { bit > 0 && Integer.bitCount(bit) == 1 && it <= max }
 
     /** The 10-bit profiles of each codec checked, by its Plex/ffmpeg name and decoder type. */
     private val TEN_BIT = mapOf(
@@ -107,9 +155,10 @@ object DeviceCapabilities {
             profiles[type].orEmpty().none { it in tenBit }
         }
 
+    /** The display's HDR types; null when the platform can't say (no display, or no answer). */
     @Suppress("DEPRECATION") // Display.hdrCapabilities is the only API that works back to minSdk 28.
-    private fun hdrTypes(context: Context): Set<Int> {
+    private fun hdrTypes(context: Context): Set<Int>? {
         val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
-        return display?.hdrCapabilities?.supportedHdrTypes?.toSet().orEmpty()
+        return runCatching { display?.hdrCapabilities?.supportedHdrTypes?.toSet() }.getOrNull()
     }
 }
