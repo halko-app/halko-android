@@ -162,9 +162,17 @@ internal fun TvDetailHero(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     heroBadges(media, details, tv.halko.app.ui.common.LocalCountry.current).forEach { HeroBadge(it) }
-                    details?.ratings?.takeIf { it.isNotEmpty() }?.let { ratings ->
-                        Spacer(Modifier.width(8.dp))
-                        ratings.forEach { RatingBadge(it) }
+                }
+                // Scores have their own line under the details, so neither line wraps into the other.
+                val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(details?.ratings.orEmpty())
+                if (scores.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        scores.forEach { RatingBadge(it) }
                     }
                 }
                 media.overview?.takeIf { it.isNotBlank() }?.let {
