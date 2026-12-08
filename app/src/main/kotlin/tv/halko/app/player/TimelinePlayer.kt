@@ -27,6 +27,8 @@ class TimelinePlayer(val exo: ExoPlayer) : ForwardingPlayer(exo) {
     @Volatile var canSeekAnywhere: Boolean = true
     /** Asked to move the stream to a title position it doesn't hold. */
     var onReanchor: ((Long) -> Unit)? = null
+    /** Told of every seek, on the title's timeline. */
+    var onSeek: ((Long) -> Unit)? = null
     /** A reanchor in progress: the title position the user asked for. */
     @Volatile var pendingSeekMs: Long? = null
 
@@ -54,6 +56,7 @@ class TimelinePlayer(val exo: ExoPlayer) : ForwardingPlayer(exo) {
     private fun route(titleMs: Long) {
         val target = titleDurationMs?.let { titleMs.coerceIn(0, it) } ?: titleMs.coerceAtLeast(0)
         val local = target - offsetMs
+        onSeek?.invoke(target)
         val reanchor = onReanchor
         if (canSeekAnywhere || reanchor == null || local in 0..available()) {
             pendingSeekMs = null
