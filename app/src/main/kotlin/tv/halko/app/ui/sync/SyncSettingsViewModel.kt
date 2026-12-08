@@ -99,11 +99,6 @@ class SyncSettingsViewModel(
                     update { it.copy(intervalHours = next(SyncTiming.INTERVAL_HOURS, it.intervalHours)) }
                 },
             )
-            add(
-                SettingRow("A first sync looks back", SyncTiming.lookbackLabel(s.lookbackDays), section = section) {
-                    update { it.copy(lookbackDays = next(SyncTiming.LOOKBACK_DAYS, it.lookbackDays)) }
-                },
-            )
             sources.forEach { source ->
                 val on = s.includes(source)
                 add(
@@ -116,6 +111,18 @@ class SyncSettingsViewModel(
                 )
             }
             add(SettingRow("Sync now", "", section = section) { manager.syncNow() })
+            // Rarely changed, with a safe default: kept out of the way, last in the section.
+            add(
+                settingsGroup(
+                    "Advanced",
+                    listOf(
+                        SettingRow("A first sync looks back", SyncTiming.lookbackLabel(s.lookbackDays)) {
+                            update { it.copy(lookbackDays = next(SyncTiming.LOOKBACK_DAYS, it.lookbackDays)) }
+                        },
+                    ),
+                    value = "",
+                ).copy(section = section),
+            )
         }
         add(mdblist(s, connecting, connectError).copy(section = "Accounts"))
         Tracker.entries.forEach { add(tracker(it, s, s.trackers[it] ?: TrackerState(), signIns[it]).copy(section = "Accounts")) }
