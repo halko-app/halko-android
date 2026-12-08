@@ -185,11 +185,11 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 
 #### Tracking and Discover
 
-- ⬜ **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
+- 🔄 **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
 - ⬜ **TMDB account**: Sign in to TMDB for your watchlist, ratings, favourites and lists.
 - ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
 - 🧪 **A Services section**: Streaming services get their own place, in the side menu on TV and in the bar at the bottom on phones, showing what you already have.
-- 🔄 **A watchlist for what's coming**: Add films and shows before they're out. Halko keeps the list itself, in step with your tracking services, and shows what's ready, what's coming and when.
+- 🔄 **A watchlist for what's coming**: Add films and shows before they're out. Halko keeps the list itself, in step with your tracking services, and shows what's ready, what's coming and when. Watched films leave your watchlist by themselves.
 - 🔄 **Cast pages with what's next**: See an actor's upcoming work and add it to your watchlist, and sort their credits by popularity, date, rating or box office.
 
 #### Look and feel
@@ -198,7 +198,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🧪 **More play choices in a title's menu**: Play from start, the next episode, Shuffle, and a choice of copy with its picture and sound shown, from the menu on any title. The remote's Menu key opens it too.
 - 🧪 **Play from Continue watching**: Resume a Continue watching card with the remote's Play key or a play button, and choose what OK does there.
 - 🔄 **Age ratings and country**: One country setting, with age ratings shown in your country's system.
-- 🔄 **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
+- 🧪 **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
 - ⬜ **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
 - 🔄 **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
@@ -230,6 +230,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Audio language per channel**: A channel with two languages remembers the one you chose.
 - ⬜ **Incognito**: Watch something without it touching your history or your tracking services.
 - ⬜ **Remember what didn't play**: Halko notes files that couldn't play directly on this device, to choose better next time.
+- ⬜ **Subtitles on skip-back**: Missed a line? Skip back and subtitles show just for the part you replay (off by default).
 
 ### 0.10: servers and live TV together ⬜
 
@@ -237,6 +238,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **A title page showing every way to watch**: Your servers, a channel showing it now or later, and catch-up, on one page.
 - ⬜ **Catch-up in Continue watching**: Programmes you started from catch-up appear in Continue watching.
 - ⬜ **What's on your channels now, in Discover**: Discover shows when a title is on one of your channels.
+- ⬜ **Watch party**: Watch in step with friends in other homes, using your server's own watch party (Silo first, then Jellyfin).
 
 ### 0.11: phone ⬜
 
@@ -261,7 +263,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 
 No decision to build these yet.
 
-A screensaver · watching together · several guide sources with channel mapping · your own channel logos · music, audiobooks and photos · network folders · tablet layouts · picture-in-picture on the phone · several channels on screen · films and series from Xtream accounts
+A screensaver · several guide sources with channel mapping · your own channel logos · music, audiobooks and photos · network folders · tablet layouts · picture-in-picture on the phone · several channels on screen · films and series from Xtream accounts
 
 <!-- roadmap:end -->
 
