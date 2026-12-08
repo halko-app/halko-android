@@ -90,6 +90,20 @@ class HalkoPalettesTest {
     }
 
     @Test
+    fun aRowsIconsAreReadableInEveryStateOnlyInTheRowsOwnColour() {
+        // The colours a row hands its icons: its focused text on its focused fill, its chosen text on its chosen tint, and
+        // the page's ink at rest. Each must show (3 to 1 is the guide for icons).
+        for (p in HalkoPalettes.all) {
+            assertTrue("${p.id} icon on a focused row", contrast(p.RowFocus.text, p.RowFocus.fill) >= 3.0)
+            assertTrue("${p.id} icon on a chosen row", contrast(p.OnPrimaryContainer, p.PrimaryContainer) >= 3.0)
+            assertTrue("${p.id} icon on a resting row", contrast(p.OnBackground, p.Background) >= 3.0)
+        }
+        // Why a row must pass its colour down: the page's ink is lost on Paper's ink focus fill, where an icon left in it vanished.
+        val paper = HalkoPalettes.Paper
+        assertTrue(contrast(paper.OnBackground, paper.RowFocus.fill) < 3.0)
+    }
+
+    @Test
     fun theFocusedRowTakesEachThemesOwnColours() {
         // Gold text and bar on a lighter fill; Amethyst's bar is its lilac; Paper's row is ink with a brighter gold.
         assertEquals(HalkoPalettes.Ivory.Primary, HalkoPalettes.Ivory.RowFocus.text)
