@@ -1171,7 +1171,7 @@ class PlayerViewModel(
             loadPreviews(newSession)
             _stream.value = StreamInfo(
                 newSession.isTranscode,
-                PlayOptionsStore[ref].maxBitrateKbps,
+                shownQuality(),
                 newSession.markers,
                 chapters = newSession.chapters,
                 qualities = newSession.qualities,
@@ -1278,9 +1278,13 @@ class PlayerViewModel(
         }
     }
 
+    /** The cap the Quality menu ticks: one buffering lowered the stream to, else the viewer's own choice. */
+    private fun shownQuality(): Int? = bufferWatch?.lowered ?: PlayOptionsStore[ref].maxBitrateKbps
+
     /** Changes the quality cap mid-play: a new server session from the current position. */
     fun setQuality(kbps: Int?) {
         PlayOptionsStore[ref] = PlayOptionsStore[ref].copy(maxBitrateKbps = kbps)
+        bufferWatch?.viewerChose()
         val position = player?.currentPosition ?: 0L
         endSession()
         fellBackToTranscode = false

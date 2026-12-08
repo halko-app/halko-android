@@ -32,6 +32,13 @@ class BufferWatch(
     private var toldCant = false
 
     /**
+     * The cap this watch lowered the stream to, for the player's Quality menu to show; null when it hasn't, or when the
+     * viewer has chosen a quality since.
+     */
+    var lowered: Int? = null
+        private set
+
+    /**
      * A stall at [nowMs], with the cap in use ([currentKbps]; null or 0 is no limit) and the rate the stream was
      * getting when known.
      */
@@ -47,7 +54,14 @@ class BufferWatch(
             toldCant = true
             return Decision.CantLower
         }
-        return if (choice == WhenBuffering.ASK_FIRST || viewerPicked()) Decision.Ask(target) else Decision.Lower(target)
+        if (choice == WhenBuffering.ASK_FIRST || viewerPicked()) return Decision.Ask(target)
+        lowered = target
+        return Decision.Lower(target)
+    }
+
+    /** The viewer chose a quality in the player: it replaces any lowering. */
+    fun viewerChose() {
+        lowered = null
     }
 
     /** The viewer chose to keep the quality: no more asking during this play. */

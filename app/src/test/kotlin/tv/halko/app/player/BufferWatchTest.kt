@@ -92,4 +92,27 @@ class BufferWatchTest {
         w.stall(10_000, 12_000, null)
         assertEquals(Decision.Ask(8_000), w.stall(20_000, 12_000, null))
     }
+
+    @Test
+    fun `a lowering is kept for the Quality menu until the viewer chooses`() {
+        val w = watch()
+        assertEquals(null, w.lowered)
+        assertEquals(Decision.Lower(8_000), w.struggle(current = 12_000))
+        assertEquals(8_000, w.lowered)
+        // Lowered again from there.
+        w.stall(30_000, 8_000, null)
+        w.stall(40_000, 8_000, null)
+        assertEquals(Decision.Lower(4_000), w.stall(50_000, 8_000, null))
+        assertEquals(4_000, w.lowered)
+        // The viewer picks Original in the player.
+        w.viewerChose()
+        assertEquals(null, w.lowered)
+    }
+
+    @Test
+    fun `asking doesn't count as lowering`() {
+        val w = watch(WhenBuffering.ASK_FIRST)
+        assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
+        assertEquals(null, w.lowered)
+    }
 }
