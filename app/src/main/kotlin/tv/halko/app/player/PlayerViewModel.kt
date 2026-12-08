@@ -527,6 +527,9 @@ class PlayerViewModel(
     private var bufferWatch: BufferWatch? = null
     /** A seek buffers too; that isn't the connection struggling. */
     private var lastSeekAt = 0L
+    /** The server's speed reading ([tv.halko.app.provider.MediaSource.measureSpeedKbps]), taken once, at the first stall. */
+    @Volatile private var measuredKbps: Int? = null
+    private var measuring: Job? = null
 
     /**
      * Playback stopped to buffer after it had started. Repeated stalls lower the quality ([BufferWatch]), or say how to,
@@ -535,12 +538,18 @@ class PlayerViewModel(
      */
     private fun onStall() {
         if (_stream.value?.qualities?.isNotEmpty() == true) return
+        if (measuring == null) {
+            val playing = _nowPlaying.value?.ref ?: ref
+            measuring = viewModelScope.launch {
+                measuredKbps = tv.halko.app.provider.runCatchingCancellable { registry[playing.source]?.measureSpeedKbps() }.getOrNull()
+            }
+        }
         viewModelScope.launch {
             val watch = bufferWatch ?: BufferWatch(
                 playerSettings.first().whenBuffering,
                 viewerPicked = PlayOptionsStore[ref].maxBitrateKbps != null,
             ).also { bufferWatch = it }
-            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, null)) {
+            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measuredKbps)) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
                     lowerTo(d.kbps)

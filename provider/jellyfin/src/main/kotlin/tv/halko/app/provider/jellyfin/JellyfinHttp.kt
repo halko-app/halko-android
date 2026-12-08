@@ -113,6 +113,25 @@ internal class JellyfinHttp(
         }
     }
 
+    /**
+     * Downloads [bytes] from the server's speed endpoint (`Playback/BitrateTest`) and returns how long it took in
+     * milliseconds; null when it failed or took more than [SPEED_TIMEOUT_MS].
+     */
+    suspend fun timedDownload(bytes: Int): Long? = runInterruptible(Dispatchers.IO) {
+        val call = client.newBuilder().callTimeout(java.time.Duration.ofMillis(SPEED_TIMEOUT_MS)).build()
+            .newCall(request(url("Playback/BitrateTest", mapOf("Size" to bytes))).get().build())
+        val started = System.nanoTime()
+        runCatching {
+            call.execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val source = response.body.source()
+                val buffer = okio.Buffer()
+                while (source.read(buffer, 64 * 1024) != -1L) buffer.clear()
+                (System.nanoTime() - started) / 1_000_000
+            }
+        }.getOrNull()
+    }
+
     /** Opens the server's live connection at [url] (see [JfLibraryChanges]), with the usual sign-in headers. */
     fun webSocket(url: HttpUrl, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
         client.newWebSocket(request(url).build(), listener)
@@ -122,6 +141,9 @@ internal class JellyfinHttp(
     private fun quote(s: String) = s.replace("\"", "'")
 
     companion object {
+        /** A speed download that takes longer than this has said enough: the connection is slow. */
+        private const val SPEED_TIMEOUT_MS = 5_000L
+
         private val JSON = "application/json".toMediaType()
 
         /**

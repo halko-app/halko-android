@@ -143,6 +143,10 @@ class JellyfinSource internal constructor(
 
     override suspend fun item(ref: MediaRef): MediaItem = mapper.item(one(ref.itemId))
 
+    /** The server's own speed endpoint, as its web client uses it; not measured on the home network. */
+    override suspend fun measureSpeedKbps(): Int? =
+        if (tv.halko.app.provider.SpeedTest.isLocal(http.base.host)) null else tv.halko.app.provider.SpeedTest.run(http::timedDownload)
+
     override suspend fun details(ref: MediaRef): TitleDetails {
         val item = one(ref.itemId)
         val base = mapper.details(item)
