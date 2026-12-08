@@ -204,7 +204,8 @@ class CatalogManagerTest {
         val crashes = crashes(listOf("UPDATE item SET")) { manager ->
             // Under 5 % of a 100-minute film: the servers keep no resume point for it either.
             manager.noteProgress(MediaRef(A, "1"), positionMs = 200_000, durationMs = 6_000_000)
-            assertEquals(0, sql.failed.count { it.startsWith("UPDATE item SET") })
+            // Only position and watched writes count: the manager's own start-up work may group titles meanwhile.
+            assertEquals(0, sql.failed.count { it.startsWith("UPDATE item SET position") || it.startsWith("UPDATE item SET watched") })
             // Past 90 %: watched.
             manager.noteProgress(MediaRef(A, "1"), positionMs = 5_400_000, durationMs = 6_000_000)
             assertEquals(1, sql.failed.count { it.startsWith("UPDATE item SET watched") })
