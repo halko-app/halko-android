@@ -572,9 +572,18 @@ class PlayerViewModel(
         }
     }
 
+    /** A seek made while a quality change loads; applied to the new stream once it is in. */
+    private val reloadSeek = ReloadSeek()
+
+    /** Applies a seek the viewer made while [view]'s new stream was loading. */
+    private fun applyReloadSeek(view: TimelinePlayer) {
+        reloadSeek.take()?.let { view.seekTo(it) }
+    }
+
     /** Restarts at the same position at [kbps], without making it the viewer's own choice for this title. */
     private fun lowerTo(kbps: Int) {
         val position = player?.currentPosition ?: 0L
+        reloadSeek.begin()
         endSession()
         fellBackToTranscode = false
         start(request.copy(maxBitrateKbps = kbps, startPositionMs = position))
@@ -782,6 +791,7 @@ class PlayerViewModel(
      * by itself, a resume asks first. Failing that, shows why.
      */
     private fun fail(message: String) {
+        reloadSeek.cancel()
         val next = if (isTrailer) CinemaQueue.after(ref) else null
         if (next != null) {
             _playNext.value = next
@@ -1013,6 +1023,7 @@ class PlayerViewModel(
         attach(view, next)
         profileSubtitlesDue = true
         view.exo.prepare()
+        applyReloadSeek(view)
         _stream.value = _stream.value?.copy(transcoding = next.isTranscode, qualities = next.qualities)
     }
 
@@ -1020,6 +1031,7 @@ class PlayerViewModel(
     private fun attach(view: TimelinePlayer, s: PlaybackSession) {
         view.retarget(s.timelineOffsetMs, s.durationMs, s.canSeekAnywhere)
         view.onReanchor = ::reanchor
+        view.onSeek = reloadSeek::seeked
         view.pendingSeekMs = null
         // Sidecar cues are on the title's timeline; a stream starting part-way in needs them shifted to match.
         offsets.sidecarShiftMs = if (s.subtitles.isNotEmpty()) s.timelineOffsetMs else 0
@@ -1064,10 +1076,14 @@ class PlayerViewModel(
     fun setServerQuality(label: String?) {
         val current = session ?: return
         val position = player?.currentPosition ?: 0L
+        reloadSeek.begin()
         viewModelScope.launch {
             val next = replanned(current, Replan.Quality(position, label ?: "auto"))
-            if (session !== current) return@launch
-            if (next == null) return@launch showNotice("Couldn't change the quality", "The server didn't offer that quality. Playing on as before.")
+            if (session !== current) return@launch reloadSeek.cancel()
+            if (next == null) {
+                reloadSeek.cancel()
+                return@launch showNotice("Couldn't change the quality", "The server didn't offer that quality. Playing on as before.")
+            }
             swap(next)
             _stream.value = _stream.value?.copy(quality = label)
             rememberSeries()
@@ -1106,6 +1122,7 @@ class PlayerViewModel(
         }
         // Start again where the viewer had got to, not where this playback first began.
         if (!isTrailer) player?.currentPosition?.takeIf { it > 0 }?.let { request = request.copy(startPositionMs = it) }
+        reloadSeek.cancel()
         endSession()
         fellBackToTranscode = false
         recoveries.reset()
@@ -1165,6 +1182,7 @@ class PlayerViewModel(
             session = newSession
             if (startedFromMs == null) startedFromMs = newSession.startPositionMs + newSession.timelineOffsetMs
             if (playerSettings.first().externalMedia) {
+                reloadSeek.cancel()
                 playElsewhere(newSession)
                 return@launch
             }
@@ -1183,6 +1201,7 @@ class PlayerViewModel(
             attach(view, newSession)
             profileSubtitlesDue = true
             view.exo.prepare()
+            applyReloadSeek(view)
             // Not while Halko is out of sight (Home pressed while this loaded), nor after the viewer paused.
             view.playWhenReady = intent.playOnLoad()
             _state.value = PlayerUiState.Ready(view)
@@ -1292,6 +1311,7 @@ class PlayerViewModel(
         bufferWatch?.viewerChose(kbps)
         if (same) return
         val position = player?.currentPosition ?: 0L
+        reloadSeek.begin()
         endSession()
         fellBackToTranscode = false
         start(request.copy(maxBitrateKbps = kbps ?: deviceRequest.maxBitrateKbps, startPositionMs = position))
