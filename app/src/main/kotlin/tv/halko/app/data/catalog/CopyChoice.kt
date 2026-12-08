@@ -37,7 +37,9 @@ object CopyChoice {
     /**
      * The refs to try for Play on a title page opened at [opened]: the chosen copy, then the fallbacks. The opened copy
      * stands in for its catalogue entry (its progress is fresher); [keepOpened] (choices made on the page, which belong
-     * to that copy's files) keeps it first.
+     * to that copy's files) keeps it first. So does the opened copy's own resume point: the page shows that copy chosen,
+     * with "Resume from" its own position, so Resume plays it from there rather than from another server's progress.
+     * Another server's progress is used only when the opened copy has none.
      */
     fun refsFor(
         opened: MediaItem,
@@ -50,7 +52,8 @@ object CopyChoice {
         val all = listOf(opened) + copies.filter { it.ref != opened.ref }
         if (all.size == 1) return listOf(opened.ref)
         val order = forPlay(all, priority, fromStart, allow4k).map { it.ref }
-        return if (keepOpened) listOf(opened.ref) + (order - opened.ref) else order
+        val ownResume = !fromStart && opened.watchState.positionMs > 0 && !opened.watchState.watched
+        return if (keepOpened || ownResume) listOf(opened.ref) + (order - opened.ref) else order
     }
 
     internal fun resolutionScore(label: String?, allow4k: Boolean): Int {
