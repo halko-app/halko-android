@@ -345,19 +345,6 @@ class DiscoverRepository(
     }
 
     /**
-     * Which of [titles] the servers have, by "TYPE:tmdbId", from the catalogue only: one lookup per type and never a
-     * request to a server, as the Services page asks about many titles at once. Empty when the catalogue can't say.
-     */
-    suspend fun catalogueMatches(titles: List<DiscoverTitle>): Map<String, MediaRef> {
-        val found = HashMap<String, MediaRef>()
-        for ((type, group) in titles.distinctBy { "${it.type}:${it.tmdbId}" }.groupBy { it.type }) {
-            val fromCatalog = attempt { owned(type, group.map { it.tmdbId }) } ?: continue
-            for (t in group) fromCatalog[t.tmdbId]?.let { found["${t.type}:${t.tmdbId}"] = it }
-        }
-        return found
-    }
-
-    /**
      * One service's page: trending, popular films and shows, new, top rated and a few genres, films and shows
      * mixed. Cached like the main page.
      */
