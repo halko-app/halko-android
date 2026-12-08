@@ -174,10 +174,14 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🧪 **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
 - ⏸ **Better library placement**: When Halko isn't sure which side menu section a library belongs in, it asks.
 - ⬜ **Silo profile choices written back to Silo**: Choices you change in Halko are saved to your Silo profile where they belong there.
+- ⬜ **A second address for each server**: Halko tries another address, such as one for outside the home, when the first doesn't answer.
 
 #### Playback
 
 - 🔄 **Quality settings**: Pick a resolution or a bitrate limit, test your connection, and choose what happens when a stream buffers.
+- ⬜ **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box."
+- ⬜ **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
+- ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 
 #### Tracking and Discover
 
@@ -197,6 +201,11 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **Touch-first phone screens**: Phone screens that still behave like a remote are reworked for touch.
 - ⏸ **Phone sizing check**: Every phone screen checked for text, artwork and tap targets of the right size.
 
+#### Set-up and privacy
+
+- ⬜ **What leaves this device**: One page in Settings listing every place Halko connects to, and why.
+- ⬜ **Type on your phone**: Search the TV from your phone's browser, with no app to install and nothing in the cloud.
+
 ### 0.9: live TV ⬜
 
 - ⬜ **Smoother channel browsing**: Quicker moves between categories and channels, the same in the player and the guide.
@@ -204,6 +213,15 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Programme actions from search**: From a search result: set a reminder, watch from catch-up, or open the channel.
 - ⬜ **More catch-up formats**: Start over and catch-up on more playlists.
 - ⬜ **Guide suggested from an M3U playlist**: When a playlist points to its own guide, Halko checks that it works and offers to use it, so you don't have to find the address. It never switches it on without asking.
+- ⬜ **Stream limits respected**: A playlist that allows one stream at a time is handled cleanly, and Halko says so instead of failing.
+- ⬜ **Backup addresses and repeated channels**: A second address for each playlist, and the same channel from two playlists shown once, with the other copy tried if one fails.
+- ⬜ **Follow in the guide**: Follow a team, a show or any words, and get a Following row with what's on now and next, and reminders.
+- ⬜ **Play your copy**: When a film or episode on a channel is also on your server, play your copy instead, from where the channel is up to, and carry on with the next episode.
+- ⬜ **Last channel on Home**: The channel you last watched as its own Live card, kept apart from films and episodes. Off unless you turn it on.
+- ⬜ **It has arrived**: A title you requested shows at the front of Home when it lands on your server.
+- ⬜ **Audio language per channel**: A channel with two languages remembers the one you chose.
+- ⬜ **Incognito**: Watch something without it touching your history or your tracking services.
+- ⬜ **Remember what didn't play**: Halko notes files that couldn't play directly on this device, to choose better next time.
 
 ### 0.10: servers and live TV together ⬜
 
@@ -235,7 +253,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 
 No decision to build these yet.
 
-A screensaver · watching together · several guide sources with channel mapping · your own channel logos · music, audiobooks and photos · network folders · tablet layouts · picture-in-picture on the phone · several channels on screen · a scannable code for browser set-up
+A screensaver · watching together · several guide sources with channel mapping · your own channel logos · music, audiobooks and photos · network folders · tablet layouts · picture-in-picture on the phone · several channels on screen · films and series from Xtream accounts
 
 <!-- roadmap:end -->
 
