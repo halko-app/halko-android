@@ -216,6 +216,11 @@ data class PlaybackRequest(
     val maxHeight: Int? = null,
     /** False asks the server to convert the video even when the device could play the file as it is. */
     val allowDirectPlay: Boolean = true,
+    /**
+     * False asks the server to re-encode the picture (after the device failed to decode it) while still copying the
+     * sound where it can, so audio passthrough is kept. [allowDirectPlay] false converts both.
+     */
+    val copyVideo: Boolean = true,
     /** False forbids converting: a file the device can't play as it is fails instead. */
     val allowTranscode: Boolean = true,
 )

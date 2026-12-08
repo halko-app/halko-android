@@ -27,7 +27,7 @@ internal object PlexPlayback {
         val maxKbps = request.maxBitrateKbps
         val bitrate = media.bitrate
         val bitrateOk = maxKbps == null || bitrate == null || bitrate <= maxKbps
-        return request.allowDirectPlay && containerOk && videoOk && audioOk && bitrateOk && fitsHeight(media, request.maxHeight) &&
+        return request.allowDirectPlay && request.copyVideo && containerOk && videoOk && audioOk && bitrateOk && fitsHeight(media, request.maxHeight) &&
             screenShows(media, request) && decodes(media, request)
     }
 
@@ -97,7 +97,7 @@ internal object PlexPlayback {
         .addQueryParameter("directPlay", "0")
         // Copying a picture the screen can't show, or the device can't decode, would keep it wrong: the server
         // re-encodes (and tone-maps) it instead.
-        .addQueryParameter("directStream", if (request.allowDirectPlay && (media == null || (screenShows(media, request) && decodes(media, request)))) "1" else "0")
+        .addQueryParameter("directStream", if (request.allowDirectPlay && request.copyVideo && (media == null || (screenShows(media, request) && decodes(media, request)))) "1" else "0")
         .addQueryParameter("directStreamAudio", if (request.allowDirectPlay) "1" else "0")
         .addQueryParameter("videoQuality", "100")
         .addQueryParameter("maxVideoBitrate", (request.maxBitrateKbps ?: DEFAULT_MAX_KBPS).toString())

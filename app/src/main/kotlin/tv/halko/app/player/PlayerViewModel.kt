@@ -762,9 +762,9 @@ class PlayerViewModel(
             viewModelScope.launch {
                 if (playerSettings.first().transcodeFallback) {
                     // After the picture failed to decode, copying it into the converted stream would fail again: the
-                    // server re-encodes it.
+                    // server re-encodes it. The sound is still copied where the server can, so passthrough stays.
                     val reencode = videoDecoderFailed(error)
-                    start(request.copy(containers = emptySet(), startPositionMs = position, allowDirectPlay = !reencode))
+                    start(request.copy(containers = emptySet(), startPositionMs = position, copyVideo = request.copyVideo && !reencode))
                 } else {
                     fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.")
                 }

@@ -203,10 +203,11 @@ internal object JellyfinPlayback {
         mediaSourceId?.let { put("MediaSourceId", it) }
         put("MaxStreamingBitrate", request.maxBitrateKbps?.let { it * 1000 } ?: DEFAULT_MAX_BPS)
         put("AutoOpenLiveStream", true)
-        put("EnableDirectPlay", request.allowDirectPlay)
-        put("EnableDirectStream", request.allowDirectPlay)
+        // Re-encoding the picture alone rules out playing or remuxing the file as it is, but the sound can still be copied.
+        put("EnableDirectPlay", request.allowDirectPlay && request.copyVideo)
+        put("EnableDirectStream", request.allowDirectPlay && request.copyVideo)
         put("EnableTranscoding", request.allowTranscode)
-        put("AllowVideoStreamCopy", request.allowDirectPlay)
+        put("AllowVideoStreamCopy", request.allowDirectPlay && request.copyVideo)
         put("AllowAudioStreamCopy", request.allowDirectPlay)
         put("DeviceProfile", deviceProfile(request, flavour, sdrOnly))
     }
