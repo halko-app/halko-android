@@ -556,7 +556,7 @@ class PlayerViewModel(
             // shared bandwidth meter, real by now since data has flowed).
             val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
                 .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
-            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured)) {
+            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured, playedSoFarMs())) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
                     lowerTo(d.kbps)
@@ -567,7 +567,8 @@ class PlayerViewModel(
                         "Playback keeps buffering",
                         "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}, or choose the ticked quality to keep it.",
                     )
-                BufferWatch.Decision.CantLower -> showNotice(null, "Can't lower quality for this video")
+                BufferWatch.Decision.CantLower ->
+                    showNotice("Playback keeps buffering", "This is already the lowest quality. Check the network connection to the server.")
             }
         }
     }
