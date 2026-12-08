@@ -62,7 +62,12 @@ internal fun TvAvailableOn(
 ) {
     if (servers.isEmpty() && services.isEmpty()) return
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Wraps onto a second line rather than running past the edge, so every chip shows whole.
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Text("Available on", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             servers.forEach { server ->
                 TvChip(server.serverName, selected = server.current, onClick = {
