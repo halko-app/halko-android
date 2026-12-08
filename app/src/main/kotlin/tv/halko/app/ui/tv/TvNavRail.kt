@@ -58,7 +58,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import tv.halko.app.R
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -82,9 +81,6 @@ private val RailItemHeight = 36.dp
 private val RailIconSize = 20.dp
 private val LogoTile = 32.dp
 private val MenuWidth = 232.dp
-
-/** The logo tile's own near-black: the update dot's edge, so the gold reads against any theme's rail. */
-private val TileEdge = Color(0xFF0B0A12)
 
 /**
  * Where content starts beside the collapsed rail. Screens pad their left edge by [TvSafeHorizontal]; the rail
@@ -169,6 +165,8 @@ fun TvNavRail(
                 profile = profile.takeIf { profileCount > 1 },
                 profileName = profile?.name,
                 updatePending = update.updatePending,
+                current = selected == TopLevel.SETTINGS,
+                open = menuOpen,
                 onOpen = { menuOpen = true },
                 onHold = onProfiles,
                 modifier = Modifier
@@ -274,11 +272,17 @@ private fun LogoButton(
     profile: Profile?,
     profileName: String?,
     updatePending: Boolean,
+    /** Settings is the page on screen: the logo shows as the current section. */
+    current: Boolean,
+    /** The menu is open: the logo keeps the current look, so only the menu's row looks focused. */
+    open: Boolean,
     onOpen: () -> Unit,
     onHold: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val light = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
+    val marked = current || open
     val second = if (updatePending) "Update available" else "Profile and settings"
     Surface(
         onClick = onOpen,
@@ -290,10 +294,10 @@ private fun LogoButton(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = colors.onBackground,
-            focusedContainerColor = colors.onBackground,
-            focusedContentColor = colors.background,
+            containerColor = if (marked) colors.surfaceVariant else Color.Transparent,
+            contentColor = if (marked) colors.primary else colors.onBackground,
+            focusedContainerColor = if (open) colors.surfaceVariant else colors.onBackground,
+            focusedContentColor = if (open) colors.primary else colors.background,
         ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
@@ -301,7 +305,9 @@ private fun LogoButton(
                 Box(
                     modifier = Modifier
                         .size(LogoTile)
-                        .background(colorResource(R.color.ic_launcher_background), RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
+                        .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
+                        // On a light theme the focused row is ink too: an edge keeps the tile's shape.
+                        .then(if (light) Modifier.border(1.dp, tv.halko.app.ui.theme.HalkoColors.Border, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     // The adaptive-icon foreground keeps the mark in its central 66dp of 108dp.
@@ -312,7 +318,7 @@ private fun LogoButton(
                         Modifier
                             .align(Alignment.BottomEnd)
                             .offset(x = 3.dp, y = 3.dp)
-                            .background(TileEdge, androidx.compose.foundation.shape.CircleShape)
+                            .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
                             .padding(1.dp),
                     ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 14.dp) }
                 }
@@ -322,7 +328,7 @@ private fun LogoButton(
                             .align(Alignment.TopEnd)
                             .offset(x = 3.dp, y = (-3).dp)
                             .size(8.dp)
-                            .background(TileEdge, androidx.compose.foundation.shape.CircleShape)
+                            .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
                             .padding(1.5.dp)
                             .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
                     )
@@ -332,7 +338,7 @@ private fun LogoButton(
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(profileName ?: "Halko", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(second, style = MaterialTheme.typography.labelSmall, color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f), maxLines = 1)
+                    Text(second, style = MaterialTheme.typography.bodySmall, color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f), maxLines = 1)
                 }
             }
         }
@@ -398,7 +404,7 @@ private fun LogoMenu(
                 Column {
                     Text(profile?.name ?: "Halko", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     if (installedVersion.isNotEmpty()) {
-                        Text("Halko $installedVersion", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text("Halko $installedVersion", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
             }
@@ -407,12 +413,13 @@ private fun LogoMenu(
             }
             MenuRow(Icons.Rounded.Settings, "Settings", null, Modifier.focusRequester(settingsFocus)) { onClose(false); onSettings() }
             update?.let {
-                MenuRow(Icons.Rounded.SystemUpdate, "Update available: install", "Halko " + it.version, gold = true) { onClose(false); onInstall() }
+                MenuRow(Icons.Rounded.SystemUpdate, "Install update", "Halko " + it.version, gold = true) { onClose(false); onInstall() }
             }
         }
     }
 }
 
+/** A row of the logo menu. It takes the rail's look (a solid focus fill, no bar), as the menu is part of the rail. */
 @Composable
 private fun MenuRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -438,7 +445,7 @@ private fun MenuRow(
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (gold) {
-                Box(Modifier.size(28.dp).background(TileEdge, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(28.dp).background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
                     Icon(icon, contentDescription = null, tint = tv.halko.app.ui.theme.HalkoColors.Update, modifier = Modifier.size(18.dp))
                 }
             } else {
@@ -449,7 +456,7 @@ private fun MenuRow(
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f), maxLines = 1) }
+                detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f), maxLines = 1) }
             }
         }
     }

@@ -121,7 +121,7 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
     ) {
         Box(
             Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
-                .background(androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)),
+                .background(tv.halko.app.ui.theme.HalkoColors.LogoTile),
             contentAlignment = Alignment.Center,
         ) {
             // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.
@@ -145,7 +145,7 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
                     .align(Alignment.TopEnd)
                     .size(10.dp)
                     // Edged in the logo tile's near-black, so the gold reads on every theme's page.
-                    .background(androidx.compose.ui.graphics.Color(0xFF0B0A12), androidx.compose.foundation.shape.CircleShape)
+                    .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
                     .padding(1.5.dp)
                     .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
             )

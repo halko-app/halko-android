@@ -227,6 +227,10 @@ object HalkoColors {
     val OnUpdate: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.OnUpdate
     val Tick: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.Tick
     val OnTick: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.OnTick
+
+    /** The logo tile's near-black, the same in every theme: behind the logo, and the edge that keeps gold marks readable. */
+    val LogoTile: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() =
+        androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)
 }
 
 @Composable
