@@ -286,7 +286,7 @@ internal object SiloPlaybackRequests {
                 device = DeviceContext(),
                 deliveries = buildMap {
                     // An empty container list means "let the server transcode" (Halko's fallback).
-                    if (containers.isNotEmpty() && request.allowDirectPlay) {
+                    if (containers.isNotEmpty() && request.allowDirectPlay && request.copyVideo) {
                         put("original_http", delivery)
                         put("progressive", delivery)
                     }

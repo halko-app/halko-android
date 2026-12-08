@@ -202,6 +202,20 @@ class PlexMappingTest {
     }
 
     @Test
+    fun reEncodingThePictureStillCopiesTheSound() {
+        val request = PlaybackRequest(
+            videoCodecs = setOf("h264", "hevc"), audioCodecs = setOf("aac"), containers = setOf("mkv"),
+            supportsHdr = true, supportsDolbyVision = false, audioPassthrough = setOf("eac3"),
+        )
+        val film = PlexMedia("mkv", "hevc", "eac3", parts = listOf(PlexPart("/p", streams = listOf(PlexStream(1, 1, "hevc", bitDepth = 8)))))
+        val retry = request.copy(containers = emptySet(), copyVideo = false)
+        assertFalse(PlexPlayback.canDirectPlay(film, request.copy(copyVideo = false)))
+        val url = PlexPlayback.transcodeUrl(base, "1", 0, "s", retry, "c", "TOKEN", media = film)
+        assertEquals("0", url.queryParameter("directStream"))
+        assertEquals("1", url.queryParameter("directStreamAudio"))
+    }
+
+    @Test
     fun resourcesFilterToServers() {
         val json = """[
           {"name":"Den TV","clientIdentifier":"p1","provides":"player,pubsub-player"},
