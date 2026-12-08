@@ -44,7 +44,10 @@ data class WatchlistEntry(
     fun sameAs(type: MediaType, ids: ExternalIds): Boolean = this.type == type && this.ids.matches(ids)
 }
 
-/** A title taken off the list, kept a while so an older copy coming back from a service doesn't bring it back. */
+/**
+ * A title taken off the list. It is kept until the title is added again, so an older copy on a service never brings it
+ * back; only the newest [WatchlistMerge.REMOVALS_CAP] are kept.
+ */
 @Serializable
 data class WatchlistRemoval(
     val type: MediaType,
@@ -60,7 +63,7 @@ data class WatchlistRemoval(
     fun sameAs(type: MediaType, ids: ExternalIds): Boolean = this.type == type && this.ids.matches(ids)
 }
 
-/** A profile's whole watchlist: the titles, newest first, and recent removals. */
+/** A profile's whole watchlist: the titles, newest first, and the removals, oldest first. */
 @Serializable
 data class WatchlistData(
     val entries: List<WatchlistEntry> = emptyList(),
@@ -78,7 +81,9 @@ data class WatchlistData(
  */
 object WatchlistMerge {
     const val CAP = 500
-    const val REMOVALS_KEPT_MS = 90L * 24 * 60 * 60 * 1000
+
+    /** Removals kept; past this the oldest is forgotten, and a service still holding it could bring it back. */
+    const val REMOVALS_CAP = 2000
 
     /** A reply this many titles short of what was there, and empty, is taken as a failure, not as everything removed. */
     const val EMPTY_REPLY_DOUBT = 5
@@ -108,7 +113,7 @@ object WatchlistMerge {
         val removal = WatchlistRemoval(type, gone.tmdb, gone.imdb, gone.tvdb, removedAt = now, owed = services)
         return data.copy(
             entries = data.entries - gone,
-            removals = data.removals.filterNot { it.sameAs(type, ids) } + removal,
+            removals = (data.removals.filterNot { it.sameAs(type, ids) } + removal).takeLast(REMOVALS_CAP),
         )
     }
 
@@ -150,10 +155,10 @@ object WatchlistMerge {
         }
         entries = (entries + newcomers).take(CAP)
         // A removal the service still lists stays owed; one it no longer lists is done.
-        val removals = data.removals.mapNotNull { r ->
+        val removals = data.removals.map { r ->
             val stillThere = listed.any { r.sameAs(it.type, it.ids) }
             val owed = if (stillThere) r.owed else r.owed - service
-            r.copy(owed = owed).takeIf { now - r.removedAt < REMOVALS_KEPT_MS }
+            r.copy(owed = owed)
         }
         return WatchlistData(entries, removals)
     }

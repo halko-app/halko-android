@@ -74,11 +74,27 @@ class WatchlistMergeTest {
     }
 
     @Test
-    fun `removals are forgotten after ninety days`() {
+    fun `a removal stays until the title is added again`() {
+        val year = 365L * 24 * 60 * 60 * 1000
         var data = WatchlistMerge.add(WatchlistData(), film(1), emptySet())
         data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(1), setOf("trakt"), now = 0)
-        data = WatchlistMerge.read(data, "simkl", emptyList(), now = WatchlistMerge.REMOVALS_KEPT_MS + 1)
+        data = WatchlistMerge.read(data, "simkl", listOf(id(1)), now = year)
+        assertFalse(data.contains(MediaType.MOVIE, ids(1)))
+        assertEquals(1, data.removals.size)
+        data = WatchlistMerge.add(data, film(1), emptySet())
+        assertTrue(data.contains(MediaType.MOVIE, ids(1)))
         assertEquals(emptyList<WatchlistRemoval>(), data.removals)
+    }
+
+    @Test
+    fun `only the newest removals are kept`() {
+        var data = WatchlistData()
+        (1L..(WatchlistMerge.REMOVALS_CAP + 2L)).forEach {
+            data = WatchlistMerge.add(data, film(it), emptySet())
+            data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(it), emptySet(), now = it)
+        }
+        assertEquals(WatchlistMerge.REMOVALS_CAP, data.removals.size)
+        assertEquals(3L, data.removals.first().tmdb)
     }
 
     @Test
