@@ -1005,9 +1005,27 @@ class PlayerViewModel(
         }
     }
 
+    /** Debug builds only: a state line in the log and commands by broadcast, for scripted playback checks. */
+    private val probe = PlaybackProbe(
+        app,
+        status = {
+            val st = _stream.value
+            PlaybackProbe.Status(
+                ref = (_nowPlaying.value?.ref ?: ref).let { r -> "${android.net.Uri.encode(r.source.value)}/${android.net.Uri.encode(r.itemId)}" },
+                state = _state.value::class.simpleName.orEmpty(),
+                transcoding = st?.transcoding,
+                quality = st?.quality ?: st?.maxBitrateKbps?.let { "${it}kbps" } ?: "original",
+                error = (_state.value as? PlayerUiState.Failed)?.message,
+            )
+        },
+        player = { player },
+        setQuality = ::setQuality,
+    )
+
     init {
         start(request)
         handOverNotice?.let { showNotice(null, it) }
+        probe.start()
     }
 
     fun retry() {
@@ -1468,6 +1486,7 @@ class PlayerViewModel(
     }
 
     override fun onCleared() {
+        probe.stop()
         overlayJob?.cancel()
         // Leaving shuffle play (rather than moving on to its next title) ends it.
         if (ref in PlayQueue && _playNext.value == null) PlayQueue.clear()
