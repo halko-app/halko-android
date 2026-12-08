@@ -398,6 +398,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         .map { it.kind to it.displayName },
                     onBack = { nav.popBackStack() },
                     onRename = vm::rename,
+                    updating = liveSettingsViewModel().let { lv -> lv.playlistUpdateRows(lv.settings.collectAsStateWithLifecycle().value) },
                 )
             }
             composable(

@@ -170,9 +170,13 @@ fun MobilePlaylistsScreen(
     onBack: () -> Unit,
     pluginKinds: List<Pair<String, String>> = emptyList(),
     onRename: (SourceId, String) -> Unit = { _, _ -> },
+    /** How playlists update, under the playlists. */
+    updating: List<tv.halko.app.ui.live.SettingRow> = emptyList(),
 ) {
     var confirm by remember { mutableStateOf<SourceConfig?>(null) }
     var renaming by remember { mutableStateOf<SourceConfig?>(null) }
+    var editing by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
+    editing?.let { row -> row.edit?.let { tv.halko.app.ui.live.SettingTextDialog(row.title, it) { editing = null } } }
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackBar("Playlists", onBack) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item {
@@ -197,6 +201,23 @@ fun MobilePlaylistsScreen(
                     },
                 )
                 HorizontalDivider()
+            }
+            if (updating.isNotEmpty()) {
+                item {
+                    Text(
+                        updating.first().section.orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+                    )
+                }
+                items(updating, key = { "updating:" + it.key }) { row ->
+                    ListItem(
+                        headlineContent = { Text(row.title) },
+                        supportingContent = row.value.takeIf { it.isNotEmpty() }?.let { v -> { Text(v) } },
+                        modifier = Modifier.clickable { if (row.edit != null) editing = row else row.onClick() },
+                    )
+                }
             }
         }
     }

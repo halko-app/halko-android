@@ -20,10 +20,10 @@ enum class SettingsGroup(val title: String) {
 enum class SettingsSection(val title: String, val summary: String, val group: SettingsGroup) {
     PROFILES("Profiles", "Who's watching and PINs", SettingsGroup.SOURCES),
     MEDIA_SOURCES("Media servers", "Plex, Silo, Jellyfin and Emby servers, their libraries and priority", SettingsGroup.SOURCES),
-    PLAYLISTS("Playlists", "Xtream Codes and M3U playlists", SettingsGroup.SOURCES),
+    PLAYLISTS("Playlists", "Xtream Codes and M3U playlists, and how often they update", SettingsGroup.SOURCES),
     APPEARANCE("Appearance", "Theme, Home screen rows, lists, posters and badges", SettingsGroup.WATCHING),
     PLAYER("Playback", "Skipping, next episode, quality, sound and subtitles", SettingsGroup.WATCHING),
-    LIVE_TV("Live TV & guide", "Channels and groups, the guide, live streams and playlist updates", SettingsGroup.WATCHING),
+    LIVE_TV("Live TV & guide", "Channels and groups, the guide and live streams", SettingsGroup.WATCHING),
     DISCOVER("Discover & requests", "TMDB, streaming services, and requests through Overseerr / Jellyseerr", SettingsGroup.SERVICES),
     SYNC("Watch history sync", "MDBList, Trakt and Simkl", SettingsGroup.SERVICES),
     COUNTRY("Country", "For age ratings, streaming services and release dates", SettingsGroup.DEVICE),

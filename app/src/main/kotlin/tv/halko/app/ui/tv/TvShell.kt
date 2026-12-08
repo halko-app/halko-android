@@ -547,6 +547,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             .filter { it.kind != XtreamSourceFactory.KIND && it.kind != M3uSourceFactory.KIND }
                             .map { it.kind to it.displayName },
                         onRename = vm::rename,
+                        updating = liveSettingsViewModel().let { lv -> lv.playlistUpdateRows(lv.settings.collectAsStateWithLifecycle().value) },
                     )
                 }
                 composable(

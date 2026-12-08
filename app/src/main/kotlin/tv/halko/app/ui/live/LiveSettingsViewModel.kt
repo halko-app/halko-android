@@ -154,31 +154,36 @@ class LiveSettingsViewModel(
             ),
             value = BUFFER_LABELS[s.bufferLevel.coerceIn(0, 4)] + " buffer",
         ),
-        settingsGroup(
-            "Playlists and provider",
-            listOf(
-                SettingRow("Update playlists every", "${s.playlistUpdateHours} h") {
-                    update { it.copy(playlistUpdateHours = next(UPDATE_HOURS, it.playlistUpdateHours)) }
-                },
-                SettingRow("Update while Halko is closed", if (s.backgroundUpdates) "On" else "Off") {
-                    update { it.copy(backgroundUpdates = !it.backgroundUpdates) }
-                },
-                SettingRow(
-                    "User-Agent",
-                    IptvUserAgents.labelFor(s.userAgent) ?: s.userAgent.let { if (it.length > 28) it.take(27) + "…" else it },
-                    edit = TextEdit(
-                        s.userAgent,
-                        "How Halko identifies itself to your IPTV provider. If a playlist is refused, enter the one your " +
-                            "provider asks for. Leave empty to use Halko's own.",
-                    ) { value ->
-                        update { it.copy(userAgent = value.trim().ifEmpty { IptvUserAgents.DEFAULT }) }
-                    },
-                ),
-                SettingRow("Update all playlists now", "") { manager.refreshAll() },
-            ),
-            value = "Every ${s.playlistUpdateHours} h",
-        ),
     )
+
+    /**
+     * How playlists update, under "Updating" on the Playlists page (with each playlist's own Update now), not on the
+     * Live TV & guide page.
+     */
+    fun playlistUpdateRows(s: LiveSettings): List<SettingRow> {
+        val heading = "Updating"
+        return listOf(
+            SettingRow("Update playlists every", "${s.playlistUpdateHours} h", section = heading) {
+                update { it.copy(playlistUpdateHours = next(UPDATE_HOURS, it.playlistUpdateHours)) }
+            },
+            SettingRow("Update while Halko is closed", if (s.backgroundUpdates) "On" else "Off", section = heading) {
+                update { it.copy(backgroundUpdates = !it.backgroundUpdates) }
+            },
+            SettingRow("Update all playlists now", "", section = heading) { manager.refreshAll() },
+            SettingRow(
+                "User-Agent",
+                IptvUserAgents.labelFor(s.userAgent) ?: s.userAgent.let { if (it.length > 28) it.take(27) + "…" else it },
+                section = heading,
+                edit = TextEdit(
+                    s.userAgent,
+                    "How Halko identifies itself to your IPTV provider. If a playlist is refused, enter the one your " +
+                        "provider asks for. Leave empty to use Halko's own.",
+                ) { value ->
+                    update { it.copy(userAgent = value.trim().ifEmpty { IptvUserAgents.DEFAULT }) }
+                },
+            ),
+        )
+    }
 
     private fun shiftLabel(hours: Int) = when {
         hours == 0 -> "None"

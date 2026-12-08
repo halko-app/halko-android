@@ -405,6 +405,8 @@ fun TvPlaylistsScreen(
     onRemove: (SourceId) -> Unit,
     pluginKinds: List<Pair<String, String>> = emptyList(),
     onRename: (SourceId, String) -> Unit = { _, _ -> },
+    /** How playlists update: under the playlists, on the same page. */
+    updating: List<tv.halko.app.ui.live.SettingRow> = emptyList(),
 ) {
     var pendingRemoval by remember { mutableStateOf<SourceId?>(null) }
     val adds = listOf(XtreamSourceFactory.KIND to "Xtream Codes", M3uSourceFactory.KIND to "M3U playlist") + pluginKinds
@@ -438,7 +440,7 @@ fun TvPlaylistsScreen(
     }
     TvLiveSettingsScreen(
         title = "Playlists",
-        rows = rows,
+        rows = rows + updating,
         footer = if (playlists.isEmpty()) ({ TvPageNote("No playlists yet.") }) else null,
     )
 }
