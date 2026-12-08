@@ -25,7 +25,7 @@ data class WatchlistEntry(
     val addedAt: Long,
     /** "2027-05-14"; null until looked up, or when TMDB has no date. */
     val released: String? = null,
-    /** When [released] was last looked up (epoch ms); 0 never. */
+    /** When TMDB was last asked about this title (epoch ms), whatever it answered; 0 never. */
     val checkedAt: Long = 0,
     /** The services whose last good reply held this title. */
     val seenOn: Set<String> = emptySet(),
