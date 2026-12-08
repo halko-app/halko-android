@@ -16,12 +16,22 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import tv.halko.app.data.ProfileManager
 
+/** A profile's watchlist settings. */
+@kotlinx.serialization.Serializable
+data class WatchlistOptions(
+    /** Watched titles leave Halko's own list ([WatchlistLeave]). */
+    val leaveWhenWatched: Boolean = true,
+    /** On a phone: a system notification when a title comes out ([WatchlistOut]) or reaches a server ([WatchlistArrived]). */
+    val notifyOnPhone: Boolean = false,
+)
+
 /**
  * Each Halko profile's own watchlist, kept on the device so adding a title always works, with or without a sync
  * service. [WatchlistMerge] holds the rules; this reads and writes them, one write per change.
  */
 class Watchlist(private val dataStore: DataStore<Preferences>, private val profile: StateFlow<String>) {
     private fun key(profileId: String = profile.value) = stringPreferencesKey(KEY + ProfileManager.scope(profileId))
+    private fun optionsKey(profileId: String) = stringPreferencesKey(OPTIONS_KEY + ProfileManager.scope(profileId))
 
     /** The active profile's id, for work that must keep to one profile across a wait. */
     val profileId: String get() = profile.value
@@ -47,13 +57,30 @@ class Watchlist(private val dataStore: DataStore<Preferences>, private val profi
         return result
     }
 
-    /** Deletes a removed profile's list. */
+    /** The active profile's watchlist settings, as they change. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val options: Flow<WatchlistOptions> = profile.flatMapLatest { id -> dataStore.data.map { decodeOptions(it[optionsKey(id)]) } }
+
+    /** [profileId]'s watchlist settings; the active profile's unless given. */
+    suspend fun readOptions(profileId: String = profile.value): WatchlistOptions = decodeOptions(dataStore.data.first()[optionsKey(profileId)])
+
+    /** Changes [profileId]'s watchlist settings (the active profile's unless given). */
+    suspend fun changeOptions(profileId: String = profile.value, change: (WatchlistOptions) -> WatchlistOptions) {
+        val k = optionsKey(profileId)
+        dataStore.edit { p -> p[k] = json.encodeToString(WatchlistOptions.serializer(), change(decodeOptions(p[k]))) }
+    }
+
+    /** Deletes a removed profile's list and settings. */
     suspend fun forget(profileId: String) {
-        dataStore.edit { it.remove(key(profileId)) }
+        dataStore.edit {
+            it.remove(key(profileId))
+            it.remove(optionsKey(profileId))
+        }
     }
 
     companion object {
         private const val KEY = "watchlist"
+        private const val OPTIONS_KEY = "watchlist_options"
         private val json = Json { ignoreUnknownKeys = true }
 
         /** Unreadable or missing reads as empty, so a damaged list never stops the app. */
@@ -61,5 +88,8 @@ class Watchlist(private val dataStore: DataStore<Preferences>, private val profi
             raw?.let { runCatching { json.decodeFromString(WatchlistData.serializer(), it) }.getOrNull() } ?: WatchlistData()
 
         fun encode(data: WatchlistData): String = json.encodeToString(WatchlistData.serializer(), data)
+
+        private fun decodeOptions(raw: String?): WatchlistOptions =
+            raw?.let { runCatching { json.decodeFromString(WatchlistOptions.serializer(), it) }.getOrNull() } ?: WatchlistOptions()
     }
 }

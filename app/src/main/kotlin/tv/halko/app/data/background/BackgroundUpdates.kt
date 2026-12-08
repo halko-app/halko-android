@@ -18,7 +18,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import tv.halko.app.HalkoApplication
 
 /**
- * Keeps playlists, the guide and MDBList sync (history and watchlist) up to date while Halko is closed.
+ * Keeps playlists, the guide and MDBList sync (history and watchlist) up to date while Halko is closed, and tells of
+ * watchlist titles that came out or reached a server (Watch Next cards on a TV, a notification on a phone when turned on).
  *
  * A periodic JobScheduler job rather than WorkManager, which would add a library (and Room) for one job. Android
  * starts Halko's process for each run; start-up already refreshes what's due, and the job waits for that work so
@@ -63,8 +64,12 @@ class BackgroundUpdateJob : JobService() {
                     val playlists = launch { runCatching { container.iptvManager.refreshDue() }.onFailure(::rethrowCancel) }
                     val catalogue = launch { runCatching { container.catalog.refreshDue() }.onFailure(::rethrowCancel) }
                     runCatching { container.syncManager.syncIfDue() }.onFailure(::rethrowCancel)
+                    // After the sync, which may have brought titles onto the watchlist.
+                    runCatching { container.watchlistNotes.check(inBackground = true) }.onFailure(::rethrowCancel)
                     playlists.join()
                     catalogue.join()
+                    // And after the libraries are read, which may have brought a watchlist title onto a server.
+                    runCatching { container.watchlistNotes.check(inBackground = true) }.onFailure(::rethrowCancel)
                 }
             } finally {
                 Log.i("Halko", "Background update finished in ${(System.currentTimeMillis() - startedAt) / 1000} s")

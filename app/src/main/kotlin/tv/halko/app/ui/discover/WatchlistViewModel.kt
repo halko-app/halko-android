@@ -20,7 +20,6 @@ import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.data.discover.DiscoverRepository
 import tv.halko.app.data.sync.SyncManager
-import tv.halko.app.data.watchlist.WatchlistData
 import tv.halko.app.data.watchlist.WatchlistEntry
 import tv.halko.app.data.watchlist.WatchlistParts
 import tv.halko.app.discover.DiscoverTitle
@@ -43,6 +42,8 @@ class WatchlistViewModel(
     private val repository: DiscoverRepository,
     private val sync: SyncManager,
 ) : ViewModel() {
+    private val dates = tv.halko.app.data.watchlist.WatchlistDates(repository)
+
     private val _state = MutableStateFlow<WatchlistState>(WatchlistState.Loading)
     val state: StateFlow<WatchlistState> = _state.asStateFlow()
 
@@ -70,7 +71,7 @@ class WatchlistViewModel(
         runCatchingCancellable { sync.syncWatchlist() }
         val now = System.currentTimeMillis()
         val today = java.time.LocalDate.now().toString()
-        refresh(sync.local.read().entries.filter { due(it, now, today) }.take(LOOKUPS), now)
+        dates.refresh(sync.local, sync.local.profileId, now, today, LOOKUPS)
         // A title with nothing to show it by (no TMDB id or name) can't be drawn; Home's row still has it once a server does.
         val entries = sync.local.read().entries.filter { it.tmdb != null && it.title != null }
         if (entries.isEmpty()) return WatchlistState.Empty
@@ -92,62 +93,10 @@ class WatchlistViewModel(
         )
     }
 
-    /**
-     * Fills in names and pictures a service's list didn't carry, and dates that may have moved; saved for next time.
-     * Only those details are written, onto the list as it is when the lookups end, so a sync meanwhile isn't undone.
-     */
-    private suspend fun refresh(stale: List<WatchlistEntry>, now: Long) {
-        if (stale.isEmpty()) return
-        val profileId = sync.local.profileId
-        val updated = coroutineScope {
-            stale.chunked(PARALLEL).flatMap { chunk ->
-                chunk.map { e -> async { e to lookUp(e, now) } }.awaitAll()
-            }
-        }.mapNotNull { (old, new) -> new?.let { old to it } }
-        if (updated.isEmpty()) return
-        sync.local.change(profileId) { data -> withDetails(data, updated.map { it.second }) }
-    }
-
-    private suspend fun lookUp(e: WatchlistEntry, now: Long): WatchlistEntry? {
-        val tmdb = e.tmdb ?: return null
-        val detail = if (e.title == null || e.poster == null) runCatchingCancellable { repository.detail(e.type, tmdb) }.getOrNull()?.title else null
-        val date = repository.releaseDate(e.type, tmdb) ?: detail?.released ?: e.released
-        if (detail == null && date == null) return null
-        return e.copy(
-            title = e.title ?: detail?.title,
-            year = e.year ?: detail?.year,
-            poster = e.poster ?: detail?.poster,
-            released = date,
-            checkedAt = now,
-        )
-    }
-
     companion object {
         /** TMDB lookups on one opening of the page; the rest wait for the next. */
         private const val LOOKUPS = 40
         private const val PARALLEL = 6
-        private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
-
-        /**
-         * Whether an entry needs TMDB: it has no name or picture yet, its date was never looked up, or it isn't out and
-         * the date is a week old (dates move). Titles already out are left alone.
-         */
-        internal fun due(e: WatchlistEntry, now: Long, today: String): Boolean {
-            if (e.tmdb == null) return false
-            if (e.title == null || e.poster == null || e.checkedAt == 0L) return true
-            val out = e.released != null && e.released <= today
-            return !out && now - e.checkedAt > WEEK_MS
-        }
-
-        /** [data] with each looked-up entry's name, year, picture and date copied onto the entry it matches. */
-        internal fun withDetails(data: WatchlistData, looked: List<WatchlistEntry>): WatchlistData =
-            data.copy(
-                entries = data.entries.map { e ->
-                    looked.firstOrNull { it.sameAs(e.type, e.ids) }?.let { l ->
-                        e.copy(title = l.title, year = l.year, poster = l.poster, released = l.released, checkedAt = l.checkedAt)
-                    } ?: e
-                },
-            )
 
         private fun WatchlistEntry.toTitle() = DiscoverTitle(
             tmdbId = tmdb ?: 0,

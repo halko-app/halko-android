@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,6 +77,10 @@ fun DiscoverSettingsScreen(
     onServiceUses: () -> Unit = {},
     hideMissingApps: Boolean = false,
     onToggleHideMissingApps: () -> Unit = {},
+    watchlistOptions: tv.halko.app.data.watchlist.WatchlistOptions = tv.halko.app.data.watchlist.WatchlistOptions(),
+    onToggleLeaveWhenWatched: () -> Unit = {},
+    /** Turns notifications on or off; null leaves the switch out (the TV). */
+    onNotifyOnPhone: ((Boolean) -> Unit)? = null,
 ) {
     var tmdb by rememberSaveable { mutableStateOf("") }
     var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
@@ -114,6 +120,15 @@ fun DiscoverSettingsScreen(
                 }
             }
         }
+        item { Text("Watchlist", style = MaterialTheme.typography.titleMedium) }
+        item {
+            SwitchRow(
+                tv.halko.app.ui.tv.WATCHED_LEAVE_TITLE,
+                tv.halko.app.ui.tv.WATCHED_LEAVE_DETAIL + ".",
+                watchlistOptions.leaveWhenWatched,
+            ) { onToggleLeaveWhenWatched() }
+        }
+        if (onNotifyOnPhone != null) item { OutNotificationsRow(watchlistOptions.notifyOnPhone, onNotifyOnPhone) }
         item {
             Text(
                 "Optional: Overseerr or Jellyseerr, to request titles you don't have.",
@@ -578,6 +593,55 @@ fun MobileWatchlistScreen(
                 if (state.elsewhere.isNotEmpty()) item {
                     PersonRow("Out, not on your servers", state.elsewhere, owned = false, onClick = onOpenTitle)
                 }
+            }
+        }
+    }
+}
+
+/** A setting with a switch: the title, a line saying what it does, and the switch; the whole row toggles it. */
+@Composable
+private fun SwitchRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/**
+ * "Tell me when a watchlist title comes out", off by default. Turning it on asks for Android's permission to post
+ * notifications first (Android 13 and later), and only then; refused, it stays off and says where to allow it.
+ */
+@Composable
+private fun OutNotificationsRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        refused = !granted
+        if (granted) onChange(true)
+    }
+    Column {
+        SwitchRow(
+            "Notify me when a watchlist title comes out",
+            if (refused) "Notifications are off for Halko. Allow them in Android's settings › Apps › Halko." else "Also when one reaches your server. On this phone, as a notification.",
+            on,
+        ) { wanted ->
+            when {
+                !wanted -> onChange(false)
+                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED -> onChange(true)
+                else -> ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

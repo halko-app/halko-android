@@ -25,12 +25,18 @@ data class WatchlistEntry(
     val addedAt: Long,
     /** "2027-05-14"; null until looked up, or when TMDB has no date. */
     val released: String? = null,
-    /** When [released] was last looked up (epoch ms); 0 never. */
+    /** When TMDB was last asked about this title (epoch ms), whatever it answered; 0 never. */
     val checkedAt: Long = 0,
     /** The services whose last good reply held this title. */
     val seenOn: Set<String> = emptySet(),
     /** Services still owed this title (an add that hasn't reached them yet). */
     val pending: Set<String> = emptySet(),
+    /** The viewer has been told it came out ([WatchlistOut]). */
+    val outNoted: Boolean = false,
+    /** A server's copy was seen not yet watched, so watching it later takes it off ([WatchlistLeave]). */
+    val seenUnwatched: Boolean = false,
+    /** The viewer has been told it reached one of their servers ([WatchlistArrived]). */
+    val arrivedNoted: Boolean = false,
 ) {
     val ids: ExternalIds get() = ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
     val identity: SyncIdentity get() = SyncIdentity(type, ids)

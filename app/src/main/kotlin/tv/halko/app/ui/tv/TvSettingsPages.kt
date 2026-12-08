@@ -206,6 +206,10 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
     )
 }
 
+/** The watchlist's "leave when watched" setting, in the same words on the TV, the phone and the web page. */
+const val WATCHED_LEAVE_TITLE = "Watched titles leave the watchlist"
+const val WATCHED_LEAVE_DETAIL = "A film once watched; a show once it has ended and every episode is watched. Halko's own watchlist only"
+
 /** Settings › Discover on TV: each field opens a text box and saves (and checks) straight away. */
 @Composable
 fun TvDiscoverSettingsScreen(
@@ -218,6 +222,8 @@ fun TvDiscoverSettingsScreen(
     onCountry: () -> Unit = {},
     hideMissingApps: Boolean = false,
     onToggleHideMissingApps: () -> Unit = {},
+    leaveWhenWatched: Boolean = true,
+    onToggleLeaveWhenWatched: () -> Unit = {},
 ) {
     TvLiveSettingsScreen(
         title = "Discover & requests",
@@ -244,6 +250,12 @@ fun TvDiscoverSettingsScreen(
                 detail = "On title pages",
                 onClick = onToggleHideMissingApps,
             ).takeIf { current.configured },
+            SettingRow(
+                WATCHED_LEAVE_TITLE,
+                if (leaveWhenWatched) "On" else "Off",
+                detail = WATCHED_LEAVE_DETAIL,
+                onClick = onToggleLeaveWhenWatched,
+            ),
             SettingRow(
                 "Overseerr or Jellyseerr address",
                 current.seerrUrl ?: "Not set",
