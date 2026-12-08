@@ -141,7 +141,7 @@ class AppearanceSettingsViewModel(
         ).copy(detail = "Colours for the whole app")
     }
 
-    fun rows(o: PosterOverlays): List<SettingRow> = listOf(
+    fun rows(o: PosterOverlays, onOpenScores: () -> Unit = {}): List<SettingRow> = listOf(
         SettingRow("Movies and TV Shows open on", o.defaultLibrarySection.label) {
             update {
                 val all = LibrarySection.entries
@@ -162,7 +162,7 @@ class AppearanceSettingsViewModel(
                 it.copy(postersPerRow = choices[(choices.indexOf(it.postersPerRow) + 1) % choices.size])
             }
         },
-        titleScoreRows(o),
+        titleScoresRow(o, onOpenScores),
         settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),
     )
 
@@ -284,25 +284,40 @@ class AppearanceSettingsViewModel(
         )
     }
 
-    /** Which review scores a title page shows, each on or off, with its chip as the sample. */
-    private fun titleScoreRows(o: PosterOverlays): SettingRow {
-        val rows = tv.halko.app.core.model.Rating.Source.entries.map { source ->
-            val sample = tv.halko.app.core.model.Rating(source, if (source.percent) 92f else 7.3f)
-            SettingRow(
-                tv.halko.app.ui.common.scoreServiceName(source),
-                onOff(source in o.titleScores),
-                key = "title-score-${source.name}",
-                sample = { tv.halko.app.ui.common.ScoreChipSample(sample) },
-            ) {
-                update { cur -> cur.copy(titleScores = if (source in cur.titleScores) cur.titleScores - source else cur.titleScores + source) }
-            }
-        }
-        return settingsGroup(
+    /** The row that opens the title page's scores: which show, and their order. */
+    private fun titleScoresRow(o: PosterOverlays, onOpen: () -> Unit): SettingRow {
+        val first = o.titlePageScores(o.scoreOrder().map { tv.halko.app.core.model.Rating(it, 0f) }).firstOrNull()
+        return SettingRow(
             "Scores on title pages",
-            rows,
-            value = "${o.titleScores.size} on",
-            note = "The review scores under a title's name. A title shows only the scores its services have.",
+            "${o.titleScores.size} shown · choose and reorder",
+            sample = first?.let { r -> { tv.halko.app.ui.common.ScoreChipSample(tv.halko.app.core.model.Rating(r.source, if (r.source.percent) 92f else 7.3f)) } },
+            onClick = onOpen,
         )
+    }
+
+    /** Every review service, in the title page's order, for the show / hide and reorder screen. */
+    fun titleScoreEntries(o: PosterOverlays): List<tv.halko.app.ui.common.ReorderEntry> = o.scoreOrder().map { source ->
+        tv.halko.app.ui.common.ReorderEntry(
+            key = source.name,
+            name = tv.halko.app.ui.common.scoreServiceName(source),
+            detail = null,
+            hidden = source !in o.titleScores,
+        )
+    }
+
+    fun toggleTitleScore(entry: tv.halko.app.ui.common.ReorderEntry) {
+        val source = tv.halko.app.core.model.Rating.Source.entries.firstOrNull { it.name == entry.key } ?: return
+        update { cur -> cur.copy(titleScores = if (source in cur.titleScores) cur.titleScores - source else cur.titleScores + source) }
+    }
+
+    fun moveTitleScore(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) {
+        val source = tv.halko.app.core.model.Rating.Source.entries.firstOrNull { it.name == entry.key } ?: return
+        update { it.scoreMoved(source, delta) }
+    }
+
+    /** IMDb and both Rotten Tomatoes scores, in that order, as Halko starts. */
+    fun resetTitleScores() = update {
+        it.copy(titleScores = PosterOverlays.DEFAULT_TITLE_SCORES, scoreOrder = PosterOverlays.DEFAULT_SCORE_ORDER)
     }
 
     private inline fun <reified E : Enum<E>> cycle(value: E): E = enumValues<E>().let { it[(value.ordinal + 1) % it.size] }
