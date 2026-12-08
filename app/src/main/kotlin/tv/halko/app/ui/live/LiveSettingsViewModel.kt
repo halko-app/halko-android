@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** One row in Settings › Live TV: a label, the current value, and what pressing it does. */
+/** One row in Settings › Live TV & guide: a label, the current value, and what pressing it does. */
 data class SettingRow(
     val title: String,
     val value: String,

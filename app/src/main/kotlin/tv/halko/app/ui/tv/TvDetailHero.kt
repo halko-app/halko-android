@@ -289,10 +289,11 @@ internal fun TvDetailHero(
                         }
                     }
                 }
-                val shownServers = if (servers.isEmpty() && services.isNotEmpty()) listOfNotNull(here) else servers
-                if (shownServers.isNotEmpty() || services.isNotEmpty()) {
+                val playable = tv.halko.app.data.discover.WatchOn.playable(services)
+                val shownServers = if (servers.isEmpty() && playable.isNotEmpty()) listOfNotNull(here) else servers
+                if (shownServers.isNotEmpty() || playable.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
-                    TvAvailableOn(shownServers, onOpenItem, services, onService)
+                    TvAvailableOn(shownServers, onOpenItem, playable, onService)
                 }
             }
         }

@@ -105,4 +105,4 @@ private const val DAY_MS = 24 * HOUR_MS
 private const val WATCH_FROM_START = "Watch from start"
 
 /** Said after a channel is hidden from a menu, with where to bring it back. */
-const val CHANNEL_HIDDEN_MESSAGE = "Channel hidden. Bring it back in Settings › Live TV › Manage channels."
+const val CHANNEL_HIDDEN_MESSAGE = "Channel hidden. Bring it back in Settings › Live TV & guide › Manage channels."

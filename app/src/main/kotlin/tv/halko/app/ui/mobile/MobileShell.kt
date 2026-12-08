@@ -310,7 +310,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val vm = tv.halko.app.ui.discoverServicesViewModel()
                 val choices by vm.choices.collectAsStateWithLifecycle()
                 tv.halko.app.ui.common.ReorderScreen(
-                    title = "Manage services",
+                    title = "Streaming services",
                     description = tv.halko.app.ui.discover.MANAGE_SERVICES_NOTE,
                     entries = vm.entries(choices),
                     onToggle = vm::toggle,
@@ -361,7 +361,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         when (section) {
                             SettingsSection.MEDIA_SOURCES -> nav.navigate(Routes.SOURCES)
                             SettingsSection.PLAYLISTS -> nav.navigate(Routes.PLAYLISTS)
-                            SettingsSection.LIVE_TV, SettingsSection.EPG -> nav.navigate(Routes.LIVE_SETTINGS)
+                            SettingsSection.LIVE_TV -> nav.navigate(Routes.LIVE_SETTINGS)
                             SettingsSection.SYNC -> nav.navigate(Routes.SYNC_SETTINGS)
                             SettingsSection.PROFILES -> nav.navigate(Routes.PROFILES)
                             SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
@@ -448,7 +448,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             composable(Routes.PLAYER_SETTINGS) {
                 val vm = playerSettingsViewModel()
                 val settings by vm.settings.collectAsStateWithLifecycle()
-                MobileLiveSettingsScreen(rows = vm.rows(settings), onBack = { nav.popBackStack() }, title = "Player")
+                MobileLiveSettingsScreen(rows = vm.rows(settings), onBack = { nav.popBackStack() }, title = "Playback")
             }
             composable(
                 Routes.APPEARANCE_OPEN,
@@ -614,7 +614,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 MobileLiveSettingsScreen(
                     rows = vm.rows(settings, sources, signIns, connecting, connectError),
                     onBack = { nav.popBackStack() },
-                    title = "Sync & scrobbling",
+                    title = "Watch history sync",
                     header = {
                         androidx.compose.material3.Text(
                             vm.status(settings, syncing),

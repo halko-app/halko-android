@@ -461,7 +461,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val vm = tv.halko.app.ui.discoverServicesViewModel()
                     val choices by vm.choices.collectAsStateWithLifecycle()
                     tv.halko.app.ui.common.ReorderScreen(
-                        title = "Manage services",
+                        title = "Streaming services",
                         description = tv.halko.app.ui.discover.MANAGE_SERVICES_NOTE,
                         entries = vm.entries(choices),
                         onToggle = vm::toggle,
@@ -511,7 +511,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             when (section) {
                                 SettingsSection.MEDIA_SOURCES -> nav.navigate(Routes.SOURCES)
                                 SettingsSection.PLAYLISTS -> nav.navigate(Routes.PLAYLISTS)
-                                SettingsSection.LIVE_TV, SettingsSection.EPG -> nav.navigate(Routes.LIVE_SETTINGS)
+                                SettingsSection.LIVE_TV -> nav.navigate(Routes.LIVE_SETTINGS)
                                 SettingsSection.SYNC -> nav.navigate(Routes.SYNC_SETTINGS)
                                 SettingsSection.PROFILES -> nav.navigate(Routes.PROFILES)
                                 SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
@@ -626,7 +626,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 composable(Routes.PLAYER_SETTINGS) {
                     val vm = playerSettingsViewModel()
                     val settings by vm.settings.collectAsStateWithLifecycle()
-                    TvLiveSettingsScreen(rows = vm.rows(settings), title = "Player")
+                    TvLiveSettingsScreen(rows = vm.rows(settings), title = "Playback")
                 }
                 composable(
                     Routes.APPEARANCE_OPEN,
@@ -795,7 +795,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     tv.halko.app.ui.sync.SignInDialog(signIns, vm::cancelSignIn)
                     TvLiveSettingsScreen(
                         rows = vm.rows(settings, sources, signIns, connecting, connectError),
-                        title = "Sync & scrobbling",
+                        title = "Watch history sync",
                         header = {
                             androidx.tv.material3.Text(
                                 vm.status(settings, syncing),

@@ -66,7 +66,7 @@ fun onlineListsRow(s: OnlineListsState, layout: HomeLayout, actions: OnlineListA
     val suggested = if (s.suggestions.isEmpty()) {
         listOf(
             SettingRow(
-                if (s.loaded) "Connect MDBList, Trakt or TMDB in Settings › Sync or Discover to see suggestions." else "Looking for suggestions…",
+                if (s.loaded) "Connect MDBList, Trakt or TMDB in Settings › Watch history sync or Discover & requests to see suggestions." else "Looking for suggestions…",
                 "",
             ),
         )

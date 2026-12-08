@@ -69,7 +69,7 @@ class DetailViewModel(
     private val extraRatings: suspend (MediaItem) -> List<tv.halko.app.core.model.Rating> = { emptyList() },
     /** The server a show is being watched on (its series note), if any. */
     private val seriesServer: suspend (MediaItem) -> SourceId? = { null },
-    /** Whether 4K copies may rank first (Settings › Player › Quality › 4K). */
+    /** Whether 4K copies may rank first (Settings › Playback › Quality › 4K). */
     allow4kFlow: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true),
     /** The viewer's streaming services that carry a title, by its TMDB id (one TMDB request, kept a while). */
     private val offersLookup: suspend (MediaType, Long) -> List<tv.halko.app.discover.ServiceOffer> = { _, _ -> emptyList() },

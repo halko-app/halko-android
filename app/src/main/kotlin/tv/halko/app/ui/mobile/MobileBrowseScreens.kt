@@ -530,8 +530,9 @@ private fun MobileDetailContent(
                     }
                 }
                 // Servers first, then the viewer's streaming services.
-                val shownServers = if (servers.isEmpty() && services.isNotEmpty()) listOfNotNull(state.here) else servers
-                if (shownServers.isNotEmpty() || services.isNotEmpty()) {
+                val playable = tv.halko.app.data.discover.WatchOn.playable(services)
+                val shownServers = if (servers.isEmpty() && playable.isNotEmpty()) listOfNotNull(state.here) else servers
+                if (shownServers.isNotEmpty() || playable.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text("Available on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -549,7 +550,7 @@ private fun MobileDetailContent(
                             )
                         }
                     }
-                    MobileServiceChips(services, onService)
+                    MobileServiceChips(playable, onService)
                 }
                 media.overview?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(16.dp))

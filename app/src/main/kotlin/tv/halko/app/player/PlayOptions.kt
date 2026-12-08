@@ -28,7 +28,7 @@ data class PlayOptions(
     val isDefault: Boolean get() = this == PlayOptions()
 
     companion object {
-        /** Quality choices offered before and during playback. Default is the standing choice in Settings › Player › Quality. */
+        /** Quality choices offered before and during playback. Default is the standing choice in Settings › Playback › Quality. */
         val QUALITIES: List<Pair<Int?, String>> = listOf(
             null to "Default",
             20_000 to "20 Mbps · 1080p",

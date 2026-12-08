@@ -7,7 +7,7 @@ package tv.halko.app.player
 import tv.halko.app.data.settings.PlayerSettings
 import tv.halko.app.provider.PlaybackRequest
 
-/** Turns Settings › Player › Quality into what a playback request asks the server for. */
+/** Turns Settings › Playback › Quality into what a playback request asks the server for. */
 object QualityPlan {
 
     /** The picture heights a viewer can choose, tallest first; 0 is Auto. */

@@ -95,7 +95,7 @@ object AudioOutput {
         AudioPassthrough.AUTO -> PASSTHROUGH.filter { supports(it.first) }.map { it.second }.toSet()
     }
 
-    /** For Settings › About: whether the extra decoders loaded on this device, and which build this is. */
+    /** For Settings › About & updates: whether the extra decoders loaded on this device, and which build this is. */
     fun summary(): String {
         val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
         val ffmpeg = if (ffmpegAvailable) {

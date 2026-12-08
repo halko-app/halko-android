@@ -416,9 +416,9 @@ class SyncManager(
     suspend fun removeFromWatchlist(identity: SyncIdentity) = changeWatchlists { it.removeFromWatchlist(identity) }
 
     private suspend fun changeWatchlists(change: suspend (SyncService) -> Unit) {
-        if (!isConnected) throw ProviderException("Connect MDBList, Trakt or Simkl in Settings › Sync & scrobbling first.")
+        if (!isConnected) throw ProviderException("Connect MDBList, Trakt or Simkl in Settings › Watch history sync first.")
         val services = watchlistLinks()
-        if (services.isEmpty()) throw ProviderException("Turn on a service's watchlist in Settings › Sync & scrobbling first.")
+        if (services.isEmpty()) throw ProviderException("Turn on a service's watchlist in Settings › Watch history sync first.")
         val failed = services.filter { link -> attempt { change(link.service) } == null }
         forgetWatchlists()
         if (failed.isNotEmpty()) throw ProviderException("Couldn't update the watchlist on ${failed.joinToString { it.label }}.")

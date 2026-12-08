@@ -4,22 +4,34 @@
 
 package tv.halko.app.ui.settings
 
+/** The four groups of the top list; the TV leaves a small gap between them, the phone gives each a heading. */
+enum class SettingsGroup(val title: String) {
+    SOURCES("Your sources"),
+    WATCHING("Watching"),
+    SERVICES("Connected services"),
+    DEVICE("This device"),
+}
+
 /**
- * Top-level settings sections, shared by TV and phone. Each section is filled in by
- * the feature that owns it; until then it shows what it will contain.
+ * Top-level settings sections, shared by TV and phone, in the order shown: what you watch from first, then how it
+ * looks and plays, the services it connects to, and the things set once for this device. Each summary names only
+ * what is on its page.
  */
-enum class SettingsSection(val title: String, val summary: String) {
-    PROFILES("Profiles", "Who's watching, PINs and kids profiles"),
-    COUNTRY("Country", "For age ratings, streaming services and release dates"),
-    MEDIA_SOURCES("Media servers", "Plex, Silo, Jellyfin and Emby servers"),
-    PLAYLISTS("Playlists", "Xtream Codes and M3U playlists, auto-update"),
-    EPG("TV guide", "EPG sources, update interval, time shift, catch-up"),
-    LIVE_TV("Live TV", "Groups, favourites, channel numbering, start-up channel"),
-    PLAYER("Player", "Decoder, buffer, frame-rate matching, audio and subtitles"),
-    SYNC("Sync & scrobbling", "MDBList, Trakt, Simkl, live scrobbling"),
-    DISCOVER("Discover", "TMDB key, streaming services and requests through Overseerr / Jellyseerr"),
-    APPEARANCE("Appearance", "Home screen rows, poster scores, badges and progress bars"),
-    WEB("Web configuration", "Set up Halko and see your history from a browser"),
-    SETUP("Set up Halko", "Servers, playlists, streaming services and keys, step by step"),
-    ABOUT("About", "Version and licences"),
+enum class SettingsSection(val title: String, val summary: String, val group: SettingsGroup) {
+    PROFILES("Profiles", "Who's watching and PINs", SettingsGroup.SOURCES),
+    MEDIA_SOURCES("Media servers", "Plex, Silo, Jellyfin and Emby servers, their libraries and priority", SettingsGroup.SOURCES),
+    PLAYLISTS("Playlists", "Xtream Codes and M3U playlists", SettingsGroup.SOURCES),
+    APPEARANCE("Appearance", "Theme, Home screen rows, lists, posters and badges", SettingsGroup.WATCHING),
+    PLAYER("Playback", "Skipping, next episode, quality, sound and subtitles", SettingsGroup.WATCHING),
+    LIVE_TV("Live TV & guide", "Channels and groups, the guide, live streams and playlist updates", SettingsGroup.WATCHING),
+    DISCOVER("Discover & requests", "TMDB, streaming services, and requests through Overseerr / Jellyseerr", SettingsGroup.SERVICES),
+    SYNC("Watch history sync", "MDBList, Trakt and Simkl", SettingsGroup.SERVICES),
+    COUNTRY("Country", "For age ratings, streaming services and release dates", SettingsGroup.DEVICE),
+    WEB("Web configuration", "Set up Halko and see your history from a browser", SettingsGroup.DEVICE),
+    SETUP("Set up Halko", "Go through set-up again, one step or all of them", SettingsGroup.DEVICE),
+    ABOUT("About & updates", "Version, updates, credits and licences", SettingsGroup.DEVICE),
+    ;
+
+    /** Whether this section starts a new group (a gap above it on the TV, a heading on the phone). */
+    val startsGroup: Boolean get() = ordinal == 0 || entries[ordinal - 1].group != group
 }

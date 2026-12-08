@@ -54,7 +54,7 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         tv.halko.app.ui.live.settingsGroup("Subtitles", subtitleRows(s), value = SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize)),
     )
 
-    /** Settings › Player › Quality. */
+    /** Settings › Playback › Quality. */
     private fun qualityRows(s: PlayerSettings): List<SettingRow> = listOf(
         SettingRow("Highest quality", QualityPlan.upToLabel(s.quality)) {
             update { it.copy(quality = next(QualityPlan.HEIGHTS, it.quality)) }
@@ -76,7 +76,7 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
     private fun next(choices: List<Int>, current: Int): Int =
         choices[(choices.indexOf(current).coerceAtLeast(0) + 1) % choices.size]
 
-    /** Settings › Player › Subtitles. */
+    /** Settings › Playback › Subtitles. */
     private fun subtitleRows(s: PlayerSettings): List<SettingRow> = listOf(
         SettingRow("Use your Silo profile's subtitle choices", if (s.subtitleChoiceFromServer) "On" else "Off") {
             update { it.copy(subtitleChoiceFromServer = !it.subtitleChoiceFromServer) }

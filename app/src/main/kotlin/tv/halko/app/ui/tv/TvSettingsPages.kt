@@ -230,7 +230,7 @@ fun TvDiscoverSettingsScreen(
                 },
             ),
             SettingRow("Country", tv.halko.app.data.settings.countryName(current.region), detail = "Change it in Settings › Country", onClick = onCountry),
-            SettingRow("Manage services", "Choose and order", detail = "The services on the Services page and on titles", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
+            SettingRow("Streaming services", "Choose and order", detail = "The services on the Services page and on titles", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
             SettingRow(
                 "Hide services whose app isn't installed",
                 if (hideMissingApps) "On" else "Off",

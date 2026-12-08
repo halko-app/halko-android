@@ -62,7 +62,7 @@ sealed interface PlayerUiState {
     data object Finished : PlayerUiState
     /** The server ended playback (an administrator stopped it); [message] says so before the screen closes. */
     data class Stopped(val message: String) : PlayerUiState
-    /** Playing in another app (Settings › Player); Halko waits for it to hand back. */
+    /** Playing in another app (Settings › Playback); Halko waits for it to hand back. */
     data object External : PlayerUiState
 }
 
@@ -395,7 +395,7 @@ class PlayerViewModel(
     fun onExternalMissing() {
         _external.value = null
         endSession()
-        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Player.")
+        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Playback.")
     }
 
     private fun showNotice(title: String?, text: String) {
@@ -704,7 +704,7 @@ class PlayerViewModel(
                 if (playerSettings.first().transcodeFallback) {
                     start(request.copy(containers = emptySet(), startPositionMs = position))
                 } else {
-                    fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Player › Quality.")
+                    fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.")
                 }
             }
         } else {

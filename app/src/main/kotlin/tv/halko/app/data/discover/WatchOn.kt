@@ -43,6 +43,12 @@ object WatchOn {
         .sortedBy { if (it.installed) 0 else if (it.canOpen) 1 else 2 }
 
     /** What a menu offers: only services it can open straight away. A menu is for acting, not explaining. */
+    /**
+     * The services "Available on" lists: only those Halko can play the title in on this device (its app is checked
+     * here and installed). Information-only services and missing apps are left out.
+     */
+    fun playable(options: List<WatchOnOption>): List<WatchOnOption> = options.filter { it.canOpen && it.installed }
+
     fun forMenu(options: List<WatchOnOption>): List<WatchOnOption> = options.filter { it.canOpen && it.installed }
 
     /** The title page's main action for a title no server has: the first service Halko can open here. */

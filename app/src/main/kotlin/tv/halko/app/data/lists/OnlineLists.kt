@@ -137,8 +137,8 @@ class OnlineLists(
         require(name.isNotEmpty()) { "Enter a user name." }
         try {
             val found = when (source) {
-                ListSource.MDBLIST -> MdbListLists(http, mdbKey() ?: throw ListException("Connect MDBList in Settings › Sync first.")).ofUser(name)
-                ListSource.TRAKT -> TraktLists(http, traktClientId() ?: throw ListException("Enter a Trakt client ID in Settings › Sync first."), USER_AGENT).ofUser(name)
+                ListSource.MDBLIST -> MdbListLists(http, mdbKey() ?: throw ListException("Connect MDBList in Settings › Watch history sync first.")).ofUser(name)
+                ListSource.TRAKT -> TraktLists(http, traktClientId() ?: throw ListException("Enter a Trakt client ID in Settings › Watch history sync first."), USER_AGENT).ofUser(name)
                 else -> throw ListException("Only MDBList and Trakt lists can be found by user name.")
             }
             found.map { it.toList(source, ListOrigin.USER, owner = it.owner ?: name) }
@@ -309,9 +309,9 @@ class OnlineLists(
     }
 
     private suspend fun fetch(list: OnlineList): List<ListedTitle> = when (list.source) {
-        ListSource.MDBLIST -> MdbListLists(http, mdbKey() ?: throw ListException("Connect MDBList in Settings › Sync to read this list.")).items(list.ref, MAX_LIST_TITLES)
+        ListSource.MDBLIST -> MdbListLists(http, mdbKey() ?: throw ListException("Connect MDBList in Settings › Watch history sync to read this list.")).items(list.ref, MAX_LIST_TITLES)
         ListSource.TRAKT -> {
-            val clientId = traktClientId() ?: throw ListException("Enter a Trakt client ID in Settings › Sync to read this list.")
+            val clientId = traktClientId() ?: throw ListException("Enter a Trakt client ID in Settings › Watch history sync to read this list.")
             val token = if (list.origin == ListOrigin.OWN) traktToken() else null
             TraktLists(http, clientId, USER_AGENT, token).items(list.ref, MAX_LIST_TITLES)
         }

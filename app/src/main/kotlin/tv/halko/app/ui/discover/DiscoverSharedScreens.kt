@@ -103,7 +103,7 @@ fun DiscoverSettingsScreen(
             TextButton(onClick = onCountry) { Text("Country: ${tv.halko.app.data.settings.countryName(current.region)}. Change it in Settings › Country.") }
         }
         if (onServices != null && current.configured) {
-            item { TextButton(onClick = onServices) { Text("Manage services: the services on Discover and on titles") } }
+            item { TextButton(onClick = onServices) { Text("Streaming services: the ones on Discover and on titles") } }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Hide services whose app isn't installed", modifier = Modifier.weight(1f))
@@ -364,7 +364,7 @@ fun MobileDiscoverDetailScreen(
                             }
                         }
                         // Servers first (logo and name), then the services not already on the main button.
-                        val otherServices = services.filter { it !== watchOn }
+                        val otherServices = tv.halko.app.data.discover.WatchOn.playable(services).filter { it !== watchOn }
                         if (state.servers.isNotEmpty() || otherServices.isNotEmpty()) {
                             Text("Available on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

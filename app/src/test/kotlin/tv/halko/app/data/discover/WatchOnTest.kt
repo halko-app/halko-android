@@ -51,6 +51,13 @@ class WatchOnTest {
     }
 
     @Test
+    fun availableOnListsOnlyServicesThatCanPlayIt() {
+        val options = WatchOn.options(listOf(netflix, disney, local), tv = false, installed = { it == netflixApp })
+        // Disney Plus's app is missing and the local service has no app: neither can play it here.
+        assertEquals(listOf("Netflix"), WatchOn.playable(options).map { it.name })
+    }
+
+    @Test
     fun thePhoneOpensTheAppsNow() {
         val options = WatchOn.options(listOf(netflix, local), tv = false, installed = { true })
         assertEquals(listOf(false, true), options.map { it.infoOnly })

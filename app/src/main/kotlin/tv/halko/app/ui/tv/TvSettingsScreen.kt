@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Flag
@@ -54,7 +53,6 @@ internal val SettingsSection.icon: ImageVector
         SettingsSection.COUNTRY -> Icons.Rounded.Flag
         SettingsSection.MEDIA_SOURCES -> Icons.Rounded.Dns
         SettingsSection.PLAYLISTS -> Icons.AutoMirrored.Rounded.PlaylistPlay
-        SettingsSection.EPG -> Icons.Rounded.DateRange
         SettingsSection.LIVE_TV -> Icons.Rounded.LiveTv
         SettingsSection.PLAYER -> Icons.Rounded.PlayCircle
         SettingsSection.SYNC -> Icons.Rounded.Sync
@@ -79,7 +77,7 @@ fun TvSettingsScreen(onOpen: (SettingsSection) -> Unit) {
             TvPageTitle("Settings")
             // With the list's own room above its first row, the rows start 8 dp under the title.
             Spacer(Modifier.height(8.dp - TvFocusRoom))
-            // 38 dp rows, so all eleven sections fit on screen without scrolling.
+            // 38 dp rows and a small gap between groups, so all twelve sections fit on screen without scrolling.
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(1.dp),
                 contentPadding = PaddingValues(top = TvFocusRoom, bottom = 24.dp),
@@ -96,7 +94,9 @@ fun TvSettingsScreen(onOpen: (SettingsSection) -> Unit) {
                         headlineContent = { Text(section.title) },
                         headlineStyle = MaterialTheme.typography.labelLarge,
                         opensBeside = true,
-                        modifier = Modifier.height(38.dp).rememberFocus("settings:${section.name}").onFocusChanged { if (it.isFocused) focused = section },
+                        modifier = Modifier
+                            .padding(top = if (section.startsGroup && section.ordinal > 0) 6.dp else 0.dp)
+                            .height(38.dp).rememberFocus("settings:${section.name}").onFocusChanged { if (it.isFocused) focused = section },
                     )
                 }
             }

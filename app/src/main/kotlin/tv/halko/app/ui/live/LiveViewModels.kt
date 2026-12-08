@@ -146,7 +146,7 @@ class LiveTvViewModel(
         viewModelScope.launch(Dispatchers.IO) { manager.setFavourite(channel, !manager.isFavourite(channel)) }
     }
 
-    /** Hides [channel] from the lists and the guide, as Settings › Live TV › Manage channels does. */
+    /** Hides [channel] from the lists and the guide, as Settings › Live TV & guide › Manage channels does. */
     fun hideChannel(channel: Channel) {
         viewModelScope.launch(Dispatchers.IO) { manager.setChannelHidden(channel.playlist, channel.id, true) }
     }
@@ -480,7 +480,7 @@ class LivePlayerViewModel(
             position = if (channels.isNotEmpty()) "${index + 1} / ${channels.size}" else "",
         )
         if (settingsRepository.player.first().externalLive) {
-            // Another app plays it (Settings › Player); the provider still gets the User-Agent it expects.
+            // Another app plays it (Settings › Playback); the provider still gets the User-Agent it expects.
             player?.stop()
             if (startOver == null) withContext(Dispatchers.IO) { manager.recordRecent(channel, groupKeyNow) }
             _state.value = PlayerUiState.External
@@ -1010,7 +1010,7 @@ class LivePlayerViewModel(
 
     fun onExternalMissing() {
         _external.value = null
-        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Player.")
+        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Playback.")
     }
 
     private val _exit = MutableStateFlow(false)

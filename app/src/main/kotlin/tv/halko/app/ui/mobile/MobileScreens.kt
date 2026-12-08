@@ -403,6 +403,14 @@ fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boole
             )
         }
         items(SettingsSection.entries) { section ->
+            if (section.startsGroup) {
+                Text(
+                    section.group.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = if (section.ordinal == 0) 4.dp else 20.dp, bottom = 4.dp),
+                )
+            }
             val update = updatePending && section == SettingsSection.ABOUT
             ListItem(
                 headlineContent = { Text(section.title) },

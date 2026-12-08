@@ -356,7 +356,7 @@ private fun TvDiscoverDetail(
     val services = tv.halko.app.ui.common.rememberWatchOnOptions(state.offers)
     // A service leads only when no server has the title; the servers' Play is never moved.
     val watchOn = tv.halko.app.data.discover.WatchOn.main(services, onServer = state.local != null)
-    val otherServices = services.filter { it !== watchOn }
+    val otherServices = tv.halko.app.data.discover.WatchOn.playable(services).filter { it !== watchOn }
     // A missing app's dialog offers the server's copy, as a library title page does: a film plays, a show opens its page.
     val local = state.local
     val onService = rememberTvServiceAction(
