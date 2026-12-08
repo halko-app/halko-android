@@ -11,19 +11,19 @@ import org.junit.Test
 class ServiceCountryTagTest {
     @Test
     fun aServiceFromAnotherCountryIsTaggedWithThatCountry() {
-        val crave = StreamingService(230, "Crave", null, region = "CA", origin = "CA")
-        assertEquals("CA", crave.countryTag)
+        val northern = StreamingService(230, "Northern Screen", null, region = "CA", origin = "CA")
+        assertEquals("CA", northern.countryTag)
     }
 
     @Test
     fun theUkIsWrittenAsPeopleSayIt() {
-        val iplayer = StreamingService(38, "BBC iPlayer", null, region = "GB", origin = "GB")
-        assertEquals("UK", iplayer.countryTag)
+        val riverside = StreamingService(38, "Riverside Play", null, region = "GB", origin = "GB")
+        assertEquals("UK", riverside.countryTag)
     }
 
     @Test
     fun aServiceFromTheViewersOwnCountryHasNoTag() {
-        val stan = StreamingService(21, "Stan", null, origin = "AU")
-        assertNull(stan.countryTag)
+        val coastal = StreamingService(21, "Coastal TV", null, origin = "AU")
+        assertNull(coastal.countryTag)
     }
 }
