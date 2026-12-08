@@ -91,6 +91,10 @@ val MobileNav = listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLe
 
 object Routes {
     const val SOURCES = "sources"
+    /** Set-up's steps, one pass at a time (the pass is held by the set-up session). */
+    const val SETUP_RUN = "setup/run"
+    /** Settings › Set up Halko: what is set, and any step on its own. */
+    const val SETUP_HUB = "settings/setup"
     const val SERVER_PRIORITY = "sources/priority"
     const val LIBRARIES = "sources/libraries"
     const val SETUP = "sources/setup/{kind}"

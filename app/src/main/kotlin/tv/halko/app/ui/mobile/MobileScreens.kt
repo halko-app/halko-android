@@ -379,7 +379,7 @@ private fun MobileWelcome(onAddSource: () -> Unit) {
         Button(onClick = onAddSource) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Add a source")
+            Text("Set up Halko")
         }
         Spacer(Modifier.height(16.dp))
         Text(

@@ -131,6 +131,8 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val appearanceVm = tv.halko.app.ui.appearanceSettingsViewModel()
     val shellScope = androidx.compose.runtime.rememberCoroutineScope()
+    val container = appContainer()
+    tv.halko.app.ui.setup.FirstRunSetup(container) { nav.navigate(Routes.SETUP_RUN) { launchSingleTop = true } }
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         bottomBar = {
@@ -205,7 +207,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onSearch = { nav.navigate(TopLevel.SEARCH.route) },
                     state = state,
                     onOpenItem = { nav.navigate(Routes.item(it)) },
-                    onAddSource = { nav.navigate(Routes.SOURCES) },
+                    onAddSource = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
                     onPlay = { nav.navigate(Routes.play(it)) { launchSingleTop = true } },
                     onOpenChannel = { nav.navigate(Routes.live(it.playlist.value, it.id)) },
                     onOpenGroup = { nav.navigate(Routes.group(it)) },
@@ -365,6 +367,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                             SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
                             SettingsSection.ABOUT -> nav.navigate(Routes.ABOUT)
                             SettingsSection.WEB -> nav.navigate(Routes.WEB_CONFIG)
+                            SettingsSection.SETUP -> nav.navigate(Routes.SETUP_HUB)
                             SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                             SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                             SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
@@ -547,7 +550,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     state = state,
                     codeSignIn = codeSignIn,
                     onSubmit = { values -> again(values["url"]) { vm.submit(values) } },
-                    onDone = { nav.popBackStack(TopLevel.HOME.route, inclusive = false) },
+                    onDone = { with(tv.halko.app.ui.setup.SetupNav) { nav.afterAdded(container) } },
                     onBack = { nav.popBackStack() },
                 )
             }
@@ -680,6 +683,61 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onBack = { nav.popBackStack() },
                 )
             }
+            composable(Routes.SETUP_RUN) {
+                val session = container.setup
+                val run by session.run.collectAsStateWithLifecycle()
+                val facts by session.facts.collectAsStateWithLifecycle()
+                val profiles = container.profileManager
+                val current = run
+                if (current == null) {
+                    LaunchedEffect(Unit) { if (!nav.popBackStack()) nav.navigate(TopLevel.HOME.route) }
+                } else {
+                    MobileSetupWizard(
+                        run = current,
+                        facts = facts ?: tv.halko.app.data.setup.SetupFacts(),
+                        session = session,
+                        actions = tv.halko.app.ui.setup.SetupActions(
+                            add = { kind -> nav.navigate(tv.halko.app.ui.setup.signInRoute(container, kind)) },
+                            services = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                            tmdb = { nav.navigate(Routes.DISCOVER_SETTINGS) },
+                            sync = { nav.navigate(Routes.SYNC_SETTINGS) },
+                            webSetup = {},
+                            rename = { name -> shellScope.launch { profiles.rename(profiles.active.value, name) } },
+                            leave = {
+                                if (current.single) {
+                                    nav.popBackStack()
+                                } else if (!nav.popBackStack(TopLevel.HOME.route, inclusive = false)) {
+                                    nav.navigate(TopLevel.HOME.route) { popUpTo(0) }
+                                }
+                            },
+                        ),
+                    )
+                }
+            }
+            composable(Routes.SETUP_HUB) {
+                val facts by container.setup.facts.collectAsStateWithLifecycle()
+                val rows = tv.halko.app.data.setup.SetupPlan.checklist(facts ?: tv.halko.app.data.setup.SetupFacts()).map { row ->
+                    SettingRow(
+                        title = row.item.title,
+                        value = row.value,
+                        detail = row.detail,
+                        onClick = {
+                            val single = tv.halko.app.data.setup.SetupPlan.single(row.item)
+                            when {
+                                single != null -> with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, single) }
+                                row.item == tv.halko.app.data.setup.ChecklistItem.TMDB -> nav.navigate(Routes.DISCOVER_SETTINGS)
+                                else -> nav.navigate(Routes.SYNC_SETTINGS)
+                            }
+                        },
+                    )
+                } + SettingRow(
+                    title = "Go through every step",
+                    value = "",
+                    section = "",
+                    onClick = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
+                )
+                MobileLiveSettingsScreen(rows = rows, title = "Set up Halko", onBack = { nav.popBackStack() })
+            }
             composable(Routes.SOURCES) {
                 val manager = appContainer().sourceManager
                 val factories by manager.factoryList.collectAsStateWithLifecycle()
@@ -765,7 +823,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     kind = kind,
                     state = state,
                     onRetry = vm::start,
-                    onDone = { nav.popBackStack(TopLevel.HOME.route, inclusive = false) },
+                    onDone = { with(tv.halko.app.ui.setup.SetupNav) { nav.afterAdded(container) } },
                     onBack = { nav.popBackStack() },
                     onToggle = vm::toggle,
                     onConfirm = vm::confirm,

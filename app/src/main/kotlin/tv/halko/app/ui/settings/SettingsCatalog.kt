@@ -20,5 +20,6 @@ enum class SettingsSection(val title: String, val summary: String) {
     DISCOVER("Discover", "TMDB key, streaming services and requests through Overseerr / Jellyseerr"),
     APPEARANCE("Appearance", "Home screen rows, poster scores, badges and progress bars"),
     WEB("Web configuration", "Set up Halko and see your history from a browser"),
+    SETUP("Set up Halko", "Servers, playlists, streaming services and keys, step by step"),
     ABOUT("About", "Version and licences"),
 }

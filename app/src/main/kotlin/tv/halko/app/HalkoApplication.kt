@@ -289,6 +289,32 @@ class AppContainer(val app: Application) {
         profile = profileManager.active,
     )
 
+    /** Set-up: whether it was finished, what exists, and the pass in progress. */
+    val setup = tv.halko.app.data.setup.SetupSession(
+        app.settingsStore,
+        appScope,
+        kotlinx.coroutines.flow.combine(
+            sourceManager.configs,
+            iptvManager.playlists,
+            kotlinx.coroutines.flow.combine(profileManager.profiles, profileManager.active) { list, id ->
+                list.firstOrNull { it.id == id }?.name ?: "Me"
+            },
+            kotlinx.coroutines.flow.combine(discover.myServices, discover.settings) { mine, d -> mine?.size to d.configured },
+            syncManager.settings,
+        ) { servers, playlists, name, (services, tmdb), sync ->
+            val sources = (servers + playlists)
+                .mapNotNull { c -> tv.halko.app.data.setup.SetupKind.of(c.factoryKind)?.let { it to c.displayName } }
+                .groupBy({ it.first }, { it.second })
+            tv.halko.app.data.setup.SetupFacts(
+                sources = sources,
+                profileName = name,
+                servicesChosen = services,
+                tmdbKey = tmdb,
+                syncOn = !sync.apiKey.isNullOrBlank() || sync.trackers.values.any { it.signedIn },
+            )
+        },
+    )
+
     /** One search for the Search screen, voice requests and launcher search. */
     val search by lazy { tv.halko.app.data.search.HalkoSearch(sourceRegistry, iptvManager, discover) }
 

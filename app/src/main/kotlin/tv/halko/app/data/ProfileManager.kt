@@ -74,6 +74,13 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
         return profile
     }
 
+    /** Gives a profile a new name; a blank name changes nothing. */
+    suspend fun rename(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || profile(id) == null) return
+        save(_profiles.value.map { if (it.id == id) it.copy(name = trimmed) else it })
+    }
+
     /**
      * Takes a profile off the list; false for the profile in use or the last one. Its data is [ProfileRemoval]'s job:
      * the profile is noted as removed but not cleared up, in the same write, until [removalFinished].

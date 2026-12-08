@@ -151,6 +151,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
     }
     val shellScope = androidx.compose.runtime.rememberCoroutineScope()
+    tv.halko.app.ui.setup.FirstRunSetup(container) { nav.navigate(Routes.SETUP_RUN) { launchSingleTop = true } }
 
     val railFocus = remember { FocusRequester() }
     var railFocused by remember { mutableStateOf(false) }
@@ -303,7 +304,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         TvHomeScreen(
                             state = state,
                             onOpenItem = { nav.navigate(Routes.item(it)) },
-                            onAddSource = { nav.navigate(Routes.SOURCES) },
+                            onAddSource = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
                             onPlay = playTitle,
                             onOpenChannel = { nav.navigate(Routes.live(it.playlist.value, it.id)) },
                             onRetry = vm::refresh,
@@ -516,6 +517,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                                 SettingsSection.COUNTRY -> nav.navigate(Routes.COUNTRY_SETTINGS)
                                 SettingsSection.ABOUT -> nav.navigate(Routes.ABOUT)
                                 SettingsSection.WEB -> nav.navigate(Routes.WEB_CONFIG)
+                                SettingsSection.SETUP -> nav.navigate(Routes.SETUP_HUB)
                                 SettingsSection.DISCOVER -> nav.navigate(Routes.DISCOVER_SETTINGS)
                                 SettingsSection.PLAYER -> nav.navigate(Routes.PLAYER_SETTINGS)
                                 SettingsSection.APPEARANCE -> nav.navigate(Routes.APPEARANCE_SETTINGS)
@@ -731,7 +733,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         state = state,
                         codeSignIn = codeSignIn,
                         onSubmit = { values -> again(values["url"]) { vm.submit(values) } },
-                        onDone = { nav.popBackStack(TopLevel.HOME.route, inclusive = false) },
+                        onDone = { with(tv.halko.app.ui.setup.SetupNav) { nav.afterAdded(container) } },
                     )
                 }
                 composable(Routes.PROFILES) {
@@ -861,6 +863,62 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         showToggle = false,
                     )
                 }
+                composable(Routes.SETUP_RUN) {
+                    val session = container.setup
+                    val run by session.run.collectAsStateWithLifecycle()
+                    val facts by session.facts.collectAsStateWithLifecycle()
+                    val profiles = container.profileManager
+                    val current = run
+                    if (current == null) {
+                        // The pass ended (or the app was reopened here): nothing to show.
+                        LaunchedEffect(Unit) { if (!nav.popBackStack()) nav.navigate(TopLevel.HOME.route) }
+                    } else {
+                        tv.halko.app.ui.tv.TvSetupWizard(
+                            run = current,
+                            facts = facts ?: tv.halko.app.data.setup.SetupFacts(),
+                            session = session,
+                            actions = tv.halko.app.ui.setup.SetupActions(
+                                add = { kind -> nav.navigate(tv.halko.app.ui.setup.signInRoute(container, kind)) },
+                                services = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                                tmdb = { nav.navigate(Routes.DISCOVER_SETTINGS) },
+                                sync = { nav.navigate(Routes.SYNC_SETTINGS) },
+                                webSetup = { nav.navigate(Routes.WEB_CONFIG) },
+                                rename = { name -> shellScope.launch { profiles.rename(profiles.active.value, name) } },
+                                leave = {
+                                    if (current.single) {
+                                        nav.popBackStack()
+                                    } else if (!nav.popBackStack(TopLevel.HOME.route, inclusive = false)) {
+                                        nav.navigate(TopLevel.HOME.route) { popUpTo(0) }
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                }
+                composable(Routes.SETUP_HUB) {
+                    val facts by container.setup.facts.collectAsStateWithLifecycle()
+                    val rows = tv.halko.app.data.setup.SetupPlan.checklist(facts ?: tv.halko.app.data.setup.SetupFacts()).map { row ->
+                        tv.halko.app.ui.live.SettingRow(
+                            title = row.item.title,
+                            value = row.value,
+                            detail = row.detail,
+                            onClick = {
+                                val single = tv.halko.app.data.setup.SetupPlan.single(row.item)
+                                when {
+                                    single != null -> with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, single) }
+                                    row.item == tv.halko.app.data.setup.ChecklistItem.TMDB -> nav.navigate(Routes.DISCOVER_SETTINGS)
+                                    else -> nav.navigate(Routes.SYNC_SETTINGS)
+                                }
+                            },
+                        )
+                    } + tv.halko.app.ui.live.SettingRow(
+                        title = "Go through every step",
+                        value = "",
+                        section = "",
+                        onClick = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
+                    )
+                    TvLiveSettingsScreen(rows = rows, title = "Set up Halko")
+                }
                 composable(Routes.SOURCES) {
                     val manager = appContainer().sourceManager
                     val factories by manager.factoryList.collectAsStateWithLifecycle()
@@ -933,7 +991,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         title = "Sign in to ${kindLabel(kind)}",
                         state = state,
                         onRetry = vm::start,
-                        onDone = { nav.popBackStack(TopLevel.HOME.route, inclusive = false) },
+                        onDone = { with(tv.halko.app.ui.setup.SetupNav) { nav.afterAdded(container) } },
                         onToggle = vm::toggle,
                         onConfirm = vm::confirm,
                     )

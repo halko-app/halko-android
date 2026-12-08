@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Palette
@@ -60,6 +61,7 @@ internal val SettingsSection.icon: ImageVector
         SettingsSection.DISCOVER -> Icons.Rounded.Explore
         SettingsSection.APPEARANCE -> Icons.Rounded.Palette
         SettingsSection.WEB -> Icons.Rounded.Language
+        SettingsSection.SETUP -> Icons.Rounded.Checklist
         SettingsSection.ABOUT -> Icons.Rounded.Info
     }
 
