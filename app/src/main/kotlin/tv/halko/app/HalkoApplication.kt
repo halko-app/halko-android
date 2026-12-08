@@ -95,6 +95,8 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             container.updater.start()
             container.webUi.start()
             container.started.complete(Unit)
+            // A profile removed while a clear-up step failed is finished now.
+            container.profileRemoval.finishUnfinished()
             // Running a while without closing counts as a good start, whatever Home was doing.
             kotlinx.coroutines.delay(GOOD_START_MS)
             startGuard.finish()
@@ -152,10 +154,13 @@ class AppContainer(val app: Application) {
             profileManager,
             servers = { sourceStoreFor(it).load() },
             signOut = { sourceManager.signOut(it) },
-            forget = { id ->
-                sourceStoreFor(id).clear()
-                syncManager.forget(id)
-                iptvManager.removeProfile(id)
+            forget = listOf<suspend (String) -> Unit>(
+                { id -> sourceStoreFor(id).clear() },
+                { id -> syncManager.forget(id) },
+                { id -> iptvManager.removeProfile(id) },
+            ),
+            log = { what, e ->
+                runCatching { android.util.Log.w("Halko", "Failed $what: " + tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
             },
         )
     }

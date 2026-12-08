@@ -20,8 +20,15 @@ import tv.halko.app.provider.SourceConfig
 class ProfileRemovalTest {
     @get:Rule val folder = TemporaryFolder()
 
+    private val storeHolder = arrayOfNulls<androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>>(1)
+    private val store get() = storeHolder[0]!!
+
     private val signedOut = ArrayList<String>()
     private val forgotten = ArrayList<String>()
+    private val favouritesCleared = ArrayList<String>()
+
+    /** When set, deleting favourites fails this many more times. */
+    private var favouritesFailures = 0
 
     private fun server(id: String, token: String) = SourceConfig(SourceId(id), "jellyfin", "Den", mapOf("token" to token))
 
@@ -31,6 +38,7 @@ class ProfileRemovalTest {
         try {
             val store = PreferenceDataStoreFactory.create(scope = scope) { java.io.File(folder.root, "profiles.preferences_pb") }
             val profiles = ProfileManager(store).apply { load() }
+            storeHolder[0] = store
             val parent = profiles.create("Parent", isKids = false, pin = "1234").id
             val kids = profiles.create("Kids", isKids = true, pin = null).id
             val servers = mapOf(
@@ -42,7 +50,16 @@ class ProfileRemovalTest {
                 profiles,
                 servers = { servers[it].orEmpty() },
                 signOut = { synchronized(signedOut) { signedOut += it.values.getValue("token") } },
-                forget = { forgotten += it },
+                forget = listOf<suspend (String) -> Unit>(
+                    { id -> forgotten += id },
+                    { id: String ->
+                        if (favouritesFailures > 0) {
+                            favouritesFailures--
+                            error("disk full")
+                        }
+                        favouritesCleared += id
+                    },
+                ),
             )
             test(removal, profiles, parent, kids)
         } finally {
@@ -80,5 +97,49 @@ class ProfileRemovalTest {
         assertEquals(3, profiles.profiles.value.size)
         assertEquals(emptyList<String>(), forgotten)
         assertEquals(emptyList<String>(), signedOut)
+    }
+
+    @Test
+    fun aFailedStepDoesntStopTheOthersAndIsDoneAgainNextStart() = run { removal, profiles, parent, _ ->
+        favouritesFailures = 1
+        assertEquals(ProfileRemoval.Outcome.REMOVED, removal.remove(parent, "1234"))
+        assertEquals(null, profiles.profile(parent))
+        assertEquals(listOf(parent), forgotten)
+        assertEquals(listOf("t-parent"), signedOut)
+        assertEquals(emptyList<String>(), favouritesCleared)
+
+        // The next start finishes it, even with the profile list read afresh.
+        val restarted = ProfileManager(store).apply { load() }
+        assertEquals(setOf(parent), restarted.unfinishedRemovals())
+        removal.finishUnfinished()
+        assertEquals(listOf(parent), favouritesCleared)
+        assertEquals(emptySet<String>(), profiles.unfinishedRemovals())
+        assertEquals(emptySet<String>(), ProfileManager(store).apply { load() }.unfinishedRemovals())
+
+        // Nothing is left to do after that.
+        removal.finishUnfinished()
+        assertEquals(listOf(parent), favouritesCleared)
+    }
+
+    @Test
+    fun aSignOutThatThrowsDoesntStopTheRemoval() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + Job())
+        try {
+            val store = PreferenceDataStoreFactory.create(scope = scope) { java.io.File(folder.root, "throws.preferences_pb") }
+            val profiles = ProfileManager(store).apply { load() }
+            val other = profiles.create("Other", isKids = false, pin = null).id
+            val removal = ProfileRemoval(
+                profiles,
+                servers = { if (it == other) listOf(server("jellyfin:a", "t-a"), server("jellyfin:b", "t-b")) else emptyList() },
+                signOut = { if (it.values["token"] == "t-a") error("offline") else signedOut += it.values.getValue("token") },
+                forget = listOf<suspend (String) -> Unit>({ id -> forgotten += id }),
+            )
+            assertEquals(ProfileRemoval.Outcome.REMOVED, removal.remove(other, null))
+            assertEquals(listOf(other), forgotten)
+            assertEquals(listOf("t-b"), signedOut)
+            assertEquals(emptySet<String>(), profiles.unfinishedRemovals())
+        } finally {
+            scope.cancel()
+        }
     }
 }
