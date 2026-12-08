@@ -495,6 +495,9 @@ class PlayerViewModel(
         return false
     }
     private var fellBackToTranscode = false
+    /** Notices a direct-played picture that never appears while the sound plays; see [PictureWatch]. */
+    private val pictureWatch = PictureWatch()
+    private var pictureJob: Job? = null
     private var reportingJob: Job? = null
     private var reconnectJob: Job? = null
     private val backoff = Backoff()
@@ -617,6 +620,8 @@ class PlayerViewModel(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             markPlaying(isPlaying)
+            pictureWatch.playing(isPlaying, android.os.SystemClock.elapsedRealtime())
+            checkPicture()
             report(if (isPlaying) PlayerState.PLAYING else PlayerState.PAUSED)
             // Buffering also stops "playing"; only scrobble a pause the user can see.
             val p = player
@@ -651,7 +656,16 @@ class PlayerViewModel(
             }
         }
 
+        override fun onRenderedFirstFrame() {
+            pictureWatch.shown()
+        }
+
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+            if (tracks.groups.isNotEmpty()) {
+                val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+                pictureWatch.tracks(PictureWatch.video(hasPicture = video.isNotEmpty(), chosen = video.any { it.isSelected }))
+                checkPicture()
+            }
             if (rememberNextTracks) {
                 rememberNextTracks = false
                 rememberTracks(tracks)
@@ -700,6 +714,32 @@ class PlayerViewModel(
     }
 
     private val recoveries = Recoveries(MAX_RECOVERIES, RECOVERIES_RESET_MS)
+
+    /**
+     * Gives up on a direct-played picture that was dropped or never showed a frame, and handles it as a decoder failure:
+     * the server is asked again, then for a conversion that re-encodes the picture.
+     */
+    private fun checkPicture() {
+        pictureJob?.cancel()
+        pictureJob = null
+        val current = session ?: return
+        if (current.isTranscode) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (pictureWatch.missing(now)) {
+            player?.exo?.stop()
+            val error = PictureMissing()
+            if (recoveries.take()) recover(current, error) else fallBack(current, error)
+            return
+        }
+        val due = pictureWatch.dueInMs(now) ?: return
+        pictureJob = viewModelScope.launch {
+            delay(due)
+            if (session === current) checkPicture()
+        }
+    }
+
+    /** The video track was dropped or showed no picture while the sound played. */
+    private class PictureMissing : PlaybackException("The picture didn't start", null, ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
 
     /** First asks the server for another stream in the same session; failing that, falls back as before. */
     private fun recover(current: PlaybackSession, error: PlaybackException) {
@@ -1022,7 +1062,7 @@ class PlayerViewModel(
     /** A short reason for the server, from Media3's error code. */
     /** The video decoder couldn't start or decode (not the passing "resources reclaimed"). */
     private fun videoDecoderFailed(error: PlaybackException): Boolean =
-        error is androidx.media3.exoplayer.ExoPlaybackException &&
+        error is PictureMissing || error is androidx.media3.exoplayer.ExoPlaybackException &&
             error.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER &&
             androidx.media3.common.MimeTypes.isVideo(error.rendererFormat?.sampleMimeType) &&
             error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED until PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
@@ -1049,6 +1089,8 @@ class PlayerViewModel(
 
     /** Loads [s] into the player, on the title's timeline. */
     private fun attach(view: TimelinePlayer, s: PlaybackSession) {
+        pictureJob?.cancel()
+        pictureWatch.restart()
         view.retarget(s.timelineOffsetMs, s.durationMs, s.canSeekAnywhere)
         view.onReanchor = ::reanchor
         view.onSeek = reloadSeek::seeked
