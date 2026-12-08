@@ -215,7 +215,7 @@ function buildCodeBoxes(boxes) {
 
 // ---------- shell & routing ----------
 
-const VIEWS = { dashboard: 'Dashboard', servers: 'Media servers', playlists: 'Live TV', keys: 'Keys & sync', lists: 'Lists', settings: 'Settings' };
+const VIEWS = { dashboard: 'Dashboard', servers: 'Media servers', playlists: 'Playlists', keys: 'Keys & sync', lists: 'Lists', settings: 'Settings' };
 const loaders = { dashboard: loadDashboard, servers: loadServers, playlists: loadPlaylists, keys: loadKeys, lists: loadLists, settings: loadSettings };
 
 function route() {
@@ -686,6 +686,7 @@ async function startLink(kind, input, btn, body) {
 async function loadPlaylists() {
   const d = await api('GET', '/api/playlists');
   renderPlaylists(d);
+  await renderPlaylistUpdating();
   if (d.playlists.some((p) => p.refreshing)) pollTimer = setTimeout(() => loadPlaylists().catch(() => {}), 3000);
 }
 
@@ -1057,7 +1058,6 @@ const LIVE_CHOICES = [
 const LIVE_EXTRA_TOGGLES = [
   ['resumeLastChannel', 'Open on the last channel', 'Live TV goes straight back to the last channel watched; Back shows the guide.'],
   ['showAllAndRecentGroups', 'Recent and All categories', 'Add Recent and All channels to the guide’s categories.'],
-  ['backgroundUpdates', 'Update while Halko is closed', 'Keep playlists, the guide and watched sync up to date in the background.'],
 ];
 const SUBTITLE_CHOICES = [
   ['subtitleSize', 'Subtitle size', 'How large subtitles are drawn.'],
@@ -1092,7 +1092,6 @@ const APPEARANCE_TOGGLES = [
 const LIVE_STEPPERS = [
   ['epgShiftHours', 'Guide time shift', 'For providers whose guide is in the wrong time zone.', -12, 12, 'h'],
   ['guidePastHours', 'Guide history', 'How far back the guide shows, for catch-up.', 0, 168, 'h'],
-  ['playlistUpdateHours', 'Playlist update interval', 'How often playlists and guides refresh.', 1, 168, 'h'],
 ];
 
 async function loadSettings() {
@@ -1174,13 +1173,9 @@ function userAgentRow(presets, value) {
 
 function renderSettings(st) {
   const o = st.options;
-  $('#settings-general').replaceChildren(h('h2', { text: 'General' }),
+  $('#settings-general').replaceChildren(h('h2', { text: 'This device' }),
     valueChoiceRow('general', ['country', 'Country', 'Age ratings, streaming services and release dates follow it.'], o.country, st.general.country));
-  $('#settings-player').replaceChildren(h('h2', { text: 'Player' }),
-    choiceRow('player', ['externalMedia', 'Play films and shows in', 'Halko’s own player, or another video app such as VLC or MX Player. Another app picks up where you left off and tells Halko where you stopped.'],
-      ['Halko', 'Another app'], st.player.externalMedia ?? 0),
-    choiceRow('player', ['externalLive', 'Play live TV in', 'Halko’s own player, or another video app. The channel list stays in Halko.'],
-      ['Halko', 'Another app'], st.player.externalLive ?? 0),
+  $('#settings-player').replaceChildren(h('h2', { text: 'Playback' }),
     ...PLAYER_SETTINGS.map((d) => toggleRow('player', d, st.player[d[0]])),
     choiceRow('player', ['cinemaTrailers', 'Cinema mode', 'Trailers of your other unwatched films before a film starts, where a server holds trailer videos.'],
       ['Off', '1 trailer', '2 trailers', '3 trailers'], st.player.cinemaTrailers ?? 0),
@@ -1190,12 +1185,17 @@ function renderSettings(st) {
     ...SUBTITLE_CHOICES.map((d) => choiceRow('player', d, o[d[0]], st.player[d[0]])),
     toggleRow('player', ['subtitleChoiceFromServer', 'Use your Silo profile’s subtitle choices', 'When playing from Silo, subtitles turn on and off by your profile’s language and mode. What you pick on this TV comes first.'], st.player.subtitleChoiceFromServer ?? true),
     toggleRow('player', ['subtitleFromServer', 'Use your Silo profile’s subtitle style', 'When playing from Silo, subtitles look the way your Silo profile (or its setting for this TV) has them.'], st.player.subtitleFromServer ?? true),
-    toggleRow('player', ['subtitleFileStyles', 'Use the file’s own styles', 'Colours, positions and fonts from styled subtitle files instead of the above.'], st.player.subtitleFileStyles));
+    toggleRow('player', ['subtitleFileStyles', 'Use the file’s own styles', 'Colours, positions and fonts from styled subtitle files instead of the above.'], st.player.subtitleFileStyles),
+    h('h2', { text: 'Other apps' }),
+    choiceRow('player', ['externalMedia', 'Play films and shows in', 'Halko’s own player, or another video app such as VLC or MX Player. Another app picks up where you left off and tells Halko where you stopped.'],
+      ['Halko', 'Another app'], st.player.externalMedia ?? 0),
+    choiceRow('player', ['externalLive', 'Play live TV in', 'Halko’s own player, or another video app. The channel list stays in Halko.'],
+      ['Halko', 'Another app'], st.player.externalLive ?? 0));
   $('#settings-appearance').replaceChildren(
     h('h2', { text: 'Appearance' }),
     valueChoiceRow('appearance', ['interfaceScale', 'Interface size', 'Smaller sizes fit more on every TV screen.'], o.interfaceScale, st.appearance.interfaceScale),
     valueChoiceRow('appearance', ['postersPerRow', 'Posters per row', 'In Movies and TV Shows.'], o.postersPerRow, st.appearance.postersPerRow),
-    valueChoiceRow('appearance', ['defaultLibrarySection', 'Libraries open on', 'The view Movies and TV Shows start in.'], o.defaultLibrarySection, st.appearance.defaultLibrarySection),
+    valueChoiceRow('appearance', ['defaultLibrarySection', 'Movies and TV Shows open on', 'The view Movies and TV Shows start in.'], o.defaultLibrarySection, st.appearance.defaultLibrarySection),
     ...APPEARANCE_TOGGLES.map((d) => toggleRow('appearance', d, st.appearance[d[0]])),
     h('h2', { text: 'Poster badges' }),
     choiceRow('appearance', ['badgeSize', 'Badge size', 'One size for every badge.'], ['Small', 'Medium', 'Large'], st.appearance.badgeSize ?? 1),
@@ -1212,10 +1212,21 @@ function renderSettings(st) {
     h('h2', { text: 'Live TV & guide' }),
     ...LIVE_TOGGLES.map((d) => toggleRow('live', d, st.live[d[0]])),
     ...LIVE_EXTRA_TOGGLES.map((d) => toggleRow('live', d, st.live[d[0]])),
-    valueChoiceRow('live', ['overlayTimeoutSec', 'OK overlay closes after', 'How long the programme overlay stays when nothing is pressed.'], o.overlayTimeoutSec, st.live.overlayTimeoutSec),
+    valueChoiceRow('live', ['overlayTimeoutSec', 'Channel info closes after', 'How long the channel and programme details stay when nothing is pressed.'], o.overlayTimeoutSec, st.live.overlayTimeoutSec),
     ...LIVE_STEPPERS.map((d) => stepperRow('live', d, st.live[d[0]])),
     h('h2', { text: 'Live TV playback' }),
     ...LIVE_PLAYBACK_TOGGLES.map((d) => toggleRow('live', d, st.live[d[0]])),
-    ...LIVE_CHOICES.map((d) => choiceRow('live', d, st.options[d[0]], st.live[d[0]])),
+    ...LIVE_CHOICES.map((d) => choiceRow('live', d, st.options[d[0]], st.live[d[0]])));
+}
+
+/** How playlists update, on the Playlists page beside each playlist's own Update. Drawn once, so typing isn't lost. */
+async function renderPlaylistUpdating() {
+  const box = $('#playlist-updating');
+  if (box.dataset.built) return;
+  const st = await api('GET', '/api/settings');
+  box.dataset.built = '1';
+  box.replaceChildren(h('h2', { text: 'Updating' }),
+    stepperRow('live', ['playlistUpdateHours', 'Update playlists every', 'How often playlists and guides refresh.', 1, 168, 'h'], st.live.playlistUpdateHours),
+    toggleRow('live', ['backgroundUpdates', 'Update while Halko is closed', 'Keep playlists, the guide and watched sync up to date in the background.'], st.live.backgroundUpdates),
     userAgentRow(st.options.userAgentPresets, st.live.userAgent));
 }

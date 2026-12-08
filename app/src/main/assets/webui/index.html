@@ -40,10 +40,10 @@
       <nav id="nav">
         <a href="#dashboard" data-view="dashboard"><svg viewBox="0 0 24 24"><path d="M4 13h7V4H4v9Zm0 7h7v-5H4v5Zm9 0h7v-9h-7v9Zm0-16v5h7V4h-7Z"/></svg><span>Dashboard</span></a>
         <a href="#servers" data-view="servers"><svg viewBox="0 0 24 24"><path d="M4 5h16v5H4V5Zm0 9h16v5H4v-5Zm3-6.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/></svg><span>Media servers</span></a>
-        <a href="#playlists" data-view="playlists"><svg viewBox="0 0 24 24"><path d="M3 6h18v11H3V6Zm6 14h6v-2H9v2Zm1-11.5v6l5-3-5-3Z"/></svg><span>Live TV</span></a>
-        <a href="#keys" data-view="keys"><svg viewBox="0 0 24 24"><path d="M7 14a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm5.6-4A6 6 0 1 0 12.6 14H16v3h3v-3h2v-4h-8.4Z"/></svg><span>Keys &amp; sync</span></a>
+        <a href="#playlists" data-view="playlists"><svg viewBox="0 0 24 24"><path d="M3 6h18v11H3V6Zm6 14h6v-2H9v2Zm1-11.5v6l5-3-5-3Z"/></svg><span>Playlists</span></a>
         <a href="#lists" data-view="lists"><svg viewBox="0 0 24 24"><path d="M4 6h2v2H4V6Zm4 0h12v2H8V6Zm-4 5h2v2H4v-2Zm4 0h12v2H8v-2Zm-4 5h2v2H4v-2Zm4 0h12v2H8v-2Z"/></svg><span>Lists</span></a>
         <a href="#settings" data-view="settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.9a7 7 0 0 0 1.7-1l2.5 1 2-3.5-2.2-1.6ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>Settings</span></a>
+        <a href="#keys" data-view="keys"><svg viewBox="0 0 24 24"><path d="M7 14a3 3 0 1 1 0-6 3 3 0 0 1 0 6Zm5.6-4A6 6 0 1 0 12.6 14H16v3h3v-3h2v-4h-8.4Z"/></svg><span>Keys &amp; sync</span></a>
       </nav>
       <div class="rail-foot">
         <div class="device"><span class="dot"></span><span id="device-name">TV</span></div>
@@ -94,6 +94,7 @@
           <h2>Add a playlist</h2>
           <div id="playlist-add"></div>
         </div>
+        <div class="card glass" id="playlist-updating"></div>
       </section>
 
       <section id="view-keys" class="view" hidden>
@@ -112,11 +113,11 @@
       </section>
 
       <section id="view-settings" class="view" hidden>
-        <div class="card glass" id="settings-general"></div>
-        <div class="card glass" id="settings-player"></div>
         <div class="card glass" id="settings-appearance"></div>
         <div class="card glass home-rows" id="settings-home"></div>
+        <div class="card glass" id="settings-player"></div>
         <div class="card glass" id="settings-live"></div>
+        <div class="card glass" id="settings-general"></div>
       </section>
     </main>
   </div>
