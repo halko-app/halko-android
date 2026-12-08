@@ -30,6 +30,8 @@ class BufferWatch(
     private val stalls = ArrayDeque<Long>()
     private var kept = false
     private var toldCant = false
+    /** The quality last suggested by an [Decision.Ask] the viewer hasn't answered yet. */
+    private var asked: Int? = null
 
     /**
      * The cap this watch lowered the stream to, for the player's Quality menu to show; null when it hasn't, or when the
@@ -54,14 +56,23 @@ class BufferWatch(
             toldCant = true
             return Decision.CantLower
         }
-        if (choice == WhenBuffering.ASK_FIRST || viewerPicked()) return Decision.Ask(target)
+        if (choice == WhenBuffering.ASK_FIRST || viewerPicked()) {
+            asked = target
+            return Decision.Ask(target)
+        }
         lowered = target
         return Decision.Lower(target)
     }
 
-    /** The viewer chose a quality in the player: it replaces any lowering. */
-    fun viewerChose() {
+    /**
+     * The viewer chose a quality in the player ([kbps]; null is the original). It replaces any lowering, and answers a
+     * question: a quality above the one suggested means keep it, so the asking stops for this play.
+     */
+    fun viewerChose(kbps: Int?) {
         lowered = null
+        val suggested = asked ?: return
+        asked = null
+        if (kbps == null || kbps > suggested) keep()
     }
 
     /** The viewer chose to keep the quality: no more asking during this play. */

@@ -563,7 +563,10 @@ class PlayerViewModel(
                     showNotice("Quality lowered to stop buffering", "Choose Quality in the player to change it back.")
                 }
                 is BufferWatch.Decision.Ask ->
-                    showNotice("Playback keeps buffering", "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}.")
+                    showNotice(
+                        "Playback keeps buffering",
+                        "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}, or choose the ticked quality to keep it.",
+                    )
                 BufferWatch.Decision.CantLower -> showNotice(null, "Can't lower quality for this video")
             }
         }
@@ -1283,8 +1286,11 @@ class PlayerViewModel(
 
     /** Changes the quality cap mid-play: a new server session from the current position. */
     fun setQuality(kbps: Int?) {
+        // The quality already playing (as after "Playback keeps buffering", to keep it): no need to restart.
+        val same = kbps == shownQuality()
         PlayOptionsStore[ref] = PlayOptionsStore[ref].copy(maxBitrateKbps = kbps)
-        bufferWatch?.viewerChose()
+        bufferWatch?.viewerChose(kbps)
+        if (same) return
         val position = player?.currentPosition ?: 0L
         endSession()
         fellBackToTranscode = false

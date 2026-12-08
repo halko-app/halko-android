@@ -105,7 +105,7 @@ class BufferWatchTest {
         assertEquals(Decision.Lower(4_000), w.stall(50_000, 8_000, null))
         assertEquals(4_000, w.lowered)
         // The viewer picks Original in the player.
-        w.viewerChose()
+        w.viewerChose(null)
         assertEquals(null, w.lowered)
     }
 
@@ -114,5 +114,33 @@ class BufferWatchTest {
         val w = watch(WhenBuffering.ASK_FIRST)
         assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
         assertEquals(null, w.lowered)
+    }
+
+    @Test
+    fun `answering the question with a higher quality keeps it for the rest of the play`() {
+        val w = watch(WhenBuffering.ASK_FIRST)
+        assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
+        // The viewer chooses the ticked 12 Mbps again: keep it.
+        w.viewerChose(12_000)
+        assertEquals(Decision.None, w.struggle(current = 12_000))
+        val original = watch(picked = true)
+        assertEquals(Decision.Ask(BufferWatch.FROM_NO_LIMIT), original.struggle(current = null))
+        original.viewerChose(null)
+        assertEquals(Decision.None, original.struggle(current = null))
+    }
+
+    @Test
+    fun `taking the suggestion leaves the watch running`() {
+        val w = watch(WhenBuffering.ASK_FIRST)
+        assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
+        w.viewerChose(8_000)
+        assertEquals(Decision.Ask(4_000), w.struggle(current = 8_000))
+    }
+
+    @Test
+    fun `a choice made before any question isn't a keep`() {
+        val w = watch()
+        w.viewerChose(12_000)
+        assertEquals(Decision.Lower(8_000), w.struggle(current = 12_000))
     }
 }
