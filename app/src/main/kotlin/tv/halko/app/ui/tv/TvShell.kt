@@ -701,9 +701,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val vm = addSourceFormViewModel(kind)
                     val state by vm.state.collectAsStateWithLifecycle()
                     val sources = appContainer().sourceManager
+                    // Signing in at an address Halko already has asks first, by code or by password.
+                    val again = tv.halko.app.ui.tv.rememberTvServerAgainCheck(sources)
                     val codeSignIn = remember(kind) {
                         sources.codeSignIn(kind)?.let { signIn ->
-                            tv.halko.app.ui.sources.CodeSignInOffer(signIn) { address -> nav.navigate(Routes.link(kind, address, code = true)) }
+                            tv.halko.app.ui.sources.CodeSignInOffer(signIn) { address -> again(address) { nav.navigate(Routes.link(kind, address, code = true)) } }
                         }
                     }
                     TvAddPlaylistScreen(
@@ -713,7 +715,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         fields = vm.fields,
                         state = state,
                         codeSignIn = codeSignIn,
-                        onSubmit = vm::submit,
+                        onSubmit = { values -> again(values["url"]) { vm.submit(values) } },
                         onDone = { nav.popBackStack(TopLevel.HOME.route, inclusive = false) },
                     )
                 }
@@ -879,12 +881,13 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     arguments = listOf(navArgument("kind") { type = NavType.StringType }),
                 ) { entry ->
                     val kind = entry.arguments?.getString("kind").orEmpty()
+                    val again = tv.halko.app.ui.tv.rememberTvServerAgainCheck(appContainer().sourceManager)
                     TvSetupScreen(
                         title = "Add ${kindLabel(kind)} server",
                         fieldLabel = appContainer().sourceManager.configFields(kind).firstOrNull()?.label ?: "Server address",
                         hint = appContainer().sourceManager.configFields(kind).firstOrNull()?.hint,
                         help = appContainer().sourceManager.factoryList.value.firstOrNull { it.kind == kind }?.setupHelp,
-                        onSubmit = { url -> nav.navigate(Routes.link(kind, url)) },
+                        onSubmit = { url -> again(url) { nav.navigate(Routes.link(kind, url)) } },
                     )
                 }
                 composable(

@@ -118,6 +118,15 @@ class SourceManager(
     /** Fields to ask for before sign-in (e.g. a server address); empty when none. */
     fun configFields(kind: String): List<ConfigField> = factories[kind]?.configFields.orEmpty()
 
+    /**
+     * The server Halko already has at [address], if any, of whatever type: checked before signing in, so adding a
+     * server twice is a choice ("Sign in again") rather than a quiet replacement.
+     */
+    fun alreadyAt(address: String?): SourceConfig? {
+        val typed = address?.takeIf { it.isNotBlank() } ?: return null
+        return _configs.value.firstOrNull { c -> c.values["url"]?.let { tv.halko.app.provider.ServerAddress.same(typed, it) } == true }
+    }
+
     /** Adds or replaces sources (matched by id). */
     suspend fun add(newConfigs: List<SourceConfig>) = lock.withLock {
         val merged = named(_configs.value, ServerOrder.merged(_configs.value, newConfigs))

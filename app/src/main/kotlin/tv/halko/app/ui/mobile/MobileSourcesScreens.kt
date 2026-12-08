@@ -251,7 +251,7 @@ fun MobileLinkScreen(
                     Button(onClick = onConfirm, enabled = ready) { Text(if (ready) "Add" else "Tick a server to add") }
                 }
                 is LinkState.Linked -> {
-                    Text("Added ${state.serverNames.joinToString()}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Text(tv.halko.app.ui.sources.linkedTitle(state), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     state.note?.let {
                         Spacer(Modifier.height(12.dp))
                         Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)

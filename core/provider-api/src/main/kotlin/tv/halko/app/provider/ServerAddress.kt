@@ -44,6 +44,29 @@ object ServerAddress {
         return shortenedNote(typed, address)
     }
 
+    /**
+     * Whether [entered] points at the server saved at [saved]: the same host and port (a missing port is the scheme's
+     * usual one), and a path that is the saved one or longer, since a pasted browser address often carries more.
+     * The scheme itself and letter case don't matter.
+     */
+    fun same(entered: String, saved: String): Boolean {
+        val a = parts(entered) ?: return false
+        val b = parts(saved) ?: return false
+        return a.first == b.first && (a.second == b.second || a.second.startsWith(b.second + "/") || b.second.isEmpty())
+    }
+
+    /** "host:port" and the path without a trailing slash, or null when there is no host. */
+    private fun parts(address: String): Pair<String, String>? {
+        val trimmed = address.trim().lowercase()
+        val scheme = trimmed.substringBefore("://", "http").takeIf { "://" in trimmed } ?: "http"
+        val rest = trimmed.substringAfter("://").substringBefore('#').substringBefore('?')
+        val hostPort = rest.substringBefore('/')
+        if (hostPort.isEmpty()) return null
+        val host = if (':' in hostPort.substringAfterLast(']')) hostPort else "$hostPort:${if (scheme == "https") 443 else 80}"
+        val path = if ('/' in rest) "/" + rest.substringAfter('/') else ""
+        return host to path.trimEnd('/')
+    }
+
     /** True when the host itself didn't answer, so a shorter path can't help. */
     fun isUnreachable(e: Throwable): Boolean =
         e is ConnectException || e is UnknownHostException || e is SocketTimeoutException || e is NoRouteToHostException

@@ -240,7 +240,7 @@ fun TvLinkScreen(
             is LinkState.Choose -> TvServerChoice(state, onToggle, onConfirm)
             is LinkState.Linked -> {
                 Text(
-                    "Added ${state.serverNames.joinToString()}",
+                    tv.halko.app.ui.sources.linkedTitle(state),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )

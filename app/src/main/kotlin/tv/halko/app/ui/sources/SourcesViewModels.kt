@@ -64,7 +64,8 @@ sealed interface LinkState {
     data object Expired : LinkState
     /** Signed in; waiting for the viewer to pick servers. */
     data class Choose(val offers: List<ServerOffer>, val picked: Set<String> = emptySet()) : LinkState
-    data class Linked(val serverNames: List<String>, val note: String? = null) : LinkState
+    /** [again] when every server was already in Halko: its sign-in was renewed, nothing was added. */
+    data class Linked(val serverNames: List<String>, val note: String? = null, val again: Boolean = false) : LinkState
     data class Failed(val message: String) : LinkState
 }
 
@@ -161,8 +162,14 @@ class DeviceLinkViewModel(
     }
 
     private suspend fun add(configs: List<SourceConfig>) {
+        val before = manager.configs.value
         manager.add(configs)
-        _state.value = LinkState.Linked(configs.map { it.displayName }, tv.halko.app.provider.ServerAddress.noteFor(input["url"], configs))
+        val again = signedInAgain(configs, before)
+        _state.value = LinkState.Linked(
+            if (again) configs.map { c -> before.first { it.id == c.id }.let(::shownName) } else configs.map { it.displayName },
+            tv.halko.app.provider.ServerAddress.noteFor(input["url"], configs),
+            again,
+        )
     }
 
     private fun noSourcesMessage() = when (kind) {
@@ -246,4 +253,19 @@ fun kindLabel(kind: String): String = when (kind) {
     tv.halko.app.provider.jellyfin.JellyfinSourceFactory.JELLYFIN -> "Jellyfin"
     tv.halko.app.provider.jellyfin.JellyfinSourceFactory.EMBY -> "Emby"
     else -> kind
+}
+
+/** True when every one of [added] was already among [before]: a renewed sign-in, not a new server. */
+fun signedInAgain(added: List<SourceConfig>, before: List<SourceConfig>): Boolean =
+    added.isNotEmpty() && added.all { c -> before.any { it.id == c.id } }
+
+/** What a finished sign-in says: "Added Den" or, for a server Halko had, "Signed in again to Den". */
+fun linkedTitle(state: LinkState.Linked): String =
+    (if (state.again) "Signed in again to " else "Added ") + state.serverNames.joinToString()
+
+/** The words for adding a server Halko already has, the same on the TV and the phone. */
+object ServerAgain {
+    fun title(name: String) = "Halko already has this server: $name"
+    const val BODY = "Sign in again to update it? Its libraries and settings stay as they are."
+    const val ACTION = "Sign in again"
 }

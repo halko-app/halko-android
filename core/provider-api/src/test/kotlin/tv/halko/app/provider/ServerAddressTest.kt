@@ -44,4 +44,22 @@ class ServerAddressTest {
         assertTrue(ServerAddress.isUnreachable(UnknownHostException("nas")))
         assertFalse(ServerAddress.isUnreachable(java.io.IOException("HTTP 404")))
     }
+
+    @Test
+    fun `the same server is recognised however its address is typed`() {
+        val saved = "http://192.168.1.20:8096"
+        assertTrue(ServerAddress.same("http://192.168.1.20:8096/", saved))
+        assertTrue(ServerAddress.same("HTTP://192.168.1.20:8096/web/index.html#/home", saved))
+        assertTrue(ServerAddress.same("192.168.1.20:8096", saved))
+        assertTrue(ServerAddress.same("https://media.example.com", "https://media.example.com:443/"))
+    }
+
+    @Test
+    fun `a different host, port or folder is a different server`() {
+        assertFalse(ServerAddress.same("http://den.example.com:8096", "http://media.example.com:8096"))
+        assertFalse(ServerAddress.same("http://192.168.1.20:8920", "http://192.168.1.20:8096"))
+        assertFalse(ServerAddress.same("http://media.example.com/emby", "http://media.example.com/jellyfin"))
+        assertFalse(ServerAddress.same("http://media.example.com/jellyfinx", "http://media.example.com/jellyfin"))
+        assertFalse(ServerAddress.same("", "http://media.example.com"))
+    }
 }
