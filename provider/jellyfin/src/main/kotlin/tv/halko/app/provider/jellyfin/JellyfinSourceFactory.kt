@@ -47,6 +47,7 @@ class JellyfinSourceFactory(internal val client: OkHttpClient, private val flavo
         steps = listOf(
             "Enter the server's address and port, as you'd open it in a browser.",
             "Sign in with the ${flavour.label} user whose libraries and watched state Halko should use.",
+        ) + (if (flavour == JfFlavour.JELLYFIN) listOf(CODE_HELP) else emptyList()) + listOf(
             "Halko stores a sign-in token, not the password.",
         ),
     )
@@ -145,6 +146,9 @@ class JellyfinSourceFactory(internal val client: OkHttpClient, private val flavo
     companion object {
         const val JELLYFIN = "jellyfin"
         const val EMBY = "emby"
+
+        private const val CODE_HELP =
+            "If the server has Quick Connect turned on, you can sign in with a code on the TV or phone instead of a password."
 
         /** Stable per install, server and user, so each signed-in user keeps their own session. */
         internal fun deviceId(clientId: String, server: String, username: String): String {

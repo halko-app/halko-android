@@ -64,6 +64,13 @@ class JfQuickConnectTest {
         assertNull(signIn(JfFlavour.EMBY))
     }
 
+    @Test fun `the set-up help mentions signing in with a code, for Jellyfin only`() {
+        val jellyfin = JellyfinSourceFactory(OkHttpClient(), JfFlavour.JELLYFIN).setupHelp.steps
+        assertEquals(1, jellyfin.count { "sign in with a code" in it })
+        val emby = JellyfinSourceFactory(OkHttpClient(), JfFlavour.EMBY).setupHelp.steps
+        assertTrue(emby.none { "code" in it || "Quick Connect" in it })
+    }
+
     @Test fun `the form asks the server whether Quick Connect is on`() = runTest {
         assertEquals(true, signIn()!!.enabled(input))
         assertEquals(false, signIn { k, _ -> if (k == "GET QuickConnect/Enabled") 200 to "false" else null }!!.enabled(input))
