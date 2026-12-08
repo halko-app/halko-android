@@ -27,4 +27,17 @@ class GuideRowsTest {
     fun `two channels showing one programme stay two results`() {
         assertEquals(2, distinctGuideRows(listOf(den to news(0), box to news(0))).size)
     }
+
+    @Test
+    fun `one channel listed three times in a playlist shows its programme once`() {
+        // The same channel under three entries (in different groups, say), all on one guide: one result, the first.
+        val a = Channel(SourceId("den"), "10", 10, "Den Sport", epgId = "sport.uk")
+        val b = Channel(SourceId("den"), "11", 11, "Den Sport", epgId = "sport.uk")
+        val c = Channel(SourceId("den"), "12", null, " den sport ", epgId = "sport.uk")
+        fun match(start: Long) = Programme("sport.uk", start, start + 3_600_000, "Match")
+
+        val rows = distinctGuideRows(listOf(a to match(0), b to match(0), c to match(0), b to match(3_600_000)))
+
+        assertEquals(listOf(a to match(0), b to match(3_600_000)), rows)
+    }
 }
