@@ -129,8 +129,13 @@ interface CodeSignIn {
     /** Whether the server at [input]'s address allows it now; null when that can't be asked (no address, no answer). */
     suspend fun enabled(input: Map<String, String>): Boolean?
 
-    /** The sign-in itself, for the server at [input]'s address. */
+    /** The sign-in itself, for the server at [input]'s address, and for the Halko profile at [PROFILE] when given. */
     fun auth(input: Map<String, String>): DeviceCodeAuth
+
+    companion object {
+        /** Key in [auth]'s input: the Halko profile the sign-in is for, so each profile is its own device. */
+        const val PROFILE = "halkoProfile"
+    }
 }
 
 /** A sign-in code ran out before it was approved. */

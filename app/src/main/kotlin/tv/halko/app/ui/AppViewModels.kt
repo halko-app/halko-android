@@ -176,7 +176,9 @@ fun sourcesViewModel(): SourcesViewModel {
 @Composable
 fun deviceLinkViewModel(kind: String, input: Map<String, String>, codeSignIn: Boolean = false): DeviceLinkViewModel {
     val container = appContainer()
-    return viewModel(key = "link:$kind:$input:$codeSignIn") { DeviceLinkViewModel(container.sourceManager, kind, input, codeSignIn) }
+    // A code sign-in is told the Halko profile it is for, so each profile is its own device on the server.
+    val withProfile = if (codeSignIn) input + (tv.halko.app.provider.CodeSignIn.PROFILE to container.profileManager.active.value) else input
+    return viewModel(key = "link:$kind:$withProfile:$codeSignIn") { DeviceLinkViewModel(container.sourceManager, kind, withProfile, codeSignIn) }
 }
 
 

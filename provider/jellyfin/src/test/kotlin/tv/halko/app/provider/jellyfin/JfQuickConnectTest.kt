@@ -21,6 +21,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.CodeExpiredException
+import tv.halko.app.provider.CodeSignIn
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
 import java.io.IOException
@@ -124,6 +125,19 @@ class JfQuickConnectTest {
         assertTrue(first != deviceIdOf("192.168.1.20:8920"))
         // Not the id a password sign-in uses for any user, so a code sign-in never ends one of those sessions.
         assertTrue(first != JellyfinSourceFactory.deviceId(host.clientId, "http://192.168.1.20:8096/", ""))
+    }
+
+    @Test fun `each Halko profile signing in by code is its own device on the server`() = runTest {
+        fun deviceIdFor(profile: String): String {
+            sent.clear()
+            val factory = JellyfinSourceFactory(client { _, _ -> null }, JfFlavour.JELLYFIN)
+            runBlockingStart(factory, input + (CodeSignIn.PROFILE to profile))
+            val auth = sent.single { it.url.encodedPath.removePrefix("/") == "QuickConnect/Initiate" }.header("Authorization")!!
+            return Regex("DeviceId=\"([^\"]+)\"").find(auth)!!.groupValues[1]
+        }
+        val first = deviceIdFor("profile-a")
+        assertEquals(first, deviceIdFor("profile-a"))
+        assertTrue(first != deviceIdFor("profile-b"))
     }
 
     private fun runBlockingStart(factory: JellyfinSourceFactory, input: Map<String, String>) =

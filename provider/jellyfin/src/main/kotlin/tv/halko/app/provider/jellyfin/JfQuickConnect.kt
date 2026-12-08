@@ -52,10 +52,12 @@ internal class JfQuickConnect(
         override val renewsExpiredCode = false
 
         override suspend fun start(): DeviceCode {
-            // One device id per install and server for code sign-ins, so signing in again replaces this device's earlier
-            // session there instead of adding another device. The user isn't known until the code is approved, so it
+            // One device id per install, server and Halko profile for code sign-ins: signing in again replaces this
+            // profile's earlier session there instead of adding another device, and two profiles signed in as different
+            // users don't end each other's sessions. The server's user isn't known until the code is approved, so it
             // can't be the per-user id a password sign-in uses; the marker can't be a username, so it never is one.
-            val server = factory.findServer(input, host) { base -> JellyfinSourceFactory.deviceId(host.clientId, base, CODE_DEVICE) }
+            val profile = input[CodeSignIn.PROFILE].orEmpty()
+            val server = factory.findServer(input, host) { base -> JellyfinSourceFactory.deviceId(host.clientId, base, "$CODE_DEVICE$profile") }
             if (!isOn(server.http)) throw ProviderException(OFF)
             val result = try {
                 initiate(server.http)
