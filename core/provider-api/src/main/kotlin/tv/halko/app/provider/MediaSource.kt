@@ -192,6 +192,11 @@ data class PlaybackRequest(
     val startPositionMs: Long? = null,
     val maxBitrateKbps: Int? = null,
     val videoCodecs: Set<String>,
+    /**
+     * Video codecs in [videoCodecs] this device decodes only at 8 bits (no Main 10 HEVC, for example): a 10-bit file in
+     * one of them is converted rather than played or copied as it is.
+     */
+    val eightBitOnly: Set<String> = emptySet(),
     val audioCodecs: Set<String>,
     val containers: Set<String>,
     val supportsHdr: Boolean,

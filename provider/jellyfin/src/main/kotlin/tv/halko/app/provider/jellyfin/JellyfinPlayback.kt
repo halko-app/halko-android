@@ -148,17 +148,28 @@ internal object JellyfinPlayback {
                     }
                 }
                 // Emby doesn't know VideoRangeType; it decides HDR from the device's own settings.
-                if (flavour == JfFlavour.JELLYFIN) {
-                    for (codec in listOf("hevc", "av1")) {
-                        addJsonObject {
-                            put("Type", "Video")
-                            put("Codec", codec)
-                            putJsonArray("Conditions") {
+                val ranged = if (flavour == JfFlavour.JELLYFIN) listOf("hevc", "av1") else emptyList()
+                val eightBit = videoCodecs(request.copy(videoCodecs = request.eightBitOnly))
+                for (codec in (ranged + eightBit).distinct()) {
+                    addJsonObject {
+                        put("Type", "Video")
+                        put("Codec", codec)
+                        putJsonArray("Conditions") {
+                            if (codec in ranged) {
                                 addJsonObject {
                                     put("Condition", "EqualsAny")
                                     put("Property", "VideoRangeType")
                                     put("Value", videoRanges(request).joinToString("|"))
                                     put("IsRequired", false)
+                                }
+                            }
+                            // This device decodes the codec only at 8 bits: a 10-bit file is converted, never copied.
+                            if (codec in eightBit) {
+                                addJsonObject {
+                                    put("Condition", "LessThanEqual")
+                                    put("Property", "VideoBitDepth")
+                                    put("Value", "8")
+                                    put("IsRequired", true)
                                 }
                             }
                         }

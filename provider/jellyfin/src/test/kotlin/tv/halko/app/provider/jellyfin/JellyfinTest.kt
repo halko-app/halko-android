@@ -198,6 +198,23 @@ class JellyfinTest {
         assertTrue(JellyfinPlayback.deviceProfile(request, JfFlavour.EMBY).getValue("CodecProfiles").jsonArray.isEmpty())
     }
 
+    @Test fun `a codec decoded only at 8 bits limits the bit depth on both servers`() {
+        val eightBit = request.copy(eightBitOnly = setOf("hevc"))
+        fun conditions(flavour: JfFlavour, codec: String) = JellyfinPlayback.deviceProfile(eightBit, flavour)
+            .getValue("CodecProfiles").jsonArray.map { it.jsonObject }
+            .filter { it["Codec"]?.jsonPrimitive?.content == codec }
+            .flatMap { it.getValue("Conditions").jsonArray.map { c -> c.jsonObject } }
+        for (flavour in listOf(JfFlavour.JELLYFIN, JfFlavour.EMBY)) {
+            val depth = conditions(flavour, "hevc").single { it.getValue("Property").jsonPrimitive.content == "VideoBitDepth" }
+            assertEquals("LessThanEqual", depth.getValue("Condition").jsonPrimitive.content)
+            assertEquals("8", depth.getValue("Value").jsonPrimitive.content)
+            assertEquals("true", depth.getValue("IsRequired").jsonPrimitive.content)
+        }
+        // Jellyfin keeps its HDR condition in the same profile; AV1 has no depth limit here.
+        assertTrue(conditions(JfFlavour.JELLYFIN, "hevc").any { it.getValue("Property").jsonPrimitive.content == "VideoRangeType" })
+        assertTrue(conditions(JfFlavour.JELLYFIN, "av1").none { it.getValue("Property").jsonPrimitive.content == "VideoBitDepth" })
+    }
+
     @Test fun `markers come from segments, or from Emby's marker chapters`() {
         val m = JellyfinPlayback.markers(
             listOf(JfSegment("Outro", 20_000_000_000, 21_000_000_000), JfSegment("Intro", 10_000_000, 900_000_000), JfSegment("Preview", 0, 5)),

@@ -28,7 +28,15 @@ internal object PlexPlayback {
         val bitrate = media.bitrate
         val bitrateOk = maxKbps == null || bitrate == null || bitrate <= maxKbps
         return request.allowDirectPlay && containerOk && videoOk && audioOk && bitrateOk && fitsHeight(media, request.maxHeight) &&
-            screenShows(media, request)
+            screenShows(media, request) && decodes(media, request)
+    }
+
+    /** False when the picture is 10-bit in a codec this device decodes only at 8 bits: it must be converted, not copied. */
+    fun decodes(media: PlexMedia, request: PlaybackRequest): Boolean {
+        val codec = media.videoCodec?.lowercase() ?: return true
+        if (codec !in request.eightBitOnly) return true
+        val video = media.parts.flatMap { it.streams }.firstOrNull { it.streamType == 1 } ?: return true
+        return (video.bitDepth ?: 8) <= 8
     }
 
     /**
@@ -87,8 +95,9 @@ internal object PlexPlayback {
         .addQueryParameter("protocol", "hls")
         .addQueryParameter("fastSeek", "1")
         .addQueryParameter("directPlay", "0")
-        // Copying a picture the screen can't show would keep it wrong: the server re-encodes (and tone-maps) it instead.
-        .addQueryParameter("directStream", if (request.allowDirectPlay && (media == null || screenShows(media, request))) "1" else "0")
+        // Copying a picture the screen can't show, or the device can't decode, would keep it wrong: the server
+        // re-encodes (and tone-maps) it instead.
+        .addQueryParameter("directStream", if (request.allowDirectPlay && (media == null || (screenShows(media, request) && decodes(media, request)))) "1" else "0")
         .addQueryParameter("directStreamAudio", "1")
         .addQueryParameter("videoQuality", "100")
         .addQueryParameter("maxVideoBitrate", (request.maxBitrateKbps ?: DEFAULT_MAX_KBPS).toString())
