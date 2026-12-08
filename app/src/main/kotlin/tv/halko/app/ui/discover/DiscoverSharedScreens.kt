@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.discover
 
+import tv.halko.app.isTelevision
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -161,7 +162,9 @@ fun DiscoverSettingsScreen(
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    // The remote needs a starting point; on a touch screen, focus on the key field would raise the keyboard unasked.
+    val television = androidx.compose.ui.platform.LocalContext.current.isTelevision()
+    LaunchedEffect(Unit) { if (television) runCatching { first.requestFocus() } }
 }
 
 /** Phone Discover rows. */

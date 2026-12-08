@@ -132,4 +132,14 @@ class SetupPlanTest {
         assertEquals(SetupKind.EMBY, SetupKind.of("emby"))
         assertNull(SetupKind.of("something-else"))
     }
+
+    @Test
+    fun `going back to What do you have keeps what was ticked`() {
+        val run = SetupPlan.firstRun()
+        val atHave = generateSequence(run) { it.next() }.first { it.current == SetupStep.Have }
+        assertEquals(emptySet<SetupKind>(), atHave.tickedKinds)
+        val ticked = atHave.ticked(setOf(SetupKind.PLEX, SetupKind.PLAYLIST))
+        assertEquals(setOf(SetupKind.PLEX, SetupKind.PLAYLIST), ticked.back().tickedKinds)
+        assertEquals(SetupStep.Have, ticked.back().current)
+    }
 }
