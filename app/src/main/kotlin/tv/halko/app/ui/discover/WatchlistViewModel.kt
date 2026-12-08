@@ -12,6 +12,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaRef
@@ -42,10 +45,24 @@ class WatchlistViewModel(
     private val _state = MutableStateFlow<WatchlistState>(WatchlistState.Loading)
     val state: StateFlow<WatchlistState> = _state.asStateFlow()
 
-    init { load() }
+    private var loading: kotlinx.coroutines.Job? = null
+
+    init {
+        load()
+        // A title added or taken off elsewhere (its page, opened from here, or a sync) is shown on coming back. Only
+        // which titles are on the list counts: the details this page fills in don't start it again.
+        viewModelScope.launch {
+            sync.local.data
+                .map { d -> d.entries.map { Triple(it.type, it.tmdb, it.imdb to it.tvdb) }.toSet() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { load() }
+        }
+    }
 
     fun load() {
-        viewModelScope.launch { _state.value = build() }
+        loading?.cancel()
+        loading = viewModelScope.launch { _state.value = build() }
     }
 
     private suspend fun build(): WatchlistState {
