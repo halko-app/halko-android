@@ -85,6 +85,8 @@ data class PlayerSettings(
     val transcodeFallback: Boolean = true,
     /** The most the video may use, in kilobits per second; 0 is no limit. */
     val maxBitrateKbps: Int = 0,
+    /** What happens when playback keeps stopping to buffer: lower the quality, ask first, or never. */
+    val whenBuffering: WhenBuffering = WhenBuffering.AUTOMATICALLY,
 ) {
     companion object {
         const val MAX_TRAILERS = 3
@@ -125,6 +127,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             directPlay = p[DIRECT_PLAY] ?: d.directPlay,
             transcodeFallback = p[TRANSCODE_FALLBACK] ?: d.transcodeFallback,
             maxBitrateKbps = p[MAX_BITRATE] ?: d.maxBitrateKbps,
+            whenBuffering = p[WHEN_BUFFERING]?.let { v -> WhenBuffering.entries.firstOrNull { it.name == v } } ?: d.whenBuffering,
         )
     }
 
@@ -150,6 +153,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[DIRECT_PLAY] = next.directPlay
             p[TRANSCODE_FALLBACK] = next.transcodeFallback
             p[MAX_BITRATE] = next.maxBitrateKbps
+            p[WHEN_BUFFERING] = next.whenBuffering.name
         }
     }
 
@@ -439,5 +443,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val DIRECT_PLAY = booleanPreferencesKey("player_direct_play")
         val TRANSCODE_FALLBACK = booleanPreferencesKey("player_transcode_fallback")
         val MAX_BITRATE = androidx.datastore.preferences.core.intPreferencesKey("player_max_bitrate")
+        val WHEN_BUFFERING = androidx.datastore.preferences.core.stringPreferencesKey("player_when_buffering")
     }
+}
+
+/** Settings › Playback › Quality › "When it keeps buffering". */
+enum class WhenBuffering(val label: String) {
+    AUTOMATICALLY("Lower the quality"),
+    ASK_FIRST("Ask first"),
+    NEVER("Keep the quality"),
 }
