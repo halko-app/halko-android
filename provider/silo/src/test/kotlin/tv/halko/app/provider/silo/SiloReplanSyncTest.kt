@@ -207,6 +207,19 @@ class SiloReplanSyncTest {
     }
 
     @Test
+    fun theStreamReferenceGoesOnlyToTheStreamsOwnServer() {
+        val elsewhere = planJson
+            .replace("\"url\":\"/subtitles/x1.vtt\"", "\"url\":\"https://subs.example.org/x1.vtt\"")
+            .replace("\"url\":\"/subtitles/x4.ass\"", "\"url\":\"http://nas:8090/api/v2/subtitles/x4.ass\"")
+        val signed = SiloJson.decodeFromString(Plan.serializer(), elsewhere)
+            .let { it.copy(stream = it.stream.copy(url = "/playback/transcode/s1/master.m3u8?st=ref-1")) }
+        val absolute = { u: String -> if (u.startsWith("http")) u else "http://nas:8090/api/v2$u" }
+        val tracks = SiloPlaybackRequests.sidecars(signed, absolute)
+        assertEquals("another host never sees it", "https://subs.example.org/x1.vtt", tracks[0].url)
+        assertEquals("the same server, written out in full, does", "http://nas:8090/api/v2/subtitles/x4.ass?st=ref-1", tracks[2].url)
+    }
+
+    @Test
     fun sidecarMimeComesFromTheExtension() {
         assertEquals("text/vtt", sidecarMime("/a/b.VTT?st=x"))
         assertEquals("text/x-ssa", sidecarMime("x.ssa"))

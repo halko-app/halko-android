@@ -377,6 +377,8 @@ internal fun SiloPlaybackRequests.subtitlePreference(detail: CatalogItem): Subti
 internal fun SiloPlaybackRequests.sidecars(plan: Plan, absolute: (String) -> String): List<SubtitleTrack> {
     val direct = plan.delivery == "original_http"
     val reference = streamReference(plan.stream.url)
+    // The reference authorises this server's files only: a file on another host never receives it.
+    val streamOrigin = absolute(plan.stream.url)
     return plan.subtitle?.inventory.orEmpty().mapNotNull { item ->
         val url = item.url?.takeIf { item.delivery == "sidecar" && !item.unplayable } ?: return@mapNotNull null
         // A file played as-is carries its own embedded tracks; a server stream doesn't, so offer those as files too.
@@ -388,7 +390,7 @@ internal fun SiloPlaybackRequests.sidecars(plan: Plan, absolute: (String) -> Str
             "Forced".takeIf { item.forced },
             "SDH".takeIf { item.hearingImpaired },
         ).joinToString(" · ")
-        SubtitleTrack(id = item.trackId, language = language, label = label, url = absolute(withStreamReference(url, reference)), mimeType = mime)
+        SubtitleTrack(id = item.trackId, language = language, label = label, url = absolute(if (sameOrigin(absolute(url), streamOrigin)) withStreamReference(url, reference) else url), mimeType = mime)
     }
 }
 
@@ -406,6 +408,19 @@ internal fun withStreamReference(url: String, reference: String?): String {
 }
 
 private const val STREAM_REFERENCE = "st"
+
+/** True when [a] and [b] are absolute addresses with the same scheme, host and port; false when either can't be read. */
+internal fun sameOrigin(a: String, b: String): Boolean {
+    fun origin(url: String): Triple<String, String, Int>? = runCatching {
+        val uri = java.net.URI(url)
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        val port = if (uri.port != -1) uri.port else if (scheme == "https") 443 else if (scheme == "http") 80 else return null
+        Triple(scheme, host, port)
+    }.getOrNull()
+    val left = origin(a) ?: return false
+    return left == origin(b)
+}
 
 /** The format a sidecar URL serves, from its extension; null for formats the player can't load as a file. */
 internal fun sidecarMime(url: String): String? = when (url.substringBefore('?').substringAfterLast('.', "").lowercase()) {
