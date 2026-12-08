@@ -5,6 +5,7 @@
 package tv.halko.app.ui
 
 import kotlinx.coroutines.async
+import tv.halko.app.isTelevision
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
@@ -247,7 +248,24 @@ fun liveSettingsViewModel(): LiveSettingsViewModel {
 @Composable
 fun syncSettingsViewModel(): tv.halko.app.ui.sync.SyncSettingsViewModel {
     val container = appContainer()
-    return viewModel { tv.halko.app.ui.sync.SyncSettingsViewModel(container.syncManager, container.sourceManager) }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val television = context.isTelevision()
+    return viewModel {
+        tv.halko.app.ui.sync.SyncSettingsViewModel(
+            container.syncManager,
+            container.sourceManager,
+            television = television,
+            openLink = { url ->
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
+            webAddress = { container.webUi.status.value.takeIf { it.running }?.addresses?.firstOrNull() },
+        )
+    }
 }
 
 @Composable

@@ -457,6 +457,7 @@ function helpBox(help, open = true) {
   if (!help) return null;
   const box = h('details', { class: 'help' },
     h('summary', { text: 'How to connect' }),
+    help.intro ? h('p', { text: help.intro }) : null,
     h('ol', null, ...help.steps.map((s) => h('li', { text: s }))),
     help.link ? h('p', null, h('a', { href: help.link, target: '_blank', rel: 'noreferrer', text: `Open ${help.linkLabel || help.link}` })) : null);
   box.open = open;
