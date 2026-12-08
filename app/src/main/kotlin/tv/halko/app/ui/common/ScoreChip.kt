@@ -27,7 +27,7 @@ import tv.halko.app.core.model.Rating
 internal class ScoreChipLook(val label: String, val container: Color, val content: Color)
 
 /**
- * Every service reads the same way: a short text label on the service's colour, black on all of them. No logos or
+ * Every service reads the same way: a short text label and the score on the service's colour, black on all of them. No logos or
  * icons, so a score is read from its number. Black keeps at least 4.5 to 1 on each colour (a test checks it).
  */
 internal fun scoreChipLook(source: Rating.Source): ScoreChipLook = when (source) {
@@ -48,14 +48,18 @@ internal fun scoreDescription(rating: Rating): String = when (rating.source) {
 }
 
 /**
- * One review score on a title page: the service's chip, then the number. The screens give the type styles and the
- * colour of the number, so the chip looks the same on the TV and the phone.
+ * One review score on a title page: the service's label and the number together on the service's colour, both in the
+ * chip's text colour, so the number reads whatever backdrop is behind the page. The screens give the type styles, so the
+ * chip looks the same on the TV and the phone.
  */
 @Composable
-fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, scoreColour: Color, modifier: Modifier = Modifier) {
+fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, modifier: Modifier = Modifier) {
     val look = scoreChipLook(rating.source)
     Row(
-        modifier.semantics(mergeDescendants = true) { contentDescription = scoreDescription(rating) },
+        modifier
+            .semantics(mergeDescendants = true) { contentDescription = scoreDescription(rating) }
+            .background(look.container, RoundedCornerShape(3.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
@@ -63,12 +67,11 @@ fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, score
             style = chipStyle.copy(color = look.content, fontWeight = FontWeight.Black),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.background(look.container, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         BasicText(
             rating.display,
-            style = scoreStyle.copy(color = scoreColour, fontWeight = FontWeight.SemiBold),
+            style = scoreStyle.copy(color = look.content, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,

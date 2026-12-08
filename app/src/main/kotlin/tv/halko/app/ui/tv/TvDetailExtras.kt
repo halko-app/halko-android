@@ -44,7 +44,7 @@ import tv.halko.app.ui.detail.releaseLabel
 
 @Composable
 internal fun RatingBadge(rating: Rating) {
-    ScoreChip(rating, MaterialTheme.typography.labelSmall, MaterialTheme.typography.titleSmall, MaterialTheme.colorScheme.onBackground)
+    ScoreChip(rating, MaterialTheme.typography.labelSmall, MaterialTheme.typography.titleSmall)
 }
 
 /** Cast row and full media information, below seasons/episodes. */

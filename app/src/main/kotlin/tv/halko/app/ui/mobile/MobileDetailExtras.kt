@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,7 +54,7 @@ fun MobileRatingsAndMedia(details: TitleDetails) {
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 details.ratings.forEach { r ->
-                    ScoreChip(r, MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelLarge, LocalContentColor.current)
+                    ScoreChip(r, MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelLarge)
                 }
             }
         }
