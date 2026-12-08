@@ -5,6 +5,7 @@
 package tv.halko.app.ui.sources
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -101,6 +102,32 @@ class CodeLinkLoopTest {
         } catch (e: ProviderException) {
             assertEquals(1, auth.polls)
         }
+    }
+
+    @Test fun `polling pauses while the app is in the background and picks up on return`() = runTest {
+        val foreground = MutableStateFlow(true)
+        val auth = auth(renews = false) { n -> if (n == 3) listOf(config) else null }
+        val running = async { CodeLinkLoop(auth, foreground) { testScheduler.currentTime }.run {} }
+        advanceTimeBy(6_000)
+        assertEquals(1, auth.polls)
+        foreground.value = false
+        advanceTimeBy(120_000)
+        assertEquals(1, auth.polls)
+        foreground.value = true
+        assertEquals(CodeLinkLoop.Outcome.Approved(listOf(config)), running.await())
+        assertEquals(3, auth.polls)
+    }
+
+    @Test fun `a code that ran out in the background isn't polled on return`() = runTest {
+        val foreground = MutableStateFlow(true)
+        val auth = auth(renews = false, lifeMs = 60_000) { null }
+        val running = async { CodeLinkLoop(auth, foreground) { testScheduler.currentTime }.run {} }
+        advanceTimeBy(6_000)
+        foreground.value = false
+        advanceTimeBy(120_000)
+        foreground.value = true
+        assertEquals(CodeLinkLoop.Outcome.Expired, running.await())
+        assertEquals(1, auth.polls)
     }
 
     @Test fun `closing the screen stops polling`() = runTest {

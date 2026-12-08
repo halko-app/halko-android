@@ -712,6 +712,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val kind = entry.arguments?.getString("kind").orEmpty()
                 val url = entry.arguments?.getString("url")
                 val vm = deviceLinkViewModel(kind, url?.let { mapOf("url" to it) }.orEmpty(), entry.arguments?.getBoolean("code") == true)
+                // Polling waits while the app is in the background.
+                androidx.lifecycle.compose.LifecycleStartEffect(vm) {
+                    vm.setForeground(true)
+                    onStopOrDispose { vm.setForeground(false) }
+                }
                 val state by vm.state.collectAsStateWithLifecycle()
                 MobileLinkScreen(
                     kind = kind,

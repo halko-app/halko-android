@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tv.halko.app.core.model.SourceId
@@ -81,9 +82,15 @@ class DeviceLinkViewModel(
     private val _state = MutableStateFlow<LinkState>(LinkState.Starting)
     val state: StateFlow<LinkState> = _state.asStateFlow()
     private var job: Job? = null
+    private val foreground = MutableStateFlow(true)
 
     init {
         start()
+    }
+
+    /** The screen tells this when the app goes to the background and back: polling waits meanwhile. */
+    fun setForeground(on: Boolean) {
+        foreground.value = on
     }
 
     fun start() {
@@ -102,7 +109,7 @@ class DeviceLinkViewModel(
             try {
                 _state.value = LinkState.Starting
                 // Polling stops when the screen closes: the loop runs in this view model's scope.
-                val outcome = CodeLinkLoop(auth).run { code ->
+                val outcome = CodeLinkLoop(auth, foreground).run { code ->
                     _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl, code.instructions)
                 }
                 val configs = when (outcome) {
@@ -166,9 +173,14 @@ class DeviceLinkViewModel(
 
 /**
  * Shows a code and polls until it is approved. An expired code is replaced when the sign-in renews codes by itself
- * ([DeviceCodeAuth.renewsExpiredCode]); otherwise polling stops and the outcome is [Outcome.Expired].
+ * ([DeviceCodeAuth.renewsExpiredCode]); otherwise polling stops and the outcome is [Outcome.Expired]. Nothing is
+ * polled while [foreground] is false (the app is in the background); on return the code's expiry is checked first.
  */
-internal class CodeLinkLoop(private val auth: DeviceCodeAuth, private val now: () -> Long = System::currentTimeMillis) {
+internal class CodeLinkLoop(
+    private val auth: DeviceCodeAuth,
+    private val foreground: StateFlow<Boolean> = MutableStateFlow(true),
+    private val now: () -> Long = System::currentTimeMillis,
+) {
     sealed interface Outcome {
         data class Approved(val configs: List<SourceConfig>) : Outcome
         data object Expired : Outcome
@@ -181,6 +193,7 @@ internal class CodeLinkLoop(private val auth: DeviceCodeAuth, private val now: (
         val drops = PollDrops()
         while (true) {
             delay(code.pollIntervalMs)
+            foreground.first { it }
             val expired = now() >= code.expiresAtEpochMs || try {
                 drops.poll { auth.poll(code) }?.let { return Outcome.Approved(it) }
                 false
