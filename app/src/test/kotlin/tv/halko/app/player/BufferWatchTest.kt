@@ -11,7 +11,7 @@ import tv.halko.app.player.BufferWatch.Decision
 
 class BufferWatchTest {
     private fun watch(choice: WhenBuffering = WhenBuffering.AUTOMATICALLY, picked: Boolean = false) =
-        BufferWatch(choice, viewerPicked = picked)
+        BufferWatch(choice, viewerPicked = { picked })
 
     /** Three stalls 10 s apart, as a struggling connection gives. */
     private fun BufferWatch.struggle(current: Int?, measured: Int? = null): Decision {
@@ -80,5 +80,16 @@ class BufferWatchTest {
         assertEquals(Decision.None, w.stall(25_000, 12_000, null))
         w.keep()
         assertEquals(Decision.None, w.struggle(current = 12_000))
+    }
+
+    @Test
+    fun `a quality picked in the player after the watch began is only lowered after asking`() {
+        var picked = false
+        val w = BufferWatch(WhenBuffering.AUTOMATICALLY, viewerPicked = { picked })
+        w.stall(0, null, null)
+        // The viewer chooses 12 Mbps from the player's Quality menu.
+        picked = true
+        w.stall(10_000, 12_000, null)
+        assertEquals(Decision.Ask(8_000), w.stall(20_000, 12_000, null))
     }
 }
