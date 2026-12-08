@@ -86,6 +86,7 @@ class DeviceCapabilitiesTest {
         val hdr10Tv = DeviceCapabilities.hdrSupport(setOf(HdrCapabilities.HDR_TYPE_HDR10), dv)!!
         assertEquals(emptyMap<Int, Int>(), hdr10Tv.output.dolbyVision)
         assertEquals(true, hdr10Tv.output.hdr10)
+    }
 
     private val allTypes = setOf("video/avc", "video/hevc", "video/av01", "video/x-vnd.on2.vp9", "video/x-vnd.on2.vp8", "video/mpeg2")
 
