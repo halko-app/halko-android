@@ -116,6 +116,10 @@ internal class PlaybackProbe(
             append(" subs=").append(p?.let { track(it.currentTracks, C.TRACK_TYPE_TEXT) } ?: "-")
             append(" quality=").append(s.quality)
             s.error?.let { append(" error=").append(it.replace(' ', '_')) }
+            // The failing request's path only (no address, no query), to tell which request a server refused.
+            generateSequence(p?.playerError as Throwable?) { it.cause }
+                .filterIsInstance<androidx.media3.datasource.HttpDataSource.HttpDataSourceException>()
+                .firstOrNull()?.let { append(" failed=").append(it.dataSpec.uri.path) }
         }
     }
 
