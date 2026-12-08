@@ -137,7 +137,7 @@ class AppearanceSettingsViewModel(
             },
             value = current.label,
             sample = { tv.halko.app.ui.theme.ThemeSwatches(current) },
-            note = "Colours for the whole app. OK applies a theme; the video player and posters look the same in every theme.",
+            note = "Colours for the whole app. Choosing a theme applies it; the video player and posters look the same in every theme.",
         ).copy(detail = "Colours for the whole app")
     }
 

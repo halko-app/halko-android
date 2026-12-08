@@ -651,7 +651,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val rows = listOf(
                     SettingRow("Channel groups", "Show, hide, reorder", section = "Channels") { nav.navigate(Routes.LIVE_GROUPS) },
                     SettingRow("Manage channels", "Rename, renumber, hide", section = "Channels") { nav.navigate(Routes.CHANNEL_MANAGER) },
-                ) + vm.rows(settings)
+                ) + vm.rows(settings, onTv = false)
                 MobileLiveSettingsScreen(rows = rows, onBack = { nav.popBackStack() })
             }
             composable(Routes.CHANNEL_MANAGER) {

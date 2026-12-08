@@ -117,8 +117,8 @@ class SyncSettingsViewModel(
             }
             add(SettingRow("Sync now", "", section = section) { manager.syncNow() })
         }
-        add(mdblist(s, connecting, connectError).copy(section = "Services"))
-        Tracker.entries.forEach { add(tracker(it, s, s.trackers[it] ?: TrackerState(), signIns[it]).copy(section = "Services")) }
+        add(mdblist(s, connecting, connectError).copy(section = "Accounts"))
+        Tracker.entries.forEach { add(tracker(it, s, s.trackers[it] ?: TrackerState(), signIns[it]).copy(section = "Accounts")) }
     }
 
     /** What each connected service syncs: watched history's direction, the watchlist and scrobbling. */

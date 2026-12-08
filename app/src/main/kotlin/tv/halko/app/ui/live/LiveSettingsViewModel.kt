@@ -103,15 +103,18 @@ class LiveSettingsViewModel(
         viewModelScope.launch { repository.updateLive(change) }
     }
 
-    /** Values cycle on each press, which works the same with a remote and a touchscreen. Related settings are grouped. */
-    fun rows(s: LiveSettings): List<SettingRow> = listOf(
+    /**
+     * Values cycle on each press, which works the same with a remote and a touchscreen. Related settings are grouped.
+     * [onTv] words the remote's rows for the remote; the phone gets touch words.
+     */
+    fun rows(s: LiveSettings, onTv: Boolean = true): List<SettingRow> = listOf(
         SettingRow("Opening Live TV", if (s.resumeLastChannel) "Last channel" else "Guide") {
             update { it.copy(resumeLastChannel = !it.resumeLastChannel) }
         },
-        SettingRow("Up / Channel+ goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel") {
+        SettingRow(if (onTv) "Up / Channel+ goes to" else "Channel up goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel") {
             update { it.copy(invertChannelSwitching = !it.invertChannelSwitching) }
         },
-        SettingRow("OK overlay closes after", if (s.overlayTimeoutSec == 0) "Never" else "${s.overlayTimeoutSec} s") {
+        SettingRow("Channel info closes after", if (s.overlayTimeoutSec == 0) "Never" else "${s.overlayTimeoutSec} s") {
             val choices = OVERLAY_TIMEOUTS
             update { it.copy(overlayTimeoutSec = choices[(choices.indexOf(it.overlayTimeoutSec) + 1) % choices.size]) }
         },

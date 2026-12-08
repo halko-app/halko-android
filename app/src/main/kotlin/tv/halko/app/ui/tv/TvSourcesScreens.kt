@@ -81,7 +81,9 @@ fun TvSourcesScreen(
     } else {
         emptyList()
     }
-    val rows = listOf(add) + priority + sources.mapIndexed { index, source ->
+    // It reads every server again, so it sits on this page, not inside one server.
+    val refresh = if (sources.isNotEmpty()) listOf(SettingRow("Refresh libraries", "Read every server's libraries again now") { onRefresh() }) else emptyList()
+    val rows = listOf(add) + priority + refresh + sources.mapIndexed { index, source ->
         val custom = tv.halko.app.ui.sources.customName(source)
         settingsGroup(
             tv.halko.app.ui.sources.shownName(source),
@@ -93,7 +95,6 @@ fun TvSourcesScreen(
                 ),
                 librariesGroup(libraries.filter { it.library.ref.source == source.id }, onPlace),
                 SettingRow("Switch user", "Choose who's watching on this server") { onSwitchUser(source.id) },
-                SettingRow("Refresh libraries", "Read every server's libraries again now") { onRefresh() },
                 SettingRow("Remove this server", if (pendingRemoval == source.id) "Press again to remove" else "") {
                     if (pendingRemoval == source.id) {
                         onRemove(source.id)
