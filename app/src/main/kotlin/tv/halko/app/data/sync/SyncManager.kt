@@ -318,7 +318,9 @@ class SyncManager(
                 }
                 if (syncing.size == 1) result else "${link.label}: $result"
             }
-            dataStore.edit { it[k.lastResult] = results.joinToString(" · ") }
+            // The watchlists join in the same run, so the result line says what moved (most on a first connection).
+            val moved = if (profile.value == profileId) attempt { syncWatchlist(force = true) }?.line else null
+            dataStore.edit { it[k.lastResult] = (results + listOfNotNull(moved)).joinToString(" · ") }
         } finally {
             _syncing.value = false
         }
@@ -394,23 +396,37 @@ class SyncManager(
      * Joins Halko's watchlist with each connected service's, both ways ([tv.halko.app.data.watchlist.WatchlistMerge]):
      * reads each, then sends what each is owed. At most every [WATCHLIST_TTL_MS] unless [force]d.
      */
-    suspend fun syncWatchlist(force: Boolean = false) {
+    suspend fun syncWatchlist(force: Boolean = false): WatchlistMoved {
         val now = System.currentTimeMillis()
-        if (!force && now - watchlistSyncedAt < WATCHLIST_TTL_MS) return
+        if (!force && now - watchlistSyncedAt < WATCHLIST_TTL_MS) return WatchlistMoved(0, 0)
         watchlistSyncedAt = now
+        var came = 0
+        var sent = 0
         for (link in watchlistLinks()) {
             val reply = attempt { link.service.pullWatchlist() }
-            local.change { tv.halko.app.data.watchlist.WatchlistMerge.read(it, link.id, reply, now) }
-            if (reply != null) deliver(link)
+            val before = local.read().entries.size
+            val after = local.change { tv.halko.app.data.watchlist.WatchlistMerge.read(it, link.id, reply, now) }.entries.size
+            came += (after - before).coerceAtLeast(0)
+            if (reply != null) sent += deliver(link)
         }
         forgetWatchlists()
+        return WatchlistMoved(came, sent)
     }
 
-    /** Sends [link] what it is owed, marking each as done once it got there. */
-    private suspend fun deliver(link: Linked) {
+    /** What a watchlist sync moved: titles that came in from the services and titles sent out to them. */
+    data class WatchlistMoved(val cameIn: Int, val sentOut: Int) {
+        /** "Watchlist: 12 in, 3 out" for the sync result line; null when nothing moved. */
+        val line: String?
+            get() = if (cameIn == 0 && sentOut == 0) null else "Watchlist: $cameIn in, $sentOut out"
+    }
+
+    /** Sends [link] what it is owed, marking each as done once it got there; returns how many titles were added. */
+    private suspend fun deliver(link: Linked): Int {
         val (adds, removes) = tv.halko.app.data.watchlist.WatchlistMerge.owed(local.read(), link.id)
+        var added = 0
         for (identity in adds) {
             if (attempt { link.service.addToWatchlist(identity) } != null) {
+                added++
                 local.change { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = true) }
             }
         }
@@ -419,6 +435,7 @@ class SyncManager(
                 local.change { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = false) }
             }
         }
+        return added
     }
 
     /** Halko's watchlist, newest first, joined with the services' first when they are due. */

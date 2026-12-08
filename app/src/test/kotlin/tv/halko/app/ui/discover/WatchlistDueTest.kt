@@ -37,4 +37,10 @@ class WatchlistDueTest {
         assertTrue(none.withWatchlistEnd(saved = true).rows.single().end == HomeRow.End.WATCHLIST)
         assertTrue(none.withWatchlistEnd(saved = false).rows.isEmpty())
     }
+
+    @Test
+    fun `the sync line says what the watchlists moved, and nothing when nothing did`() {
+        org.junit.Assert.assertEquals("Watchlist: 12 in, 3 out", tv.halko.app.data.sync.SyncManager.WatchlistMoved(12, 3).line)
+        org.junit.Assert.assertNull(tv.halko.app.data.sync.SyncManager.WatchlistMoved(0, 0).line)
+    }
 }
