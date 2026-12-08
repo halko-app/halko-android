@@ -426,6 +426,7 @@ internal class WebUiServer(
                                 interfaceScale = a.int("interfaceScale")?.takeIf { n -> PosterOverlays.SCALE_CHOICES.any { s -> s.first == n } } ?: it.interfaceScale,
                                 focusBackdrop = a.bool("focusBackdrop") ?: it.focusBackdrop,
                                 themeMusic = a.bool("themeMusic") ?: it.themeMusic,
+                                hideSpoilers = a.bool("hideSpoilers") ?: it.hideSpoilers,
                             )
                         }
                     }
@@ -814,6 +815,7 @@ internal class WebUiServer(
                 put("interfaceScale", a.interfaceScale)
                 put("focusBackdrop", a.focusBackdrop)
                 put("themeMusic", a.themeMusic)
+                put("hideSpoilers", a.hideSpoilers)
             }
             putJsonObject("live") {
                 put("guideGrid", l.guideGrid)

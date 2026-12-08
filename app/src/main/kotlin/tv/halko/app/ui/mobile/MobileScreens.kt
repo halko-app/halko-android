@@ -252,7 +252,7 @@ private fun MobileHomeBody(
                             is HomeSection.Media -> items(section.row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
                                 if (section.row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
                                     MobileWideCard(
-                                        image = item.artwork.thumb ?: item.artwork.backdrop ?: item.artwork.poster,
+                                        image = tv.halko.app.data.settings.Spoilers.picture(item, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers) ?: item.artwork.poster,
                                         fit = false,
                                         title = item.showTitle ?: item.title,
                                         subtitle = tv.halko.app.ui.tv.continueSubtitle(item),

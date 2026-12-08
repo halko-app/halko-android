@@ -495,7 +495,7 @@ fun TvContinueCard(
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
                 AsyncImage(
-                    model = item.artwork.thumb ?: item.artwork.backdrop ?: item.artwork.poster,
+                    model = tv.halko.app.data.settings.Spoilers.picture(item, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers) ?: item.artwork.poster,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

@@ -552,7 +552,7 @@ private fun MobileDetailContent(
                     }
                     MobileServiceChips(playable, onService)
                 }
-                media.overview?.takeIf { it.isNotBlank() }?.let {
+                (if (tv.halko.app.data.settings.Spoilers.hides(media, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers)) tv.halko.app.data.settings.Spoilers.HIDDEN_SYNOPSIS else media.overview)?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(16.dp))
                     Text(it, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -631,7 +631,7 @@ private fun MobileEpisodeRow(episode: MediaItem, onClick: () -> Unit) {
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)),
         ) {
             AsyncImage(
-                model = episode.artwork.thumb ?: episode.artwork.backdrop,
+                model = tv.halko.app.data.settings.Spoilers.picture(episode, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

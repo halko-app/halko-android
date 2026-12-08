@@ -196,6 +196,11 @@ class AppearanceSettingsViewModel(
                 detail = if (o.serviceLogos) "Each service's logo beside its name" else "Each service's chip in its own colour",
             ) { update { it.copy(serviceLogos = !it.serviceLogos) } },
             SettingRow("Theme music on title pages", onOff(o.themeMusic)) { update { it.copy(themeMusic = !it.themeMusic) } },
+            SettingRow(
+                "Hide spoilers",
+                onOff(o.hideSpoilers),
+                detail = "Episodes you haven't started show the show's picture and no synopsis",
+            ) { update { it.copy(hideSpoilers = !it.hideSpoilers) } },
         )
         val posters = listOf(
             settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),

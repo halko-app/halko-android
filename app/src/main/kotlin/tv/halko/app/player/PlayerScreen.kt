@@ -281,7 +281,8 @@ private fun SkipAndUpNext(
                     .padding(16.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val picture = next.artwork.thumb ?: next.artwork.backdrop
+                    val hide = tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers
+                    val picture = tv.halko.app.data.settings.Spoilers.picture(next, hide)
                     if (picture != null) {
                         Box(
                             Modifier
@@ -314,7 +315,7 @@ private fun SkipAndUpNext(
                             maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
-                        next.overview?.takeIf { it.isNotBlank() }?.let {
+                        tv.halko.app.data.settings.Spoilers.synopsis(next, hide)?.let {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 it,

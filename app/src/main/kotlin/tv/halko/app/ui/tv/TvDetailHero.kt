@@ -180,7 +180,7 @@ internal fun TvDetailHero(
                         scores.forEach { RatingBadge(it) }
                     }
                 }
-                media.overview?.takeIf { it.isNotBlank() }?.let {
+                (if (tv.halko.app.data.settings.Spoilers.hides(media, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers)) tv.halko.app.data.settings.Spoilers.HIDDEN_SYNOPSIS else media.overview)?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(14.dp))
                     TvOverview(media.title, it)
                 }

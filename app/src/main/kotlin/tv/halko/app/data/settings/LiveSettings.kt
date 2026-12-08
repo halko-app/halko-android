@@ -299,6 +299,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[TITLE_SCORE_ORDER] = PosterOverlays.encodeOrder(next.scoreOrder)
             p[SERVICE_LOGOS] = next.serviceLogos
             p[SCORE_CHIP_LOGOS] = next.scoreChipLogos
+            p[HIDE_SPOILERS] = next.hideSpoilers
             p[POSTER_SERVER_ALL] = next.serverAll
             p[POSTER_WATCHED] = next.watched
             p[POSTER_PROGRESS] = next.progress
@@ -340,6 +341,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             scoreOrder = PosterOverlays.decodeOrder(p[TITLE_SCORE_ORDER])?.takeIf { it.isNotEmpty() } ?: d.scoreOrder,
             serviceLogos = p[SERVICE_LOGOS] ?: d.serviceLogos,
             scoreChipLogos = p[SCORE_CHIP_LOGOS] ?: d.scoreChipLogos,
+            hideSpoilers = p[HIDE_SPOILERS] ?: d.hideSpoilers,
             serverAll = p[POSTER_SERVER_ALL] ?: d.serverAll,
             server = p[POSTER_SERVER_BADGE]?.let { n -> ServerBadge.entries.firstOrNull { it.name == n } } ?: d.server,
             watched = p[POSTER_WATCHED] ?: d.watched,
@@ -369,6 +371,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val TITLE_SCORE_ORDER = androidx.datastore.preferences.core.stringPreferencesKey("title_page_score_order")
         val SERVICE_LOGOS = booleanPreferencesKey("service_logos")
         val SCORE_CHIP_LOGOS = booleanPreferencesKey("score_chip_logos")
+        val HIDE_SPOILERS = booleanPreferencesKey("hide_spoilers")
         val POSTER_RESOLUTION = booleanPreferencesKey("poster_resolution")
         val POSTER_EDITION = booleanPreferencesKey("poster_edition")
         val POSTER_SHOW_STATUS = booleanPreferencesKey("poster_show_status")

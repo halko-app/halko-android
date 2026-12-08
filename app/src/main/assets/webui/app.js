@@ -1088,6 +1088,7 @@ const BADGE_TOGGLES = [
 const APPEARANCE_TOGGLES = [
   ['focusBackdrop', 'Backdrop follows selection', 'Home and libraries show the selected title’s artwork behind them.'],
   ['themeMusic', 'Theme music', 'Play a show’s theme on its page, where the server has one.'],
+  ['hideSpoilers', 'Hide spoilers', 'Episodes you haven’t started show the show’s picture and no synopsis.'],
 ];
 const LIVE_STEPPERS = [
   ['epgShiftHours', 'Guide time shift', 'For providers whose guide is in the wrong time zone.', -12, 12, 'h'],
