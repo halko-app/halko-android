@@ -306,7 +306,7 @@ private fun TimeRuler(viewStart: Long, now: Long, dpPerMinute: Dp, groupTitle: S
             }
         } else {
             Text(
-                DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(viewStart)),
+                tv.halko.app.ui.common.DateWords.date(java.time.Instant.ofEpochMilli(viewStart).atZone(java.time.ZoneId.systemDefault()).toLocalDate()),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp),

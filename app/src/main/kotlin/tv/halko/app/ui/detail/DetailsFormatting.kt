@@ -5,8 +5,6 @@
 package tv.halko.app.ui.detail
 
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import tv.halko.app.core.model.MediaVersion
 import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.core.model.channelLayout
@@ -47,9 +45,9 @@ fun formatSize(bytes: Long): String = when {
     else -> "%,d KB".format(bytes / 1024)
 }
 
-/** "14 Mar 2026" in the device's locale. */
+/** "14 Mar 2026", in the device's language. */
 fun TitleDetails.releaseLabel(): String? = releaseDate?.let { date ->
-    runCatching { LocalDate.parse(date.take(10)).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }.getOrNull()
+    runCatching { tv.halko.app.ui.common.DateWords.date(LocalDate.parse(date.take(10))) }.getOrNull()
 }
 
 /** The small uppercase line above the title: "MOVIE · STUDIO", "TV SERIES · NETWORK", or the show and episode. */
