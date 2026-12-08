@@ -45,8 +45,14 @@ data class SearchResults(
 /** A guide result's key: its channel and start time. */
 fun guideRowKey(row: Pair<Channel, Programme>): String = "${row.first.playlist.value}/${row.first.id}/${row.second.startEpochMs}"
 
-/** Guide results with a programme the guide lists twice (two overlapping guides, say) shown once. */
-fun distinctGuideRows(rows: List<Pair<Channel, Programme>>): List<Pair<Channel, Programme>> = rows.distinctBy(::guideRowKey)
+/**
+ * Guide results with each showing once: a programme the guide lists twice (two overlapping guides, say), or one channel
+ * a playlist lists under several entries (the same name, in different groups), is one result, the first.
+ */
+fun distinctGuideRows(rows: List<Pair<Channel, Programme>>): List<Pair<Channel, Programme>> =
+    rows.distinctBy(::guideRowKey).distinctBy { (channel, programme) ->
+        Triple(channel.playlist.value, channel.name.trim().lowercase(), programme.startEpochMs)
+    }
 
 /** The Search screen: [tv.halko.app.data.search.HalkoSearch] as you type, and queries handed over by voice. */
 @OptIn(FlowPreview::class)
