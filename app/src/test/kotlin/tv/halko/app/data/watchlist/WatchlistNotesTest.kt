@@ -36,6 +36,10 @@ class WatchlistNotesTest {
     private val now = ms("2027-03-10") + 3_600_000
     private val profile = MutableStateFlow("default")
 
+    /** What the launcher's row was last given, kept as Halko keeps it between runs; and whether the row takes new cards. */
+    private var remembered: String? = null
+    private var rowAccepts = true
+
     private class Run(val list: Watchlist, val notes: WatchlistNotes, val notified: MutableList<String>, val cards: MutableList<List<Long?>>)
 
     /** What each profile's libraries hold: the catalogue answers for the active profile only. */
@@ -52,7 +56,9 @@ class WatchlistNotesTest {
                 list,
                 refreshDates = { _, _, _ -> },
                 television = television,
-                publishCards = { cards += it.map { c -> c.entry.tmdb } },
+                publishCards = { cards += it.map { c -> c.entry.tmdb }; rowAccepts },
+                publishedCards = { remembered },
+                rememberCards = { remembered = it },
                 notify = { note -> if (allowNotify) notified += note.text; allowNotify },
                 copies = { libraries[profile.value].orEmpty() },
                 zone = { zone },
@@ -99,6 +105,41 @@ class WatchlistNotesTest {
     }
 
     @Test
+    fun `the launcher row is written again only when its cards change`() = run(television = true) {
+        profile.value = "default"
+        list.put("default", 1, "Dune", "2027-03-09")
+        repeat(3) { notes.check() }
+        assertEquals(listOf(listOf<Long?>(1)), cards)
+        // Telling the viewer changes nothing the row shows.
+        notes.shown(notes.note.value!!)
+        notes.check()
+        assertEquals(1, cards.size)
+        // Another title, then a new name: the row follows each.
+        list.put("default", 2, "Up", "2027-03-09")
+        notes.check()
+        assertEquals(2, cards.size)
+        list.change("default") { d -> d.copy(entries = d.entries.map { it.copy(title = "Dune: Part Two") }) }
+        notes.check()
+        assertEquals(3, cards.size)
+        notes.check()
+        assertEquals(3, cards.size)
+    }
+
+    @Test
+    fun `a row that didn't take the cards is tried again at the next check`() = run(television = true) {
+        profile.value = "default"
+        list.put("default", 1, "Dune", "2027-03-09")
+        rowAccepts = false
+        notes.check()
+        notes.check()
+        assertEquals(2, cards.size)
+        rowAccepts = true
+        notes.check()
+        notes.check()
+        assertEquals(3, cards.size)
+    }
+
+    @Test
     fun `a switch of profile drops the last profile's note unshown, so it is told later`() = run(television = true) {
         profile.value = "default"
         list.put("default", 1, "Dune", "2027-03-09")
@@ -135,7 +176,7 @@ class WatchlistNotesTest {
                 // The viewer switches profile while the dates are looked up.
                 refreshDates = { _, _, _ -> profile.value = "kids" },
                 television = true,
-                publishCards = { cards += it.map { c -> c.entry.tmdb } },
+                publishCards = { cards += it.map { c -> c.entry.tmdb }; true },
                 notify = { false },
                 zone = { zone },
                 clock = { now },

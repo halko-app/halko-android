@@ -67,12 +67,14 @@ class WatchNextPublisher(private val context: Context) {
     /**
      * Puts watchlist titles that have just come out or reached a server on the row as "watchlist" cards, replacing the
      * last ones. A card opens the server's copy when a server has it (halko://item/<source>/<id>), else the title's page
-     * (halko://title/<type>/<tmdb id>), which shows where it can be watched.
+     * (halko://title/<type>/<tmdb id>), which shows where it can be watched. True when every card with a link was
+     * written; false when any couldn't be, or the launcher has no provider.
      */
     @SuppressLint("RestrictedApi")
-    fun publishWatchlist(cards: List<tv.halko.app.data.watchlist.WatchlistArrived.Card>) {
-        if (!context.isTelevision()) return
-        runCatching {
+    fun publishWatchlist(cards: List<tv.halko.app.data.watchlist.WatchlistArrived.Card>): Boolean {
+        if (!context.isTelevision()) return false
+        return runCatching {
+            var complete = true
             val resolver = context.contentResolver
             prefs.getStringSet(KEY_WATCHLIST_IDS, emptySet()).orEmpty().forEach { id ->
                 runCatching { resolver.delete(TvContractCompat.buildWatchNextProgramUri(id.toLong()), null, null) }
@@ -93,14 +95,24 @@ class WatchNextPublisher(private val context: Context) {
                 }
                 resolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, builder.build().toContentValues())
                     ?.let { ContentUris.parseId(it).toString() }
+                    .also { if (it == null) complete = false }
             }
             prefs.edit().putStringSet(KEY_WATCHLIST_IDS, published.toSet()).apply()
-        }
+            complete
+        }.getOrDefault(false)
+    }
+
+    /** What the watchlist cards on the row were last given ([tv.halko.app.data.watchlist.WatchlistArrived.signature]). */
+    fun watchlistSignature(): String? = prefs.getString(KEY_WATCHLIST_SIGNATURE, null)
+
+    fun rememberWatchlistSignature(signature: String) {
+        prefs.edit().putString(KEY_WATCHLIST_SIGNATURE, signature).apply()
     }
 
     companion object {
         private const val KEY_IDS = "ids"
         private const val KEY_WATCHLIST_IDS = "watchlist_ids"
+        private const val KEY_WATCHLIST_SIGNATURE = "watchlist_signature"
 
         /** A title's page from its TMDB id, whether or not a server has it. */
         fun titleLink(type: MediaType, tmdbId: Long): Uri = Uri.Builder()

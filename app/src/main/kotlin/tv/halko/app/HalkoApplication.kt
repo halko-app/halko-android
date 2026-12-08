@@ -227,6 +227,8 @@ class AppContainer(val app: Application) {
             refreshDates = { profileId, now, today -> dates.refresh(syncManager.local, profileId, now, today, WATCHLIST_NOTE_LOOKUPS) },
             television = app.isTelevision(),
             publishCards = watchNext::publishWatchlist,
+            publishedCards = watchNext::watchlistSignature,
+            rememberCards = watchNext::rememberWatchlistSignature,
             notify = notifications::post,
             copies = { entries -> catalog.copiesWith(entries.map { it.type to it.ids }) },
         )

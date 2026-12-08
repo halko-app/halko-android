@@ -70,6 +70,21 @@ object WatchlistArrived {
         return (fresh + rest).take(WatchlistOut.CARDS)
     }
 
+    /**
+     * A short fingerprint of what the launcher's row shows for [cards] (each card's kind, id, added date, name, picture and
+     * link, in order), so the row is written again only when it would look different. Bookkeeping the row can't show
+     * (what was told, which services hold the title) isn't part of it.
+     */
+    fun signature(cards: List<Card>): String {
+        val text = cards.joinToString("\n") { c ->
+            val e = c.entry
+            val link = c.copy?.let { "item/${it.source.value}/${it.itemId}" } ?: e.tmdb?.let { "title/${e.type.name}/$it" }.orEmpty()
+            listOf(e.type.name, (e.tmdb ?: e.imdb ?: e.tvdb)?.toString().orEmpty(), e.addedAt.toString(), c.title, e.poster.orEmpty(), link)
+                .joinToString("\u0001")
+        }
+        return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
     /** "From your watchlist, ready to watch: Dune", "…: A and B", "…: A, B and 3 more". */
     fun message(names: List<String>): String {
         val shown = when (names.size) {

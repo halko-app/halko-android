@@ -84,4 +84,25 @@ class WatchlistArrivedTest {
         assertEquals(listOf("Dune", "New", "Old"), cards.map { it.title })
         assertEquals(listOf("a", null, "b"), cards.map { it.copy?.itemId })
     }
+
+    @Test
+    fun `the launcher row's signature follows only what the row shows`() {
+        fun cards(vararg e: WatchlistEntry) = e.map { WatchlistArrived.Card(it, it.title!!, null) }
+        val dune = film(tmdb = 1, title = "Dune").copy(poster = "p1")
+        val up = film(tmdb = 2, title = "Up")
+        val sig = WatchlistArrived.signature(cards(dune, up))
+        // Bookkeeping the row doesn't show changes nothing.
+        val booked = dune.copy(checkedAt = 5, released = "2027-03-01", pending = setOf("trakt"), seenOn = setOf("simkl"), outNoted = true)
+        assertEquals(sig, WatchlistArrived.signature(cards(booked, up)))
+        // What it shows does: a name, a picture, the order, the date it was added, the card's link, a title more or less.
+        assertFalse(sig == WatchlistArrived.signature(cards(dune.copy(title = "Dune: Part Two"), up)))
+        assertFalse(sig == WatchlistArrived.signature(cards(dune.copy(poster = "p2"), up)))
+        assertFalse(sig == WatchlistArrived.signature(cards(up, dune)))
+        assertFalse(sig == WatchlistArrived.signature(cards(dune.copy(addedAt = 9), up)))
+        assertFalse(sig == WatchlistArrived.signature(listOf(WatchlistArrived.Card(dune, "Dune", MediaRef(SourceId("den"), "a")), WatchlistArrived.Card(up, "Up", null))))
+        assertFalse(sig == WatchlistArrived.signature(cards(dune)))
+        assertFalse(WatchlistArrived.signature(emptyList()) == sig)
+        // A title's page link and a server copy's link differ, and the same inputs always give the same answer.
+        assertEquals(sig, WatchlistArrived.signature(cards(dune, up)))
+    }
 }

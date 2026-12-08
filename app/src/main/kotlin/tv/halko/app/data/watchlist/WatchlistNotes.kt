@@ -25,8 +25,14 @@ class WatchlistNotes(
     /** Looks up dates that are due ([WatchlistDates.refresh]). */
     private val refreshDates: suspend (profileId: String, now: Long, today: String) -> Unit,
     private val television: Boolean,
-    /** Puts these cards on the launcher's Watch Next row (replacing the last ones); a TV only. */
-    private val publishCards: (List<WatchlistArrived.Card>) -> Unit,
+    /**
+     * Puts these cards on the launcher's Watch Next row (replacing the last ones); a TV only. True when the row now holds
+     * them, false when it couldn't be written (it is tried again at the next check).
+     */
+    private val publishCards: (List<WatchlistArrived.Card>) -> Boolean,
+    /** What the row was last given ([WatchlistArrived.signature]), kept between runs; null when nothing is known. */
+    private val publishedCards: () -> String? = { null },
+    private val rememberCards: (String) -> Unit = {},
     /** Posts a system notification for [Note]; false when Android won't show it (no permission, or turned off). */
     private val notify: (Note) -> Boolean,
     /**
@@ -73,7 +79,13 @@ class WatchlistNotes(
         val outCards = WatchlistOut.cards(entries, today, zone())
         // The profile changed while this ran: its cards and notes aren't the new profile's to see; its check follows.
         if (watchlist.profileId != profileId) return@withLock
-        if (television) publishCards(WatchlistArrived.cards(arrivals, outCards, now))
+        if (television) {
+            // The row is rewritten only when it would look different: each rewrite re-sorts it on the launcher and
+            // brings back a card the viewer took off.
+            val cards = WatchlistArrived.cards(arrivals, outCards, now)
+            val signature = WatchlistArrived.signature(cards)
+            if (publishedCards() != signature && publishCards(cards)) rememberCards(signature)
+        }
 
         val arrived = WatchlistArrived.toTell(arrivals, now)
         val out = WatchlistOut.toTell(entries, today, zone()).filter { e -> arrived.none { it.entry.sameAs(e.type, e.ids) } }
