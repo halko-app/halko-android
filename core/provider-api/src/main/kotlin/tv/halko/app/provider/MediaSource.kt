@@ -218,6 +218,11 @@ data class PlaybackRequest(
     val allowDirectPlay: Boolean = true,
     /** False forbids converting: a file the device can't play as it is fails instead. */
     val allowTranscode: Boolean = true,
+    /**
+     * The player draws ASS / SSA subtitles as authored (positions, fonts, karaoke), with fonts attached to a file it
+     * reads as it is; false when it shows only their text.
+     */
+    val assStyling: Boolean = false,
 )
 
 /**

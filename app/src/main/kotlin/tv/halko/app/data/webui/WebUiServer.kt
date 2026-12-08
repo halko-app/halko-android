@@ -363,6 +363,7 @@ internal class WebUiServer(
                                 subtitleBackground = p.index("subtitleBackground", SUBTITLE_BACKGROUNDS.size) ?: it.subtitleBackground,
                                 subtitleEdge = p.index("subtitleEdge", SUBTITLE_EDGES.size) ?: it.subtitleEdge,
                                 subtitleFileStyles = p.bool("subtitleFileStyles") ?: it.subtitleFileStyles,
+                                subtitleAssAsAuthored = p.bool("subtitleAssAsAuthored") ?: it.subtitleAssAsAuthored,
                                 subtitleFromServer = p.bool("subtitleFromServer") ?: it.subtitleFromServer,
                                 subtitleChoiceFromServer = p.bool("subtitleChoiceFromServer") ?: it.subtitleChoiceFromServer,
                             )
@@ -782,6 +783,7 @@ internal class WebUiServer(
                 put("subtitleBackground", p.subtitleBackground)
                 put("subtitleEdge", p.subtitleEdge)
                 put("subtitleFileStyles", p.subtitleFileStyles)
+                put("subtitleAssAsAuthored", p.subtitleAssAsAuthored)
                 put("subtitleFromServer", p.subtitleFromServer)
                 put("subtitleChoiceFromServer", p.subtitleChoiceFromServer)
             }

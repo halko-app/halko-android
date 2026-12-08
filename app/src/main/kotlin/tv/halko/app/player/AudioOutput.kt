@@ -23,6 +23,9 @@ import android.os.Looper
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegTextRenderer
+import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 
 /** Whether Dolby and DTS audio is sent as-is to the TV or receiver (passthrough) or decoded on this device. */
 enum class AudioPassthrough(val label: String) {
@@ -114,6 +117,9 @@ object AudioOutput {
 /**
  * Media3's default renderers plus the FFmpeg audio decoder as a fallback, with audio passthrough following the
  * user's setting. Used by both the media player and the live TV player.
+ *
+ * With [styledSubtitles], libass draws ASS / SSA tracks as authored (see [StyledSubtitles]; the player's media
+ * sources must come from [StyledSubtitles.mediaSourceFactory] too).
  */
 @UnstableApi
 class HalkoRenderersFactory(
@@ -121,7 +127,11 @@ class HalkoRenderersFactory(
     private val passthrough: AudioPassthrough,
     /** Audio and subtitle delays the viewer can change while playing; none when null. */
     private val offsets: SyncOffsets? = null,
+    private val styledSubtitles: Boolean = false,
 ) : DefaultRenderersFactory(context) {
+
+    /** The libass renderer as the player holds it (wrapped for the delays), once built. */
+    private var assRenderer: Renderer? = null
 
     init {
         setEnableDecoderFallback(true)
@@ -138,8 +148,34 @@ class HalkoRenderersFactory(
 
     override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
         val built = ArrayList<Renderer>()
+        // First, so it takes the ASS / SSA tracks left unparsed for it; it declines every other format.
+        val ass = if (styledSubtitles) FfmpegTextRenderer(context, output, outputLooper).also { built += it } else null
         super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, built)
-        out += if (offsets == null) built else built.map { DelayedTextRenderer(it, offsets) }
+        val wrapped = if (offsets == null) built else built.map { DelayedTextRenderer(it, offsets) }
+        assRenderer = ass?.let { wrapped[built.indexOf(it)] }
+        out += wrapped
+    }
+
+    override fun createRenderers(
+        eventHandler: Handler,
+        videoRendererEventListener: VideoRendererEventListener,
+        audioRendererEventListener: AudioRendererEventListener,
+        textRendererOutput: TextOutput,
+        metadataRendererOutput: MetadataOutput,
+    ): Array<Renderer> {
+        val renderers = super.createRenderers(
+            eventHandler, videoRendererEventListener, audioRendererEventListener, textRendererOutput, metadataRendererOutput,
+        )
+        val ass = assRenderer ?: return renderers
+        // Libass draws at the picture's size on screen (up to 1080p); only the video renderer is told that size.
+        return renderers.map { renderer ->
+            if (renderer.trackType != C.TRACK_TYPE_VIDEO) renderer else object : ForwardingRenderer(renderer) {
+                override fun handleMessage(messageType: Int, message: Any?) {
+                    super.handleMessage(messageType, message)
+                    if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT_RESOLUTION) ass.handleMessage(messageType, message)
+                }
+            }
+        }.toTypedArray()
     }
 
     private fun baseAudioSink(

@@ -103,7 +103,10 @@ internal data class DeliveryCapability(
     val transformations: List<JsonObject> = emptyList(),
 )
 
-/** What Media3 renders: embedded and sidecar text subtitles plus embedded PGS/DVB bitmaps. */
+/**
+ * What the player renders: embedded and sidecar text subtitles plus embedded PGS/DVB bitmaps, and ASS / SSA as
+ * authored when [PlaybackRequest.assStyling] says so.
+ */
 @Serializable
 internal data class SubtitleCapabilities(
     val embeddedText: Boolean = true,
@@ -260,7 +263,10 @@ internal object SiloPlaybackRequests {
             videoCodecs = video,
             audioDecodeCodecs = audio,
             audioPassthroughCodecs = passthrough,
+            subtitles = SubtitleCapabilities(assStyling = request.assStyling),
         )
+        // A file read as it is brings its attached fonts with its subtitle tracks; a server stream doesn't.
+        val original = delivery.copy(subtitles = delivery.subtitles.copy(fontAttachments = request.assStyling))
         // Silo labels every HLS plan's container "hls" and refuses the delivery unless it's listed;
         // the segments themselves (MPEG-TS or fMP4) are Media3's business.
         val hls = delivery.copy(containers = listOf(HLS_CONTAINER))
@@ -283,7 +289,7 @@ internal object SiloPlaybackRequests {
                 deliveries = buildMap {
                     // An empty container list means "let the server transcode" (Halko's fallback).
                     if (containers.isNotEmpty() && request.allowDirectPlay) {
-                        put("original_http", delivery)
+                        put("original_http", original)
                         put("progressive", delivery)
                     }
                     put("hls", hls)

@@ -92,7 +92,7 @@ profile.
 
 ## Playback
 
-Media3 ExoPlayer, with FFmpeg audio decoders. A server stream can start part-way into a file, so the screen talks
+Media3 ExoPlayer, with FFmpeg audio decoders and libass for ASS / SSA subtitles (`player/StyledSubtitles.kt`). A server stream can start part-way into a file, so the screen talks
 to `player/TimelinePlayer.kt`, which keeps positions on the title's own timeline. Use its `exoPlayer()` only for
 details specific to ExoPlayer.
 
