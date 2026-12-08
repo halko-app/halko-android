@@ -50,10 +50,12 @@ class CatalogReaderTest {
         override val id = A
         override val capabilities = emptySet<MediaSource.Capability>()
         @Volatile var failing: Set<String> = emptySet()
-        /** Libraries read, in order. */
+        /** Libraries read in full, in order. */
         val read = ConcurrentLinkedQueue<String>()
         override suspend fun libraries() = libraries.map { Library(MediaRef(A, it), it, MediaType.MOVIE) }
         override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?): Page<MediaItem> {
+            // The newest-first look for new titles isn't a full read.
+            if (query.sort == BrowseQuery.Sort.ADDED) return Page(emptyList())
             read += library.itemId
             if (library.itemId in failing) error("server unreachable")
             return Page(titles)
@@ -94,6 +96,25 @@ class CatalogReaderTest {
         val (waiting, scope) = with(Server(reader = "home:kids")) { it.awaitingRead(listOf(films, kids)) to it.scopeOf(listOf(films, kids), merged = true) }
         assertEquals(listOf(kids), waiting)
         assertEquals(listOf(A to "films"), scope.libraries)
+    }
+
+    @Test
+    fun `a server read lately reads again only its libraries read as another user`() {
+        val now = System.currentTimeMillis()
+        store.read(A, "films", alpha, at = now, reader = "home:kids")
+        store.read(A, "kids", film(A, "2", "Beta"), at = now, reader = "home:alex")
+        val server = Server(reader = "home:kids", libraries = listOf("films", "kids"))
+        with(server, start = true) { it.refreshDue(); it.refreshDue() }
+        assertEquals(listOf("kids"), server.read.toList())
+    }
+
+    @Test
+    fun `a library whose read again fails isn't tried again in every round`() {
+        val now = System.currentTimeMillis()
+        store.read(A, "films", alpha, at = now)
+        val server = Server(reader = "home:kids").apply { failing = setOf("films") }
+        with(server, start = true) { it.refreshDue(); it.refreshDue(); it.refreshDue() }
+        assertEquals(listOf("films"), server.read.toList())
     }
 
     @Test

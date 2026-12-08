@@ -287,14 +287,22 @@ class CatalogManager(
             for (source in sources) {
                 // 0 for a server never read; a database that can't say leaves the server for the next round.
                 val last = guarded("last read", rows = null) { db.lastSync(source.id) ?: 0L } ?: continue
-                // Libraries read as another of the server's users (a Plex Home user switched) are read again now.
+                // Libraries read as another of the server's users (a Plex Home user switched) are read again now; on a
+                // server read lately, only those, and not one whose read again failed a moment ago.
                 val readByOthers = source.reader?.let { reader ->
-                    guarded("reader check", rows = null) { db.readByOthers(mapOf(source.id to reader)).isNotEmpty() }
-                } == true
-                if (!force && now - last < STALE_MS && !readByOthers) continue
+                    guarded("reader check", rows = null) { db.readByOthers(mapOf(source.id to reader)) }
+                }.orEmpty()
+                val whole = force || now - last >= STALE_MS
+                val due = if (whole) readByOthers else readByOthers.filterTo(HashSet()) { retry.due(it, now) }
+                if (!whole && due.isEmpty()) continue
                 val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
                 for (library in libraries) {
-                    if (reread(source, library, now)) changed = true
+                    val key = LibraryPlaces.keyOf(library)
+                    if (!whole && key !in due) continue
+                    if (safety.paused()) break
+                    val read = reread(source, library, now)
+                    if (read) changed = true
+                    if (key in readByOthers) retry.after(key, read, now)
                 }
                 if (writeAndTell("dropped libraries") { db.keepLibraries(source.id, libraries.map { it.ref.itemId }.toSet()) }) changed = true
             }
@@ -303,6 +311,9 @@ class CatalogManager(
             _syncing.value = false
         }
     }
+
+    /** When a library read as another user, whose read again failed, is tried again ([refreshLocked]). */
+    private val retry = ReadRetry(first = RETRY_FIRST_MS, longest = STALE_MS)
 
     private fun wanted(library: tv.halko.app.core.model.Library) = LibraryPlaces.keyOf(library) !in off.unread
 
@@ -707,6 +718,8 @@ class CatalogManager(
         private const val FILL_WAIT_MS = 10_000L
         private const val STALE_MS = 6 * 60 * 60 * 1000L
         private const val SETTLE_MS = 2_000L
+        /** The first wait before a library read as another user, whose read again failed, is tried again. */
+        private const val RETRY_FIRST_MS = 5 * 60 * 1000L
         /** A server's reported changes are acted on once it has been quiet this long. */
         private const val CHANGES_SETTLE_MS = 30_000L
         private const val CHECK_TICK_MS = 60_000L
