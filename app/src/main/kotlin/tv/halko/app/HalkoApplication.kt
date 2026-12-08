@@ -357,6 +357,7 @@ class AppContainer(val app: Application) {
         }
         appScope.launch {
             profileManager.active.collectLatest {
+                watchlistNotes.profileChanged()
                 kotlinx.coroutines.delay(WATCHLIST_NOTE_DELAY_MS)
                 while (true) {
                     runCatching { watchlistNotes.check() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,6 +107,57 @@ class WatchlistNotesTest {
         notes.check()
         assertNull(notes.note.value)
         assertFalse(list.read("default").entries.single().outNoted)
+    }
+
+    @Test
+    fun `a switch of profile hides the last profile's waiting note at once`() = run(television = true) {
+        profile.value = "default"
+        list.put("default", 1, "Dune", "2027-03-09")
+        notes.check()
+        assertEquals("Out now from your watchlist: Dune", notes.note.value?.text)
+        profile.value = "kids"
+        notes.profileChanged()
+        assertNull(notes.note.value)
+        assertFalse(list.read("default").entries.single().outNoted)
+    }
+
+    @Test
+    fun `a check that ends after a switch of profile neither shows its note nor replaces the cards`() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + Job())
+        try {
+            val store = PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "switch.preferences_pb") }
+            profile.value = "default"
+            val list = Watchlist(store, profile)
+            list.put("default", 1, "Dune", "2027-03-09")
+            val cards = mutableListOf<List<Long?>>()
+            val notes = WatchlistNotes(
+                list,
+                // The viewer switches profile while the dates are looked up.
+                refreshDates = { _, _, _ -> profile.value = "kids" },
+                television = true,
+                publishCards = { cards += it.map { c -> c.entry.tmdb } },
+                notify = { false },
+                zone = { zone },
+                clock = { now },
+            )
+            notes.check()
+            assertNull(notes.note.value)
+            assertTrue(cards.isEmpty())
+            assertFalse(list.read("default").entries.single().outNoted)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `checks at the same time run one after the other, so a title is notified once`() = run(television = false) {
+        profile.value = "default"
+        list.put("default", 1, "Dune", "2027-03-09")
+        list.changeOptions("default") { it.copy(notifyOnPhone = true) }
+        kotlinx.coroutines.coroutineScope {
+            repeat(4) { launch(Dispatchers.IO) { notes.check(inBackground = true) } }
+        }
+        assertEquals(listOf("Out now from your watchlist: Dune"), notified)
     }
 
     @Test

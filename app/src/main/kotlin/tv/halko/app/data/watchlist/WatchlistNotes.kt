@@ -7,6 +7,8 @@ package tv.halko.app.data.watchlist
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import java.time.Instant
@@ -48,6 +50,8 @@ class WatchlistNotes(
     )
 
     private val lock = Any()
+    /** One check at a time: two at once would both post the same notification and both replace the cards. */
+    private val checking = Mutex()
     private var waiting: List<Note> = emptyList()
     private val _note = MutableStateFlow<Note?>(null)
     /** The next note to show; the one after it follows once it is [shown]. */
@@ -57,7 +61,7 @@ class WatchlistNotes(
      * Looks for titles that came out or reached a server. [inBackground]: Halko isn't on screen, so only a notification
      * can tell; titles are then left to tell when it next opens.
      */
-    suspend fun check(inBackground: Boolean = false) {
+    suspend fun check(inBackground: Boolean = false) = checking.withLock {
         val profileId = watchlist.profileId
         val now = clock()
         val today = Instant.ofEpochMilli(now).atZone(zone()).toLocalDate()
@@ -67,6 +71,8 @@ class WatchlistNotes(
         val found = copies(entries)?.takeIf { watchlist.profileId == profileId }
         val arrivals = found?.let { WatchlistArrived.arrivals(entries, it) }.orEmpty()
         val outCards = WatchlistOut.cards(entries, today, zone())
+        // The profile changed while this ran: its cards and notes aren't the new profile's to see; its check follows.
+        if (watchlist.profileId != profileId) return@withLock
         if (television) publishCards(WatchlistArrived.cards(arrivals, outCards, now))
 
         val arrived = WatchlistArrived.toTell(arrivals, now)
@@ -89,6 +95,12 @@ class WatchlistNotes(
         // Replaces what was waiting: a note left from another profile isn't this one's to see, and this profile's is
         // worked out again just now.
         set(if (inBackground) waiting.filter { it.profileId == profileId } else left)
+    }
+
+    /** The active profile changed: notes waiting for another profile go at once (untold, so that profile hears later). */
+    fun profileChanged() {
+        val active = watchlist.profileId
+        synchronized(lock) { set(waiting.filter { it.profileId == active }) }
     }
 
     /** The note was shown: its titles aren't told again, and the next note (if any) comes up. */
