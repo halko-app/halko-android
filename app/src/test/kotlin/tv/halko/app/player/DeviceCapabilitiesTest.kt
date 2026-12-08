@@ -86,5 +86,22 @@ class DeviceCapabilitiesTest {
         val hdr10Tv = DeviceCapabilities.hdrSupport(setOf(HdrCapabilities.HDR_TYPE_HDR10), dv)!!
         assertEquals(emptyMap<Int, Int>(), hdr10Tv.output.dolbyVision)
         assertEquals(true, hdr10Tv.output.hdr10)
+
+    private val allTypes = setOf("video/avc", "video/hevc", "video/av01", "video/x-vnd.on2.vp9", "video/x-vnd.on2.vp8", "video/mpeg2")
+
+    @Test
+    fun av1AndVp9NeedAHardwareDecoder() {
+        val softwareOnly = DeviceCapabilities.videoCodecs(allTypes, hardware = setOf("video/avc", "video/hevc"))
+        assertEquals(setOf("h264", "hevc", "vp8", "mpeg2video"), softwareOnly)
+        val hardwareAv1 = DeviceCapabilities.videoCodecs(allTypes, hardware = setOf("video/avc", "video/av01"))
+        assertEquals(setOf("h264", "hevc", "av1", "vp8", "mpeg2video"), hardwareAv1)
+        val everything = DeviceCapabilities.videoCodecs(allTypes, hardware = allTypes)
+        assertEquals(setOf("h264", "hevc", "av1", "vp9", "vp8", "mpeg2video"), everything)
+    }
+
+    @Test
+    fun otherCodecsStillCountSoftwareDecoders() {
+        assertEquals(setOf("h264", "hevc", "vp8", "mpeg2video"), DeviceCapabilities.videoCodecs(allTypes, hardware = emptySet()))
+        assertEquals(setOf("h264"), DeviceCapabilities.videoCodecs(emptySet(), hardware = emptySet()))
     }
 }

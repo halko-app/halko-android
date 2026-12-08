@@ -6,6 +6,7 @@ package tv.halko.app.player
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.view.Display
@@ -51,14 +52,11 @@ object DeviceCapabilities {
         }
         val profiles = profileLevels.mapValues { (_, pairs) -> pairs.mapTo(mutableSetOf()) { it.first } }
 
-        val video = buildSet {
-            add("h264")
-            if ("video/hevc" in decoders) add("hevc")
-            if ("video/av01" in decoders) add("av1")
-            if ("video/x-vnd.on2.vp9" in decoders) add("vp9")
-            if ("video/x-vnd.on2.vp8" in decoders) add("vp8")
-            if ("video/mpeg2" in decoders) add("mpeg2video")
-        }
+        val hardwareTypes = infos.filter(::isHardware)
+            .flatMap { it.supportedTypes.asList() }
+            .map { it.lowercase(Locale.ROOT) }
+            .toSet()
+        val video = videoCodecs(decoders, hardwareTypes)
         val audio = buildSet {
             addAll(BASE_AUDIO)
             if ("audio/ac3" in decoders) add("ac3")
@@ -128,6 +126,37 @@ object DeviceCapabilities {
      */
     private fun dolbyVisionNumber(bit: Int, max: Int): Int? =
         Integer.numberOfTrailingZeros(bit).takeIf { bit > 0 && Integer.bitCount(bit) == 1 && it <= max }
+
+    /**
+     * Codecs claimed only with a hardware decoder. Android ships software AV1 and VP9 decoders that keep up with small
+     * pictures but stutter at 4K on a TV box's processor, with no error to fall back on, so a server converts these
+     * instead when there's no hardware to decode them.
+     */
+    private val HARDWARE_ONLY = mapOf("av1" to "video/av01", "vp9" to "video/x-vnd.on2.vp9")
+
+    /** The video codecs to claim, from the decoder types present ([decoders]) and those with a hardware decoder. */
+    internal fun videoCodecs(decoders: Set<String>, hardware: Set<String>): Set<String> = buildSet {
+        add("h264")
+        if ("video/hevc" in decoders) add("hevc")
+        for ((codec, type) in HARDWARE_ONLY) if (type in hardware) add(codec)
+        if ("video/x-vnd.on2.vp8" in decoders) add("vp8")
+        if ("video/mpeg2" in decoders) add("mpeg2video")
+    }
+
+    /**
+     * Whether a decoder runs in hardware. Android 10 and later say so; before that, the platform's own software
+     * decoders are known by their name prefixes, and a name outside the platform's "omx." and "c2." families is taken
+     * as software.
+     */
+    private fun isHardware(info: MediaCodecInfo): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return info.isHardwareAccelerated
+        val name = info.name.lowercase(Locale.ROOT)
+        val software = SOFTWARE_PREFIXES.any { name.startsWith(it) } || ".sw." in name ||
+            !(name.startsWith("omx.") || name.startsWith("c2."))
+        return !software
+    }
+
+    private val SOFTWARE_PREFIXES = listOf("omx.google.", "omx.ffmpeg.", "c2.android.", "c2.google.")
 
     /** The 10-bit profiles of each codec checked, by its Plex/ffmpeg name and decoder type. */
     private val TEN_BIT = mapOf(
