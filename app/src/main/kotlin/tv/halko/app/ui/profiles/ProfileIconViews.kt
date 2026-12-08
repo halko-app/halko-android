@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -138,29 +139,42 @@ fun ProfileIconPicker(icon: ProfileIcon, name: String, onChange: (ProfileIcon) -
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         IconCircle(icon, name, 72.dp)
         Spacer(Modifier.height(16.dp))
-        // Lines narrow enough for a phone held upright.
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfileColours.indices.chunked(COLOURS_PER_LINE).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    line.forEach { c ->
-                        PickCell(
-                            selected = icon.colour == c,
-                            label = "Colour ${c + 1}",
-                            onClick = { onChange(icon.copy(colour = c)) },
-                            modifier = if (c == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
-                        ) { Box(Modifier.size(28.dp).background(colourOf(c), CircleShape)) }
+        // As many whole 48 dp cells in a line as the dialog's width holds (a phone held upright takes four), so every
+        // choice can be reached; a TV keeps its usual lines.
+        BoxWithConstraints {
+            val colourColumns = pickerColumns(maxWidth.value, COLOURS_PER_LINE)
+            val pictureColumns = pickerColumns(maxWidth.value, PICTURES_PER_LINE)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(verticalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                    ProfileColours.indices.chunked(colourColumns).forEach { line ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                            line.forEach { c ->
+                                PickCell(
+                                    selected = icon.colour == c,
+                                    label = "Colour ${c + 1}",
+                                    onClick = { onChange(icon.copy(colour = c)) },
+                                    modifier = Modifier.size(PICK_CELL_DP.dp)
+                                        .then(if (c == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier),
+                                ) { Box(Modifier.size(28.dp).background(colourOf(c), CircleShape)) }
+                            }
+                        }
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfilePicture.entries.chunked(PICTURES_PER_LINE).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    line.forEach { p ->
-                        PickCell(selected = icon.picture == p, label = p.label, onClick = { onChange(icon.copy(picture = p)) }) {
-                            Box(Modifier.size(36.dp).background(colourOf(icon.colour), CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(p.vector(), contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                    pictureLines(pictureColumns).forEach { line ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                            line.forEach { p ->
+                                PickCell(
+                                    selected = icon.picture == p,
+                                    label = p.label,
+                                    onClick = { onChange(icon.copy(picture = p)) },
+                                    modifier = Modifier.size(PICK_CELL_DP.dp),
+                                ) {
+                                    Box(Modifier.size(36.dp).background(colourOf(icon.colour), CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(p.vector(), contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -169,6 +183,17 @@ fun ProfileIconPicker(icon: ProfileIcon, name: String, onChange: (ProfileIcon) -
         }
     }
 }
+
+/** A choice's touch target, and the gap between choices, in dp. */
+internal const val PICK_CELL_DP = 48
+internal const val PICK_GAP_DP = 8
+
+/** How many [PICK_CELL_DP] cells fit in a line [availableDp] wide, at least one and at most [most]. */
+internal fun pickerColumns(availableDp: Float, most: Int): Int =
+    ((availableDp + PICK_GAP_DP) / (PICK_CELL_DP + PICK_GAP_DP)).toInt().coerceIn(1, most)
+
+/** The pictures in lines of [columns]. */
+internal fun pictureLines(columns: Int): List<List<ProfilePicture>> = ProfilePicture.entries.chunked(columns)
 
 private const val PICTURES_PER_LINE = 6
 private const val COLOURS_PER_LINE = 5
