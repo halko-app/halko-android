@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import tv.halko.app.AppContainer
 import tv.halko.app.core.model.Profile
@@ -55,8 +56,21 @@ class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun delete(id: String) {
-        viewModelScope.launch { manager.delete(id) }
+    /**
+     * Removes a profile, with its servers, sync sign-ins and favourites, after checking its PIN. A wrong PIN sets
+     * [error] and leaves it; [onDone] runs once it's gone.
+     */
+    fun remove(profile: Profile, pin: String?, onDone: () -> Unit = {}) {
+        _error.value = null
+        // Signing out of its servers runs app-wide: leaving this screen mustn't stop it half done.
+        val removal = container.appScope.async { container.profileRemoval.remove(profile.id, pin) }
+        viewModelScope.launch {
+            when (removal.await()) {
+                tv.halko.app.data.ProfileRemoval.Outcome.REMOVED -> onDone()
+                tv.halko.app.data.ProfileRemoval.Outcome.WRONG_PIN -> _error.value = "That PIN isn't right."
+                tv.halko.app.data.ProfileRemoval.Outcome.NOT_ALLOWED -> _error.value = "The profile in use can't be removed."
+            }
+        }
     }
 
     fun clearError() {

@@ -251,7 +251,9 @@ fun TvProfilesSettingsScreen(
     activeId: String,
     onSwitch: () -> Unit,
     onAdd: () -> Unit,
-    onDelete: (String) -> Unit,
+    error: String?,
+    /** Removes a profile; the PIN is null for a profile without one. */
+    onRemove: (Profile, String?) -> Unit,
 ) {
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     val rows = listOf(
@@ -263,16 +265,25 @@ fun TvProfilesSettingsScreen(
             SettingRow(profile.name, (listOf("Active") + tags).joinToString(" · "))
         } else {
             val confirming = pendingDelete == profile.id
-            SettingRow(profile.name, if (confirming) "Press again to remove" else (tags + "Remove").joinToString(" · ")) {
-                if (confirming) {
-                    onDelete(profile.id)
-                    pendingDelete = null
-                } else {
-                    pendingDelete = profile.id
+            val value = when {
+                !confirming -> (tags + "Remove").joinToString(" · ")
+                profile.pinHash != null -> "Enter its PIN below"
+                else -> "Press again to remove"
+            }
+            SettingRow(profile.name, value) {
+                when {
+                    // A profile with a PIN is removed from its PIN field below; pressing again closes it.
+                    confirming && profile.pinHash != null -> pendingDelete = null
+                    confirming -> {
+                        onRemove(profile, null)
+                        pendingDelete = null
+                    }
+                    else -> pendingDelete = profile.id
                 }
             }
         }
     }
+    val asking = profiles.firstOrNull { it.id == pendingDelete && it.pinHash != null }
     TvLiveSettingsScreen(
         title = "Profiles",
         rows = rows,
@@ -281,6 +292,9 @@ fun TvProfilesSettingsScreen(
                 "Each profile has its own media servers, tracking sign-ins and favourites. IPTV playlists are shared.",
                 Modifier.padding(bottom = 6.dp),
             )
+        },
+        footer = asking?.let { profile ->
+            { tv.halko.app.ui.profiles.RemoveProfilePin(profile, error, { pin -> onRemove(profile, pin) }, Modifier.padding(top = 12.dp)) }
         },
     )
 }

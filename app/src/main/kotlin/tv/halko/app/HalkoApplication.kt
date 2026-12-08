@@ -146,6 +146,20 @@ class AppContainer(val app: Application) {
         iptvManager.profileChanged()
     }
 
+    /** Removes a profile not in use, with its servers (signed out), sync sign-ins and favourites. */
+    val profileRemoval by lazy {
+        tv.halko.app.data.ProfileRemoval(
+            profileManager,
+            servers = { sourceStoreFor(it).load() },
+            signOut = { sourceManager.signOut(it) },
+            forget = { id ->
+                sourceStoreFor(id).clear()
+                syncManager.forget(id)
+                iptvManager.removeProfile(id)
+            },
+        )
+    }
+
     /** The User-Agent from Live TV settings, for IPTV requests; kept current by [HalkoApplication]. */
     @Volatile var iptvUserAgent: String = tv.halko.app.provider.iptv.IptvUserAgents.DEFAULT
 

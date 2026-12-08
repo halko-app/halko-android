@@ -236,7 +236,15 @@ class TrackerAccounts(
 
     suspend fun signOut(tracker: Tracker) {
         cancelSignIn(tracker)
-        val profileId = profile.value
+        signOut(tracker, profile.value)
+    }
+
+    /** Signs a removed profile out of every service and deletes its sign-ins; the shared client IDs stay. */
+    suspend fun forget(profileId: String) {
+        Tracker.entries.forEach { signOut(it, profileId) }
+    }
+
+    private suspend fun signOut(tracker: Tracker, profileId: String) {
         val p = dataStore.data.first()
         val tokens = tokens(p, tracker, profileId)
         val clientId = read(p, profileId).getValue(tracker).clientId

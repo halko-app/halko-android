@@ -73,9 +73,11 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
         return profile
     }
 
-    suspend fun delete(id: String) {
-        if (id == _active.value || _profiles.value.size <= 1) return
+    /** Takes a profile off the list; false for the profile in use or the last one. Its data is [ProfileRemoval]'s job. */
+    suspend fun delete(id: String): Boolean {
+        if (id == _active.value || _profiles.value.size <= 1 || profile(id) == null) return false
         save(_profiles.value.filterNot { it.id == id })
+        return true
     }
 
     private suspend fun save(list: List<Profile>) {

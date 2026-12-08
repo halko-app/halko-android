@@ -316,6 +316,13 @@ class IptvManager(
         return channel to group?.takeIf { it.isNotBlank() }
     }
 
+    /** Deletes a removed profile's favourite channels, reminders and recent channels. Playlists are shared and stay. */
+    suspend fun removeProfile(profileId: String) = withContext(Dispatchers.IO) {
+        db.removeProfile(profileId)
+        context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE).edit()
+            .remove(profileId).remove("group:$profileId").apply()
+    }
+
     /** Forgets every recent channel (and the last channel's group) for this profile. */
     fun clearRecent() {
         context.getSharedPreferences("recent_channels", Context.MODE_PRIVATE).edit()

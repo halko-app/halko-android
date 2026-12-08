@@ -42,4 +42,9 @@ class SourceStore(private val dataStore: DataStore<Preferences>, keyName: String
         val sealed = CryptoBox.encrypt(json.encodeToString(serializer, configs))
         dataStore.edit { it[key] = sealed }
     }
+
+    /** Deletes every saved server (a removed profile's). */
+    suspend fun clear() {
+        dataStore.edit { it.remove(key) }
+    }
 }

@@ -142,12 +142,22 @@ class SyncManager(
         val services = stringPreferencesKey("sync_services$suffix")
         val interval = intPreferencesKey("sync_interval_hours$suffix")
         val lookback = intPreferencesKey("sync_lookback_days$suffix")
+
+        val all: List<Preferences.Key<*>>
+            get() = listOf(apiKey, account, policy, scrobble, overrides, lastSync, lastResult, echoes, services, interval, lookback)
     }
 
     private fun keys(profileId: String = profile.value) = Keys(ProfileManager.scope(profileId))
 
     /** The Trakt and Simkl sign-ins. */
     val trackers: TrackerAccounts = TrackerAccounts(dataStore, profile, client, scope) { sync() }
+
+    /** Deletes a removed profile's MDBList key, Trakt and Simkl sign-ins and sync settings; other profiles' stay. */
+    suspend fun forget(profileId: String) {
+        val k = keys(profileId)
+        dataStore.edit { p -> k.all.forEach { p.remove(it) } }
+        trackers.forget(profileId)
+    }
 
     private fun read(p: Preferences, profileId: String): SyncSettings {
         val k = keys(profileId)

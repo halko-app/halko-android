@@ -138,4 +138,21 @@ class SyncRunTest {
         assertFalse("the other profile's plays were read into this profile's sync", theirs.read)
         assertEquals(emptyList<String>(), sent.filter { it.contains("trakt") })
     }
+
+    @Test
+    fun forgettingAProfileDeletesOnlyItsOwnSignInsAndSettings() = run(setUp = { p ->
+        p[stringPreferencesKey("trakt_client_id")] = "client"
+        p[stringPreferencesKey("trakt_tokens")] = """{"access":"mine"}"""
+        p[stringPreferencesKey("mdblist_api_key@gone")] = "their-key"
+        p[stringPreferencesKey("sync_policy@gone")] = "TWO_WAY"
+        p[stringPreferencesKey("trakt_tokens@gone")] = """{"access":"theirs"}"""
+        p[stringPreferencesKey("simkl_account@gone")] = "Den"
+        p[longPreferencesKey("sync_last_trakt@gone")] = 5L
+    }) { sync, store ->
+        sync.forget("gone")
+
+        val p = store.data.first()
+        val left = p.asMap().keys.map { it.name }.toSet()
+        assertEquals(setOf("mdblist_api_key", "trakt_client_id", "trakt_tokens"), left)
+    }
 }

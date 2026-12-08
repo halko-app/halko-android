@@ -166,14 +166,39 @@ fun WhoIsWatchingScreen(
     LaunchedEffect(profiles.isNotEmpty()) { if (profiles.isNotEmpty()) runCatching { first.requestFocus() } }
 }
 
+/**
+ * Asks for [profile]'s PIN before it's removed, with the same PIN field as choosing it. [onRemove] gets the PIN.
+ */
+@Composable
+fun RemoveProfilePin(profile: Profile, error: String?, onRemove: (String) -> Unit, modifier: Modifier = Modifier) {
+    var pin by remember(profile.id) { mutableStateOf("") }
+    val pinFocus = remember { FocusRequester() }
+    Column(modifier) {
+        Text("Enter the PIN for ${profile.name} to remove it", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PinField(pin, { pin = it }, { if (pin.length == 4) onRemove(pin) }, Modifier.focusRequester(pinFocus))
+            Spacer(Modifier.width(12.dp))
+            Button(onClick = { onRemove(pin) }, enabled = pin.length == 4) { Text("Remove") }
+        }
+        error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = MaterialTheme.colorScheme.error)
+        }
+    }
+    LaunchedEffect(profile.id) { runCatching { pinFocus.requestFocus() } }
+}
+
 /** Settings › Profiles. */
 @Composable
 fun ProfilesSettingsScreen(
     profiles: List<Profile>,
     activeId: String,
+    error: String?,
     onSwitch: () -> Unit,
     onAdd: () -> Unit,
-    onDelete: (String) -> Unit,
+    /** Removes a profile; the PIN is null for a profile without one. */
+    onRemove: (Profile, String?) -> Unit,
 ) {
     val first = remember { FocusRequester() }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
@@ -209,17 +234,32 @@ fun ProfilesSettingsScreen(
                 },
                 trailingContent = {
                     if (profile.id != activeId) {
+                        val pending = pendingDelete == profile.id
                         TextButton(onClick = {
-                            if (pendingDelete == profile.id) {
-                                onDelete(profile.id)
-                                pendingDelete = null
-                            } else {
-                                pendingDelete = profile.id
+                            when {
+                                // A profile with a PIN is removed from its PIN field below; pressing again closes it.
+                                pending && profile.pinHash != null -> pendingDelete = null
+                                pending -> {
+                                    onRemove(profile, null)
+                                    pendingDelete = null
+                                }
+                                else -> pendingDelete = profile.id
                             }
-                        }) { Text(if (pendingDelete == profile.id) "Press again to remove" else "Remove") }
+                        }) {
+                            Text(
+                                when {
+                                    !pending -> "Remove"
+                                    profile.pinHash != null -> "Cancel"
+                                    else -> "Press again to remove"
+                                },
+                            )
+                        }
                     }
                 },
             )
+            if (pendingDelete == profile.id && profile.pinHash != null) {
+                RemoveProfilePin(profile, error, { pin -> onRemove(profile, pin) }, Modifier.padding(16.dp))
+            }
             HorizontalDivider()
         }
     }
