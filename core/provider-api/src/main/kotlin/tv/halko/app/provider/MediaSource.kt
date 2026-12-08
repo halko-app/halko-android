@@ -225,6 +225,11 @@ data class PlaybackRequest(
     val allowTranscode: Boolean = true,
     /** The HDR formats in detail, for servers that plan HDR from them; null when the display couldn't be asked. */
     val hdr: HdrSupport? = null,
+    /**
+     * The player draws ASS / SSA subtitles as authored (positions, fonts, karaoke), with fonts attached to a file it
+     * reads as it is; false when it shows only their text.
+     */
+    val assStyling: Boolean = false,
 )
 
 /**

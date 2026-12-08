@@ -193,6 +193,18 @@ class JellyfinTest {
         assertEquals("true", body.getValue("EnableTranscoding").jsonPrimitive.content)
     }
 
+    @Test fun `ASS subtitles are taken as they are, never burned in or converted`() {
+        for (flavour in JfFlavour.entries) {
+            val profiles = JellyfinPlayback.deviceProfile(request.copy(assStyling = true), flavour)
+                .getValue("SubtitleProfiles").jsonArray.map { it.jsonObject }
+            for (format in listOf("ass", "ssa")) for (method in listOf("External", "Embed")) {
+                assertTrue("$flavour $format $method", profiles.any {
+                    it.getValue("Format").jsonPrimitive.content == format && it.getValue("Method").jsonPrimitive.content == method
+                })
+            }
+        }
+    }
+
     @Test fun `the device profile widens codec names and limits HDR to what the TV shows`() {
         val p = JellyfinPlayback.deviceProfile(request, JfFlavour.JELLYFIN)
         val direct = p.getValue("DirectPlayProfiles").jsonArray[0].jsonObject

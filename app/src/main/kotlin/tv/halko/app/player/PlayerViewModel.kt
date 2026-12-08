@@ -1121,6 +1121,7 @@ class PlayerViewModel(
         _state.value = PlayerUiState.Loading
         viewModelScope.launch {
             val passthrough = playerSettings.first().audioPassthrough
+            val styledSubtitles = StyledSubtitles.enabled(playerSettings.first().subtitleAssAsAuthored)
             followProfileSubtitles = playerSettings.first().subtitleChoiceFromServer
             val source = registry[ref.source]
             if (source == null) {
@@ -1132,7 +1133,7 @@ class PlayerViewModel(
                 if (routeEpisode(source)) return@launch
             }
             val playbackRequest = QualityPlan.apply(
-                request.copy(audioPassthrough = AudioOutput.passthroughCodecs(app, passthrough)),
+                request.copy(audioPassthrough = AudioOutput.passthroughCodecs(app, passthrough), assStyling = styledSubtitles),
                 playerSettings.first(),
             )
             if (!cinemaConsidered) {
@@ -1179,7 +1180,7 @@ class PlayerViewModel(
                 chapters = newSession.chapters,
                 qualities = newSession.qualities,
             )
-            val view = player ?: TimelinePlayer(buildPlayer(newSession.headers, passthrough)).also { player = it; applyTrackChoices(it); openMediaSession(it) }
+            val view = player ?: TimelinePlayer(buildPlayer(newSession.headers, passthrough, styledSubtitles)).also { player = it; applyTrackChoices(it); openMediaSession(it) }
             attach(view, newSession)
             profileSubtitlesDue = true
             view.exo.prepare()
@@ -1297,15 +1298,16 @@ class PlayerViewModel(
         start(request.copy(maxBitrateKbps = kbps ?: deviceRequest.maxBitrateKbps, startPositionMs = position))
     }
 
-    private fun buildPlayer(headers: Map<String, String>, passthrough: AudioPassthrough): ExoPlayer {
+    private fun buildPlayer(headers: Map<String, String>, passthrough: AudioPassthrough, styledSubtitles: Boolean): ExoPlayer {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Halko")
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers)
             // A server starting a transcode (a 4K tone-map on a NAS) can take 15 s or more for its first segment.
             .setReadTimeoutMs(30_000)
-        return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
+        val data = DefaultDataSource.Factory(app, http)
+        return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets, styledSubtitles))
+            .setMediaSourceFactory(if (styledSubtitles) StyledSubtitles.mediaSourceFactory(data) else DefaultMediaSourceFactory(data))
             .setLoadControl(boundedLoadControl())
             // Takes the sound from other apps and gives it up for calls, the voice button and other media: a short
             // interruption pauses or lowers the film, another app starting to play pauses it.

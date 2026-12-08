@@ -122,6 +122,10 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         SettingRow("Use the subtitle file's own styling", if (s.subtitleFileStyles) "On" else "Off") {
             update { it.copy(subtitleFileStyles = !it.subtitleFileStyles) }
         },
+        // Libass draws these as pictures, so the size, colour and edge above can't change them.
+        SettingRow("Styled subtitles (ASS / SSA)", if (s.subtitleAssAsAuthored) "As the file has them" else "In your style") {
+            update { it.copy(subtitleAssAsAuthored = !it.subtitleAssAsAuthored) }
+        },
         // Only with a Silo server: its profile's choices and style.
         SettingRow("Use your Silo profile's subtitle choices", if (s.subtitleChoiceFromServer) "On" else "Off") {
             update { it.copy(subtitleChoiceFromServer = !it.subtitleChoiceFromServer) }

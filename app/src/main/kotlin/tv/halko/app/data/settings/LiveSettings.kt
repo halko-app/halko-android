@@ -65,6 +65,8 @@ data class PlayerSettings(
     val subtitleEdge: Int = 0,
     /** Use colours, positions and fonts from styled subtitle files (SSA/ASS, styled WebVTT) instead of the above. */
     val subtitleFileStyles: Boolean = false,
+    /** Draw ASS / SSA subtitles as authored (fonts, positions, signs, karaoke); off shows their text in the style above. */
+    val subtitleAssAsAuthored: Boolean = true,
     /** Draw subtitles the way the server's profile has them (Silo's subtitle appearance) when it has one. */
     val subtitleFromServer: Boolean = true,
     /** Turn subtitles on and off the way the server's profile asks. */
@@ -116,6 +118,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             subtitleBackground = p[SUB_BACKGROUND] ?: d.subtitleBackground,
             subtitleEdge = p[SUB_EDGE] ?: d.subtitleEdge,
             subtitleFileStyles = p[SUB_FILE_STYLES] ?: d.subtitleFileStyles,
+            subtitleAssAsAuthored = p[SUB_ASS_AS_AUTHORED] ?: d.subtitleAssAsAuthored,
             subtitleFromServer = p[SUB_FROM_SERVER] ?: d.subtitleFromServer,
             subtitleChoiceFromServer = p[SUB_CHOICE_FROM_SERVER] ?: d.subtitleChoiceFromServer,
             audioPassthrough = p[PASSTHROUGH]?.let { n -> tv.halko.app.player.AudioPassthrough.entries.firstOrNull { it.name == n } }
@@ -139,6 +142,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[SUB_BACKGROUND] = next.subtitleBackground
             p[SUB_EDGE] = next.subtitleEdge
             p[SUB_FILE_STYLES] = next.subtitleFileStyles
+            p[SUB_ASS_AS_AUTHORED] = next.subtitleAssAsAuthored
             p[SUB_FROM_SERVER] = next.subtitleFromServer
             p[SUB_CHOICE_FROM_SERVER] = next.subtitleChoiceFromServer
             p[AUTO_SKIP] = next.autoSkipIntro
@@ -435,6 +439,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val SUB_BACKGROUND = intPreferencesKey("player_subtitle_background")
         val SUB_EDGE = intPreferencesKey("player_subtitle_edge")
         val SUB_FILE_STYLES = booleanPreferencesKey("player_subtitle_file_styles")
+        val SUB_ASS_AS_AUTHORED = booleanPreferencesKey("player_subtitle_ass_as_authored")
         val CINEMA_TRAILERS = androidx.datastore.preferences.core.intPreferencesKey("player_cinema_trailers")
         val SUB_FROM_SERVER = booleanPreferencesKey("player_subtitle_from_server")
         val SUB_CHOICE_FROM_SERVER = booleanPreferencesKey("player_subtitle_choice_from_server")
