@@ -260,12 +260,14 @@ fun serverUsersViewModel(source: String): tv.halko.app.ui.profiles.ServerUsersVi
 }
 
 @Composable
-fun discoverViewModel(): tv.halko.app.ui.discover.DiscoverViewModel {
+fun discoverViewModel(withServices: Boolean = true): tv.halko.app.ui.discover.DiscoverViewModel {
     val container = appContainer()
     return viewModel {
-        tv.halko.app.ui.discover.DiscoverViewModel(container.discover) {
-            container.onlineLists.missing(container.onlineLists.lists.first())
-        }
+        tv.halko.app.ui.discover.DiscoverViewModel(
+            container.discover,
+            missingFromLists = { container.onlineLists.missing(container.onlineLists.lists.first()) },
+            withServices = withServices,
+        )
     }
 }
 
@@ -287,6 +289,12 @@ fun discoverDetailViewModel(type: MediaType, tmdbId: Long): tv.halko.app.ui.disc
 fun discoverServiceViewModel(id: Int): tv.halko.app.ui.discover.DiscoverServiceViewModel {
     val container = appContainer()
     return viewModel(key = "service:$id") { tv.halko.app.ui.discover.DiscoverServiceViewModel(container.discover, id) }
+}
+
+@Composable
+fun servicesViewModel(): tv.halko.app.ui.discover.ServicesViewModel {
+    val container = appContainer()
+    return viewModel { tv.halko.app.ui.discover.ServicesViewModel(container.discover) }
 }
 
 @Composable

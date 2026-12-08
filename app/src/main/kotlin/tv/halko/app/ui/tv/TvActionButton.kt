@@ -36,7 +36,9 @@ import tv.halko.app.ui.theme.HalkoColors
 
 /**
  * A round icon button whose label slides out when it has focus, so a row of actions stays compact. [active] tints
- * the icon with the accent (on the watchlist, watched, rated).
+ * the icon with the accent (on the watchlist, watched, rated). A button on its own can keep its label in view
+ * ([labelAtRest]), and say what pressing it will do once focused ([focusedLabel], [focusedIcon]): "In my services"
+ * at rest, "Remove from my services" on focus.
  */
 @Composable
 fun TvActionButton(
@@ -45,9 +47,14 @@ fun TvActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
+    labelAtRest: Boolean = false,
+    focusedLabel: String? = null,
+    focusedIcon: ImageVector? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val shownLabel = if (focused) focusedLabel ?: label else label
+    val shownIcon = if (focused) focusedIcon ?: icon else icon
     Surface(
         onClick = onClick,
         interactionSource = interaction,
@@ -65,13 +72,14 @@ fun TvActionButton(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.height(ActionHeight).widthIn(min = ActionHeight).padding(horizontal = 10.dp),
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
+            // With its label always in view, the label is what a screen reader says.
+            Icon(shownIcon, contentDescription = if (labelAtRest) null else shownLabel, modifier = Modifier.size(20.dp))
             AnimatedVisibility(
-                visible = focused,
+                visible = focused || labelAtRest,
                 enter = fadeIn() + expandHorizontally(),
                 exit = fadeOut() + shrinkHorizontally(),
             ) {
-                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
+                Text(shownLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
             }
         }
     }

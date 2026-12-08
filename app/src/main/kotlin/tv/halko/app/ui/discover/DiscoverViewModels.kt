@@ -44,10 +44,10 @@ fun withRequestsRow(rows: List<DiscoverRow>, requests: List<tv.halko.app.core.mo
 }
 
 /** What to say when TMDB couldn't be asked: only a rejected key (HTTP 401) is blamed on the key. */
-internal fun discoverFailureMessage(e: Throwable): String {
+internal fun discoverFailureMessage(e: Throwable, page: String = "Discover"): String {
     val rejected = generateSequence(e) { it.cause }.any { it is TmdbHttpException && it.code == 401 }
     return if (rejected) "TMDB rejected your key. Check your TMDB key in Settings › Discover."
-    else "Couldn't load Discover. Check your connection and try again."
+    else "Couldn't load $page. Check your connection and try again."
 }
 
 sealed interface DiscoverState {
@@ -67,6 +67,8 @@ class DiscoverViewModel(
     private val repository: DiscoverRepository,
     /** Titles on the viewer's online lists that no server has. */
     private val missingFromLists: suspend () -> List<tv.halko.app.core.model.ListedTitle> = { emptyList() },
+    /** The streaming services and a row for each; off on the TV, which has a Services page for them. */
+    private val withServices: Boolean = true,
 ) : ViewModel() {
     private val _state = MutableStateFlow<DiscoverState>(DiscoverState.Loading)
     val state: StateFlow<DiscoverState> = _state.asStateFlow()
@@ -90,7 +92,7 @@ class DiscoverViewModel(
     private suspend fun load(force: Boolean) {
         if (_state.value !is DiscoverState.Ready) _state.value = DiscoverState.Loading
         val home = try {
-            repository.home(force)
+            repository.home(force, withServices)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -249,8 +251,37 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
     private val _service = MutableStateFlow<tv.halko.app.discover.StreamingService?>(null)
     val service: StateFlow<tv.halko.app.discover.StreamingService?> = _service.asStateFlow()
 
+    private val _chosen = MutableStateFlow<Boolean?>(null)
+    /** Whether the service is one of "My services"; null until known. */
+    val chosen: StateFlow<Boolean?> = _chosen.asStateFlow()
+
     init {
         reload(force = false)
+        viewModelScope.launch {
+            repository.savedServices.collectLatest {
+                _chosen.value = try {
+                    repository.serviceChoices().firstOrNull { c -> c.service.id == serviceId }?.shown
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }
+    }
+
+    /** Adds the service to "My services", or takes it out. */
+    fun toggleChosen() {
+        val now = _chosen.value ?: return
+        viewModelScope.launch {
+            try {
+                repository.setServiceChosen(serviceId, !now)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Nothing saved; the button stays as it was.
+            }
+        }
     }
 
     fun reload(force: Boolean = true) {
@@ -286,7 +317,7 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
     }
 }
 
-/** Settings › Discover › Streaming services: which services Discover shows, and in what order. */
+/** Manage services: which services are the viewer's own, and in what order. */
 class DiscoverServicesViewModel(private val repository: DiscoverRepository) : ViewModel() {
     private val _choices = MutableStateFlow<List<tv.halko.app.data.discover.ServiceChoice>>(emptyList())
     val choices: StateFlow<List<tv.halko.app.data.discover.ServiceChoice>> = _choices.asStateFlow()

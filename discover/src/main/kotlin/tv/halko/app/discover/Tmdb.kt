@@ -61,9 +61,17 @@ data class StreamingService(
      * another version of the service is listed too (set by [TmdbClient.catalogue]).
      */
     val showRegion: Boolean = false,
+    /** Its place in the catalogue, most popular first (set by [TmdbClient.catalogue]). */
+    val rank: Int = Int.MAX_VALUE,
 ) {
     /** The catalogue's country as people say it ("UK" for TMDB's "GB"), when Discover shows it. */
     val regionLabel: String? get() = region?.takeIf { showRegion }?.let(::countryCode)
+
+    /**
+     * The country on a Services card: set for every service whose titles come from another country's catalogue
+     * ("CA" for Crave, "UK" for BBC iPlayer), so the viewer knows it isn't a local service.
+     */
+    val countryTag: String? get() = region?.let(::countryCode)
 
     /** The name, with the catalogue's country when Discover shows it: "Netflix (US)". */
     val label: String get() = regionLabel?.let { "$name ($it)" } ?: name
@@ -563,11 +571,47 @@ class TmdbClient(
                 .sortedBy { FEATURED_RANK[serviceKey(it.name)] ?: Int.MAX_VALUE }
             val all = (own + extra).map { it.copy(origin = originOf(it.name)) }
             val versions = all.groupingBy { serviceKey(it.name) }.eachCount()
-            return all.map { s ->
+            return all.mapIndexed { i, s ->
                 val catalogue = s.region ?: region
-                s.copy(showRegion = catalogue != s.origin && (versions[serviceKey(s.name)] ?: 0) > 1, region = s.region)
+                s.copy(showRegion = catalogue != s.origin && (versions[serviceKey(s.name)] ?: 0) > 1, region = s.region, rank = i)
             }
         }
+
+        /**
+         * The services to offer under "More services": streaming subscriptions only, well-known ones first (most
+         * popular first), then the rest in the catalogue's order. [listed] is every service on the page, the viewer's
+         * own included, so a kids version of one of them is left out ("Netflix Kids" beside Netflix).
+         *
+         * TMDB's list of services doesn't say how each one is paid for (subscription, rent or buy, free), so shops and
+         * the data source's own channels are told apart by name: see [isOffered].
+         */
+        fun moreServices(candidates: List<StreamingService>, listed: List<StreamingService>): List<StreamingService> {
+            val keys = listed.mapTo(HashSet()) { serviceKey(it.name) }
+            return candidates
+                .filter { isOffered(it.name, keys) }
+                .sortedWith(compareBy({ FEATURED_RANK[serviceKey(it.name)] ?: Int.MAX_VALUE }, { it.rank }))
+        }
+
+        /**
+         * Whether a service is a subscription worth offering: not a shop that only rents and sells ([SHOPS], or a name
+         * with "Store" or "Box Office" in it), not the data source's own free or paid channels, and not a kids version
+         * of a service in [listedKeys].
+         */
+        internal fun isOffered(name: String, listedKeys: Set<String>): Boolean {
+            // The name as written, without serviceKey's trimming of plan names ("YouTube Premium" isn't "YouTube").
+            val plain = name.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()
+            if (plain in SHOPS || SHOP_WORDS.containsMatchIn(plain)) return false
+            if ("justwatch" in plain.replace(" ", "")) return false
+            if (plain.endsWith(" kids") && serviceKey(plain.removeSuffix(" kids")) in listedKeys) return false
+            return true
+        }
+
+        /** Shops that only rent and sell, whose names don't say so (lower case, words only). */
+        private val SHOPS = setOf(
+            "amazon video", "google play movies", "youtube", "apple itunes", "itunes", "rakuten tv", "fandango at home",
+            "vudu", "chili", "redbox", "fetch tv",
+        )
+        private val SHOP_WORDS = Regex("""\b(store|box office)\b""")
 
         /** Region priority first, then global priority; one entry per service name. */
         internal fun orderServices(providers: List<TmdbProvider>, region: String): List<StreamingService> =

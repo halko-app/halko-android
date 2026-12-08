@@ -58,7 +58,7 @@ Paths are under `app/src/main/kotlin/`, in the app's package.
 | Licences and credits shown in the app | `ui/about/Notices.kt` |
 | Settings and their storage | `data/settings/`, with the screens in `ui/settings/` |
 | Colour themes and shared interface parts | `ui/theme/` |
-| Discover, search and online lists | `data/discover/`, `data/search/`, `data/lists/` |
+| Discover, streaming services (the Services page), search and online lists | `data/discover/`, `data/search/`, `data/lists/`, with the view models in `ui/discover/` |
 | Smart lists (rules that build a list from the library copy) | `data/smart/` |
 | Finding the next or a given episode | `data/series/` |
 | Crash report and the start-up guard | `data/diagnostics/` |

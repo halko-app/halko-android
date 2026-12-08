@@ -17,7 +17,7 @@ enum class SettingsSection(val title: String, val summary: String) {
     LIVE_TV("Live TV", "Groups, favourites, channel numbering, start-up channel"),
     PLAYER("Player", "Decoder, buffer, frame-rate matching, audio and subtitles"),
     SYNC("Sync & scrobbling", "MDBList, Trakt, Simkl, live scrobbling"),
-    DISCOVER("Discover", "TMDB key and requests through Overseerr / Jellyseerr"),
+    DISCOVER("Discover", "TMDB key, streaming services and requests through Overseerr / Jellyseerr"),
     APPEARANCE("Appearance", "Home screen rows, poster scores, badges and progress bars"),
     WEB("Web configuration", "Set up Halko and see your history from a browser"),
     ABOUT("About", "Version and licences"),

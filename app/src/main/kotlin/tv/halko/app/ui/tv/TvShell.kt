@@ -118,7 +118,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     val sections by container.librarySections.visible.collectAsStateWithLifecycle(emptyList())
     val current = (TvNav + TopLevel.entries.filter { it.section != null }).firstOrNull { it.route == entry?.destination?.route }
     val hasPlaylists by container.iptvManager.hasPlaylists.collectAsStateWithLifecycle()
-    val railNav = railItems(sections, current, liveTv = hasPlaylists)
+    // Services needs a TMDB key and at least one chosen service, as Live TV needs a playlist.
+    val discoverSetup by container.discover.settings.collectAsStateWithLifecycle()
+    val savedServices by container.discover.savedServices.collectAsStateWithLifecycle()
+    val servicesShown = tv.halko.app.ui.discover.servicesInMenu(discoverSetup.configured, savedServices)
+    val railNav = railItems(sections, current, liveTv = hasPlaylists, services = servicesShown)
     val showRail = current != null
 
     // New libraries (a server added, or the first run with side menu sections): offer "Your libraries" from Home.
@@ -315,14 +319,35 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     )
                 }
                 composable(TopLevel.DISCOVER.route) {
-                    val vm = discoverViewModel()
+                    val vm = discoverViewModel(withServices = false)
                     val state by vm.state.collectAsStateWithLifecycle()
                     TvDiscoverScreen(
                         state = state,
                         onOpen = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
                         onConfigure = { nav.navigate(Routes.DISCOVER_SETTINGS) },
                         onRetry = vm::reload,
+                    )
+                }
+                composable(TopLevel.SERVICES.route) {
+                    val vm = tv.halko.app.ui.servicesViewModel()
+                    val state by vm.state.collectAsStateWithLifecycle()
+                    val rows by vm.rows.collectAsStateWithLifecycle()
+                    val owned by vm.owned.collectAsStateWithLifecycle()
+                    val filter by vm.filter.collectAsStateWithLifecycle()
+                    TvServicesScreen(
+                        state = state,
+                        rows = rows,
+                        owned = owned,
+                        filter = filter,
+                        onLoadRow = vm::load,
                         onOpenService = { nav.navigate(Routes.discoverService(it.id)) },
+                        onOpen = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
+                        onConfigure = { nav.navigate(Routes.DISCOVER_SETTINGS) },
+                        onRetry = vm::reload,
+                        onSort = vm::setSort,
+                        onKind = vm::setKind,
+                        onToggleHideOwned = vm::toggleHideOwned,
+                        onManage = { nav.navigate(Routes.DISCOVER_SERVICES) },
                     )
                 }
                 composable(
@@ -332,11 +357,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val vm = tv.halko.app.ui.discoverServiceViewModel(entry.arguments?.getInt("id") ?: 0)
                     val state by vm.state.collectAsStateWithLifecycle()
                     val service by vm.service.collectAsStateWithLifecycle()
+                    val chosen by vm.chosen.collectAsStateWithLifecycle()
                     TvDiscoverServiceScreen(
                         service = service,
                         state = state,
                         onOpen = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
                         onRetry = { vm.reload() },
+                        chosen = chosen,
+                        onToggleChosen = vm::toggleChosen,
                     )
                 }
                 composable(
@@ -410,8 +438,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val vm = tv.halko.app.ui.discoverServicesViewModel()
                     val choices by vm.choices.collectAsStateWithLifecycle()
                     tv.halko.app.ui.common.ReorderScreen(
-                        title = "Streaming services",
-                        description = "Choose which services Discover shows, and in what order. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia.",
+                        title = "Manage services",
+                        description = "Choose your services and their order. Each one you show gets a row on the Services page. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia.",
                         entries = vm.entries(choices),
                         onToggle = vm::toggle,
                         onMove = vm::move,

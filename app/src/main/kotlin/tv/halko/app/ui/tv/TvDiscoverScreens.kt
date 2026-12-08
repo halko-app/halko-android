@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.sp
@@ -77,28 +78,31 @@ fun TvDiscoverScreen(
     onOpen: (DiscoverTitle) -> Unit,
     onConfigure: () -> Unit,
     onRetry: () -> Unit,
-    onOpenService: (StreamingService) -> Unit = {},
 ) {
     when (state) {
         DiscoverState.Loading -> TvLoading(TvSkeleton.ROWS)
         DiscoverState.NotConfigured -> TvDiscoverSetupPrompt(onConfigure)
         is DiscoverState.Failed -> TvMessage("Discover", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
-        // Focus starts on the first service logo, so the page opens at the top.
-        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, focusHeader = state.services.isNotEmpty()) { first ->
+        // Streaming services have their own page in the side menu (Services).
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen) { _ ->
             item(key = "title") { TvPageTitle("Discover", Modifier.padding(start = TvSafeHorizontal)) }
-            // One logo per streaming service; each opens that service's page.
-            if (state.services.isNotEmpty()) item(key = "services") { ServiceLogoRow(state.services, first, onOpenService) }
         }
     }
 }
 
-/** One streaming service's page: its trending, popular, new, top rated and genre rows. */
+/**
+ * One streaming service's page: its trending, popular, new, top rated and genre rows, and a button to add it to
+ * "My services" or take it out.
+ */
 @Composable
 fun TvDiscoverServiceScreen(
     service: StreamingService?,
     state: DiscoverState,
     onOpen: (DiscoverTitle) -> Unit,
     onRetry: () -> Unit,
+    /** Whether it is one of "My services"; null hides the button. */
+    chosen: Boolean? = null,
+    onToggleChosen: () -> Unit = {},
 ) {
     val name = service?.label ?: "Streaming service"
     when (state) {
@@ -116,6 +120,19 @@ fun TvDiscoverServiceScreen(
                         Spacer(Modifier.width(14.dp))
                     }
                     TvPageTitle(name)
+                    if (chosen != null) {
+                        Spacer(Modifier.width(14.dp))
+                        // Labelled at rest, so it reads from across the room; on focus a chosen one says what OK does.
+                        TvActionButton(
+                            icon = if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
+                            label = if (chosen) "In my services" else "Add to my services",
+                            onClick = onToggleChosen,
+                            active = chosen,
+                            labelAtRest = true,
+                            focusedLabel = if (chosen) "Remove from my services" else null,
+                            focusedIcon = if (chosen) Icons.Rounded.RemoveCircleOutline else null,
+                        )
+                    }
                     Spacer(Modifier.width(18.dp))
                     Text(tv.halko.app.ui.about.Notices.JUSTWATCH, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -129,8 +146,6 @@ fun TvDiscoverServiceScreen(
 private fun TvDiscoverRows(
     state: DiscoverState.Ready,
     onOpen: (DiscoverTitle) -> Unit,
-    /** The header takes the first focus (it uses the requester it's given) rather than the first poster. */
-    focusHeader: Boolean = false,
     header: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -157,7 +172,7 @@ private fun TvDiscoverRows(
                             title = title,
                             owned = state.local.containsKey(title.key()),
                             onClick = { onOpen(title) },
-                            modifier = if (!focusHeader && row == state.rows.first() && title == row.items.first()) Modifier.focusRequester(first) else Modifier,
+                            modifier = if (row == state.rows.first() && title == row.items.first()) Modifier.focusRequester(first) else Modifier,
                         )
                     }
                 }
@@ -166,62 +181,6 @@ private fun TvDiscoverRows(
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
-
-/** The streaming services as a row of logos, with the name under each. */
-@Composable
-private fun ServiceLogoRow(services: List<StreamingService>, first: FocusRequester, onOpenService: (StreamingService) -> Unit) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        items(services, key = { it.id }) { service ->
-            Column(Modifier.width(ServiceLabelWidth), horizontalAlignment = Alignment.CenterHorizontally) {
-                TvCard(
-                    onClick = { onOpenService(service) },
-                    modifier = (if (service == services.first()) Modifier.focusRequester(first) else Modifier)
-                        .rememberFocus("service:${service.id}")
-                        .size(ServiceTileSize),
-                ) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                        if (service.logo != null) {
-                            AsyncImage(model = service.logo, contentDescription = service.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Text(service.name.take(1), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                        }
-                        // A service from another region carries its region, e.g. "US".
-                        service.regionLabel?.let { region ->
-                            Text(
-                                region,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                color = androidx.compose.ui.graphics.Color.White,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(3.dp)
-                                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 4.dp),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    service.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // Room for two lines, so names like "Amazon Prime Video" show in full.
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    maxLines = 2,
-                    minLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-private val ServiceTileSize = 56.dp
-private val ServiceLabelWidth = 92.dp
 
 @Composable
 private fun TvDiscoverSetupPrompt(onConfigure: () -> Unit) {
@@ -244,11 +203,18 @@ private fun TvDiscoverSetupPrompt(onConfigure: () -> Unit) {
 }
 
 @Composable
-internal fun TvDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TvDiscoverCard(
+    title: DiscoverTitle,
+    owned: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** For focus memory: unique on the screen, so a title in two rows comes back to the right one. */
+    focusKey: String = "d:${title.type}:${title.tmdbId}",
+) {
     Column(modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
-            modifier = Modifier.rememberFocus("d:${title.type}:${title.tmdbId}").fillMaxWidth().aspectRatio(2f / 3f),
+            modifier = Modifier.rememberFocus(focusKey).fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
                 AsyncImage(model = title.poster, contentDescription = title.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
