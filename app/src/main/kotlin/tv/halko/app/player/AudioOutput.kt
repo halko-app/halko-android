@@ -136,6 +136,31 @@ class HalkoRenderersFactory(
         return offsets?.let { DelayedAudioSink(sink, it) } ?: sink
     }
 
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: ArrayList<Renderer>,
+    ) {
+        val built = ArrayList<Renderer>()
+        super.buildVideoRenderers(
+            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener,
+            allowedVideoJoiningTimeMs, built,
+        )
+        // Media3's video renderer, swapped for one that plays Dolby Vision profile 7 as HEVC where it has to.
+        out += built.map {
+            if (it !is androidx.media3.exoplayer.video.MediaCodecVideoRenderer) it
+            else BaseLayerVideoRenderer.build(
+                context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener,
+                allowedVideoJoiningTimeMs,
+            )
+        }
+    }
+
     override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
         val built = ArrayList<Renderer>()
         super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, built)
