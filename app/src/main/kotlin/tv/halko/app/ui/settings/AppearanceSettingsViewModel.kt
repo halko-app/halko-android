@@ -141,40 +141,68 @@ class AppearanceSettingsViewModel(
         ).copy(detail = "Colours for the whole app")
     }
 
-    fun rows(o: PosterOverlays, onOpenScores: () -> Unit = {}): List<SettingRow> = listOf(
-        SettingRow("Movies and TV Shows open on", o.defaultLibrarySection.label) {
-            update {
-                val all = LibrarySection.entries
-                it.copy(defaultLibrarySection = all[(it.defaultLibrarySection.ordinal + 1) % all.size])
-            }
-        },
-        SettingRow("Interface size (TV)", PosterOverlays.SCALE_CHOICES.firstOrNull { it.first == o.interfaceScale }?.second ?: "Standard") {
-            update {
-                val choices = PosterOverlays.SCALE_CHOICES.map { c -> c.first }
-                it.copy(interfaceScale = choices[(choices.indexOf(it.interfaceScale) + 1) % choices.size])
-            }
-        },
-        SettingRow("Backdrop follows selection (TV)", onOff(o.focusBackdrop)) { update { it.copy(focusBackdrop = !it.focusBackdrop) } },
-        SettingRow("Theme music on title pages", onOff(o.themeMusic)) { update { it.copy(themeMusic = !it.themeMusic) } },
-        SettingRow("Posters per row (TV)", o.postersPerRow.toString()) {
-            update {
-                val choices = PosterOverlays.PER_ROW_CHOICES
-                it.copy(postersPerRow = choices[(choices.indexOf(it.postersPerRow) + 1) % choices.size])
-            }
-        },
-        titleScoresRow(o, onOpenScores),
-        SettingRow(
-            "Logos on title page scores",
-            onOff(o.scoreChipLogos),
-            detail = "The service's logo in place of its short name, where Halko has it (TMDB and Trakt for now)",
-        ) { update { it.copy(scoreChipLogos = !it.scoreChipLogos) } },
-        SettingRow(
-            "Streaming service logos",
-            onOff(o.serviceLogos),
-            detail = if (o.serviceLogos) "Each service's logo beside its name" else "Each service's chip in its own colour",
-        ) { update { it.copy(serviceLogos = !it.serviceLogos) } },
-        settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),
-    )
+    /**
+     * The whole Appearance page, in headed groups: how it looks, what Home holds, the menu and libraries, title pages,
+     * then posters. [onTv] keeps the rows that only change the TV (interface size, posters per row, the backdrop) and
+     * the TV's Continue watching choice; the phone leaves them out. Nothing moves to another page, so links into a
+     * list's page (from Home's row menu) keep working.
+     */
+    fun page(
+        o: PosterOverlays,
+        theme: SettingRow,
+        home: List<SettingRow>,
+        lists: List<SettingRow>,
+        sideMenu: SettingRow?,
+        onTv: Boolean,
+        onOpenScores: () -> Unit,
+    ): List<SettingRow> {
+        fun List<SettingRow>.under(heading: String) = map { it.copy(section = heading) }
+        val look = listOfNotNull(
+            theme,
+            SettingRow("Interface size", PosterOverlays.SCALE_CHOICES.firstOrNull { it.first == o.interfaceScale }?.second ?: "Standard") {
+                update {
+                    val choices = PosterOverlays.SCALE_CHOICES.map { c -> c.first }
+                    it.copy(interfaceScale = choices[(choices.indexOf(it.interfaceScale) + 1) % choices.size])
+                }
+            }.takeIf { onTv },
+            SettingRow("Posters per row", o.postersPerRow.toString()) {
+                update {
+                    val choices = PosterOverlays.PER_ROW_CHOICES
+                    it.copy(postersPerRow = choices[(choices.indexOf(it.postersPerRow) + 1) % choices.size])
+                }
+            }.takeIf { onTv },
+            SettingRow("Backdrop follows selection", onOff(o.focusBackdrop)) { update { it.copy(focusBackdrop = !it.focusBackdrop) } }
+                .takeIf { onTv },
+        )
+        val menu = listOfNotNull(
+            sideMenu,
+            SettingRow("Movies and TV Shows open on", o.defaultLibrarySection.label) {
+                update {
+                    val all = LibrarySection.entries
+                    it.copy(defaultLibrarySection = all[(it.defaultLibrarySection.ordinal + 1) % all.size])
+                }
+            },
+        )
+        val titlePages = listOf(
+            titleScoresRow(o, onOpenScores),
+            SettingRow(
+                "Logos on title page scores",
+                onOff(o.scoreChipLogos),
+                detail = "The service's logo in place of its short name, where Halko has it (TMDB and Trakt for now)",
+            ) { update { it.copy(scoreChipLogos = !it.scoreChipLogos) } },
+            SettingRow(
+                "Streaming service logos",
+                onOff(o.serviceLogos),
+                detail = if (o.serviceLogos) "Each service's logo beside its name" else "Each service's chip in its own colour",
+            ) { update { it.copy(serviceLogos = !it.serviceLogos) } },
+            SettingRow("Theme music on title pages", onOff(o.themeMusic)) { update { it.copy(themeMusic = !it.themeMusic) } },
+        )
+        val posters = listOf(
+            settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),
+        )
+        return look.under("Look") + (home + lists).under("Home") + menu.under(if (sideMenu != null) "Menu and libraries" else "Libraries") +
+            titlePages.under("Title pages") + posters.under("Posters")
+    }
 
     /**
      * Everything a poster card can show, in Appearance › Poster badges, grouped by what it tells you, each with a

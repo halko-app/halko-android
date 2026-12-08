@@ -633,7 +633,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 composable(Routes.PLAYER_SETTINGS) {
                     val vm = playerSettingsViewModel()
                     val settings by vm.settings.collectAsStateWithLifecycle()
-                    TvLiveSettingsScreen(rows = vm.rows(settings), title = "Playback")
+                    TvLiveSettingsScreen(rows = vm.rows(settings, hasSilo = container.sourceManager.configs.collectAsStateWithLifecycle().value.any { it.factoryKind == SiloSourceFactory.KIND }) { nav.navigate(Routes.LIVE_SETTINGS) }, title = "Playback")
                 }
                 composable(
                     Routes.APPEARANCE_OPEN,
@@ -651,7 +651,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val sideMenu = vm.sideMenuRow(placedLibs.orEmpty(), sectionModes) { section, mode ->
                         shellScope.launch { container.libraryPlaces.setSection(section, mode) }
                     }
-                    TvLiveSettingsScreen(rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home, onTv = true) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + sideMenu + vm.rows(overlays) { nav.navigate(Routes.TITLE_SCORES) }, title = "Appearance",
+                    TvLiveSettingsScreen(rows = vm.page(overlays, vm.themeRow(overlays), vm.homeRows(home, onTv = true) { nav.navigate(Routes.HOME_ROWS) }, listOf(smartVm.row(smart, home), onlineVm.row(online, home)), sideMenu, onTv = true) { nav.navigate(Routes.TITLE_SCORES) }, title = "Appearance",
                         initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()))
                 }
                 composable(Routes.LIBRARY_REVIEW) {
@@ -828,9 +828,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 composable(Routes.LIVE_SETTINGS) {
                     val vm = liveSettingsViewModel()
                     val settings by vm.settings.collectAsStateWithLifecycle()
-                    val rows = vm.rows(settings) +
-                        SettingRow("Channel groups", "Show, hide, reorder") { nav.navigate(Routes.LIVE_GROUPS) } +
-                        SettingRow("Manage channels", "Rename, renumber, hide") { nav.navigate(Routes.CHANNEL_MANAGER) }
+                    // The jobs people come here for first, then the options.
+                    val rows = listOf(
+                        SettingRow("Channel groups", "Show, hide, reorder", section = "Channels") { nav.navigate(Routes.LIVE_GROUPS) },
+                        SettingRow("Manage channels", "Rename, renumber, hide", section = "Channels") { nav.navigate(Routes.CHANNEL_MANAGER) },
+                    ) + vm.rows(settings)
                     TvLiveSettingsScreen(rows = rows)
                 }
                 composable(Routes.CHANNEL_MANAGER) {

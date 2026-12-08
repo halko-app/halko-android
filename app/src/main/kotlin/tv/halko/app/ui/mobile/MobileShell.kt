@@ -455,7 +455,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             composable(Routes.PLAYER_SETTINGS) {
                 val vm = playerSettingsViewModel()
                 val settings by vm.settings.collectAsStateWithLifecycle()
-                MobileLiveSettingsScreen(rows = vm.rows(settings), onBack = { nav.popBackStack() }, title = "Playback")
+                MobileLiveSettingsScreen(rows = vm.rows(settings, hasSilo = container.sourceManager.configs.collectAsStateWithLifecycle().value.any { it.factoryKind == SiloSourceFactory.KIND }) { nav.navigate(Routes.LIVE_SETTINGS) }, onBack = { nav.popBackStack() }, title = "Playback")
             }
             composable(
                 Routes.APPEARANCE_OPEN,
@@ -469,7 +469,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val onlineVm = tv.halko.app.ui.onlineListsViewModel()
                 val online by onlineVm.state.collectAsStateWithLifecycle()
                 MobileLiveSettingsScreen(
-                    rows = listOf(vm.themeRow(overlays)) + vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) } + smartVm.row(smart, home) + onlineVm.row(online, home) + vm.rows(overlays) { nav.navigate(Routes.TITLE_SCORES) },
+                    rows = vm.page(overlays, vm.themeRow(overlays), vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) }, listOf(smartVm.row(smart, home), onlineVm.row(online, home)), sideMenu = null, onTv = false) { nav.navigate(Routes.TITLE_SCORES) },
                     onBack = { nav.popBackStack() },
                     title = "Appearance",
                     initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()),
@@ -647,9 +647,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             composable(Routes.LIVE_SETTINGS) {
                 val vm = liveSettingsViewModel()
                 val settings by vm.settings.collectAsStateWithLifecycle()
-                val rows = vm.rows(settings) +
-                    SettingRow("Channel groups", "Show, hide, reorder") { nav.navigate(Routes.LIVE_GROUPS) } +
-                    SettingRow("Manage channels", "Rename, renumber, hide") { nav.navigate(Routes.CHANNEL_MANAGER) }
+                // The jobs people come here for first, then the options.
+                val rows = listOf(
+                    SettingRow("Channel groups", "Show, hide, reorder", section = "Channels") { nav.navigate(Routes.LIVE_GROUPS) },
+                    SettingRow("Manage channels", "Rename, renumber, hide", section = "Channels") { nav.navigate(Routes.CHANNEL_MANAGER) },
+                ) + vm.rows(settings)
                 MobileLiveSettingsScreen(rows = rows, onBack = { nav.popBackStack() })
             }
             composable(Routes.CHANNEL_MANAGER) {
