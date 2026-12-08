@@ -462,9 +462,21 @@ private fun TvDiscoverDetail(
                                     DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
                                 }
                                 watchOn?.let { option ->
-                                    Button(onClick = { onService(option) }, modifier = Modifier.focusRequester(primary)) {
+                                    // Logos off: the service's own colour at rest; focus looks as on every other button.
+                                    val brand = tv.halko.app.ui.common.serviceLook(option.name)
+                                        ?.takeIf { !tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos && option.installed }
+                                    Button(
+                                        onClick = { onService(option) },
+                                        modifier = Modifier.focusRequester(primary),
+                                        colors = if (brand == null) androidx.tv.material3.ButtonDefaults.colors()
+                                        else androidx.tv.material3.ButtonDefaults.colors(containerColor = brand.container, contentColor = brand.content),
+                                    ) {
                                         Column {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos) {
+                                                    tv.halko.app.ui.common.ServiceLogo(option.offer.service.logo, 22.dp)
+                                                    if (option.offer.service.logo != null) Spacer(Modifier.width(8.dp))
+                                                }
                                                 Text("Watch on ${option.name}")
                                                 Spacer(Modifier.width(8.dp))
                                                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))

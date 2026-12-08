@@ -163,6 +163,11 @@ class AppearanceSettingsViewModel(
             }
         },
         titleScoresRow(o, onOpenScores),
+        SettingRow(
+            "Streaming service logos",
+            onOff(o.serviceLogos),
+            detail = if (o.serviceLogos) "Each service's logo beside its name" else "Each service's chip in its own colour",
+        ) { update { it.copy(serviceLogos = !it.serviceLogos) } },
         settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),
     )
 

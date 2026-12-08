@@ -172,6 +172,11 @@ data class PosterOverlays(
     val titleScores: Set<Rating.Source> = DEFAULT_TITLE_SCORES,
     /** The order of the scores on a title page, every service listed, shown or not. */
     val scoreOrder: List<Rating.Source> = DEFAULT_SCORE_ORDER,
+    /**
+     * Streaming services' logos beside their names ("Watch on", "Available on"). Off, a service's chip takes its own
+     * colour instead (`serviceLook`).
+     */
+    val serviceLogos: Boolean = true,
 ) {
     fun spot(badge: PosterBadge): BadgeSpot = spots[badge] ?: badge.default
 

@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -95,41 +96,68 @@ internal fun TvJustWatchLine(modifier: Modifier = Modifier) {
     Text(Notices.JUSTWATCH_SHORT, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
-/** One service in "Available on" (see [TvAvailableOn]). */
+/**
+ * One service in "Available on" (see [TvAvailableOn]). With service logos on, its logo comes before the name; with them
+ * off, a service Halko can open takes its own colour, and one that is information only a light wash of it, so it never
+ * looks pressable. A missing app stays muted either way, so "not installed" reads first.
+ */
 @Composable
 internal fun TvServiceChip(option: WatchOnOption, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val logos = tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos
+    val look = if (logos) null else tv.halko.app.ui.common.serviceLook(option.name)
+    val logo = option.offer.service.logo.takeIf { logos }
     if (option.infoOnly) {
-        Box(
+        Row(
             modifier
                 .height(ChipHeight)
-                .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.05f), RoundedCornerShape(50))
-                .padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
+                .background(look?.container?.copy(alpha = 0.3f) ?: MaterialTheme.colorScheme.onBackground.copy(alpha = 0.05f), RoundedCornerShape(50))
+                .padding(start = if (logo != null) 6.dp else 14.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("On ${option.name}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            if (logo != null) {
+                tv.halko.app.ui.common.ServiceLogo(logo, ChipLogo)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                "On ${option.name}",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (look != null) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
         return
     }
     val muted = !option.installed
+    val brand = look?.takeIf { !muted }
     Surface(
         onClick = onClick,
         modifier = modifier.height(ChipHeight),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.onBackground.copy(alpha = if (muted) 0.04f else 0.08f),
-            contentColor = MaterialTheme.colorScheme.onBackground.copy(alpha = if (muted) 0.55f else 1f),
+            containerColor = brand?.container ?: MaterialTheme.colorScheme.onBackground.copy(alpha = if (muted) 0.04f else 0.08f),
+            contentColor = brand?.content ?: MaterialTheme.colorScheme.onBackground.copy(alpha = if (muted) 0.55f else 1f),
             focusedContainerColor = HalkoColors.Focus,
             focusedContentColor = HalkoColors.OnFocus,
         ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(ChipHeight).padding(horizontal = 14.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(ChipHeight).padding(start = if (logo != null) 6.dp else 14.dp, end = 14.dp),
+        ) {
+            if (logo != null) {
+                tv.halko.app.ui.common.ServiceLogo(logo, ChipLogo, Modifier.alpha(if (muted) 0.55f else 1f))
+                Spacer(Modifier.width(8.dp))
+            }
             Text(if (muted) "${option.name} · not installed" else option.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Spacer(Modifier.width(6.dp))
             Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
         }
     }
 }
+
+/** A service's logo on a chip: a little smaller than the chip, with even space above and below. */
+private val ChipLogo = 22.dp
 
 private val ChipHeight = 32.dp
 

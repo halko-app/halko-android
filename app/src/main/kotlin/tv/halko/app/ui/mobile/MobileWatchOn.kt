@@ -39,9 +39,28 @@ import tv.halko.app.ui.about.Notices
 @Composable
 internal fun MobileServiceChips(services: List<WatchOnOption>, onService: (WatchOnOption) -> Unit) {
     if (services.isEmpty()) return
+    val logos = tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(services, key = { it.offer.service.id }) { option ->
+            // Logos on: the logo before the name. Off: the service's own colour, a light wash when it is information
+            // only; a missing app stays plain, so "not installed" reads first.
+            val look = if (logos || !option.installed && !option.infoOnly) null else tv.halko.app.ui.common.serviceLook(option.name)
+            val logo = option.offer.service.logo.takeIf { logos }
             AssistChip(
+                leadingIcon = logo?.let { url -> { tv.halko.app.ui.common.ServiceLogo(url, 18.dp) } },
+                colors = when {
+                    look == null -> androidx.compose.material3.AssistChipDefaults.assistChipColors()
+                    option.infoOnly -> androidx.compose.material3.AssistChipDefaults.assistChipColors(
+                        containerColor = look.container.copy(alpha = 0.3f),
+                        disabledContainerColor = look.container.copy(alpha = 0.3f),
+                    )
+                    else -> androidx.compose.material3.AssistChipDefaults.assistChipColors(
+                        containerColor = look.container,
+                        labelColor = look.content,
+                        trailingIconContentColor = look.content,
+                    )
+                },
+                border = if (look != null && !option.infoOnly) null else androidx.compose.material3.AssistChipDefaults.assistChipBorder(enabled = true),
                 onClick = { onService(option) },
                 // A service Halko has no app for still has TMDB's where-to-watch page.
                 enabled = !option.infoOnly || option.offer.link != null,

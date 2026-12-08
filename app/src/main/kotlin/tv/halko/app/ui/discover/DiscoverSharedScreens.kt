@@ -324,7 +324,18 @@ fun MobileDiscoverDetailScreen(
                                 DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
                             }
                             watchOn?.let { option ->
-                                Button(onClick = { onService(option) }) {
+                                // Logos off: the service's own colour.
+                                val brand = tv.halko.app.ui.common.serviceLook(option.name)
+                                    ?.takeIf { !tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos && option.installed }
+                                Button(
+                                    onClick = { onService(option) },
+                                    colors = if (brand == null) androidx.compose.material3.ButtonDefaults.buttonColors()
+                                    else androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = brand.container, contentColor = brand.content),
+                                ) {
+                                    if (tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos) {
+                                        tv.halko.app.ui.common.ServiceLogo(option.offer.service.logo, 20.dp)
+                                        if (option.offer.service.logo != null) Spacer(Modifier.width(8.dp))
+                                    }
                                     Text("Watch on ${option.name}")
                                     Spacer(Modifier.width(6.dp))
                                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
