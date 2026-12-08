@@ -35,8 +35,14 @@ object DeviceCapabilities {
             .flatMap { it.supportedTypes.asList() }
             .map { it.lowercase(Locale.ROOT) }
             .toSet()
+        // A software decoder listing Main 10 can't stand in for a hardware one without it: when a type has hardware
+        // decoders, only theirs count.
+        val hardware = if (android.os.Build.VERSION.SDK_INT >= 29) infos.filter { it.isHardwareAccelerated } else emptyList()
         val profiles = buildMap<String, MutableSet<Int>> {
             for (info in infos) for (type in info.supportedTypes) {
+                if (android.os.Build.VERSION.SDK_INT >= 29 && !info.isHardwareAccelerated &&
+                    hardware.any { h -> h.supportedTypes.any { it.equals(type, ignoreCase = true) } }
+                ) continue
                 val levels = runCatching { info.getCapabilitiesForType(type).profileLevels }.getOrNull() ?: continue
                 getOrPut(type.lowercase(Locale.ROOT)) { mutableSetOf() }.addAll(levels.map { it.profile })
             }
@@ -75,7 +81,7 @@ object DeviceCapabilities {
         )
     }
 
-    /** The 10-bit profiles of each codec, by its Plex/ffmpeg name and decoder type. */
+    /** The 10-bit profiles of each codec checked, by its Plex/ffmpeg name and decoder type. */
     private val TEN_BIT = mapOf(
         "hevc" to ("video/hevc" to setOf(
             CodecProfileLevel.HEVCProfileMain10, CodecProfileLevel.HEVCProfileMain10HDR10, CodecProfileLevel.HEVCProfileMain10HDR10Plus,
@@ -87,7 +93,8 @@ object DeviceCapabilities {
             CodecProfileLevel.VP9Profile2, CodecProfileLevel.VP9Profile3, CodecProfileLevel.VP9Profile2HDR,
             CodecProfileLevel.VP9Profile3HDR, CodecProfileLevel.VP9Profile2HDR10Plus, CodecProfileLevel.VP9Profile3HDR10Plus,
         )),
-        "h264" to ("video/avc" to setOf(CodecProfileLevel.AVCProfileHigh10)),
+        // H.264 is left out: almost no device decodes High 10, and limiting it would convert ordinary files whose
+        // bit depth a server doesn't know.
     )
 
     /**

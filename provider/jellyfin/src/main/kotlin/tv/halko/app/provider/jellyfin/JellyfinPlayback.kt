@@ -116,7 +116,9 @@ internal object JellyfinPlayback {
                     put("Container", "ts")
                     put("Protocol", "hls")
                     put("Context", "Streaming")
-                    put("VideoCodec", video.filter { it == "hevc" || it == "h264" }.ifEmpty { listOf("h264") }.joinToString(","))
+                    // A conversion for a device that decodes HEVC only at 8 bits could come back as 10-bit HEVC: H.264 only.
+                    val targets = video.filter { it == "h264" || (it == "hevc" && "hevc" !in request.eightBitOnly) }
+                    put("VideoCodec", targets.ifEmpty { listOf("h264") }.joinToString(","))
                     put("AudioCodec", listOf("aac", "ac3", "eac3").filter { it == "aac" || it in audio.split(',') }.joinToString(","))
                     put("MaxAudioChannels", "6")
                     put("MinSegments", 1)

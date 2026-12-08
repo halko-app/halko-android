@@ -213,6 +213,11 @@ class JellyfinTest {
         // Jellyfin keeps its HDR condition in the same profile; AV1 has no depth limit here.
         assertTrue(conditions(JfFlavour.JELLYFIN, "hevc").any { it.getValue("Property").jsonPrimitive.content == "VideoRangeType" })
         assertTrue(conditions(JfFlavour.JELLYFIN, "av1").none { it.getValue("Property").jsonPrimitive.content == "VideoBitDepth" })
+        // A conversion is never 10-bit HEVC for such a device: H.264 only.
+        fun target(r: tv.halko.app.provider.PlaybackRequest) = JellyfinPlayback.deviceProfile(r, JfFlavour.JELLYFIN)
+            .getValue("TranscodingProfiles").jsonArray[0].jsonObject.getValue("VideoCodec").jsonPrimitive.content
+        assertEquals("h264", target(eightBit))
+        assertTrue("hevc" in target(request).split(','))
     }
 
     @Test fun `markers come from segments, or from Emby's marker chapters`() {

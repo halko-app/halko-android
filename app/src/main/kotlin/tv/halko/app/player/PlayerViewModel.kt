@@ -758,9 +758,9 @@ class PlayerViewModel(
             endSession()
             viewModelScope.launch {
                 if (playerSettings.first().transcodeFallback) {
-                    // After a decoder failure, copying the same picture or sound into the converted stream would fail
-                    // again: the server re-encodes both.
-                    val reencode = failureClass(error) == "decoder_failure"
+                    // After the picture failed to decode, copying it into the converted stream would fail again: the
+                    // server re-encodes it.
+                    val reencode = videoDecoderFailed(error)
                     start(request.copy(containers = emptySet(), startPositionMs = position, allowDirectPlay = !reencode))
                 } else {
                     fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.")
@@ -984,6 +984,13 @@ class PlayerViewModel(
     }
 
     /** A short reason for the server, from Media3's error code. */
+    /** The video decoder couldn't start or decode (not the passing "resources reclaimed"). */
+    private fun videoDecoderFailed(error: PlaybackException): Boolean =
+        error is androidx.media3.exoplayer.ExoPlaybackException &&
+            error.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER &&
+            androidx.media3.common.MimeTypes.isVideo(error.rendererFormat?.sampleMimeType) &&
+            error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED until PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+
     private fun failureClass(error: PlaybackException): String = when (error.errorCode) {
         in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> "decoder_failure"
         in PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED..PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED -> "audio_output_failure"
