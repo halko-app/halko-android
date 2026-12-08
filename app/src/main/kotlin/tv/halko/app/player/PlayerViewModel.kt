@@ -255,7 +255,13 @@ class PlayerViewModel(
     fun onTracksPicked() {
         rememberNextTracks = true
         subtitlesChosenHere = true
+        audioPickedByHand = true
     }
+
+    /** What the output takes for the stream playing: a Dolby track in the file may stand in for one it can't. */
+    private var outputAudio: PlaybackRequest? = null
+    /** An audio track picked by hand, on the title page or in the player, is never swapped for another. */
+    private var audioPickedByHand = false
     private var upNextDismissed = false
     private val skipped = HashSet<PlaybackMarker>()
     private var overlayJob: Job? = null
@@ -646,6 +652,7 @@ class PlayerViewModel(
                 applyProfileSubtitles(tracks)
             }
             applyPendingSubtitle(tracks)
+            swapAvoidedAudio(tracks)
             val index = pendingAudio ?: return
             val p = player ?: return
             if (tracks.groups.none { it.type == C.TRACK_TYPE_AUDIO }) return
@@ -667,6 +674,19 @@ class PlayerViewModel(
                 return
             }
             fallBack(current, error)
+        }
+    }
+
+    /**
+     * A TrueHD track the output can't take as it is would be decoded and folded down to two channels: play the file's
+     * Dolby track in the same language instead, unless the viewer picked the track.
+     */
+    private fun swapAvoidedAudio(tracks: androidx.media3.common.Tracks) {
+        if (audioPickedByHand || options.audio != null || pendingAudio != null) return
+        val out = outputAudio ?: return
+        val p = player ?: return
+        PlayerTracks.passthroughOverride(tracks, out.audioAvoided, out.audioPassthrough)?.let { override ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
         }
     }
 
@@ -1132,9 +1152,10 @@ class PlayerViewModel(
                 if (routeEpisode(source)) return@launch
             }
             val playbackRequest = QualityPlan.apply(
-                request.copy(audioPassthrough = AudioOutput.passthroughCodecs(app, passthrough)),
+                AudioOutput.forOutput(request, app, passthrough),
                 playerSettings.first(),
             )
+            outputAudio = playbackRequest
             if (!cinemaConsidered) {
                 cinemaConsidered = true
                 if (startCinema(source, playbackRequest)) return@launch

@@ -23,6 +23,7 @@ import android.os.Looper
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
+import tv.halko.app.provider.PlaybackRequest
 
 /** Whether Dolby and DTS audio is sent as-is to the TV or receiver (passthrough) or decoded on this device. */
 enum class AudioPassthrough(val label: String) {
@@ -93,6 +94,35 @@ object AudioOutput {
         AudioPassthrough.OFF -> emptySet()
         AudioPassthrough.ON -> PASSTHROUGH.map { it.second }.toSet()
         AudioPassthrough.AUTO -> PASSTHROUGH.filter { supports(it.first) }.map { it.second }.toSet()
+    }
+
+    /**
+     * Server codec names decoded here only at a loss: in [AudioPassthrough.AUTO], an output that takes Dolby Digital
+     * as it is but not TrueHD (a soundbar on ARC, typically) would get TrueHD decoded to PCM and folded down to two
+     * channels. Better a Dolby track from the file, or the server's conversion to one. DTS-HD needs nothing: Media3
+     * sends its DTS core to an output that takes DTS alone.
+     */
+    internal fun avoidedCodecs(mode: AudioPassthrough, supports: (Int) -> Boolean): Set<String> {
+        if (mode != AudioPassthrough.AUTO || supports(C.ENCODING_DOLBY_TRUEHD)) return emptySet()
+        return if (supports(C.ENCODING_E_AC3) || supports(C.ENCODING_AC3)) setOf("truehd") else emptySet()
+    }
+
+    /** [request] with its passthrough and avoided formats for the connected output and the user's setting. */
+    fun forOutput(request: PlaybackRequest, context: Context, mode: AudioPassthrough): PlaybackRequest {
+        @Suppress("DEPRECATION") // As in passthroughCodecs.
+        val caps by lazy { runCatching { AudioCapabilities.getCapabilities(context) }.getOrNull() }
+        return forOutput(request, mode) { encoding -> caps?.supportsEncoding(encoding) == true }
+    }
+
+    /** As above, with [supports] answering for the output; safe to apply again for another setting. */
+    internal fun forOutput(request: PlaybackRequest, mode: AudioPassthrough, supports: (Int) -> Boolean): PlaybackRequest {
+        // A request that forbids converting would fail instead: there, decoding here still beats no sound.
+        val avoided = if (request.allowTranscode) avoidedCodecs(mode, supports) else emptySet()
+        return request.copy(
+            audioCodecs = request.audioCodecs + request.audioAvoided - avoided,
+            audioPassthrough = passthroughCodecs(mode, supports),
+            audioAvoided = avoided,
+        )
     }
 
     /** For Settings › About & updates: whether the extra decoders loaded on this device, and which build this is. */

@@ -223,7 +223,36 @@ data class PlaybackRequest(
     val copyVideo: Boolean = true,
     /** False forbids converting: a file the device can't play as it is fails instead. */
     val allowTranscode: Boolean = true,
+    /**
+     * Sound formats this device decodes but would rather not be sent, because the TV or receiver takes Dolby Digital
+     * as it is but not these: decoding them here loses the surround channels. They are left out of [audioCodecs]. A
+     * file whose chosen track is in one of them plays a same-language track the output takes instead, when it has one
+     * ([passthroughAlternative]); otherwise the server converts the sound.
+     */
+    val audioAvoided: Set<String> = emptySet(),
 )
+
+/** One of a file's audio tracks as a server lists it: its codec (server naming) and language. */
+data class AudioStreamInfo(val codec: String?, val language: String?)
+
+/**
+ * When the track at [chosen] in [tracks] is in a format in [PlaybackRequest.audioAvoided], the index of a track in the
+ * same language that the TV or receiver takes as it is (Dolby Digital Plus before Dolby Digital before DTS); else null.
+ */
+fun PlaybackRequest.passthroughAlternative(tracks: List<AudioStreamInfo>, chosen: Int): Int? {
+    val current = tracks.getOrNull(chosen) ?: return null
+    if (current.codec?.lowercase() !in audioAvoided) return null
+    val language = current.language?.lowercase()
+    return tracks.indices
+        .filter { i ->
+            val codec = tracks[i].codec?.lowercase()
+            i != chosen && codec != null && codec in audioPassthrough && codec !in audioAvoided &&
+                tracks[i].language?.lowercase() == language
+        }
+        .minByOrNull { i -> PASSTHROUGH_ORDER.indexOf(tracks[i].codec?.lowercase()).let { if (it < 0) PASSTHROUGH_ORDER.size else it } }
+}
+
+private val PASSTHROUGH_ORDER = listOf("eac3", "ac3", "dca", "dts")
 
 /**
  * A playable stream plus the server-side session it belongs to.

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import tv.halko.app.provider.AudioStreamInfo
 import tv.halko.app.provider.Chapter
 import tv.halko.app.provider.PlaybackMarker
 import tv.halko.app.provider.PlaybackRequest
@@ -16,6 +17,7 @@ import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.PlayerState
 import tv.halko.app.provider.SeekPreviews
 import tv.halko.app.provider.SubtitleTrack
+import tv.halko.app.provider.passthroughAlternative
 import tv.halko.app.provider.runCatchingCancellable
 
 /**
@@ -87,6 +89,19 @@ internal object JellyfinPlayback {
         if (flavour != JfFlavour.EMBY || request.supportsHdr) return false
         val video = source?.video() ?: return false
         return tv.halko.app.core.model.hdrBadge(JellyfinMapper.hdrRaw(video)) != null
+    }
+
+    /**
+     * The stream index of a same-language audio track the output takes as it is, when the default track is in a format
+     * it can't ([PlaybackRequest.audioAvoided]); null leaves the choice to the server, which then converts the sound.
+     */
+    fun audioStreamIndex(source: JfMediaSource?, request: PlaybackRequest): Int? {
+        if (source == null || request.audioAvoided.isEmpty()) return null
+        val audio = source.streams.filter { it.type == "Audio" && !it.external }
+        if (audio.isEmpty()) return null
+        val chosen = audio.indexOfFirst { it.isDefault }.takeIf { it >= 0 } ?: 0
+        val alternative = request.passthroughAlternative(audio.map { AudioStreamInfo(it.codec, it.language) }, chosen)
+        return alternative?.let { audio[it].index }
     }
 
     fun deviceProfile(request: PlaybackRequest, flavour: JfFlavour, sdrOnly: Boolean = false): JsonObject {
@@ -197,10 +212,12 @@ internal object JellyfinPlayback {
         startTicks: Long,
         mediaSourceId: String?,
         sdrOnly: Boolean = false,
+        audioStreamIndex: Int? = null,
     ): JsonObject = buildJsonObject {
         put("UserId", userId)
         put("StartTimeTicks", startTicks)
         mediaSourceId?.let { put("MediaSourceId", it) }
+        audioStreamIndex?.let { put("AudioStreamIndex", it) }
         put("MaxStreamingBitrate", request.maxBitrateKbps?.let { it * 1000 } ?: DEFAULT_MAX_BPS)
         put("AutoOpenLiveStream", true)
         // Re-encoding the picture alone rules out playing or remuxing the file as it is, but the sound can still be copied.

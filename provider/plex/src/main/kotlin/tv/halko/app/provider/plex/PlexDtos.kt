@@ -231,6 +231,8 @@ internal data class PlexStream(
     val title: String? = null,
     val channels: Int? = null,
     val forced: Boolean = false,
+    /** The audio or subtitle track Plex plays by default. */
+    val selected: Boolean = false,
     val bitDepth: Int? = null,
     val colorTrc: String? = null,
     @SerialName("DOVIPresent") val dolbyVision: Boolean = false,

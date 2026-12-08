@@ -142,4 +142,15 @@ class SiloPlaybackTest {
         assertEquals("http://nas:8090/api/v2/stream/s1", http.absolute("/api/v2/stream/s1"))
         assertEquals("https://node.example/x", http.absolute("https://node.example/x"))
     }
+
+    @Test
+    fun trueHdTheOutputCantTakeIsLeftOutSoSiloConvertsIt() {
+        val dolbyOut = request.copy(audioCodecs = setOf("aac", "ac3", "eac3"), audioPassthrough = setOf("ac3", "eac3"), audioAvoided = setOf("truehd"))
+        val body = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", dolbyOut, 0.0, host))
+        val caps = body.getValue("client_capabilities").jsonObject.getValue("codecs_audio").jsonArray.map { it.jsonPrimitive.content }
+        assertFalse("truehd" in caps)
+        val hls = body.getValue("client_playback_context").jsonObject.getValue("deliveries").jsonObject.getValue("hls").jsonObject
+        assertFalse("truehd" in hls.getValue("audio_decode_codecs").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("ac3", "eac3"), hls.getValue("audio_passthrough_codecs").jsonArray.map { it.jsonPrimitive.content })
+    }
 }
