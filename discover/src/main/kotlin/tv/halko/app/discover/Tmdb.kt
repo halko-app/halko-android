@@ -65,6 +65,12 @@ data class StreamingService(
     /** The catalogue's country as people say it ("UK" for TMDB's "GB"), when Discover shows it. */
     val regionLabel: String? get() = region?.takeIf { showRegion }?.let(::countryCode)
 
+    /**
+     * The country on a Services card: set for every service whose titles come from another country's catalogue
+     * ("CA" for Crave, "UK" for BBC iPlayer), so the viewer knows it isn't a local service.
+     */
+    val countryTag: String? get() = region?.let(::countryCode)
+
     /** The name, with the catalogue's country when Discover shows it: "Netflix (US)". */
     val label: String get() = regionLabel?.let { "$name ($it)" } ?: name
 

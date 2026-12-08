@@ -288,7 +288,7 @@ private fun ServiceCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            service.regionLabel?.let { region ->
+            service.countryTag?.let { region ->
                 Text(
                     region,
                     style = MaterialTheme.typography.labelSmall,
