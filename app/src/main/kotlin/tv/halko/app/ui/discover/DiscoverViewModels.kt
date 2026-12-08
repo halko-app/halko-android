@@ -148,6 +148,8 @@ sealed interface DiscoverDetailState {
         val local: MediaRef?,
         /** From Seerr, when it's set up; null without it. */
         val status: tv.halko.app.discover.RequestStatus? = null,
+        /** The viewer's streaming services that carry it, in their order; empty unless they chose them. */
+        val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
     ) : DiscoverDetailState
 }
 
@@ -175,7 +177,7 @@ class DiscoverDetailViewModel(
             _state.value = try {
                 val detail = repository.detail(type, tmdbId)
                 val local = repository.findLocal(detail.title, ExternalIds(imdb = detail.imdbId, tvdb = detail.tvdbId))
-                DiscoverDetailState.Ready(detail, local)
+                DiscoverDetailState.Ready(detail, local, offers = repository.offersIn(detail))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -222,6 +224,11 @@ class DiscoverSettingsViewModel(private val repository: DiscoverRepository) : Vi
     val status: StateFlow<String?> = _status.asStateFlow()
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    val hideMissingApps: StateFlow<Boolean> = repository.hideMissingApps
+
+    fun toggleHideMissingApps() {
+        viewModelScope.launch { repository.setHideMissingApps(!hideMissingApps.value) }
+    }
 
     fun save(new: DiscoverSettings) {
         if (_saving.value) return
@@ -316,6 +323,9 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
         }
     }
 }
+
+/** What Manage services says it is for: the services chosen there are also offered on titles. */
+const val MANAGE_SERVICES_NOTE = "Choose your services and their order. Each one you show gets a row on the Services page, and is offered on titles it carries. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia."
 
 /** Manage services: which services are the viewer's own, and in what order. */
 class DiscoverServicesViewModel(private val repository: DiscoverRepository) : ViewModel() {

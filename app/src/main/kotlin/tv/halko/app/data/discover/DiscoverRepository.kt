@@ -6,6 +6,7 @@ package tv.halko.app.data.discover
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import tv.halko.app.core.model.ExternalIds
@@ -157,6 +158,22 @@ class DiscoverRepository(
     val savedServices: StateFlow<String?> =
         dataStore.data.map { it[SERVICES] }.stateIn(scope, SharingStarted.Eagerly, null)
 
+    /**
+     * "My services" once the viewer has chosen or changed them themselves (Manage services, or adding or removing one
+     * on its page), with each one's catalogue country; null before that. Until then nothing offers "Watch on".
+     */
+    val myServices: StateFlow<List<StreamingService>?> = dataStore.data.map { p ->
+        if (p[SERVICES_CHOSEN] == true) decodeMyServices(p[MY_SERVICES].orEmpty()) else null
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Settings: leave services whose app isn't installed off title pages. Off by default. */
+    val hideMissingApps: StateFlow<Boolean> =
+        dataStore.data.map { it[HIDE_MISSING_APPS] == true }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    suspend fun setHideMissingApps(hide: Boolean) {
+        dataStore.edit { it[HIDE_MISSING_APPS] = hide }
+    }
+
     /** The Services page's filter, for the whole device. */
     val servicesFilter: StateFlow<ServicesFilter> =
         dataStore.data.map { ServicesFilter.decode(it[SERVICES_FILTER]) }.stateIn(scope, SharingStarted.Eagerly, ServicesFilter())
@@ -251,8 +268,13 @@ class DiscoverRepository(
         return applyServiceChoice(list, savedServices.value, DEFAULT_SERVICES)
     }
 
+    /** Saves the viewer's own choice: from now on their services are also offered on titles ([myServices]). */
     suspend fun saveServiceChoices(choices: List<ServiceChoice>) {
-        dataStore.edit { it[SERVICES] = encodeServiceChoice(choices) }
+        dataStore.edit {
+            it[SERVICES] = encodeServiceChoice(choices)
+            it[MY_SERVICES] = encodeMyServices(choices.filter { c -> c.shown }.map { c -> c.service })
+            it[SERVICES_CHOSEN] = true
+        }
     }
 
     /** Adds a service to "My services" or takes it out (see [withServiceChosen]). */
@@ -398,6 +420,38 @@ class DiscoverRepository(
         return api.person(id)
     }
 
+    // Watch providers by "TYPE:tmdbId": the reply holds every country, so a change of country needs no new request.
+    private val providers = ConcurrentHashMap<String, Pair<Long, tv.halko.app.discover.WatchProviders>>()
+
+    private fun keepProviders(key: String, reply: tv.halko.app.discover.WatchProviders) {
+        if (providers.size >= PROVIDERS_KEPT) providers.clear()
+        providers[key] = System.currentTimeMillis() to reply
+    }
+
+    /**
+     * The viewer's services that carry a library title, in their order. One request to TMDB per title (kept for
+     * [OFFERS_MS]), and only with a key and once the viewer has chosen their services; empty otherwise.
+     */
+    suspend fun offers(type: MediaType, tmdbId: Long): List<tv.halko.app.discover.ServiceOffer> {
+        val mine = myServices.value
+        if (!WatchOn.applies(settings.value.configured, mine)) return emptyList()
+        if (type != MediaType.MOVIE && type != MediaType.SHOW) return emptyList()
+        val api = tmdb() ?: return emptyList()
+        val key = "$type:$tmdbId"
+        val reply = providers[key]?.takeIf { System.currentTimeMillis() - it.first < OFFERS_MS }?.second
+            ?: attempt { api.watchProviders(type, tmdbId) }?.also { keepProviders(key, it) }
+            ?: return emptyList()
+        return tv.halko.app.discover.offersFor(reply, mine!!, settings.value.region)
+    }
+
+    /** The same for a Discover title page, from the details it already has: no request. */
+    fun offersIn(detail: TitleDetail): List<tv.halko.app.discover.ServiceOffer> {
+        val mine = myServices.value
+        if (!WatchOn.applies(settings.value.configured, mine)) return emptyList()
+        keepProviders("${detail.title.type}:${detail.title.tmdbId}", detail.providers)
+        return tv.halko.app.discover.offersFor(detail.providers, mine!!, settings.value.region)
+    }
+
     /** The YouTube trailer for a library title, by its TMDB id; null without Discover or a trailer. */
     suspend fun trailer(type: MediaType, tmdbId: Long): String? = tmdb()?.let { api -> attempt { api.detail(type, tmdbId).trailerYoutubeId } }
 
@@ -504,6 +558,13 @@ class DiscoverRepository(
         const val CACHE_MS = 60 * 60_000L
         val SERVICES = stringPreferencesKey("discover_services")
         val SERVICES_FILTER = stringPreferencesKey("services_filter")
+        /** Set once the viewer has chosen their services themselves: the opt-in for "Watch on". */
+        val SERVICES_CHOSEN = booleanPreferencesKey("services_chosen")
+        val MY_SERVICES = stringPreferencesKey("services_mine")
+        val HIDE_MISSING_APPS = booleanPreferencesKey("services_hide_missing_apps")
+        /** Where a title streams changes daily: hours, never near TMDB's six-month limit. */
+        const val OFFERS_MS = 12 * 60 * 60_000L
+        const val PROVIDERS_KEPT = 300
         const val SERVICE_ROWS = 6
         /** How many of the region's services are offered in Settings, and how many show by default. */
         const val AVAILABLE_SERVICES = 24

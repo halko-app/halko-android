@@ -104,6 +104,11 @@ internal fun TvDetailHero(
     onRate: (() -> Unit)? = null,
     /** Shows and seasons: play every episode in random order. */
     onShuffle: (() -> Unit)? = null,
+    /** This server, shown alone before the services when no other server has the title. */
+    here: ServerCopy? = null,
+    /** The viewer's streaming services that carry it, after the servers in "Available on". */
+    services: List<tv.halko.app.data.discover.WatchOnOption> = emptyList(),
+    onService: (tv.halko.app.data.discover.WatchOnOption) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val playable = media.type == MediaType.MOVIE || media.type == MediaType.EPISODE
@@ -276,9 +281,10 @@ internal fun TvDetailHero(
                         }
                     }
                 }
-                if (servers.isNotEmpty()) {
+                val shownServers = if (servers.isEmpty() && services.isNotEmpty()) listOfNotNull(here) else servers
+                if (shownServers.isNotEmpty() || services.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
-                    TvServerPicker(servers, onOpenItem)
+                    TvAvailableOn(shownServers, onOpenItem, services, onService)
                 }
             }
         }

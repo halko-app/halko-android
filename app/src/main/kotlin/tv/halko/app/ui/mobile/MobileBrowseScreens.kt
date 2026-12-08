@@ -412,6 +412,8 @@ private fun MobileDetailContent(
     val children = state.children
     val details = state.details
     val servers = state.servers
+    val services = tv.halko.app.ui.common.rememberWatchOnOptions(state.offers)
+    val onService = rememberMobileServiceAction()
     val related = state.related
     val episode = state.upNext?.takeIf { media.type == MediaType.SHOW || media.type == MediaType.SEASON }
     val background = MaterialTheme.colorScheme.background
@@ -527,11 +529,13 @@ private fun MobileDetailContent(
                         }
                     }
                 }
-                if (servers.isNotEmpty()) {
+                // Servers first, then the viewer's streaming services.
+                val shownServers = if (servers.isEmpty() && services.isNotEmpty()) listOfNotNull(state.here) else servers
+                if (shownServers.isNotEmpty() || services.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text("Available on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(servers) { server ->
+                        items(shownServers) { server ->
                             FilterChip(
                                 selected = server.current,
                                 onClick = {
@@ -545,6 +549,7 @@ private fun MobileDetailContent(
                             )
                         }
                     }
+                    MobileServiceChips(services, onService)
                 }
                 media.overview?.takeIf { it.isNotBlank() }?.let {
                     Spacer(Modifier.height(16.dp))

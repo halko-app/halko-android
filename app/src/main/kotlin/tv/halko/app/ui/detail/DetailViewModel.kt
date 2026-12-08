@@ -45,6 +45,10 @@ sealed interface DetailState {
         val nextEpisode: MediaItem? = null,
         /** Collections that hold this title ("Also in"). */
         val collections: List<tv.halko.app.core.model.MediaGroup> = emptyList(),
+        /** This server's own entry, for "Available on" when services follow a title on one server. */
+        val here: ServerCopy? = null,
+        /** The viewer's streaming services that carry a film or show, in their order; empty unless they chose them. */
+        val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
     ) : DetailState
 }
 
@@ -67,6 +71,8 @@ class DetailViewModel(
     private val seriesServer: suspend (MediaItem) -> SourceId? = { null },
     /** Whether 4K copies may rank first (Settings › Player › Quality › 4K). */
     allow4kFlow: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true),
+    /** The viewer's streaming services that carry a title, by its TMDB id (one TMDB request, kept a while). */
+    private val offersLookup: suspend (MediaType, Long) -> List<tv.halko.app.discover.ServiceOffer> = { _, _ -> emptyList() },
 ) : ViewModel() {
 
     /** The latest value of [allow4kFlow]; read when Play picks a copy. */
@@ -172,6 +178,8 @@ class DetailViewModel(
                 previousEpisode = previous?.previousEpisode,
                 nextEpisode = previous?.nextEpisode,
                 collections = previous?.collections.orEmpty(),
+                here = previous?.here,
+                offers = previous?.offers.orEmpty(),
             )
             when (item.type) {
                 MediaType.SHOW -> {
@@ -199,7 +207,14 @@ class DetailViewModel(
                 else -> Unit
             }
             val servers = serversFor(item)
-            step { it.copy(servers = servers) }
+            step { it.copy(servers = servers, here = ServerCopy(ref, serverName(ref.source), current = true, kind = serverKind(ref.source))) }
+            // Where else the viewer's own services carry it: after the servers, never instead of them.
+            if (item.type == MediaType.MOVIE || item.type == MediaType.SHOW) {
+                item.externalIds.tmdb?.let { tmdb ->
+                    val offers = attempt { offersLookup(item.type, tmdb) }.orEmpty()
+                    step { it.copy(offers = offers) }
+                }
+            }
             var details = withTrailer(item, attempt { source.details(ref) } ?: previous?.details, previous?.details?.trailer)
             step { it.copy(details = details) }
             // Fill in the scores the server doesn't have (Metacritic, Letterboxd, Trakt…), keeping its own first.
