@@ -131,7 +131,7 @@ class MediaActionsTest {
     }
 
     @Test
-    fun markingWatchedLeavesCopiesAlreadyWatchedAndServersThatCantMark() = runTest {
+    fun markingWatchedReachesEveryCopyWhateverTheCatalogueThinksButNotServersThatCantMark() = runTest {
         val den = FakeSource("den")
         val attic = FakeSource("attic")
         val loft = FakeSource("loft", canMark = false)
@@ -145,7 +145,8 @@ class MediaActionsTest {
         ) {}
 
         assertEquals(listOf("1" to true), den.marked)
-        assertEquals(emptyList<Pair<String, Boolean>>(), attic.marked)
+        // The catalogue's copy may be out of date, so it's sent anyway.
+        assertEquals(listOf("a1" to true), attic.marked)
         assertEquals(emptyList<Pair<String, Boolean>>(), loft.marked)
     }
 

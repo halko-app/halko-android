@@ -251,9 +251,10 @@ class MediaActions(
         }
 
         /**
-         * Marks [item] watched or unwatched on its server, then each of [copies] on another server that can mark and
-         * whose copy isn't already that way. Every copy is tried; the first failure is thrown afterwards. [marked] hears
-         * each one changed. [ActionUnavailable] when [item]'s own server is gone.
+         * Marks [item] watched or unwatched on its server, then each of [copies] on another server that can mark. A copy
+         * is sent even when it looks that way already: the catalogue's watched state can be out of date. Every copy is
+         * tried; the first failure is thrown afterwards. [marked] hears each one changed. [ActionUnavailable] when
+         * [item]'s own server is gone.
          */
         suspend fun markEverywhere(
             item: MediaItem,
@@ -263,7 +264,7 @@ class MediaActions(
             marked: suspend (tv.halko.app.core.model.MediaRef) -> Unit,
         ) {
             val own = sourceOf(item.ref.source) ?: throw ActionUnavailable(SERVER_GONE)
-            val others = copies.filter { it.ref != item.ref && it.watchState.watched != watched }.distinctBy { it.ref }
+            val others = copies.filter { it.ref != item.ref }.distinctBy { it.ref }
                 .mapNotNull { copy -> sourceOf(copy.ref.source)?.takeIf { Capability.MARK_WATCHED in it.capabilities }?.let { copy to it } }
             var failure: Exception? = null
             for ((entry, source) in listOf(item to own) + others) {
