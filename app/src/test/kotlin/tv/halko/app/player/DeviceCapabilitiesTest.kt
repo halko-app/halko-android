@@ -5,7 +5,10 @@
 package tv.halko.app.player
 
 import android.media.MediaCodecInfo.CodecProfileLevel
+import android.view.Display.HdrCapabilities
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import tv.halko.app.provider.HdrFormats
 import org.junit.Test
 
 class DeviceCapabilitiesTest {
@@ -33,5 +36,55 @@ class DeviceCapabilitiesTest {
     @Test
     fun h264AndCodecsWithNoTenBitFormAreNeverLimited() {
         assertEquals(setOf("hevc", "vp9"), DeviceCapabilities.eightBitOnly(video, emptyMap()))
+    }
+
+    private val hevcHdr10 = mapOf(
+        "video/hevc" to setOf(CodecProfileLevel.HEVCProfileMain to 1, CodecProfileLevel.HEVCProfileMain10HDR10 to 1),
+    )
+
+    @Test
+    fun anUnknownDisplayGivesNoHdrFacts() {
+        assertNull(DeviceCapabilities.hdrSupport(null, hevcHdr10))
+    }
+
+    @Test
+    fun tenBitDecodersGiveHdr10AndHlgOnlyWhereTheDisplayHasThem() {
+        val hdr = DeviceCapabilities.hdrSupport(setOf(HdrCapabilities.HDR_TYPE_HDR10), hevcHdr10)!!
+        assertEquals(HdrFormats(hdr10 = true, hlg = true), hdr.decoders)
+        assertEquals(HdrFormats(hdr10 = true), hdr.display)
+        assertEquals(HdrFormats(hdr10 = true), hdr.output)
+    }
+
+    @Test
+    fun eightBitDecodersGiveNoHdrEvenOnAnHdrDisplay() {
+        val eightBit = mapOf("video/hevc" to setOf(CodecProfileLevel.HEVCProfileMain to 1))
+        val all = setOf(HdrCapabilities.HDR_TYPE_HDR10, HdrCapabilities.HDR_TYPE_HLG, HdrCapabilities.HDR_TYPE_HDR10_PLUS)
+        assertEquals(HdrFormats(), DeviceCapabilities.hdrSupport(all, eightBit)!!.output)
+    }
+
+    @Test
+    fun hdr10PlusNeedsAProfileThatNamesIt() {
+        val types = setOf(HdrCapabilities.HDR_TYPE_HDR10, HdrCapabilities.HDR_TYPE_HDR10_PLUS)
+        assertEquals(false, DeviceCapabilities.hdrSupport(types, hevcHdr10)!!.output.hdr10Plus)
+        val plus = mapOf("video/x-vnd.on2.vp9" to setOf(CodecProfileLevel.VP9Profile2HDR10Plus to 1))
+        assertEquals(true, DeviceCapabilities.hdrSupport(types, plus)!!.output.hdr10Plus)
+    }
+
+    @Test
+    fun dolbyVisionProfilesAndLevelsComeFromTheDecoder() {
+        val dv = hevcHdr10 + ("video/dolby-vision" to setOf(
+            CodecProfileLevel.DolbyVisionProfileDvheStn to CodecProfileLevel.DolbyVisionLevelUhd60,
+            CodecProfileLevel.DolbyVisionProfileDvheSt to CodecProfileLevel.DolbyVisionLevelUhd24,
+            CodecProfileLevel.DolbyVisionProfileDvheSt to CodecProfileLevel.DolbyVisionLevelUhd60,
+        ))
+        val tv = DeviceCapabilities.hdrSupport(setOf(HdrCapabilities.HDR_TYPE_DOLBY_VISION, HdrCapabilities.HDR_TYPE_HDR10), dv)!!
+        // dvhe.stn is profile 5, dvhe.st profile 8; UHD60 is level 9.
+        assertEquals(mapOf(5 to 9, 8 to 9), tv.decoders.dolbyVision)
+        assertEquals(mapOf(5 to 0, 8 to 0), tv.display.dolbyVision)
+        assertEquals(mapOf(5 to 9, 8 to 9), tv.output.dolbyVision)
+        // A Dolby Vision decoder on a display without it shows no Dolby Vision.
+        val hdr10Tv = DeviceCapabilities.hdrSupport(setOf(HdrCapabilities.HDR_TYPE_HDR10), dv)!!
+        assertEquals(emptyMap<Int, Int>(), hdr10Tv.output.dolbyVision)
+        assertEquals(true, hdr10Tv.output.hdr10)
     }
 }
