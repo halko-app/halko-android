@@ -245,7 +245,7 @@ class AppContainer(val app: Application) {
         update = settings::updateOnlineLists,
         // Not the cache folder: uploads live here and Android may clear that.
         cacheDir = app.filesDir,
-        catalogue = { listed, byTitle -> catalog.mergedFor(listed, byTitle, "online lists") },
+        catalogue = { listed, byTitle, leaveOut -> catalog.mergedFor(listed, byTitle, "online lists", leaveOut) },
         hydrate = { catalog.hydrate(it) },
         mdbKey = { syncManager.settings.value.apiKey },
         traktClientId = { syncManager.settings.value.trackers[tv.halko.app.data.sync.Tracker.TRAKT]?.clientId },
