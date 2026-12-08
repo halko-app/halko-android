@@ -15,7 +15,6 @@ import tv.halko.app.provider.DeviceCodeAuth
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
-import java.util.UUID
 
 /**
  * Jellyfin's Quick Connect: the server gives Halko a short code, someone already signed in to the server on another
@@ -53,10 +52,10 @@ internal class JfQuickConnect(
         override val renewsExpiredCode = false
 
         override suspend fun start(): DeviceCode {
-            // A device id of its own for each code sign-in, as the user isn't known until the code is approved. It is
-            // the one the server's session is made for, so it is saved with the server.
-            val nonce = UUID.randomUUID().toString()
-            val server = factory.findServer(input, host) { base -> JellyfinSourceFactory.deviceId(host.clientId, base, "quick-connect:$nonce") }
+            // One device id per install and server for code sign-ins, so signing in again replaces this device's earlier
+            // session there instead of adding another device. The user isn't known until the code is approved, so it
+            // can't be the per-user id a password sign-in uses; the marker can't be a username, so it never is one.
+            val server = factory.findServer(input, host) { base -> JellyfinSourceFactory.deviceId(host.clientId, base, CODE_DEVICE) }
             if (!isOn(server.http)) throw ProviderException(OFF)
             val result = try {
                 initiate(server.http)
@@ -129,6 +128,8 @@ internal class JfQuickConnect(
         const val CODE_LIFE_MS = 10 * 60_000L
         const val POLL_MS = 5_000L
         private const val SECRET = "secret"
+        /** In place of a username in the device id; a "|" can't be in a Jellyfin username. */
+        private const val CODE_DEVICE = "|quick-connect|"
         private const val SERVER_NAME = "serverName"
         private const val SERVER_ID = "serverId"
         private const val OFF = "Quick Connect is off on this server. Sign in with your username and password instead."

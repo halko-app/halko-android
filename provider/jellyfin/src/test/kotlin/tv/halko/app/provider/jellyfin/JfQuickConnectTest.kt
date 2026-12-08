@@ -104,6 +104,24 @@ class JfQuickConnectTest {
         assertFalse(auth.renewsExpiredCode)
     }
 
+    @Test fun `signing in again by code keeps one device per install and server`() = runTest {
+        fun deviceIdOf(url: String): String {
+            sent.clear()
+            val factory = JellyfinSourceFactory(client { _, _ -> null }, JfFlavour.JELLYFIN)
+            runBlockingStart(factory, mapOf(JfKeys.URL to url))
+            val auth = sent.single { it.url.encodedPath.removePrefix("/") == "QuickConnect/Initiate" }.header("Authorization")!!
+            return Regex("DeviceId=\"([^\"]+)\"").find(auth)!!.groupValues[1]
+        }
+        val first = deviceIdOf("192.168.1.20")
+        assertEquals(first, deviceIdOf("192.168.1.20"))
+        assertTrue(first != deviceIdOf("192.168.1.20:8920"))
+        // Not the id a password sign-in uses for any user, so a code sign-in never ends one of those sessions.
+        assertTrue(first != JellyfinSourceFactory.deviceId(host.clientId, "http://192.168.1.20:8096/", ""))
+    }
+
+    private fun runBlockingStart(factory: JellyfinSourceFactory, input: Map<String, String>) =
+        kotlinx.coroutines.runBlocking { factory.codeSignIn(host)!!.auth(input).start() }
+
     @Test fun `an older server is asked for a code with GET`() = runTest {
         val code = signIn { k, _ ->
             when (k) {
