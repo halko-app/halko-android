@@ -150,6 +150,8 @@ class AppContainer(val app: Application) {
 
     /** Switches the whole app to another Halko profile. */
     suspend fun switchProfile(profileId: String) {
+        // Old servers out first: while the switch is under way there are no servers rather than the wrong ones.
+        sourceManager.withdraw()
         profileManager.activate(profileId)
         sourceManager.switchStore(sourceStoreFor(profileId))
         iptvManager.profileChanged()
@@ -291,7 +293,7 @@ class AppContainer(val app: Application) {
         hydrate = { catalog.hydrate(it) },
         mdbKey = { syncManager.settings.value.apiKey },
         traktClientId = { syncManager.settings.value.trackers[tv.halko.app.data.sync.Tracker.TRAKT]?.clientId },
-        traktToken = { syncManager.trackers.tokenSource(tv.halko.app.data.sync.Tracker.TRAKT) },
+        traktToken = { syncManager.trackers.tokenSource(tv.halko.app.data.sync.Tracker.TRAKT, profileManager.active.value) },
         tmdb = discover::tmdbClient,
         http = httpClient,
         scope = appScope,

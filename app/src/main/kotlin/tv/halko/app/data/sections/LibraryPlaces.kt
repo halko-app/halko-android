@@ -28,7 +28,7 @@ import tv.halko.app.data.ProfileManager
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val profile: StateFlow<String>) {
-    private fun key(name: String, id: String = profile.value) = stringPreferencesKey(name + ProfileManager.scope(id))
+    private fun key(name: String, id: String) = stringPreferencesKey(name + ProfileManager.scope(id))
 
     private fun <T> read(name: String, decode: (String?) -> T): Flow<T> =
         profile.flatMapLatest { id -> dataStore.data.map { decode(it[key(name, id)]) } }.distinctUntilChanged()
@@ -66,8 +66,9 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
      * it had none), so a library placed by hand keeps its place after one off and on.
      */
     suspend fun setLoaded(library: String, on: Boolean) {
-        val placesKey = key(PLACES)
-        val beforeKey = key(BEFORE_OFF)
+        val id = profile.value
+        val placesKey = key(PLACES, id)
+        val beforeKey = key(BEFORE_OFF, id)
         dataStore.edit { p ->
             val now = decodeMap(p[placesKey])
             val before = decodeMap(p[beforeKey])
@@ -89,7 +90,7 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         editMap(SECTIONS) { if (mode == SectionMode.AUTO) it - section.code else it + (section.code to mode.name) }
 
     suspend fun markSeen(libraries: Collection<String>) {
-        val k = key(SEEN)
+        val k = key(SEEN, profile.value)
         dataStore.edit { p ->
             val now = p[k]?.let { runCatching { json.decodeFromString(LIST, it) }.getOrNull() }.orEmpty().toSet()
             p[k] = json.encodeToString(LIST, (now + libraries).sorted())
@@ -98,9 +99,10 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
 
     /** Server [old] now goes by [new] (its user switched): its libraries keep their places and stay reviewed. */
     suspend fun renameServer(old: String, new: String) {
-        val places = key(PLACES)
-        val seenKey = key(SEEN)
-        val beforeKey = key(BEFORE_OFF)
+        val id = profile.value
+        val places = key(PLACES, id)
+        val seenKey = key(SEEN, id)
+        val beforeKey = key(BEFORE_OFF, id)
         dataStore.edit { p ->
             p[places] = json.encodeToString(MAP, decodeMap(p[places]).mapKeys { (k, _) -> moved(k, old, new) })
             p[beforeKey]?.let { raw -> p[beforeKey] = json.encodeToString(MAP, decodeMap(raw).mapKeys { (k, _) -> moved(k, old, new) }) }
@@ -112,7 +114,7 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
     }
 
     private suspend fun editMap(name: String, change: (Map<String, String>) -> Map<String, String>) {
-        val k = key(name)
+        val k = key(name, profile.value)
         dataStore.edit { p -> p[k] = json.encodeToString(MAP, change(decodeMap(p[k]))) }
     }
 

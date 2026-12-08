@@ -69,7 +69,7 @@ class WatchlistViewModel(
 
     /** Takes [title] off the active profile's watchlist (and the services'); the page follows the list's change. */
     suspend fun remove(title: DiscoverTitle) {
-        val entry = sync.local.read().entries.firstOrNull { it.type == title.type && it.tmdb == title.tmdbId } ?: return
+        val entry = sync.local.read(sync.local.profileId).entries.firstOrNull { it.type == title.type && it.tmdb == title.tmdbId } ?: return
         sync.removeFromWatchlist(
             tv.halko.app.provider.SyncIdentity(entry.type, ExternalIds(imdb = entry.imdb, tmdb = entry.tmdb, tvdb = entry.tvdb)),
         )
@@ -77,11 +77,12 @@ class WatchlistViewModel(
 
     private suspend fun build(): WatchlistState {
         runCatchingCancellable { sync.syncWatchlist() }
+        val profileId = sync.local.profileId
         val now = System.currentTimeMillis()
         val today = java.time.LocalDate.now().toString()
-        dates.refresh(sync.local, sync.local.profileId, now, today, LOOKUPS)
+        dates.refresh(sync.local, profileId, now, today, LOOKUPS)
         // A title with nothing to show it by (no TMDB id or name) can't be drawn; Home's row still has it once a server does.
-        val entries = sync.local.read().entries.filter { it.tmdb != null && it.title != null }
+        val entries = sync.local.read(profileId).entries.filter { it.tmdb != null && it.title != null }
         if (entries.isEmpty()) return WatchlistState.Empty
         val titles = entries.associateWith { it.toTitle() }
         val local = HashMap<String, MediaRef>()

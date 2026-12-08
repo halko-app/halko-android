@@ -119,7 +119,7 @@ class TrackerAccounts(
     }
 
     /** The signed-in service, or null when [tracker] isn't set up for [profileId]. */
-    suspend fun service(tracker: Tracker, profileId: String = profile.value): SyncService? {
+    suspend fun service(tracker: Tracker, profileId: String): SyncService? {
         val state = read(dataStore.data.first(), profileId).getValue(tracker)
         val clientId = state.clientId ?: return null
         if (!state.signedIn) return null
@@ -130,7 +130,7 @@ class TrackerAccounts(
     }
 
     /** The viewer's access token for [tracker], refreshed as needed; null when they aren't signed in. */
-    suspend fun tokenSource(tracker: Tracker, profileId: String = profile.value): (suspend () -> String)? {
+    suspend fun tokenSource(tracker: Tracker, profileId: String): (suspend () -> String)? {
         val state = read(dataStore.data.first(), profileId).getValue(tracker)
         if (!state.signedIn || state.clientId == null) return null
         return { accessToken(tracker, profileId) }

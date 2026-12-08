@@ -30,7 +30,7 @@ data class WatchlistOptions(
  * service. [WatchlistMerge] holds the rules; this reads and writes them, one write per change.
  */
 class Watchlist(private val dataStore: DataStore<Preferences>, private val profile: StateFlow<String>) {
-    private fun key(profileId: String = profile.value) = stringPreferencesKey(KEY + ProfileManager.scope(profileId))
+    private fun key(profileId: String) = stringPreferencesKey(KEY + ProfileManager.scope(profileId))
     private fun optionsKey(profileId: String) = stringPreferencesKey(OPTIONS_KEY + ProfileManager.scope(profileId))
 
     /** The active profile's id, for work that must keep to one profile across a wait. */
@@ -41,13 +41,13 @@ class Watchlist(private val dataStore: DataStore<Preferences>, private val profi
     val data: Flow<WatchlistData> = profile.flatMapLatest { id -> dataStore.data.map { decode(it[key(id)]) } }
 
     /** [profileId]'s list; the active profile's unless given. */
-    suspend fun read(profileId: String = profile.value): WatchlistData = decode(dataStore.data.first()[key(profileId)])
+    suspend fun read(profileId: String): WatchlistData = decode(dataStore.data.first()[key(profileId)])
 
     /**
      * Applies [change] to [profileId]'s list (the active profile's unless given) in one write, and returns the result.
      * Work that spans a network call names its profile, so a switch meanwhile can't send it to another profile's list.
      */
-    suspend fun change(profileId: String = profile.value, change: (WatchlistData) -> WatchlistData): WatchlistData {
+    suspend fun change(profileId: String, change: (WatchlistData) -> WatchlistData): WatchlistData {
         val k = key(profileId)
         var result = WatchlistData()
         dataStore.edit { p ->
@@ -62,10 +62,10 @@ class Watchlist(private val dataStore: DataStore<Preferences>, private val profi
     val options: Flow<WatchlistOptions> = profile.flatMapLatest { id -> dataStore.data.map { decodeOptions(it[optionsKey(id)]) } }
 
     /** [profileId]'s watchlist settings; the active profile's unless given. */
-    suspend fun readOptions(profileId: String = profile.value): WatchlistOptions = decodeOptions(dataStore.data.first()[optionsKey(profileId)])
+    suspend fun readOptions(profileId: String): WatchlistOptions = decodeOptions(dataStore.data.first()[optionsKey(profileId)])
 
     /** Changes [profileId]'s watchlist settings (the active profile's unless given). */
-    suspend fun changeOptions(profileId: String = profile.value, change: (WatchlistOptions) -> WatchlistOptions) {
+    suspend fun changeOptions(profileId: String, change: (WatchlistOptions) -> WatchlistOptions) {
         val k = optionsKey(profileId)
         dataStore.edit { p -> p[k] = json.encodeToString(WatchlistOptions.serializer(), change(decodeOptions(p[k]))) }
     }

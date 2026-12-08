@@ -340,7 +340,7 @@ internal class WebUiServer(
                 }
                 path == "/api/watchlist" && method == Method.POST -> {
                     val leave = body(s)["leaveWhenWatched"]?.jsonPrimitive?.booleanOrNull
-                    if (leave != null) c.syncManager.local.changeOptions { it.copy(leaveWhenWatched = leave) }
+                    if (leave != null) c.syncManager.local.changeOptions(c.profileManager.active.value) { it.copy(leaveWhenWatched = leave) }
                     ok(keys())
                 }
                 path == "/api/sync/now" && method == Method.POST -> {
@@ -718,7 +718,7 @@ internal class WebUiServer(
             }
             // The active profile's watchlist settings that make sense from a browser (notifications are the phone's own).
             putJsonObject("watchlist") {
-                put("leaveWhenWatched", c.syncManager.local.readOptions().leaveWhenWatched)
+                put("leaveWhenWatched", c.syncManager.local.readOptions(c.profileManager.active.value).leaveWhenWatched)
             }
             putJsonObject("sync") {
                 put("connected", s.connected)

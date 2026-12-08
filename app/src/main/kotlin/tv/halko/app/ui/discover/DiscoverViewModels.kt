@@ -293,12 +293,12 @@ class DiscoverSettingsViewModel(
             .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), tv.halko.app.data.watchlist.WatchlistOptions())
 
     fun toggleLeaveWhenWatched() {
-        viewModelScope.launch { watchlist?.changeOptions { it.copy(leaveWhenWatched = !it.leaveWhenWatched) } }
+        viewModelScope.launch { watchlist?.run { changeOptions(profileId) { it.copy(leaveWhenWatched = !it.leaveWhenWatched) } } }
     }
 
     /** Phones: notifications when a watchlist title comes out (the permission is asked for before this is turned on). */
     fun setNotifyOnPhone(on: Boolean) {
-        viewModelScope.launch { watchlist?.changeOptions { it.copy(notifyOnPhone = on) } }
+        viewModelScope.launch { watchlist?.run { changeOptions(profileId) { it.copy(notifyOnPhone = on) } } }
     }
 
     val settings: StateFlow<DiscoverSettings> = repository.settings

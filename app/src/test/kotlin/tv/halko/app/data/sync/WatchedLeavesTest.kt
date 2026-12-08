@@ -64,7 +64,7 @@ class WatchedLeavesTest {
         sync.addToWatchlist(dune, title = "Dune")
         profile.value = "default"
         sync.addToWatchlist(dune, title = "Dune")
-        sync.markedWatched(dune, watchedDune)
+        sync.markedWatched(dune, watchedDune, profileId = "default")
         assertFalse(sync.local.read("default").contains(dune.type, dune.ids))
         assertTrue(sync.local.read("kids").contains(dune.type, dune.ids))
     }
@@ -87,7 +87,7 @@ class WatchedLeavesTest {
         profile.value = "default"
         sync.addToWatchlist(dune, title = "Dune")
         sync.local.changeOptions("default") { it.copy(leaveWhenWatched = false) }
-        sync.markedWatched(dune, watchedDune)
+        sync.markedWatched(dune, watchedDune, profileId = "default")
         assertTrue(sync.local.read("default").contains(dune.type, dune.ids))
     }
 
