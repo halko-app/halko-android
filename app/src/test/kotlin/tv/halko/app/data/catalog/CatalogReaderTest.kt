@@ -86,6 +86,17 @@ class CatalogReaderTest {
     }
 
     @Test
+    fun `libraries read as another user are named as waiting, and left out of All servers`() {
+        store.read(A, "films", alpha, reader = "home:kids")
+        store.read(A, "kids", film(A, "2", "Beta"), reader = "home:alex")
+        val films = Library(MediaRef(A, "films"), "films", MediaType.MOVIE)
+        val kids = Library(MediaRef(A, "kids"), "kids", MediaType.MOVIE)
+        val (waiting, scope) = with(Server(reader = "home:kids")) { it.awaitingRead(listOf(films, kids)) to it.scopeOf(listOf(films, kids), merged = true) }
+        assertEquals(listOf(kids), waiting)
+        assertEquals(listOf(A to "films"), scope.libraries)
+    }
+
+    @Test
     fun `a title is found for watch history in a library that is off`() {
         store.read(A, "films", alpha, at = System.currentTimeMillis(), reader = "home:kids")
         val found = with(Server(reader = "home:kids", titles = listOf(alpha)), flowOf(LibraryLoading(hidden = setOf("a/films"))), start = true) { manager ->

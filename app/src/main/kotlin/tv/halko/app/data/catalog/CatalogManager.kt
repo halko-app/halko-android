@@ -604,6 +604,15 @@ class CatalogManager(
         return scopeOf(libraries.filter { LibraryPlaces.keyOf(it) !in others }, merged, registry.sources.value.map { it.id })
     }
 
+    /**
+     * Which of [libraries] are waiting to be read again as the server's current user ([readByOthers]): [scopeOf] leaves
+     * them out until then, so All servers can say it is still reading them.
+     */
+    suspend fun awaitingRead(libraries: List<tv.halko.app.core.model.Library>): List<tv.halko.app.core.model.Library> {
+        val others = read("reader check", emptySet()) { readByOthers() }
+        return libraries.filter { LibraryPlaces.keyOf(it) in others }
+    }
+
     private fun scopeOf(libraries: List<tv.halko.app.core.model.Library>, merged: Boolean, priority: List<tv.halko.app.core.model.SourceId>) = TitleScope(
         libraries = libraries.map { it.ref.source to it.ref.itemId },
         types = libraries.map { it.type }.toSet(),
