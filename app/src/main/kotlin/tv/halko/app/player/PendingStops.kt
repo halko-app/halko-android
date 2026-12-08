@@ -17,25 +17,31 @@ import tv.halko.app.core.model.MediaRef
  *
  * It also keeps the position each stop sent, for a short while ([TRUST_STOP_MS]): a server can take longer than the wait
  * to take a stop in (Plex, ending a conversion, has taken nine seconds), and a title reopened before then would resume
- * from the server's older point.
+ * from the server's older point. Positions are kept per Halko profile: each profile can be a different user on the
+ * server, with its own resume point.
  */
 internal class PendingStops(
     private val limitMs: Long = 5_000,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val jobs = mutableMapOf<String, MutableSet<Job>>()
-    private val positions = mutableMapOf<MediaRef, Pair<Long, Long>>()
+    private val positions = mutableMapOf<Pair<String, MediaRef>, Pair<Long, Long>>()
 
-    /** A stop for [ref] was sent at [positionMs]; null when the play finished, which leaves no resume point. */
-    fun stopped(ref: MediaRef, positionMs: Long?) {
+    /**
+     * [profile]'s stop for [ref] was sent at [positionMs]; null when the play finished, which leaves no resume point.
+     */
+    fun stopped(profile: String, ref: MediaRef, positionMs: Long?) {
         synchronized(positions) {
-            if (positionMs == null) positions.remove(ref) else positions[ref] = positionMs to now()
+            if (positionMs == null) positions.remove(profile to ref) else positions[profile to ref] = positionMs to now()
         }
     }
 
-    /** Where the last stop for [ref] left it, if that was recent enough that the server may not have taken it in. */
-    fun resumeAt(ref: MediaRef): Long? = synchronized(positions) {
-        positions[ref]?.takeIf { (_, at) -> now() - at <= TRUST_STOP_MS }?.first
+    /**
+     * Where [profile]'s last stop for [ref] left it, if that was recent enough that the server may not have taken it
+     * in.
+     */
+    fun resumeAt(profile: String, ref: MediaRef): Long? = synchronized(positions) {
+        positions[profile to ref]?.takeIf { (_, at) -> now() - at <= TRUST_STOP_MS }?.first
     }
 
     fun track(source: String, job: Job) {
