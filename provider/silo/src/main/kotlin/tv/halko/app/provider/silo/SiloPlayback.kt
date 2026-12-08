@@ -202,7 +202,11 @@ internal data class ReplanBody(
     val bandwidthCapKbps: Int? = null,
     val clientCapabilities: CodecCapabilities,
     val clientPlaybackContext: PlaybackContext,
-    val selectedTracks: SelectedTracks? = null,
+    /**
+     * Required on every replan: a request without it is refused. Empty keeps the tracks playing now, except on a
+     * track_change, where an omitted subtitle means subtitles off.
+     */
+    val selectedTracks: SelectedTracks = SelectedTracks(),
 )
 
 /** A track_change's wanted tracks; an omitted subtitle there means subtitles off. */
@@ -365,9 +369,14 @@ internal fun SiloPlaybackRequests.subtitlePreference(detail: CatalogItem): Subti
     )
 }
 
-/** Sidecar subtitles Media3 can show, from the plan's inventory. Their cues are on the source timeline. */
+/**
+ * Sidecar subtitles Media3 can show, from the plan's inventory. Their cues are on the source timeline. The player sends
+ * no account token, so each file carries the stream's signed reference (`st`), which the server accepts for the
+ * session's subtitle files as it does for its media.
+ */
 internal fun SiloPlaybackRequests.sidecars(plan: Plan, absolute: (String) -> String): List<SubtitleTrack> {
     val direct = plan.delivery == "original_http"
+    val reference = streamReference(plan.stream.url)
     return plan.subtitle?.inventory.orEmpty().mapNotNull { item ->
         val url = item.url?.takeIf { item.delivery == "sidecar" && !item.unplayable } ?: return@mapNotNull null
         // A file played as-is carries its own embedded tracks; a server stream doesn't, so offer those as files too.
@@ -379,9 +388,24 @@ internal fun SiloPlaybackRequests.sidecars(plan: Plan, absolute: (String) -> Str
             "Forced".takeIf { item.forced },
             "SDH".takeIf { item.hearingImpaired },
         ).joinToString(" · ")
-        SubtitleTrack(id = item.trackId, language = language, label = label, url = absolute(url), mimeType = mime)
+        SubtitleTrack(id = item.trackId, language = language, label = label, url = absolute(withStreamReference(url, reference)), mimeType = mime)
     }
 }
+
+/** The signed stream reference a plan's stream URL carries (still URL-encoded), or null when it has none. */
+internal fun streamReference(url: String): String? =
+    url.substringAfter('?', "").substringBefore('#').split('&')
+        .firstOrNull { it.startsWith("$STREAM_REFERENCE=") }?.substringAfter('=')?.takeIf { it.isNotEmpty() }
+
+/** [url] with the stream reference added, unless it has one already or there is none. */
+internal fun withStreamReference(url: String, reference: String?): String {
+    if (reference == null || streamReference(url) != null) return url
+    val (path, fragment) = url.substringBefore('#') to url.substringAfter('#', "")
+    val joined = path + (if ('?' in path) "&" else "?") + "$STREAM_REFERENCE=$reference"
+    return if (fragment.isEmpty()) joined else "$joined#$fragment"
+}
+
+private const val STREAM_REFERENCE = "st"
 
 /** The format a sidecar URL serves, from its extension; null for formats the player can't load as a file. */
 internal fun sidecarMime(url: String): String? = when (url.substringBefore('?').substringAfterLast('.', "").lowercase()) {
@@ -521,7 +545,7 @@ internal class SiloPlaybackSession(
         return next.takeIf { s -> s.subtitles.any { it.id == track } }?.let { it to track }
     }
 
-    private suspend fun replanAs(operation: String, positionMs: Long, tracks: SelectedTracks? = null): PlaybackSession? {
+    private suspend fun replanAs(operation: String, positionMs: Long, tracks: SelectedTracks = SelectedTracks()): PlaybackSession? {
         val body = ReplanBody(
             operation = operation,
             installationId = attempt.start.installationId,
@@ -574,7 +598,7 @@ internal class SiloPlaybackSession(
             clientCapabilities = attempt.start.clientCapabilities,
             clientPlaybackContext = attempt.start.clientPlaybackContext,
             // A track change that names no subtitle turns them off, so name the one showing.
-            selectedTracks = if (change is Replan.Reconnect) shownSubtitle() else null,
+            selectedTracks = (if (change is Replan.Reconnect) shownSubtitle() else null) ?: SelectedTracks(),
         )
         val decision = http.post(
             "/api/v2/playback/${attempt.sessionId}/replan",
