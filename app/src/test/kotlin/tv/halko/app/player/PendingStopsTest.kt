@@ -14,8 +14,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.halko.app.core.model.MediaRef
+import tv.halko.app.core.model.SourceId
 
 class PendingStopsTest {
 
@@ -46,6 +49,36 @@ class PendingStopsTest {
         stops.track("plex:a", launch { delay(60_000) })
         val waited = async { stops.await("plex:a"); currentTime }
         assertEquals(5_000L, waited.await())
+    }
+
+    @Test
+    fun `a title reopened soon after its stop starts where the stop said`() {
+        var now = 0L
+        val stops = PendingStops(now = { now })
+        val film = MediaRef(SourceId("plex:a"), "42")
+        stops.stopped(film, 1_446_402)
+        now += 9_000
+        assertEquals(1_446_402L, stops.resumeAt(film))
+        assertNull(stops.resumeAt(MediaRef(SourceId("plex:a"), "43")))
+    }
+
+    @Test
+    fun `a stop's position is trusted only for a short while`() {
+        var now = 0L
+        val stops = PendingStops(now = { now })
+        val film = MediaRef(SourceId("plex:a"), "42")
+        stops.stopped(film, 1_446_402)
+        now += PendingStops.TRUST_STOP_MS + 1
+        assertNull(stops.resumeAt(film))
+    }
+
+    @Test
+    fun `a finished play leaves no position behind`() {
+        val stops = PendingStops(now = { 0L })
+        val film = MediaRef(SourceId("plex:a"), "42")
+        stops.stopped(film, 1_446_402)
+        stops.stopped(film, null)
+        assertNull(stops.resumeAt(film))
     }
 
     @Test

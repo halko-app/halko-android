@@ -275,7 +275,9 @@ class PlayerViewModel(
         preferredAudioLanguage = options.audioLanguage ?: deviceRequest.preferredAudioLanguage,
         preferredSubtitleLanguage = options.subtitleLanguage ?: deviceRequest.preferredSubtitleLanguage,
         startPositionMs = handedOverAt
-            ?: if (PlayOptionsStore.takeStartOver(ref) || ref in PlayQueue || CinemaQueue.isTrailer(ref)) 0L else null,
+            ?: if (PlayOptionsStore.takeStartOver(ref) || ref in PlayQueue || CinemaQueue.isTrailer(ref)) 0L
+            // Reopened soon after leaving: where Halko last stopped it, which the server may not have taken in yet.
+            else PendingStops.shared.resumeAt(ref),
     )
     /** The audio track picked on the title page, applied once the stream's tracks are known. */
     private var pendingAudio: Int? = options.audio
@@ -386,6 +388,7 @@ class PlayerViewModel(
             val points = WatchPoints(duration, s.creditsStartMs())
             onScrobble(ref, ScrobbleEvent.Action.STOP, points.scrobblePercent(reached))
             val position = points.stopPosition(reached, startedFromMs = s.startPositionMs + offset)
+            PendingStops.shared.stopped(ref, position.takeUnless { duration > 0 && it >= duration })
             sendStop { s.stop(position, duration) }
         }
         _state.value = PlayerUiState.Finished
@@ -1494,7 +1497,10 @@ class PlayerViewModel(
             ?: request.startPositionMs ?: 0L
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
-        if (tellServer) sendStop { s.stop(position, duration) }
+        if (tellServer) {
+            if (!isTrailer) PendingStops.shared.stopped(_nowPlaying.value?.ref ?: ref, position.takeUnless { duration > 0 && it >= duration })
+            sendStop { s.stop(position, duration) }
+        }
     }
 
     /**
