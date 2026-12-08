@@ -386,7 +386,7 @@ class PlayerViewModel(
             val points = WatchPoints(duration, s.creditsStartMs())
             onScrobble(ref, ScrobbleEvent.Action.STOP, points.scrobblePercent(reached))
             val position = points.stopPosition(reached, startedFromMs = s.startPositionMs + offset)
-            appScope.launch { attempt { s.stop(position, duration) } }
+            sendStop { s.stop(position, duration) }
         }
         _state.value = PlayerUiState.Finished
     }
@@ -1051,6 +1051,8 @@ class PlayerViewModel(
             }
             // The title (for its show's remembered languages) loads alongside the server's playback decision.
             val item = if (_nowPlaying.value == null) async { attempt { source.item(ref) } } else null
+            // The last session's stop reaches the server first, or the server can end this one when it handles it.
+            PendingStops.shared.await(ref.source.value)
             val newSession = try {
                 // Leaving while the server answers closes the session it opened, rather than leaving it running.
                 openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it, playbackRequest.startPositionMs) })
@@ -1408,7 +1410,7 @@ class PlayerViewModel(
             ?: request.startPositionMs ?: 0L
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
-        if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }
+        if (tellServer) sendStop { s.stop(position, duration) }
     }
 
     /**
@@ -1416,7 +1418,12 @@ class PlayerViewModel(
      * some servers forget a resume point the viewer never moved.
      */
     private fun closeUnused(s: PlaybackSession, startPositionMs: Long?) {
-        appScope.launch { attempt { s.stop(startPositionMs ?: 0L, 0) } }
+        sendStop { s.stop(startPositionMs ?: 0L, 0) }
+    }
+
+    /** Sends a session's stop without waiting for it; the next start on this server waits ([PendingStops]). */
+    private fun sendStop(stop: suspend () -> Unit) {
+        PendingStops.shared.track(ref.source.value, appScope.launch { attempt { stop() } })
     }
 
     fun pause() {
