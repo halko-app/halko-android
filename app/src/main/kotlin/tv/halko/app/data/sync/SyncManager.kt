@@ -509,16 +509,19 @@ class SyncManager(
      */
     private suspend fun leaveWatched(profileId: String, found: List<Pair<SyncIdentity, MediaItem>>): List<MediaItem> {
         if (found.isEmpty() || !local.readOptions(profileId).leaveWhenWatched) return found.map { it.second }
+        // The titles and their watched state were read for whichever profile was active then: after a switch they may
+        // be another profile's, so nothing leaves (the next read does it).
+        if (profile.value != profileId) return found.map { it.second }
         val after = local.change(profileId) { tv.halko.app.data.watchlist.WatchlistLeave.sweep(it, found, System.currentTimeMillis()) }
         return found.filter { (identity, _) -> after.contains(identity.type, identity.ids) }.map { it.second }
     }
 
     /**
      * The viewer marked [item] watched in Halko: it leaves the active profile's own list when the setting is on and it
-     * counts as watched for good (a film; a show that has ended). The services aren't told.
+     * counts as watched for good (a film; a show that has ended). The services aren't told. [profileId]: the profile
+     * that marked it, taken before the servers were asked, so a switch meanwhile doesn't change another profile's list.
      */
-    suspend fun markedWatched(identity: SyncIdentity, item: MediaItem) {
-        val profileId = profile.value
+    suspend fun markedWatched(identity: SyncIdentity, item: MediaItem, profileId: String = profile.value) {
         if (!local.readOptions(profileId).leaveWhenWatched) return
         val entry = local.read(profileId).find(identity.type, identity.ids) ?: return
         if (!tv.halko.app.data.watchlist.WatchlistLeave.leaves(entry, item, marked = true)) return

@@ -156,12 +156,14 @@ class MediaActions(
      * follows. Every copy is tried; the first failure is thrown afterwards.
      */
     suspend fun setWatched(item: MediaItem, watched: Boolean) {
+        // The profile that marked it: the servers can take a while, and a switch meanwhile isn't this profile's.
+        val profileId = sync.local.profileId
         val others = attempt { copies(item) }.orEmpty() + continueCopies(item.ref)
         try {
             markEverywhere(item, others, watched, registry::get) { onWatched(it, watched) }
             if (watched && (item.type == MediaType.MOVIE || item.type == MediaType.SHOW)) {
                 source(item)?.let { s -> attempt { s.syncIdentity(item.ref) } }?.let { identity ->
-                    attempt { sync.markedWatched(identity, item.copy(watchState = item.watchState.copy(watched = true))) }
+                    attempt { sync.markedWatched(identity, item.copy(watchState = item.watchState.copy(watched = true)), profileId) }
                 }
             }
         } finally {
