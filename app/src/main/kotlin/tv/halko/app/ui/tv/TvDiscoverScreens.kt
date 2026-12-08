@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.sp
@@ -121,11 +122,15 @@ fun TvDiscoverServiceScreen(
                     TvPageTitle(name)
                     if (chosen != null) {
                         Spacer(Modifier.width(14.dp))
+                        // Labelled at rest, so it reads from across the room; on focus a chosen one says what OK does.
                         TvActionButton(
                             icon = if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
-                            label = if (chosen) "Remove from my services" else "Add to my services",
+                            label = if (chosen) "In my services" else "Add to my services",
                             onClick = onToggleChosen,
                             active = chosen,
+                            labelAtRest = true,
+                            focusedLabel = if (chosen) "Remove from my services" else null,
+                            focusedIcon = if (chosen) Icons.Rounded.RemoveCircleOutline else null,
                         )
                     }
                     Spacer(Modifier.width(18.dp))

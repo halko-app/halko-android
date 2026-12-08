@@ -74,12 +74,12 @@ object FocusStyle {
 }
 
 /**
- * A streaming service's card on the Services page: a poster's height and a little wider, the service's logo in the
- * middle and its name under it. The cards under "More services" are smaller.
+ * A streaming service's card on the Services page: the size of a poster, so the row's posters end at the page's right
+ * edge, the service's logo in the middle and its name under it. The cards under "More services" have a smaller logo.
  */
 object ServiceCardSize {
     /** The card's width, in posters. */
-    const val widthInPosters = 1.3f
+    const val widthInPosters = 1f
     val logo = 72.dp
     val smallLogo = 48.dp
 }

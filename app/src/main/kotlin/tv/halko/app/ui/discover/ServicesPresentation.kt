@@ -7,17 +7,24 @@ package tv.halko.app.ui.discover
 import tv.halko.app.data.discover.ServiceChoice
 import tv.halko.app.discover.DiscoverTitle
 import tv.halko.app.discover.StreamingService
+import tv.halko.app.discover.TmdbClient
 
 /**
  * How many whole posters fit beside the service card in a row [rowWidth] wide (inside the page margins), each
  * poster after a [gap]. Never less than one. All in dp.
  */
 fun titlesThatFit(rowWidth: Float, cardWidth: Float, posterWidth: Float, gap: Float): Int =
-    ((rowWidth - cardWidth) / (posterWidth + gap)).toInt().coerceAtLeast(1)
+    ((rowWidth - cardWidth + FIT_SLACK) / (posterWidth + gap)).toInt().coerceAtLeast(1)
 
 /** How many cards [cardWidth] wide, with a [gap] between them, fit on a line [rowWidth] wide. At least one. */
 fun cardsPerLine(rowWidth: Float, cardWidth: Float, gap: Float): Int =
-    ((rowWidth + gap) / (cardWidth + gap)).toInt().coerceAtLeast(1)
+    ((rowWidth + gap + FIT_SLACK) / (cardWidth + gap)).toInt().coerceAtLeast(1)
+
+/**
+ * Rounding room, in dp: a poster width is the row's width shared out, so a row that fits exactly can come out a
+ * hair short in floating point. Far too small to show part of a poster.
+ */
+private const val FIT_SLACK = 0.01f
 
 /**
  * The [count] titles a service's row shows: in TMDB's order, without the ones a server has ([owned], by [key]) when
@@ -26,11 +33,17 @@ fun cardsPerLine(rowWidth: Float, cardWidth: Float, gap: Float): Int =
 fun rowTitles(titles: List<DiscoverTitle>, owned: Set<String>, hideOwned: Boolean, count: Int): List<DiscoverTitle> =
     titles.asSequence().filter { !hideOwned || it.key() !in owned }.take(count).toList()
 
-/** The viewer's services, in their order, and the rest. */
+/**
+ * The viewer's services, in their order, and the rest: streaming subscriptions not chosen, most popular first
+ * (see [TmdbClient.moreServices]). The viewer's own are never left out.
+ */
 data class ServicesSplit(val mine: List<StreamingService>, val more: List<StreamingService>)
 
 fun splitServices(choices: List<ServiceChoice>): ServicesSplit =
-    ServicesSplit(choices.filter { it.shown }.map { it.service }, choices.filterNot { it.shown }.map { it.service })
+    ServicesSplit(
+        mine = choices.filter { it.shown }.map { it.service },
+        more = TmdbClient.moreServices(choices.filterNot { it.shown }.map { it.service }, choices.map { it.service }),
+    )
 
 /**
  * Whether the side menu offers Services: with a TMDB key and at least one chosen service. Nothing saved means the
