@@ -20,14 +20,14 @@ class TitleScoresTest {
     )
 
     @Test
-    fun `a title page shows IMDb and both Rotten Tomatoes scores by default, in that order`() {
+    fun `a title page shows IMDb, Rotten Tomatoes and TMDB by default, in that order`() {
         val shown = PosterOverlays().titlePageScores(all).map { it.source }
-        assertEquals(listOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.RT_AUDIENCE), shown)
+        assertEquals(listOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.TMDB), shown)
     }
 
     @Test
     fun `turning a score on adds it`() {
-        val o = PosterOverlays(titleScores = PosterOverlays.DEFAULT_TITLE_SCORES + Rating.Source.TMDB)
+        val o = PosterOverlays(titleScores = PosterOverlays.DEFAULT_TITLE_SCORES + Rating.Source.RT_AUDIENCE)
         assertEquals(4, o.titlePageScores(all).size)
     }
 
@@ -46,8 +46,8 @@ class TitleScoresTest {
 
     @Test
     fun `scores follow the viewer's order, whatever order they came in`() {
-        val o = PosterOverlays().scoreMoved(Rating.Source.RT_AUDIENCE, -2)
-        assertEquals(listOf(Rating.Source.RT_AUDIENCE, Rating.Source.IMDB, Rating.Source.RT_CRITIC), o.titlePageScores(all).map { it.source })
+        val o = PosterOverlays().scoreMoved(Rating.Source.TMDB, -2)
+        assertEquals(listOf(Rating.Source.TMDB, Rating.Source.IMDB, Rating.Source.RT_CRITIC), o.titlePageScores(all).map { it.source })
     }
 
     @Test

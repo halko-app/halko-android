@@ -230,7 +230,7 @@ data class PosterOverlays(
         val SCALE_CHOICES = listOf(100 to "Standard", 90 to "Compact", 80 to "Smallest")
 
         /** IMDb and both Rotten Tomatoes scores: the ones most people know. */
-        val DEFAULT_TITLE_SCORES = setOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.RT_AUDIENCE)
+        val DEFAULT_TITLE_SCORES = setOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.TMDB)
 
         /** The well-known three first, then the rest as the services are listed. */
         val DEFAULT_SCORE_ORDER = DEFAULT_TITLE_SCORES.toList() + Rating.Source.entries.filter { it !in DEFAULT_TITLE_SCORES }
