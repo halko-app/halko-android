@@ -42,6 +42,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import tv.halko.app.ui.common.cardLabel
 import androidx.compose.ui.layout.ContentScale
@@ -74,36 +77,90 @@ fun MobileHomeScreen(
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit = {},
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
     onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit = { _, _ -> },
-    onOpenDiscover: () -> Unit = {},
+    /** A row's end card: Discover or the whole watchlist. */
+    onOpenEnd: (tv.halko.app.data.HomeRow.End) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    /** Press and hold on the logo: "Who's watching". Null with one profile. */
+    onSwitchProfile: (() -> Unit)? = null,
+    /** The active profile, whose icon sits on the logo when there are several profiles. */
+    profile: tv.halko.app.core.model.Profile? = null,
+    updatePending: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            HalkoMark()
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            HalkoMark(onOpenSettings, onSwitchProfile, profile, updatePending)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             androidx.compose.material3.IconButton(onClick = onSearch) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
             }
         }
-        MobileHomeBody(state, onOpenItem, onAddSource, onPlay, onOpenChannel, onOpenGroup, onRowAction, onOpenDiscover)
+        MobileHomeBody(state, onOpenItem, onAddSource, onPlay, onOpenChannel, onOpenGroup, onRowAction, onOpenEnd)
     }
 }
 
-/** The app's icon, at the top of Home. */
+/**
+ * The app's icon at the top of Home, and the way into Settings: a tap opens Settings, press and hold switches profile
+ * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon and the update dot.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HalkoMark() {
+private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, profile: tv.halko.app.core.model.Profile?, updatePending: Boolean) {
+    val label = if (updatePending) "Settings, update available" else "Settings"
     Box(
-        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
-            .background(androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)),
+        Modifier
+            .size(48.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
+            .combinedClickable(
+                onClickLabel = "Open settings",
+                onLongClickLabel = if (onSwitchProfile != null) "Switch profile" else null,
+                onLongClick = onSwitchProfile,
+                onClick = onOpenSettings,
+            )
+            .settingsMarkSemantics(label, onSwitchProfile),
         contentAlignment = Alignment.Center,
     ) {
-        // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.
-        androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(tv.halko.app.R.drawable.ic_launcher_foreground),
-            contentDescription = "Halko",
-            modifier = Modifier.requiredSize(55.dp),
-        )
+        Box(
+            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
+                .background(androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)),
+            contentAlignment = Alignment.Center,
+        ) {
+            // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(tv.halko.app.R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.requiredSize(55.dp),
+            )
+        }
+        profile?.let {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape)
+                    .padding(1.5.dp),
+            ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 18.dp) }
+        }
+        if (updatePending) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(10.dp)
+                    .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
+            )
+        }
     }
 }
+
+/** The logo reads as one button, "Settings", with switching profile offered as a named action. */
+private fun Modifier.settingsMarkSemantics(label: String, onSwitchProfile: (() -> Unit)?): Modifier =
+    this.then(
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = label
+            role = androidx.compose.ui.semantics.Role.Button
+            if (onSwitchProfile != null) {
+                customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Switch profile") { onSwitchProfile(); true })
+            }
+        },
+    )
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -115,7 +172,7 @@ private fun MobileHomeBody(
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
     onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit,
-    onOpenDiscover: () -> Unit,
+    onOpenEnd: (tv.halko.app.data.HomeRow.End) -> Unit,
 ) {
     var menuRow by remember { mutableStateOf<tv.halko.app.ui.home.HomeRowContext?>(null) }
     menuRow?.let { row ->
@@ -196,7 +253,7 @@ private fun MobileHomeBody(
                             is HomeSection.Media -> items(section.row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
                                 if (section.row.kind == HomeRow.Kind.CONTINUE_WATCHING) {
                                     MobileWideCard(
-                                        image = item.artwork.thumb ?: item.artwork.backdrop ?: item.artwork.poster,
+                                        image = tv.halko.app.data.settings.Spoilers.picture(item, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers) ?: item.artwork.poster,
                                         fit = false,
                                         title = item.showTitle ?: item.title,
                                         subtitle = tv.halko.app.ui.tv.continueSubtitle(item),
@@ -213,8 +270,8 @@ private fun MobileHomeBody(
                                 }
                             }
                         }
-                        if (section is HomeSection.Media && section.row.opensDiscover) {
-                            item(key = "more-in-discover") { MobileMoreInDiscoverCard(onOpenDiscover) }
+                        if (section is HomeSection.Media) section.row.end?.let { end ->
+                            item(key = "end-" + end.name) { MobileRowEndCard(end) { onOpenEnd(end) } }
                         }
                     }
                 }
@@ -223,18 +280,18 @@ private fun MobileHomeBody(
     }
 }
 
-/** The end of Trending now: a poster-sized card that opens Discover, where the titles you don't have are. */
+/** A poster-sized card at a row's end: Discover, or the whole watchlist. */
 @Composable
-private fun MobileMoreInDiscoverCard(onClick: () -> Unit) {
+private fun MobileRowEndCard(end: tv.halko.app.data.HomeRow.End, onClick: () -> Unit) {
     Card(onClick = onClick, shape = RoundedCornerShape(8.dp), modifier = Modifier.width(96.dp).aspectRatio(2f / 3f)) {
         Column(
             Modifier.fillMaxSize().padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(androidx.compose.material.icons.Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(32.dp))
+            Icon(tv.halko.app.ui.tv.rowEndIcon(end), contentDescription = null, modifier = Modifier.size(32.dp))
             androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-            Text("More in Discover", style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(end.label, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -392,15 +449,20 @@ private fun MobileWelcome(onAddSource: () -> Unit) {
 }
 
 @Composable
-fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boolean = false) {
-    // Unlike the other screens, Settings stops at the top of the bottom bar instead of scrolling under it.
-    LazyColumn(Modifier.fillMaxSize().padding(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
+fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boolean = false, onBack: (() -> Unit)? = null) {
+    // Opened from the logo on Home, as a page of its own: the bar hides and a back arrow leads back.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
-            Text(
-                "Settings",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
+                if (onBack != null) {
+                    androidx.compose.material3.IconButton(onClick = onBack) {
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                } else {
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text("Settings", style = MaterialTheme.typography.headlineSmall)
+            }
         }
         items(SettingsSection.entries) { section ->
             if (section.startsGroup) {

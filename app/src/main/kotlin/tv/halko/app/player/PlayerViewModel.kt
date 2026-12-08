@@ -1571,7 +1571,7 @@ class PlayerViewModel(
         /** Playing this long without an error gives the recoveries back. */
         const val RECOVERIES_RESET_MS = 60_000L
         const val UP_NEXT_FALLBACK_MS = 30_000L
-        const val UP_NEXT_COUNTDOWN_S = 10L
+        const val UP_NEXT_COUNTDOWN_S = UP_NEXT_SECONDS
         const val MAX_OFFSET_MS = 10_000L
         /** How long a message from the server stays on screen. */
         const val NOTICE_MS = 10_000L

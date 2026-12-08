@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.OutlinedButton
 import tv.halko.app.ui.home.HomeSection
 import tv.halko.app.ui.home.rowContext
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Explore
 import tv.halko.app.ui.home.OnNowCard
 import kotlinx.coroutines.delay
@@ -112,7 +113,8 @@ fun TvHomeScreen(
     onRetry: () -> Unit = {},
     onAddPlaylist: () -> Unit = onAddSource,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
-    onOpenDiscover: () -> Unit = {},
+    /** A row's end card: Discover or the whole watchlist. */
+    onOpenEnd: (tv.halko.app.data.HomeRow.End) -> Unit = {},
     /** OK on a Continue watching card resumes it (a setting); otherwise it opens the title page. */
     continueOkResumes: Boolean = false,
 ) {
@@ -133,7 +135,7 @@ fun TvHomeScreen(
                 TvMessage("Nothing here yet", "Start watching something and it will appear here.")
             }
         } else {
-            TvHomeRows(state, onOpenItem, onPlay, onOpenChannel, onOpenGroup, onOpenDiscover, continueOkResumes)
+            TvHomeRows(state, onOpenItem, onPlay, onOpenChannel, onOpenGroup, onOpenEnd, continueOkResumes)
         }
     }
 }
@@ -145,7 +147,7 @@ private fun TvHomeRows(
     onPlay: (MediaRef) -> Unit,
     onOpenChannel: (tv.halko.app.core.model.Channel) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
-    onOpenDiscover: () -> Unit,
+    onOpenEnd: (tv.halko.app.data.HomeRow.End) -> Unit,
     continueOkResumes: Boolean,
 ) {
     val first = remember { FocusRequester() }
@@ -193,7 +195,7 @@ private fun TvHomeRows(
                         section.row,
                         onOpenItem,
                         onOpenGroup,
-                        onOpenDiscover,
+                        onOpenEnd,
                         if (focusFirst) first else null,
                         onPlay = onPlay.takeIf { continueOkResumes },
                     )
@@ -279,7 +281,7 @@ private fun TvMediaRow(
     row: HomeRow,
     onOpenItem: (MediaRef) -> Unit,
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
-    onOpenDiscover: () -> Unit,
+    onOpenEnd: (tv.halko.app.data.HomeRow.End) -> Unit,
     first: FocusRequester?,
     /** Set when OK on a Continue watching card resumes it rather than opening the title page. */
     onPlay: ((MediaRef) -> Unit)? = null,
@@ -317,7 +319,13 @@ private fun TvMediaRow(
                 TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
             }
         }
-        if (row.opensDiscover) item(key = "more-in-discover") { TvMoreInDiscoverCard(onOpenDiscover) }
+        row.end?.let { end ->
+            item(key = "end-" + end.name) {
+                // Alone in its row (a watchlist no server has yet), the end card takes the first focus.
+                val alone = first != null && row.items.isEmpty() && row.groups.isEmpty()
+                TvRowEndCard(end, if (alone) Modifier.focusRequester(first!!) else Modifier) { onOpenEnd(end) }
+            }
+        }
     }
     }
 }
@@ -334,12 +342,12 @@ internal fun scrollRowToStart(focusedKey: String?, firstKey: String?, firstVisib
 
 /** The end of Trending now: a poster-sized card that opens Discover, where the titles you don't have are. */
 @Composable
-private fun TvMoreInDiscoverCard(onClick: () -> Unit) {
+private fun TvRowEndCard(end: tv.halko.app.data.HomeRow.End, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val backdrop = LocalFocusBackdrop.current
     tv.halko.app.ui.theme.TvCard(
         onClick = onClick,
-        modifier = Modifier
-            .rememberFocus("more-in-discover")
+        modifier = modifier
+            .rememberFocus("end-" + end.name)
             .onFocusChanged { if (it.isFocused) backdrop?.show(null) }
             .width(LocalPosterWidth.current)
             .aspectRatio(2f / 3f),
@@ -349,10 +357,10 @@ private fun TvMoreInDiscoverCard(onClick: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(rowEndIcon(end), contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Text(
-                "More in Discover",
+                end.label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -495,7 +503,7 @@ fun TvContinueCard(
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
                 AsyncImage(
-                    model = item.artwork.thumb ?: item.artwork.backdrop ?: item.artwork.poster,
+                    model = tv.halko.app.data.settings.Spoilers.picture(item, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers) ?: item.artwork.poster,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -755,4 +763,10 @@ internal fun CardProgress(progress: Float, modifier: Modifier = Modifier) {
     ) {
         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxSize().background(tv.halko.app.ui.theme.HalkoColors.Primary))
     }
+}
+
+/** The icon on a row's end card. */
+internal fun rowEndIcon(end: tv.halko.app.data.HomeRow.End) = when (end) {
+    tv.halko.app.data.HomeRow.End.DISCOVER -> Icons.Rounded.Explore
+    tv.halko.app.data.HomeRow.End.WATCHLIST -> Icons.Rounded.BookmarkBorder
 }

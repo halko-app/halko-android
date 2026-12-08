@@ -23,10 +23,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.tv.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.withFrameNanos
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -79,17 +95,18 @@ fun TvServicesScreen(
     onKind: (ServicesKind) -> Unit = {},
     onToggleHideOwned: () -> Unit = {},
     onManage: () -> Unit = {},
+    onMoveService: (StreamingService, Int) -> Unit = { _, _ -> },
 ) {
     when (state) {
         ServicesState.Loading -> TvLoading(TvSkeleton.ROWS)
         ServicesState.NotConfigured -> TvMessage(
             "Services",
-            "Add a TMDB key in Settings › Discover to see what's on your streaming services.",
+            "Add a TMDB key in Settings › Discover & requests to see what's on your streaming services.",
             action = "Discover settings",
             onAction = onConfigure,
         )
         is ServicesState.Failed -> TvMessage("Services", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
-        is ServicesState.Ready -> ServicesPage(state, rows, owned, filter, onLoadRow, onOpenService, onOpen, onManage) {
+        is ServicesState.Ready -> ServicesPage(state, rows, owned, filter, onLoadRow, onOpenService, onOpen, onManage, onMoveService) {
             FilterLine(filter, onSort, onKind, onToggleHideOwned, onManage)
         }
     }
@@ -105,16 +122,60 @@ private fun ServicesPage(
     onOpenService: (StreamingService) -> Unit,
     onOpen: (DiscoverTitle) -> Unit,
     onManage: () -> Unit,
+    onMoveService: (StreamingService, Int) -> Unit,
     filters: @Composable () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     val focusMemory = currentFocusMemory()
+    val list = rememberLazyListState()
+    // The row being moved with the remote (held OK): its service and the place it was picked up from, and the order
+    // shown meanwhile, kept after OK until the saved order comes back.
+    var carry by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var preview by remember { mutableStateOf<List<StreamingService>?>(null) }
+    val mine = preview ?: state.mine
+    LaunchedEffect(state.mine) { if (carry == null) preview = null }
+    // The place of the row last focused. A service removed on its own page leaves that place to the next one.
+    var lastRow by rememberSaveable { mutableIntStateOf(0) }
+    val rowFocus = remember { HashMap<Int, FocusRequester>() }
+
+    fun step(service: StreamingService, direction: Int) {
+        val order = preview ?: state.mine
+        val from = order.indexOfFirst { it.id == service.id }
+        val to = (from + direction).coerceIn(0, order.lastIndex)
+        if (from < 0 || to == from) return
+        preview = order.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    fun drop(service: StreamingService) {
+        val from = carry?.second ?: return
+        carry = null
+        val delta = mine.indexOfFirst { it.id == service.id } - from
+        if (delta == 0) preview = null else onMoveService(service, delta)
+    }
+
+    BackHandler(enabled = carry != null) {
+        carry = null
+        preview = null
+    }
+
+    // Keeps a moving row on screen as it goes up and down.
+    LaunchedEffect(preview) {
+        val id = carry?.first ?: return@LaunchedEffect
+        val row = mine.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return@LaunchedEffect
+        val index = row + MINE_FIRST_INDEX
+        val info = list.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null || item.offset < info.viewportStartOffset || item.offset + item.size > info.viewportEndOffset) {
+            list.animateScrollToItem(index)
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val poster = LocalPosterWidth.current
         val cardWidth = poster * ServiceCardSize.widthInPosters
         val rowWidth = maxWidth - TvSafeHorizontal * 2
         val count = titlesThatFit(rowWidth.value, cardWidth.value, poster.value, PosterGap.value)
         LazyColumn(
+            state = list,
             contentPadding = PaddingValues(vertical = TvSafeVertical),
             verticalArrangement = Arrangement.spacedBy(24.dp),
             modifier = Modifier.fillMaxSize(),
@@ -132,11 +193,31 @@ private fun ServicesPage(
                     TvInlineMessage("No services chosen yet. Choose yours, or open one below and add it.", action = "Manage services", onAction = onManage)
                 }
             }
-            itemsIndexed(state.mine, key = { _, s -> "mine:${s.id}" }) { index, service ->
+            itemsIndexed(mine, key = { _, s -> "mine:${s.id}" }) { index, service ->
                 // Asked for when the row first comes on screen, and again for a new filter.
                 LaunchedEffect(service.id, filter.fetchKey) { onLoadRow(service) }
-                Column {
-                    if (index == 0) TvRowTitle("My services")
+                val carried = carry?.first == service.id
+                val requester = remember(service.id) { FocusRequester().also { rowFocus[service.id] = it } }
+                Column(Modifier.onFocusChanged { if (it.hasFocus && carry == null) lastRow = index }) {
+                    if (index == 0) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            TvRowTitle("My services")
+                            Text(
+                                "Hold OK on a service to move it",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 12.dp, bottom = 10.dp),
+                            )
+                        }
+                    }
+                    if (carried) {
+                        Text(
+                            "Moving ${service.name}: up and down to move, OK to put it here, Back to cancel",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 8.dp),
+                        )
+                    }
                     ServiceRow(
                         service = service,
                         row = rows[ServicesViewModel.rowKey(service, filter)],
@@ -145,9 +226,24 @@ private fun ServicesPage(
                         count = count,
                         cardWidth = cardWidth,
                         poster = poster,
-                        onOpenService = onOpenService,
+                        onOpenService = { if (carried) drop(it) else if (carry == null) onOpenService(it) },
                         onOpen = onOpen,
-                        cardModifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
+                        carried = carried,
+                        onPickUp = if (carry == null && mine.size > 1) ({ carry = service.id to index; preview = state.mine }) else null,
+                        cardModifier = Modifier
+                            .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                            .focusRequester(requester)
+                            .onPreviewKeyEvent { e ->
+                                if (!carried) return@onPreviewKeyEvent false
+                                when (e.key) {
+                                    Key.DirectionUp, Key.DirectionDown -> {
+                                        if (e.type == KeyEventType.KeyDown) step(service, if (e.key == Key.DirectionUp) -1 else 1)
+                                        true
+                                    }
+                                    Key.DirectionLeft, Key.DirectionRight -> true // stay on the card while it's carried
+                                    else -> false
+                                }
+                            },
                     )
                 }
             }
@@ -163,9 +259,22 @@ private fun ServicesPage(
     }
     LaunchedEffect(Unit) {
         if (focusMemory.awaitRestore()) return@LaunchedEffect
+        // Back from a service removed on its own page: its card has gone, so focus the one now in its place (else the
+        // first card, which may be scrolled off screen, can't take focus and it falls to the side menu).
+        val row = lastRow.coerceAtMost(state.mine.lastIndex)
+        if (row > 0) {
+            list.scrollToItem(row + MINE_FIRST_INDEX)
+            withFrameNanos { }
+            if (runCatching { rowFocus[state.mine[row].id]?.requestFocus() }.getOrDefault(false) == true) return@LaunchedEffect
+        }
+        if (row >= 0 && list.firstVisibleItemIndex > MINE_FIRST_INDEX) list.scrollToItem(0)
+        withFrameNanos { }
         runCatching { first.requestFocus() }
     }
 }
+
+/** The list index of the first of the viewer's services: after the title and the filters. */
+private const val MINE_FIRST_INDEX = 2
 
 /** One filter for every row: the order, films or shows, and whether titles a server has are left out. */
 @Composable
@@ -204,13 +313,21 @@ private fun ServiceRow(
     poster: Dp,
     onOpenService: (StreamingService) -> Unit,
     onOpen: (DiscoverTitle) -> Unit,
+    carried: Boolean,
+    onPickUp: (() -> Unit)?,
     cardModifier: Modifier,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(PosterGap),
         modifier = Modifier.padding(horizontal = TvSafeHorizontal).focusRestorer().focusGroup(),
     ) {
-        ServiceCard(service, cardWidth, poster * 1.5f, ServiceCardSize.logo, onClick = { onOpenService(service) }, modifier = cardModifier)
+        ServiceCard(
+            service, cardWidth, poster * 1.5f, ServiceCardSize.logo,
+            onClick = { onOpenService(service) },
+            onLongClick = onPickUp,
+            carried = carried,
+            modifier = cardModifier,
+        )
         when (row) {
             null, ServiceRowState.Loading -> repeat(count) { PosterShape(poster) }
             ServiceRowState.Failed -> RowNote("Couldn't reach TMDB. This row tries again when you come back to it.", poster)
@@ -241,7 +358,7 @@ private fun MoreServices(services: List<StreamingService>, rowWidth: Dp, poster:
         services.chunked(perLine).forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(PosterGap)) {
                 line.forEach { service ->
-                    ServiceCard(service, poster, poster, ServiceCardSize.smallLogo, onClick = { onOpenService(service) })
+                    ServiceCard(service, poster, poster, ServiceCardSize.smallLogo, onClick = { onOpenService(service) }, focusKey = "more:${service.id}")
                 }
             }
         }
@@ -257,13 +374,19 @@ private fun ServiceCard(
     logo: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    carried: Boolean = false,
+    // Its own key under "More services": a service removed from the viewer's rows reappears there, and focus coming
+    // back to the page goes to the row in its place, not down to it.
+    focusKey: String = "service:${service.id}",
 ) {
     TvCard(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier
-            .rememberFocus("service:${service.id}")
+            .rememberFocus(focusKey)
             .size(width, height)
-            .semantics { contentDescription = "Open ${service.label}" },
+            .semantics { contentDescription = if (carried) "Moving ${service.label}" else "Open ${service.label}" },
     ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
             Column(
@@ -299,6 +422,19 @@ private fun ServiceCard(
                         .padding(6.dp)
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(Radius.small))
                         .padding(horizontal = 4.dp),
+                )
+            }
+            if (carried) {
+                Icon(
+                    Icons.Rounded.SwapVert,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(Radius.small))
+                        .padding(2.dp)
+                        .size(20.dp),
                 )
             }
         }

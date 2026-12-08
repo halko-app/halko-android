@@ -32,6 +32,8 @@ object IntegrationHelp {
         ),
         link = "https://trakt.tv/oauth/applications/new",
         linkLabel = "trakt.tv › New application",
+        intro = "Trakt works fully in Halko, but you set it up once yourself: you register a free app with Trakt and " +
+            "give Halko its Client ID. It takes about five minutes.",
     )
 
     val SIMKL = SetupHelp(
@@ -43,6 +45,8 @@ object IntegrationHelp {
         ),
         link = "https://simkl.com/settings/developer/",
         linkLabel = "simkl.com › Developer",
+        intro = "Simkl works fully in Halko, but you set it up once yourself: you register a free app with Simkl and " +
+            "give Halko its client_id. It takes about five minutes.",
     )
 
     val TMDB = SetupHelp(

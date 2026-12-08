@@ -25,9 +25,17 @@ data class ConfigField(
     enum class Kind { TEXT, URL, SECRET, NUMBER, BOOLEAN }
 }
 
-/** How to connect a service: the steps in order, and the page where it starts. */
+/**
+ * How to connect a service: the steps in order, and the page where it starts. [intro] says up front what setting it up
+ * involves, where that isn't obvious.
+ */
 @Serializable
-data class SetupHelp(val steps: List<String>, val link: String? = null, val linkLabel: String? = null)
+data class SetupHelp(
+    val steps: List<String>,
+    val link: String? = null,
+    val linkLabel: String? = null,
+    val intro: String? = null,
+)
 
 /** Persisted configuration of one source instance. Secrets are stored encrypted by the host. */
 @Serializable

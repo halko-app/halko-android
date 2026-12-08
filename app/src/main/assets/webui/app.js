@@ -457,6 +457,7 @@ function helpBox(help, open = true) {
   if (!help) return null;
   const box = h('details', { class: 'help' },
     h('summary', { text: 'How to connect' }),
+    help.intro ? h('p', { text: help.intro }) : null,
     h('ol', null, ...help.steps.map((s) => h('li', { text: s }))),
     help.link ? h('p', null, h('a', { href: help.link, target: '_blank', rel: 'noreferrer', text: `Open ${help.linkLabel || help.link}` })) : null);
   box.open = open;
@@ -1088,6 +1089,7 @@ const BADGE_TOGGLES = [
 const APPEARANCE_TOGGLES = [
   ['focusBackdrop', 'Backdrop follows selection', 'Home and libraries show the selected title’s artwork behind them.'],
   ['themeMusic', 'Theme music', 'Play a show’s theme on its page, where the server has one.'],
+  ['hideSpoilers', 'Hide spoilers', 'Episodes you haven’t started show the show’s picture and no synopsis.'],
 ];
 const LIVE_STEPPERS = [
   ['epgShiftHours', 'Guide time shift', 'For providers whose guide is in the wrong time zone.', -12, 12, 'h'],

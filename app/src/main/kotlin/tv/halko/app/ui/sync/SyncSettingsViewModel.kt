@@ -37,6 +37,12 @@ import java.util.Date
 class SyncSettingsViewModel(
     private val manager: SyncManager,
     sources: SourceManager,
+    /** On a TV, links point to the web configuration instead of opening a browser. */
+    private val television: Boolean = false,
+    /** Opens a web page in the phone's browser. */
+    private val openLink: (String) -> Unit = {},
+    /** The web configuration's address when it is on, for the TV's pointer to it. */
+    private val webAddress: () -> String? = { null },
 ) : ViewModel() {
 
     val settings: StateFlow<SyncSettings> = manager.settings
@@ -144,9 +150,27 @@ class SyncSettingsViewModel(
         )
     }
 
-    /** The steps to connect, one row each. */
-    private fun howTo(help: SetupHelp): SettingRow =
-        settingsGroup("How to connect", help.steps.mapIndexed { i, step -> SettingRow("${i + 1}. $step", "", key = "step$i") })
+    /**
+     * The steps to connect, one row each, after what setting it up involves. The phone adds a row that opens the page
+     * where it starts; the TV points to the web configuration, where the same steps have links.
+     */
+    private fun howTo(help: SetupHelp): SettingRow {
+        val steps = help.steps.mapIndexed { i, step -> SettingRow("${i + 1}. $step", "", key = "step$i") }
+        val link = help.link?.let { url ->
+            if (television) {
+                SettingRow(
+                    "Easier on a phone or computer",
+                    "",
+                    detail = webAddress()?.let { "Open $it in a browser: the web configuration has these steps with links." }
+                        ?: "Turn on Settings › Web configuration, then open its address in a browser: it has these steps with links.",
+                    key = "web",
+                )
+            } else {
+                SettingRow("Open ${help.linkLabel ?: url}", "", key = "link") { openLink(url) }
+            }
+        }
+        return settingsGroup("How to connect", listOfNotNull(help.intro?.let { SettingRow(it, "", key = "intro") }) + steps + listOfNotNull(link))
+    }
 
     private fun mdblist(s: SyncSettings, connecting: Boolean, error: String?): SettingRow {
         val children = if (s.mdblistConnected) {

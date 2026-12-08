@@ -44,14 +44,22 @@ class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun create(name: String, isKids: Boolean, pin: String?, onDone: () -> Unit) {
+    /** An icon for a profile not made yet, unlike the others'; the add screen starts from it. */
+    fun suggestedIcon(): tv.halko.app.data.profiles.ProfileIcon =
+        tv.halko.app.data.profiles.ProfileIcon.generate(java.util.UUID.randomUUID().toString(), manager.takenIcons())
+
+    fun setIcon(profile: Profile, icon: tv.halko.app.data.profiles.ProfileIcon) {
+        viewModelScope.launch { manager.setIcon(profile.id, icon) }
+    }
+
+    fun create(name: String, isKids: Boolean, pin: String?, icon: tv.halko.app.data.profiles.ProfileIcon? = null, onDone: () -> Unit) {
         if (pin != null && pin.isNotEmpty() && (pin.length != 4 || !pin.all { it.isDigit() })) {
             _error.value = "A PIN is four digits."
             return
         }
         _error.value = null
         viewModelScope.launch {
-            manager.create(name, isKids, pin)
+            manager.create(name, isKids, pin, icon)
             onDone()
         }
     }

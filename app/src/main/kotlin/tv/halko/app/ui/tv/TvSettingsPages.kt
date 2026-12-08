@@ -288,15 +288,22 @@ fun TvProfilesSettingsScreen(
     error: String?,
     /** Removes a profile; the PIN is null for a profile without one. */
     onRemove: (Profile, String?) -> Unit,
+    onSetIcon: (Profile, tv.halko.app.data.profiles.ProfileIcon) -> Unit = { _, _ -> },
 ) {
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+    var editingIcons by remember { mutableStateOf(false) }
+    if (editingIcons) {
+        tv.halko.app.ui.profiles.ProfileIconsDialog(profiles, activeId, onSave = onSetIcon, onDismiss = { editingIcons = false })
+    }
+    val avatar: (Profile) -> @Composable () -> Unit = { p -> { tv.halko.app.ui.profiles.ProfileAvatar(p, 28.dp) } }
     val rows = listOf(
         SettingRow("Switch profile", "Who's watching?", onClick = onSwitch),
         SettingRow("Add profile", "New", onClick = onAdd),
+        SettingRow("Profile icons", "Choose each profile's picture and colour") { editingIcons = true },
     ) + profiles.map { profile ->
         val tags = listOfNotNull("Kids".takeIf { profile.isKids }, "PIN".takeIf { profile.pinHash != null })
         if (profile.id == activeId) {
-            SettingRow(profile.name, (listOf("Active") + tags).joinToString(" · "))
+            SettingRow(profile.name, (listOf("Active") + tags).joinToString(" · "), sample = avatar(profile))
         } else {
             val confirming = pendingDelete == profile.id
             val value = when {
@@ -304,7 +311,7 @@ fun TvProfilesSettingsScreen(
                 profile.pinHash != null -> "Enter its PIN below"
                 else -> "Press again to remove"
             }
-            SettingRow(profile.name, value) {
+            SettingRow(profile.name, value, sample = avatar(profile)) {
                 when {
                     // A profile with a PIN is removed from its PIN field below; pressing again closes it.
                     confirming && profile.pinHash != null -> pendingDelete = null

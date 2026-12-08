@@ -103,6 +103,20 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
         }
     }
 
+    /**
+     * Moves [service]'s row [delta] places on the page, among the services with a row (see [withRowMoved]). Saved at
+     * once; the page redraws in the new order when the saved choice comes back.
+     */
+    fun moveService(service: StreamingService, delta: Int) {
+        if (delta == 0) return
+        viewModelScope.launch {
+            runCatching {
+                val choices = repository.serviceChoices()
+                repository.saveServiceChoices(withRowMoved(choices, service.id, delta, repository.serviceUses.value::inRows))
+            }
+        }
+    }
+
     /** Fills [service]'s row for the current filter, unless it's loaded or loading. Called as the row comes on screen. */
     fun load(service: StreamingService) {
         val f = filter.value

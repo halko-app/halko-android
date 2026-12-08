@@ -21,3 +21,6 @@ class UpNextCountdown(private val seconds: Long) {
         return (seconds - (nowMs - started) / 1000).toInt().coerceAtLeast(0)
     }
 }
+
+/** How long the up-next countdown runs before the next episode starts by itself. */
+internal const val UP_NEXT_SECONDS = 10L

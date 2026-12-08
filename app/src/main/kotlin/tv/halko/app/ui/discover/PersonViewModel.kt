@@ -24,10 +24,22 @@ sealed interface PersonState {
     data class NeedsTmdb(val name: String) : PersonState
     data class Failed(val message: String) : PersonState
     /** [local] maps a credit's [key] to the user's own copy. */
-    data class Ready(val person: PersonDetail, val local: Map<String, MediaRef> = emptyMap()) : PersonState {
-        /** Titles on your server first, in popularity order, then everything else. */
-        val onServer: List<DiscoverTitle> get() = person.credits.filter { it.key() in local }
-        val elsewhere: List<DiscoverTitle> get() = person.credits.filterNot { it.key() in local }
+    data class Ready(
+        val person: PersonDetail,
+        val local: Map<String, MediaRef> = emptyMap(),
+        val sort: CreditSort = CreditSort.POPULAR,
+        /** Box office by film id, as far as it has been read. */
+        val money: Map<Long, tv.halko.app.discover.BoxOffice> = emptyMap(),
+        /** A money sort is reading films' figures. */
+        val moneyLoading: Boolean = false,
+        val today: String = java.time.LocalDate.now().toString(),
+    ) : PersonState {
+        /** Work not out yet, soonest first. */
+        val upcoming: List<DiscoverTitle> get() = PersonCredits.upcoming(person.credits, today)
+        private val sorted: List<DiscoverTitle> get() = PersonCredits.sorted(person.credits, sort, money, today)
+        /** Titles on your server first, then everything else, each in the chosen order. */
+        val onServer: List<DiscoverTitle> get() = sorted.filter { it.key() in local }
+        val elsewhere: List<DiscoverTitle> get() = sorted.filterNot { it.key() in local }
     }
 }
 
@@ -67,7 +79,37 @@ class PersonViewModel(private val repository: DiscoverRepository, private val na
         }
     }
 
+    private var moneyJob: kotlinx.coroutines.Job? = null
+
+    /** Orders the credits; a money sort reads the films' figures first, a few at a time, redrawing as they come. */
+    fun sortBy(sort: CreditSort) {
+        val ready = _state.value as? PersonState.Ready ?: return
+        _state.value = ready.copy(sort = sort)
+        if (!sort.needsMoney) return
+        val wanted = PersonCredits.moneyLookups(ready.person.credits, ready.today).filterNot { it in ready.money }
+        if (wanted.isEmpty() || moneyJob?.isActive == true) return
+        _state.update { s -> if (s is PersonState.Ready) s.copy(moneyLoading = true) else s }
+        moneyJob = viewModelScope.launch {
+            val gate = kotlinx.coroutines.sync.Semaphore(MONEY_PARALLEL)
+            kotlinx.coroutines.coroutineScope {
+                wanted.forEach { id ->
+                    launch {
+                        gate.acquire()
+                        try {
+                            val figures = repository.boxOffice(id) ?: return@launch
+                            _state.update { s -> if (s is PersonState.Ready) s.copy(money = s.money + (id to figures)) else s }
+                        } finally {
+                            gate.release()
+                        }
+                    }
+                }
+            }
+            _state.update { s -> if (s is PersonState.Ready) s.copy(moneyLoading = false) else s }
+        }
+    }
+
     private companion object {
         const val LOCAL_BATCH = 20
+        const val MONEY_PARALLEL = 6
     }
 }

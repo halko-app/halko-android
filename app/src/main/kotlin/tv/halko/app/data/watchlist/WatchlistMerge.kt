@@ -1,0 +1,159 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.data.watchlist
+
+import kotlinx.serialization.Serializable
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.MediaType
+import tv.halko.app.provider.SyncIdentity
+
+/**
+ * One title on Halko's own watchlist. [title], [year] and [poster] let the page draw without a request; [released] is
+ * when it can be watched at home (or, without that, in cinemas or its first episode), when known.
+ */
+@Serializable
+data class WatchlistEntry(
+    val type: MediaType,
+    val tmdb: Long? = null,
+    val imdb: String? = null,
+    val tvdb: Long? = null,
+    val title: String? = null,
+    val year: Int? = null,
+    val poster: String? = null,
+    val addedAt: Long,
+    /** "2027-05-14"; null until looked up, or when TMDB has no date. */
+    val released: String? = null,
+    /** When [released] was last looked up (epoch ms); 0 never. */
+    val checkedAt: Long = 0,
+    /** The services whose last good reply held this title. */
+    val seenOn: Set<String> = emptySet(),
+    /** Services still owed this title (an add that hasn't reached them yet). */
+    val pending: Set<String> = emptySet(),
+) {
+    val ids: ExternalIds get() = ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
+    val identity: SyncIdentity get() = SyncIdentity(type, ids)
+
+    fun sameAs(type: MediaType, ids: ExternalIds): Boolean = this.type == type && this.ids.matches(ids)
+}
+
+/** A title taken off the list, kept a while so an older copy coming back from a service doesn't bring it back. */
+@Serializable
+data class WatchlistRemoval(
+    val type: MediaType,
+    val tmdb: Long? = null,
+    val imdb: String? = null,
+    val tvdb: Long? = null,
+    val removedAt: Long,
+    /** Services still owed the removal. */
+    val owed: Set<String> = emptySet(),
+) {
+    val ids: ExternalIds get() = ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
+
+    fun sameAs(type: MediaType, ids: ExternalIds): Boolean = this.type == type && this.ids.matches(ids)
+}
+
+/** A profile's whole watchlist: the titles, newest first, and recent removals. */
+@Serializable
+data class WatchlistData(
+    val entries: List<WatchlistEntry> = emptyList(),
+    val removals: List<WatchlistRemoval> = emptyList(),
+) {
+    fun find(type: MediaType, ids: ExternalIds): WatchlistEntry? = entries.firstOrNull { it.sameAs(type, ids) }
+
+    fun contains(type: MediaType, ids: ExternalIds): Boolean = find(type, ids) != null
+}
+
+/**
+ * The watchlist's rules, without Android: Halko's list is the one that counts, and the sync services mirror it both
+ * ways. What the viewer did in Halko since a service was last read wins; a failed or suspiciously empty reply changes
+ * nothing.
+ */
+object WatchlistMerge {
+    const val CAP = 500
+    const val REMOVALS_KEPT_MS = 90L * 24 * 60 * 60 * 1000
+
+    /** A reply this many titles short of what was there, and empty, is taken as a failure, not as everything removed. */
+    const val EMPTY_REPLY_DOUBT = 5
+
+    /** Adds [entry] (or refreshes its details) and owes it to [services]. Newest first, at most [CAP]. */
+    fun add(data: WatchlistData, entry: WatchlistEntry, services: Set<String>): WatchlistData {
+        val existing = data.find(entry.type, entry.ids)
+        val merged = existing?.copy(
+            tmdb = existing.tmdb ?: entry.tmdb,
+            imdb = existing.imdb ?: entry.imdb,
+            tvdb = existing.tvdb ?: entry.tvdb,
+            title = entry.title ?: existing.title,
+            year = entry.year ?: existing.year,
+            poster = entry.poster ?: existing.poster,
+            pending = existing.pending + (services - existing.seenOn),
+        ) ?: entry.copy(pending = services)
+        val rest = data.entries.filterNot { it.sameAs(entry.type, entry.ids) }
+        return data.copy(
+            entries = (listOf(merged) + rest).take(CAP),
+            removals = data.removals.filterNot { it.sameAs(entry.type, entry.ids) },
+        )
+    }
+
+    /** Takes the title off and owes the removal to [services]. */
+    fun remove(data: WatchlistData, type: MediaType, ids: ExternalIds, services: Set<String>, now: Long): WatchlistData {
+        val gone = data.find(type, ids) ?: return data
+        val removal = WatchlistRemoval(type, gone.tmdb, gone.imdb, gone.tvdb, removedAt = now, owed = services)
+        return data.copy(
+            entries = data.entries - gone,
+            removals = data.removals.filterNot { it.sameAs(type, ids) } + removal,
+        )
+    }
+
+    /** [service] now has (or no longer has, for a removal) the title: nothing more is owed to it. */
+    fun delivered(data: WatchlistData, service: String, type: MediaType, ids: ExternalIds, added: Boolean): WatchlistData =
+        if (added) {
+            data.copy(entries = data.entries.map { if (it.sameAs(type, ids)) it.copy(pending = it.pending - service, seenOn = it.seenOn + service) else it })
+        } else {
+            data.copy(removals = data.removals.map { if (it.sameAs(type, ids)) it.copy(owed = it.owed - service) else it })
+        }
+
+    /**
+     * Joins a reply from [service] ([reply], null when it failed). Titles there and not here come here unless removed
+     * in Halko; titles Halko last saw there and missing now were removed there, so they go here too, unless something
+     * still holds them (another service or an add not yet sent).
+     */
+    fun read(data: WatchlistData, service: String, reply: List<SyncIdentity>?, now: Long): WatchlistData {
+        if (reply == null) return data
+        val seenThere = data.entries.count { service in it.seenOn }
+        if (reply.isEmpty() && seenThere > EMPTY_REPLY_DOUBT) return data
+        val listed = reply.filter { it.type == MediaType.MOVIE || it.type == MediaType.SHOW }
+        fun inReply(e: WatchlistEntry) = listed.any { e.sameAs(it.type, it.ids) }
+
+        var entries = data.entries.mapNotNull { e ->
+            when {
+                inReply(e) -> e.copy(seenOn = e.seenOn + service, pending = e.pending - service)
+                service in e.seenOn && service !in e.pending && (e.seenOn - service).isEmpty() && e.pending.isEmpty() -> null
+                service in e.seenOn -> e.copy(seenOn = e.seenOn - service)
+                else -> e
+            }
+        }
+        val removed = data.entries.filter { e -> entries.none { it === e || it.sameAs(e.type, e.ids) } }
+        val newcomers = listed.filter { id ->
+            entries.none { it.sameAs(id.type, id.ids) } &&
+                data.removals.none { it.sameAs(id.type, id.ids) } &&
+                removed.none { it.sameAs(id.type, id.ids) }
+        }.map { id ->
+            WatchlistEntry(type = id.type, tmdb = id.ids.tmdb, imdb = id.ids.imdb, tvdb = id.ids.tvdb, addedAt = now, seenOn = setOf(service))
+        }
+        entries = (entries + newcomers).take(CAP)
+        // A removal the service still lists stays owed; one it no longer lists is done.
+        val removals = data.removals.mapNotNull { r ->
+            val stillThere = listed.any { r.sameAs(it.type, it.ids) }
+            val owed = if (stillThere) r.owed else r.owed - service
+            r.copy(owed = owed).takeIf { now - r.removedAt < REMOVALS_KEPT_MS }
+        }
+        return WatchlistData(entries, removals)
+    }
+
+    /** What [service] is still owed: titles to add and titles to remove. */
+    fun owed(data: WatchlistData, service: String): Pair<List<SyncIdentity>, List<SyncIdentity>> =
+        data.entries.filter { service in it.pending }.map { it.identity } to
+            data.removals.filter { service in it.owed }.map { SyncIdentity(it.type, it.ids) }
+}

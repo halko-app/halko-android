@@ -12,6 +12,9 @@ import android.content.pm.ActivityInfo
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -269,26 +272,71 @@ private fun SkipAndUpNext(
         }
         val next = overlay.upNext
         if (next != null) {
+            // The next episode's picture and synopsis, so the viewer knows what is coming before it starts.
             Column(
                 Modifier
-                    .width(340.dp)
-                    .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                    .widthIn(max = 480.dp)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
                     .padding(16.dp),
             ) {
-                Text(
-                    overlay.countdown?.let { "Up next in $it" } ?: "Up next",
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    listOfNotNull(
-                        next.seasonNumber?.let { s -> next.episodeNumber?.let { e -> "S$s · E$e" } },
-                        next.title,
-                    ).joinToString("  "),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val hide = tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers
+                    val picture = tv.halko.app.data.settings.Spoilers.picture(next, hide)
+                    if (picture != null) {
+                        Box(
+                            Modifier
+                                .width(176.dp)
+                                .aspectRatio(16f / 9f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.08f)),
+                        ) {
+                            coil3.compose.AsyncImage(
+                                model = picture,
+                                contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            overlay.countdown?.let { "Up next in $it" } ?: "Up next",
+                            color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Text(
+                            listOfNotNull(
+                                next.seasonNumber?.let { s -> next.episodeNumber?.let { e -> "S$s · E$e" } },
+                                next.title,
+                            ).joinToString("  "),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        tv.halko.app.data.settings.Spoilers.synopsis(next, hide)?.let {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                it,
+                                color = Color.White.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 3,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                // How long is left before it starts by itself.
+                overlay.countdown?.let { left ->
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { left.toFloat() / UP_NEXT_SECONDS },
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.2f),
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onPlayNextNow, modifier = Modifier.focusRequester(nextFocus)) { Text("Play now") }
