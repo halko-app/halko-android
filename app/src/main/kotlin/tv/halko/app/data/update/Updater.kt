@@ -30,6 +30,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -106,6 +107,9 @@ class Updater(
 ) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
+    /** The release check and both downloads use this: it never follows a redirect from HTTPS to plain HTTP. */
+    private val http = httpsOnly(client)
+
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
@@ -163,7 +167,7 @@ class Updater(
                     .url("https://api.github.com/repos/$repo/releases?per_page=20")
                     .header("Accept", "application/vnd.github+json")
                     .build()
-                client.newCall(request).execute().use { r ->
+                http.newCall(request).execute().use { r ->
                     if (r.code == 404) throw IllegalStateException("No public releases found for $repo.")
                     if (!r.isSuccessful) throw IllegalStateException("GitHub returned HTTP ${r.code}.")
                     json.decodeFromString(ListSerializer(GhRelease.serializer()), r.body.string())
@@ -212,8 +216,11 @@ class Updater(
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "halko-${update.version}.apk")
+        // Both addresses are checked before anything is fetched.
+        val apkUrl = requireHttps(update.apkUrl)
+        val checksumUrl = requireHttps(update.checksumUrl)
         val digest = MessageDigest.getInstance("SHA-256")
-        client.newCall(Request.Builder().url(update.apkUrl).build()).execute().use { r ->
+        http.newCall(Request.Builder().url(apkUrl).build()).execute().use { r ->
             if (!r.isSuccessful) throw IllegalStateException("Download failed (HTTP ${r.code}).")
             val total = r.body.contentLength().takeIf { it > 0 } ?: update.apkSize
             var read = 0L
@@ -232,7 +239,7 @@ class Updater(
             }
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        val expected = client.newCall(Request.Builder().url(update.checksumUrl).build()).execute().use { r ->
+        val expected = http.newCall(Request.Builder().url(checksumUrl).build()).execute().use { r ->
             if (r.isSuccessful) expectedSum(r.body.string()) else null
         }
         if (expected == null) {
@@ -274,6 +281,22 @@ class Updater(
     }
 
     companion object {
+        /**
+         * A client for the updater's own calls. The shared client follows a redirect from HTTPS to HTTP (OkHttp's
+         * default), and the app allows plain HTTP for servers on the home network, so a link that sent the updater to an
+         * insecure address would have been followed. This one refuses any redirect that changes scheme; HTTPS to HTTPS
+         * (GitHub sends downloads on to its storage host) still works. It shares the connections and limits of [client].
+         */
+        internal fun httpsOnly(client: OkHttpClient): OkHttpClient = client.newBuilder().followSslRedirects(false).build()
+
+        /** [url] when it is an https address; otherwise the update fails with an ordinary error, nothing is fetched. */
+        internal fun requireHttps(url: String): String {
+            if (url.toHttpUrlOrNull()?.isHttps != true) {
+                throw IllegalStateException("The update's address isn't a secure (HTTPS) one, so nothing was downloaded.")
+            }
+            return url
+        }
+
         /** Why a downloaded file can't be installed as this app's update, or null when it is this app. */
         fun notThisApp(own: String, downloaded: String?): String? = when (downloaded) {
             own -> null

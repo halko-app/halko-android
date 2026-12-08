@@ -306,9 +306,18 @@ fun PlayerControls(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ControlButton(Icons.Rounded.Replay10, "Back 10 seconds") { seekBy(-SEEK_MS) }
+                    // A touch screen gets 48 dp buttons. When the row doesn't fit (a phone held upright), the
+                    // transport buttons take a line of their own and the rest wrap below, so none goes off screen.
+                    val buttonSize = if (onClose != null) TOUCH_BUTTON_DP else REMOTE_BUTTON_DP
+                    val transportCount = 3 + (if (onRestart == null && duration > 0) 1 else 0)
+                    val toolCount = 3 + listOf(
+                        onQuality != null, sync != null, onCycleAspect != null, chapters.size > 1,
+                        episodes.isNotEmpty(), onPrevious != null, hasNext, onRestart != null,
+                    ).count { it }
+                    val transportButtons: @Composable () -> Unit = {
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Replay10, "Back 10 seconds") { seekBy(-SEEK_MS) }
                         ControlButton(
+                            size = buttonSize,
                             if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             if (playing) "Pause" else "Play",
                             Modifier.focusRequester(playFocus),
@@ -316,34 +325,64 @@ fun PlayerControls(
                             if (player.isPlaying) player.pause() else player.play()
                             poke()
                         }
-                        ControlButton(Icons.Rounded.Forward10, "Forward 10 seconds") { seekBy(SEEK_MS) }
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Forward10, "Forward 10 seconds") { seekBy(SEEK_MS) }
                         if (onRestart == null && duration > 0) {
-                            ControlButton(Icons.Rounded.Replay, "Start over") {
+                            ControlButton(size = buttonSize, icon = Icons.Rounded.Replay, "Start over") {
                                 player.seekTo(0)
                                 position = 0
                                 poke()
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                        ControlButton(Icons.Rounded.Audiotrack, "Audio", Modifier.focusRequester(panelFocus.getValue(DIALOG_AUDIO))) { dialog = DIALOG_AUDIO }
-                        ControlButton(Icons.Rounded.Subtitles, "Subtitles", Modifier.focusRequester(panelFocus.getValue(DIALOG_TEXT))) { dialog = DIALOG_TEXT }
-                        ControlButton(Icons.Rounded.Speed, "Playback speed", Modifier.focusRequester(panelFocus.getValue(DIALOG_SPEED))) { dialog = DIALOG_SPEED }
-                        if (onQuality != null) ControlButton(Icons.Rounded.HighQuality, "Quality", Modifier.focusRequester(panelFocus.getValue(DIALOG_QUALITY))) { dialog = DIALOG_QUALITY }
-                        if (sync != null) ControlButton(Icons.Rounded.AvTimer, "Audio and subtitle sync", Modifier.focusRequester(panelFocus.getValue(DIALOG_SYNC))) { dialog = DIALOG_SYNC }
+                    }
+                    val toolButtons: @Composable () -> Unit = {
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Audiotrack, "Audio", Modifier.focusRequester(panelFocus.getValue(DIALOG_AUDIO))) { dialog = DIALOG_AUDIO }
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Subtitles, "Subtitles", Modifier.focusRequester(panelFocus.getValue(DIALOG_TEXT))) { dialog = DIALOG_TEXT }
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Speed, "Playback speed", Modifier.focusRequester(panelFocus.getValue(DIALOG_SPEED))) { dialog = DIALOG_SPEED }
+                        if (onQuality != null) ControlButton(size = buttonSize, icon = Icons.Rounded.HighQuality, "Quality", Modifier.focusRequester(panelFocus.getValue(DIALOG_QUALITY))) { dialog = DIALOG_QUALITY }
+                        if (sync != null) ControlButton(size = buttonSize, icon = Icons.Rounded.AvTimer, "Audio and subtitle sync", Modifier.focusRequester(panelFocus.getValue(DIALOG_SYNC))) { dialog = DIALOG_SYNC }
                         onCycleAspect?.let { cycle ->
-                            ControlButton(Icons.Rounded.AspectRatio, aspectLabel?.let { "Picture: $it" } ?: "Picture size") {
+                            ControlButton(size = buttonSize, icon = Icons.Rounded.AspectRatio, aspectLabel?.let { "Picture: $it" } ?: "Picture size") {
                                 cycle()
                                 poke()
                             }
                         }
-                        if (chapters.size > 1) ControlButton(Icons.Rounded.Bookmarks, "Chapters", Modifier.focusRequester(panelFocus.getValue(DIALOG_CHAPTERS))) { dialog = DIALOG_CHAPTERS }
-                        if (episodes.isNotEmpty()) ControlButton(Icons.Rounded.VideoLibrary, "Episodes", Modifier.focusRequester(panelFocus.getValue(DIALOG_EPISODES))) { dialog = DIALOG_EPISODES }
-                        onPrevious?.let { ControlButton(Icons.Rounded.SkipPrevious, "Previous episode", onClick = it) }
-                        if (hasNext) ControlButton(Icons.Rounded.SkipNext, "Next episode", onClick = onNext)
+                        if (chapters.size > 1) ControlButton(size = buttonSize, icon = Icons.Rounded.Bookmarks, "Chapters", Modifier.focusRequester(panelFocus.getValue(DIALOG_CHAPTERS))) { dialog = DIALOG_CHAPTERS }
+                        if (episodes.isNotEmpty()) ControlButton(size = buttonSize, icon = Icons.Rounded.VideoLibrary, "Episodes", Modifier.focusRequester(panelFocus.getValue(DIALOG_EPISODES))) { dialog = DIALOG_EPISODES }
+                        onPrevious?.let { ControlButton(size = buttonSize, icon = Icons.Rounded.SkipPrevious, "Previous episode", onClick = it) }
+                        if (hasNext) ControlButton(size = buttonSize, icon = Icons.Rounded.SkipNext, "Next episode", onClick = onNext)
                         onRestart?.let { restart ->
-                            ControlButton(Icons.Rounded.RestartAlt, "Restart stream") {
+                            ControlButton(size = buttonSize, icon = Icons.Rounded.RestartAlt, "Restart stream") {
                                 restart()
                                 poke()
+                            }
+                        }
+                    }
+                    val oneRow: @Composable () -> Unit = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp)) {
+                            transportButtons()
+                            Spacer(Modifier.weight(1f))
+                            toolButtons()
+                        }
+                    }
+                    // A remote's screen is always wide enough, so the TV skips the measuring.
+                    if (onClose == null) oneRow() else BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (controlsFitOneRow(transportCount + toolCount, maxWidth.value, buttonSize, BUTTON_GAP_DP)) {
+                            oneRow()
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp)) {
+                                    transportButtons()
+                                }
+                                androidx.compose.foundation.layout.FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    toolButtons()
+                                }
                             }
                         }
                     }
@@ -570,7 +609,13 @@ private fun pictureLabel(player: Player): String? {
 }
 
 @Composable
-private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ControlButton(
+    size: Float,
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Box(contentAlignment = Alignment.TopCenter) {
@@ -578,8 +623,8 @@ private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier =
             onClick = onClick,
             interactionSource = interaction,
             modifier = modifier
-                .size(44.dp)
-                .background(if (focused) Color.White else Color.Transparent, RoundedCornerShape(22.dp)),
+                .size(size.dp)
+                .background(if (focused) Color.White else Color.Transparent, RoundedCornerShape((size / 2).dp)),
         ) {
             Icon(icon, contentDescription = label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
         }
@@ -674,6 +719,16 @@ internal fun formatTime(ms: Long): String {
 
 private const val HIDE_AFTER_MS = 5_000L
 private const val SEEK_MS = 10_000L
+
+/** The player's control buttons: a remote's size, and a touch target. */
+internal const val REMOTE_BUTTON_DP = 44f
+internal const val TOUCH_BUTTON_DP = 48f
+internal const val BUTTON_GAP_DP = 6f
+
+/** Whether [buttons] control buttons of [button] dp, [gap] dp apart, fit on one line [width] dp wide. */
+internal fun controlsFitOneRow(buttons: Int, width: Float, button: Float, gap: Float): Boolean =
+    buttons * button + (buttons - 1).coerceAtLeast(0) * gap <= width
+
 internal const val DIALOG_AUDIO = "audio"
 internal const val DIALOG_TEXT = "text"
 internal const val DIALOG_FIND = "find"
