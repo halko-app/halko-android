@@ -96,6 +96,9 @@ data class SetupRun(val steps: List<SetupStep>, val at: Int = 0, val single: Boo
         return counted.indexOf(current) + 1 to counted.size
     }
 
+    /** What was ticked at "What do you have?" this pass, so going back to it shows the same ticks. */
+    val tickedKinds: Set<SetupKind> get() = steps.filterIsInstance<SetupStep.Source>().mapTo(LinkedHashSet()) { it.kind }
+
     /** The answer to "What do you have?": the steps after it become one per ticked kind, then the rest. */
     fun ticked(kinds: Set<SetupKind>): SetupRun {
         val have = steps.indexOf(SetupStep.Have)

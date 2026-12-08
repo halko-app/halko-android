@@ -322,7 +322,20 @@ class DiscoverSettingsViewModel(private val repository: DiscoverRepository) : Vi
                 ),
             )
         }
-        return all + each
+        // Nothing to set one by one until services are chosen: say so rather than leave the page short.
+        val none = if (each.isEmpty()) {
+            listOf(
+                tv.halko.app.ui.live.SettingRow(
+                    "No services chosen yet",
+                    "",
+                    section = "Each service",
+                    detail = "Choose yours in Streaming services; each then gets its own switches here.",
+                ) {},
+            )
+        } else {
+            emptyList()
+        }
+        return all + each + none
     }
 
     fun save(new: DiscoverSettings) {

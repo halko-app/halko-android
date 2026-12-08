@@ -100,7 +100,7 @@ fun MobileSetupWizard(run: SetupRun, facts: SetupFacts, session: SetupSession, a
             Spacer(Modifier.height(20.dp))
             when (step) {
                 SetupStep.Welcome -> WelcomeStep(onStart = { session.next() }, onSkip = leave)
-                SetupStep.Have -> HaveStep(facts, onChosen = { kinds ->
+                SetupStep.Have -> HaveStep(facts, run.tickedKinds, onChosen = { kinds ->
                     if (run.single && kinds.isEmpty()) leave() else session.ticked(kinds)
                 })
                 is SetupStep.Source -> SourceStep(step.kind, facts, actions, onNext = next)
@@ -133,8 +133,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.WelcomeStep(onStart: 
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.HaveStep(facts: SetupFacts, onChosen: (Set<SetupKind>) -> Unit) {
-    var ticked by rememberSaveable { mutableStateOf(emptyList<String>()) }
+private fun androidx.compose.foundation.layout.ColumnScope.HaveStep(facts: SetupFacts, already: Set<SetupKind>, onChosen: (Set<SetupKind>) -> Unit) {
+    // Back from a later step keeps what was ticked.
+    var ticked by rememberSaveable { mutableStateOf(already.map { it.name }) }
     val chosen = ticked.mapNotNull { name -> SetupKind.entries.firstOrNull { it.name == name } }.toSet()
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
