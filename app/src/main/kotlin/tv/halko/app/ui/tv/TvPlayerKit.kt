@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
+import tv.halko.app.ui.theme.touchClicks
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -95,7 +96,7 @@ fun PlayerAction(
                 disabledContainerColor = Color.White.copy(alpha = 0.05f),
                 disabledContentColor = Color.White.copy(alpha = 0.3f),
             ),
-            modifier = modifier.size(44.dp),
+            modifier = modifier.size(44.dp).touchClicks(enabled, onClick),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
