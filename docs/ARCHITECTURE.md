@@ -77,8 +77,9 @@ The television and phone interfaces are separate shells over shared view models.
   then reads the titles on screen a page at a time; facets, genre tiles and the built rows are one pass each. Its SQL goes through
   `CatalogSql`, so unit tests run the same queries on a desktop SQLite driver; the app targets the SQLite in Android 9.
 - Each library read records which of the server's users it was read as (`MediaSource.reader`, set by Plex for its
-  Home users). A library read as another user than the one the server is used as now isn't shown until it is read
-  again; its screen pages from the server meanwhile.
+  Home users, and for the account that signed in as a short one-way hash of its token). A library read as another
+  user than the one the server is used as now isn't shown until it is read again; its screen pages from the server
+  meanwhile.
 - DataStore for settings.
 - Saved sources, which hold server tokens and passwords, and the keys for tracking services are encrypted with an
   AES-GCM key kept in the Android Keystore (`data/CryptoBox.kt`).

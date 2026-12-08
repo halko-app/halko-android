@@ -54,7 +54,7 @@ data class StreamingService(
     val region: String? = null,
     /** A well-known service, shown in Discover until the user chooses otherwise. */
     val featured: Boolean = false,
-    /** The service's home country (known for well-known services), e.g. "US" for Netflix, "GB" for BBC iPlayer. */
+    /** The service's home country (known for well-known services), such as "US" or "GB". */
     val origin: String? = null,
     /**
      * Discover tags the service with its catalogue's country only when that isn't the service's home country and
@@ -69,11 +69,11 @@ data class StreamingService(
 
     /**
      * The country on a Services card: set for every service whose titles come from another country's catalogue
-     * ("CA" for Crave, "UK" for BBC iPlayer), so the viewer knows it isn't a local service.
+     * ("CA", or "UK" for TMDB's "GB"), so the viewer knows it isn't a local service.
      */
     val countryTag: String? get() = region?.let(::countryCode)
 
-    /** The name, with the catalogue's country when Discover shows it: "Netflix (US)". */
+    /** The name, with the catalogue's country when Discover shows it: "Service name (US)". */
     val label: String get() = regionLabel?.let { "$name ($it)" } ?: name
 
     /** "From the US", "From Australia": the home country, for Settings › Discover › Streaming services. */
@@ -590,7 +590,7 @@ class TmdbClient(
         /**
          * The services to offer under "More services": streaming subscriptions only, well-known ones first (most
          * popular first), then the rest in the catalogue's order. [listed] is every service on the page, the viewer's
-         * own included, so a kids version of one of them is left out ("Netflix Kids" beside Netflix).
+         * own included, so a kids version of one of them is left out (a "Kids" name beside the service it belongs to).
          *
          * TMDB's list of services doesn't say how each one is paid for (subscription, rent or buy, free), so shops and
          * the data source's own channels are told apart by name: see [isOffered].
@@ -608,7 +608,7 @@ class TmdbClient(
          * of a service in [listedKeys].
          */
         internal fun isOffered(name: String, listedKeys: Set<String>): Boolean {
-            // The name as written, without serviceKey's trimming of plan names ("YouTube Premium" isn't "YouTube").
+            // The name as written, without serviceKey's trimming of plan names (a shop's Premium plan isn't the shop).
             val plain = name.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()
             if (plain in SHOPS || SHOP_WORDS.containsMatchIn(plain)) return false
             if ("justwatch" in plain.replace(" ", "")) return false
@@ -666,7 +666,7 @@ class TmdbClient(
             }
         }
 
-        /** "Netflix basic with Ads", "Peacock Premium Plus" and "Max": tiers and old names are the same service. */
+        /** A plan with ads, a Premium tier or an old name ([SERVICE_ALIASES]) is the same service. */
         fun serviceKey(name: String): String {
             val key = name.lowercase()
                 .replace("+", " plus")
