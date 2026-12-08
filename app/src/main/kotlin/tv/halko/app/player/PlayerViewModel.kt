@@ -549,7 +549,11 @@ class PlayerViewModel(
                 playerSettings.first().whenBuffering,
                 viewerPicked = PlayOptionsStore[ref].maxBitrateKbps != null,
             ).also { bufferWatch = it }
-            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measuredKbps)) {
+            // The server's own reading when it has one; otherwise what the player measured while it played (ExoPlayer's
+            // shared bandwidth meter, real by now since data has flowed).
+            val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
+                .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
+            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured)) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
                     lowerTo(d.kbps)
