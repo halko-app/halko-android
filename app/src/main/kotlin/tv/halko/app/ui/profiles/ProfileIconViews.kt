@@ -7,6 +7,7 @@ package tv.halko.app.ui.profiles
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -203,12 +204,21 @@ private const val COLOURS_PER_LINE = 5
  * tick in the accent colour, and the focused one gets the app's focus ring and lift.
  */
 @Composable
-private fun PickCell(selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun PickCell(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** False when the content draws its own tick, where the cell's corner would fall on text. */
+    showTick: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier
             .focusRing(RoundedCornerShape(50), lift = 1.1f)
             .padding(4.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            // No second focus or press layer: it is a square, and its corners showed outside the ring and the round choice.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
                 this.selected = selected
@@ -216,7 +226,7 @@ private fun PickCell(selected: Boolean, label: String, onClick: () -> Unit, modi
         contentAlignment = Alignment.Center,
     ) {
         content()
-        if (selected) ChosenTick(Modifier.align(Alignment.BottomEnd))
+        if (selected && showTick) ChosenTick(Modifier.align(Alignment.BottomEnd))
     }
 }
 
@@ -294,9 +304,14 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
                         label = p.name,
                         onClick = { chosenId = p.id },
                         modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                        showTick = false,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp)) {
-                            ProfileAvatar(p, 36.dp)
+                            // The tick sits on the picture's corner, not on the end of the name below it.
+                            Box {
+                                ProfileAvatar(p, 36.dp)
+                                if (p.id == profile.id) ChosenTick(Modifier.align(Alignment.BottomEnd))
+                            }
                             Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }

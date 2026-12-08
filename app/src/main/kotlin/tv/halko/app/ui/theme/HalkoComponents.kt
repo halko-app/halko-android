@@ -218,6 +218,11 @@ fun listRowSurfaceBorder(shape: Shape = RoundedCornerShape(Radius.medium)): Clic
 fun listRowSecondary(focused: Boolean): Color =
     if (focused) LocalHalkoPalette.current.RowFocus.text.copy(alpha = 0.8f) else HalkoColors.OnSurfaceVariant
 
+/** Gives Material3 icons and text inside a list row the row's own content colour (focused, chosen or resting), as its headline has. */
+@Composable
+private fun InRowColour(content: @Composable () -> Unit) =
+    CompositionLocalProvider(M3LocalContentColor provides TvLocalContentColor.current, content = content)
+
 /**
  * The tv-material list row with Halko colours. Focused: the theme's lighter fill, semibold text in its gold, a bar inset on
  * the left and a slight grow, without a ring (the high-contrast theme keeps its solid row and ring). Selected: a purple
@@ -285,13 +290,17 @@ fun ListItem(
     } else {
         trailingContent
     }
+    // The row's icons and text beside the headline take its colour too: a Material3 icon would otherwise keep the page's ink,
+    // which vanishes on Paper's ink focus fill.
+    val leading: (@Composable BoxScope.() -> Unit)? = leadingContent?.let { lead -> { InRowColour { lead() } } }
+    val trailingInRow: (@Composable () -> Unit)? = trailing?.let { end -> { InRowColour(end) } }
     val rowModifier = modifier.listRowFocus(focused).touchClicks(enabled, onClick, onLongClick)
     CompositionLocalProvider(LocalListRowFocused provides focused) {
         if (dense) {
             androidx.tv.material3.DenseListItem(
                 selected = selected, onClick = onClick, headlineContent = headline, modifier = rowModifier,
                 enabled = enabled, onLongClick = onLongClick, overlineContent = overlineContent,
-                supportingContent = supportingContent, leadingContent = leadingContent, trailingContent = trailing,
+                supportingContent = supportingContent, leadingContent = leading, trailingContent = trailingInRow,
                 shape = ListItemDefaults.shape(shape), colors = colors, scale = ListItemScale.None, border = border,
                 interactionSource = interactionSource,
             )
@@ -299,7 +308,7 @@ fun ListItem(
             androidx.tv.material3.ListItem(
                 selected = selected, onClick = onClick, headlineContent = headline, modifier = rowModifier,
                 enabled = enabled, onLongClick = onLongClick, overlineContent = overlineContent,
-                supportingContent = supportingContent, leadingContent = leadingContent, trailingContent = trailing,
+                supportingContent = supportingContent, leadingContent = leading, trailingContent = trailingInRow,
                 shape = ListItemDefaults.shape(shape), colors = colors, scale = ListItemScale.None, border = border,
                 interactionSource = interactionSource,
             )
