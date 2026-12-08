@@ -20,15 +20,15 @@ class WatchlistDueTest {
 
     @Test
     fun `missing names and unchecked dates are looked up`() {
-        assertTrue(WatchlistViewModel.due(entry(null, 0), now, "2026-12-08"))
-        assertTrue(WatchlistViewModel.due(entry("2027-01-01", now, title = null), now, "2026-12-08"))
+        assertTrue(tv.halko.app.data.watchlist.WatchlistDates.due(entry(null, 0), now, "2026-12-08"))
+        assertTrue(tv.halko.app.data.watchlist.WatchlistDates.due(entry("2027-01-01", now, title = null), now, "2026-12-08"))
     }
 
     @Test
     fun `a date still to come is checked again after a week, one already out is left`() {
-        assertFalse(WatchlistViewModel.due(entry("2027-01-01", now - day), now, "2026-12-08"))
-        assertTrue(WatchlistViewModel.due(entry("2027-01-01", now - 8 * day), now, "2026-12-08"))
-        assertFalse(WatchlistViewModel.due(entry("2026-01-01", now - 80 * day), now, "2026-12-08"))
+        assertFalse(tv.halko.app.data.watchlist.WatchlistDates.due(entry("2027-01-01", now - day), now, "2026-12-08"))
+        assertTrue(tv.halko.app.data.watchlist.WatchlistDates.due(entry("2027-01-01", now - 8 * day), now, "2026-12-08"))
+        assertFalse(tv.halko.app.data.watchlist.WatchlistDates.due(entry("2026-01-01", now - 80 * day), now, "2026-12-08"))
     }
 
     @Test
@@ -50,7 +50,7 @@ class WatchlistDueTest {
         val looked = before.copy(title = "Film", year = 2027, released = "2027-01-01", checkedAt = now)
         // While TMDB answered, a sync delivered the title to the service.
         val now = tv.halko.app.data.watchlist.WatchlistData(listOf(before.copy(pending = emptySet(), seenOn = setOf("trakt"))))
-        val after = WatchlistViewModel.withDetails(now, listOf(looked)).entries.single()
+        val after = tv.halko.app.data.watchlist.WatchlistDates.withDetails(now, listOf(looked)).entries.single()
         org.junit.Assert.assertEquals("Film", after.title)
         org.junit.Assert.assertEquals("2027-01-01", after.released)
         org.junit.Assert.assertEquals(emptySet<String>(), after.pending)

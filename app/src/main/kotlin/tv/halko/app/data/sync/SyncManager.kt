@@ -459,13 +459,15 @@ class SyncManager(
     suspend fun watchlistItems(sources: List<MediaSource>): List<MediaItem> {
         val key = cacheKey() + "|" + local.read().entries.size
         watchlistCache?.takeIf { it.first == key && System.currentTimeMillis() - watchlistAt < WATCHLIST_TTL_MS }?.let { return it.second }
+        val profileId = profile.value
         val identities = watchlist()
         val candidates = sources.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
-        val items = identities.take(WATCHLIST_LIMIT).mapNotNull { identity ->
+        val found = identities.take(WATCHLIST_LIMIT).mapNotNull { identity ->
             candidates.firstNotNullOfOrNull { src ->
                 attempt { src.findLocal(identity) }?.let { ref -> attempt { src.item(ref) } }
-            }
+            }?.let { identity to it }
         }
+        val items = leaveWatched(profileId, found)
         watchlistAt = System.currentTimeMillis()
         watchlistCache = key to items
         return items
@@ -498,6 +500,29 @@ class SyncManager(
         )
         local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.add(it, entry, links.mapTo(HashSet()) { l -> l.id }) }
         links.forEach { deliver(it, profileId) }
+        forgetWatchlists()
+    }
+
+    /**
+     * Takes titles a server shows watched off [profileId]'s own list when its setting is on
+     * ([tv.halko.app.data.watchlist.WatchlistLeave]), and returns the server copies of those left.
+     */
+    private suspend fun leaveWatched(profileId: String, found: List<Pair<SyncIdentity, MediaItem>>): List<MediaItem> {
+        if (found.isEmpty() || !local.readOptions(profileId).leaveWhenWatched) return found.map { it.second }
+        val after = local.change(profileId) { tv.halko.app.data.watchlist.WatchlistLeave.sweep(it, found, System.currentTimeMillis()) }
+        return found.filter { (identity, _) -> after.contains(identity.type, identity.ids) }.map { it.second }
+    }
+
+    /**
+     * The viewer marked [item] watched in Halko: it leaves the active profile's own list when the setting is on and it
+     * counts as watched for good (a film; a show that has ended). The services aren't told.
+     */
+    suspend fun markedWatched(identity: SyncIdentity, item: MediaItem) {
+        val profileId = profile.value
+        if (!local.readOptions(profileId).leaveWhenWatched) return
+        val entry = local.read(profileId).find(identity.type, identity.ids) ?: return
+        if (!tv.halko.app.data.watchlist.WatchlistLeave.leaves(entry, item, marked = true)) return
+        local.change(profileId) { tv.halko.app.data.watchlist.WatchlistLeave.leave(it, identity, System.currentTimeMillis()) }
         forgetWatchlists()
     }
 

@@ -159,6 +159,11 @@ class MediaActions(
         val others = attempt { copies(item) }.orEmpty() + continueCopies(item.ref)
         try {
             markEverywhere(item, others, watched, registry::get) { onWatched(it, watched) }
+            if (watched && (item.type == MediaType.MOVIE || item.type == MediaType.SHOW)) {
+                source(item)?.let { s -> attempt { s.syncIdentity(item.ref) } }?.let { identity ->
+                    attempt { sync.markedWatched(identity, item.copy(watchState = item.watchState.copy(watched = true))) }
+                }
+            }
         } finally {
             // Even a partial failure changes the cards.
             _changes.update { it + 1 }

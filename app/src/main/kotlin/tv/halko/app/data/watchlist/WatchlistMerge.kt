@@ -31,6 +31,10 @@ data class WatchlistEntry(
     val seenOn: Set<String> = emptySet(),
     /** Services still owed this title (an add that hasn't reached them yet). */
     val pending: Set<String> = emptySet(),
+    /** The viewer has been told it came out ([WatchlistOut]). */
+    val outNoted: Boolean = false,
+    /** A server's copy was seen not yet watched, so watching it later takes it off ([WatchlistLeave]). */
+    val seenUnwatched: Boolean = false,
 ) {
     val ids: ExternalIds get() = ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
     val identity: SyncIdentity get() = SyncIdentity(type, ids)
