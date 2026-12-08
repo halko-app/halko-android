@@ -70,16 +70,6 @@ internal data class CodecCapabilities(
     val codecsAudio: List<String>,
     val containers: List<String>,
     val hdr: Boolean,
-    /** Per codec detail; sent only when a codec is 8-bit only, since an entry's bit depths are checked exactly. */
-    val videoDecode: List<VideoDecode>? = null,
-)
-
-/** One video codec's decoding limits; at platform_attested evidence Silo checks the bit depth (and not profiles). */
-@Serializable
-internal data class VideoDecode(
-    val codec: String,
-    val bitDepths: List<Int>,
-    val hardware: Boolean = true,
 )
 
 @Serializable
@@ -285,8 +275,6 @@ internal object SiloPlaybackRequests {
                 codecsAudio = audio,
                 containers = containers,
                 hdr = request.supportsHdr,
-                videoDecode = video.map { VideoDecode(it, if (it in request.eightBitOnly) listOf(8) else listOf(8, 10)) }
-                    .takeIf { request.eightBitOnly.isNotEmpty() },
             ),
             clientPlaybackContext = PlaybackContext(
                 formFactor = if (host.isTelevision) "tv" else "phone",

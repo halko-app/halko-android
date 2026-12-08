@@ -15,17 +15,15 @@ class DeviceCapabilitiesTest {
     @Test
     fun aCodecWithoutATenBitProfileIsEightBitOnly() {
         val profiles = mapOf(
-            "video/avc" to setOf(CodecProfileLevel.AVCProfileHigh),
             "video/hevc" to setOf(CodecProfileLevel.HEVCProfileMain),
             "video/x-vnd.on2.vp9" to setOf(CodecProfileLevel.VP9Profile0, CodecProfileLevel.VP9Profile2),
         )
-        assertEquals(setOf("h264", "hevc"), DeviceCapabilities.eightBitOnly(video, profiles))
+        assertEquals(setOf("hevc"), DeviceCapabilities.eightBitOnly(video, profiles))
     }
 
     @Test
-    fun anyDecoderWithMainTenCovers10BitHevc() {
+    fun anyTenBitProfileCoversTheCodec() {
         val profiles = mapOf(
-            "video/avc" to setOf(CodecProfileLevel.AVCProfileHigh10),
             "video/hevc" to setOf(CodecProfileLevel.HEVCProfileMain, CodecProfileLevel.HEVCProfileMain10HDR10),
             "video/x-vnd.on2.vp9" to setOf(CodecProfileLevel.VP9Profile2HDR),
         )
@@ -33,7 +31,7 @@ class DeviceCapabilitiesTest {
     }
 
     @Test
-    fun codecsWithNoTenBitFormAreNeverLimited() {
-        assertEquals(setOf("h264", "hevc", "vp9"), DeviceCapabilities.eightBitOnly(video, emptyMap()))
+    fun h264AndCodecsWithNoTenBitFormAreNeverLimited() {
+        assertEquals(setOf("hevc", "vp9"), DeviceCapabilities.eightBitOnly(video, emptyMap()))
     }
 }

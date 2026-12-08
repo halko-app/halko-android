@@ -194,6 +194,11 @@ class PlexMappingTest {
             PlexPlayback.transcodeUrl(base, "1", 0, "s", eightBit, "c", "TOKEN", media = media).queryParameter("directStream")
         assertEquals("0", directStream(film("hevc", 10)))
         assertEquals("1", directStream(film("hevc", 8)))
+        // With copying off (the retry after a decoder failure), the sound isn't copied either.
+        fun audioCopy(r: PlaybackRequest) =
+            PlexPlayback.transcodeUrl(base, "1", 0, "s", r, "c", "TOKEN", media = film("hevc", 8)).queryParameter("directStreamAudio")
+        assertEquals("1", audioCopy(eightBit))
+        assertEquals("0", audioCopy(eightBit.copy(allowDirectPlay = false)))
     }
 
     @Test

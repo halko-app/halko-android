@@ -98,7 +98,7 @@ internal object PlexPlayback {
         // Copying a picture the screen can't show, or the device can't decode, would keep it wrong: the server
         // re-encodes (and tone-maps) it instead.
         .addQueryParameter("directStream", if (request.allowDirectPlay && (media == null || (screenShows(media, request) && decodes(media, request)))) "1" else "0")
-        .addQueryParameter("directStreamAudio", "1")
+        .addQueryParameter("directStreamAudio", if (request.allowDirectPlay) "1" else "0")
         .addQueryParameter("videoQuality", "100")
         .addQueryParameter("maxVideoBitrate", (request.maxBitrateKbps ?: DEFAULT_MAX_KBPS).toString())
         .apply { request.maxHeight?.let { addQueryParameter("videoResolution", resolutionFor(it)) } }
