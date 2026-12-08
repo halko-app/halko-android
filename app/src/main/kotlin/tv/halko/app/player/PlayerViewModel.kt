@@ -487,7 +487,31 @@ class PlayerViewModel(
     /** Playback starts or resumes by itself only while the player is on screen and the viewer wants it. */
     private val intent = PlayIntent()
 
+    /** Leaps of the position that the viewer didn't make; see [ClockJumps]. */
+    private val clock = ClockJumps()
+
+    /** Reads the position against the time, and gives the one to tell the server and the watch services. */
+    private fun trustedPosition(): Long? {
+        val p = player ?: return null
+        val position = p.currentPosition
+        clock.sample(android.os.SystemClock.elapsedRealtime(), position, p.playbackParameters.speed)
+        return clock.trusted(position)
+    }
+
     private val listener = object : Player.Listener {
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            when (reason) {
+                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT, Player.DISCONTINUITY_REASON_SKIP ->
+                    clock.seeked()
+                Player.DISCONTINUITY_REASON_INTERNAL -> Unit
+                else -> clock.rebase()
+            }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+            clock.rebase()
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             intent.viewerChose(playWhenReady)
         }
@@ -514,7 +538,8 @@ class PlayerViewModel(
                     val queued = if (isTrailer) CinemaQueue.after(ref) else null
                     if (queued != null) {
                         _playNext.value = queued
-                    } else if (next != null && !upNextDismissed && _overlay.value.countdown != null) {
+                    } else if (next != null && !upNextDismissed && _overlay.value.countdown != null && !clock.jumped) {
+                        // Not after the position leapt to the end by itself: the viewer never saw this one finish.
                         _playNext.value = next.ref
                     } else {
                         _state.value = PlayerUiState.Finished
@@ -1238,7 +1263,10 @@ class PlayerViewModel(
                 val creditsStart = s.markers.firstOrNull { it.type == PlaybackMarker.Type.CREDITS }?.startMs
                     ?: duration?.minus(UP_NEXT_FALLBACK_MS)
                 val inCredits = next != null && !upNextDismissed && creditsStart != null && position >= creditsStart
-                val countdown = upNext.tick(System.currentTimeMillis(), inCredits, settings.autoPlayNext, p.isPlaying)
+                trustedPosition()
+                // After the position leapt ahead by itself, the next episode waits for the viewer.
+                val autoPlay = settings.autoPlayNext && !clock.jumped
+                val countdown = upNext.tick(System.currentTimeMillis(), inCredits, autoPlay, p.isPlaying)
                 if (countdown == 0 && next != null) {
                     _playNext.value = next.ref
                     break
@@ -1312,7 +1340,7 @@ class PlayerViewModel(
         val s = session ?: return
         val p = player ?: return
         // A trailer leaves no resume point behind.
-        val position = if (isTrailer) 0L else p.currentPosition
+        val position = if (isTrailer) 0L else trustedPosition() ?: return
         val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: return
         appScope.launch {
             try {
@@ -1330,7 +1358,7 @@ class PlayerViewModel(
     private fun progressPercent(): Float {
         val p = player ?: return 0f
         val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return 0f
-        return p.currentPosition * 100f / duration
+        return (trustedPosition() ?: return 0f) * 100f / duration
     }
 
     private fun scrobble(action: ScrobbleEvent.Action) {
@@ -1347,7 +1375,7 @@ class PlayerViewModel(
         if (!keepListening) remoteJob?.cancel()
         val p = player
         // No player yet: report where playback was to start, so a resume point the viewer never moved is kept.
-        val position = if (isTrailer) 0L else p?.currentPosition ?: request.startPositionMs ?: 0L
+        val position = if (isTrailer) 0L else trustedPosition() ?: request.startPositionMs ?: 0L
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }
