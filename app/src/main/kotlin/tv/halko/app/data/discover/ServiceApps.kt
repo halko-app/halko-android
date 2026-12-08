@@ -31,8 +31,11 @@ data class ServiceApp(
  */
 object ServiceApps {
     val TABLE = listOf(
-        ServiceApp("netflix", tvPackage = "com.netflix.ninja", phonePackage = "com.netflix.mediaclient"),
-        ServiceApp("amazon prime video", tvPackage = "com.amazon.amazonvideo.livingroom", phonePackage = "com.amazon.avod.thirdpartyclient"),
+        ServiceApp("netflix", tvPackage = "com.netflix.ninja", phonePackage = "com.netflix.mediaclient", tvChecked = true),
+        ServiceApp("amazon prime video", tvPackage = "com.amazon.amazonvideo.livingroom", phonePackage = "com.amazon.avod.thirdpartyclient", tvChecked = true),
+        ServiceApp("apple tv", tvPackage = "com.apple.atve.androidtv.appletv", phonePackage = null, tvChecked = true),
+        ServiceApp("youtube", tvPackage = "com.google.android.youtube.tv", phonePackage = "com.google.android.youtube", tvChecked = true),
+        ServiceApp("foxtel now", tvPackage = "au.com.foxtel.atv", phonePackage = null, tvChecked = true),
         ServiceApp("disney plus", tvPackage = "com.disney.disneyplus", phonePackage = "com.disney.disneyplus"),
         ServiceApp("hbo max", tvPackage = "com.wbd.stream", phonePackage = "com.wbd.stream"),
         ServiceApp("hulu", tvPackage = "com.hulu.livingroomplus", phonePackage = "com.hulu.plus"),

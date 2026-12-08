@@ -13,10 +13,18 @@ import java.io.File
 
 class ServiceAppsTest {
     @Test
-    fun noRowOpensOnTheTvBeforeItIsCheckedOnARealBox() {
+    fun onlyRowsCheckedOnARealBoxOpenOnTheTv() {
         assertTrue(ServiceApps.TABLE.isNotEmpty())
-        assertTrue(ServiceApps.TABLE.none { it.tvChecked })
-        assertTrue(ServiceApps.TABLE.none { ServiceApps.enabledOn(it, tv = true) })
+        val checked = setOf("netflix", "amazon prime video", "apple tv", "youtube", "foxtel now")
+        assertEquals(checked, ServiceApps.TABLE.filter { it.tvChecked }.map { it.key }.toSet())
+        assertEquals(checked, ServiceApps.TABLE.filter { ServiceApps.enabledOn(it, tv = true) }.map { it.key }.toSet())
+    }
+
+    @Test
+    fun providerNamesFindTheirRows() {
+        assertEquals("youtube", ServiceApps.forService("YouTube Premium")?.key)
+        assertEquals("apple tv", ServiceApps.forService("Apple TV+")?.key)
+        assertEquals("foxtel now", ServiceApps.forService("Foxtel Now")?.key)
     }
 
     @Test

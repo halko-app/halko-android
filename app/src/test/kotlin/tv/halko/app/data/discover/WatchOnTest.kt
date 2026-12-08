@@ -18,6 +18,7 @@ class WatchOnTest {
 
     private val netflix = offer(8, "Netflix")
     private val disney = offer(337, "Disney Plus")
+    private val hulu = offer(15, "Hulu")
     private val local = offer(9999, "A local service")
 
     private val netflixApp = ServiceApps.forService("Netflix")!!
@@ -36,7 +37,7 @@ class WatchOnTest {
 
     @Test
     fun onTheTvAServiceNotYetCheckedIsInformationOnly() {
-        val options = WatchOn.options(listOf(netflix, disney), tv = true, installed = { true })
+        val options = WatchOn.options(listOf(hulu, disney), tv = true, installed = { true })
         assertTrue(options.all { it.infoOnly })
         assertNull(WatchOn.main(options, onServer = false))
         assertTrue(WatchOn.forMenu(options).isEmpty())
