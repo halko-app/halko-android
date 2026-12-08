@@ -194,6 +194,19 @@ class SiloReplanSyncTest {
     }
 
     @Test
+    fun sidecarsCarryThePlansStreamReference() {
+        // The player sends no account token with its requests; the stream's own reference authorises the subtitle files.
+        val signed = plan.copy(stream = plan.stream.copy(url = "/playback/transcode/s1/master.m3u8?st=ref-1&t=2"))
+        val tracks = SiloPlaybackRequests.sidecars(signed) { "http://nas:8090/api/v2$it" }
+        assertEquals("http://nas:8090/api/v2/subtitles/x1.vtt?st=ref-1", tracks[0].url)
+        assertEquals("one it already has is kept", "http://nas:8090/api/v2/subtitles/x2.srt?st=1", tracks[1].url)
+        assertEquals("text/x-ssa", tracks[2].mimeType)
+        assertEquals("http://nas:8090/api/v2/subtitles/x4.ass?st=ref-1", tracks[2].url)
+        // A stream without a reference (header-authenticated) leaves the files as published.
+        assertEquals("http://nas:8090/api/v2/subtitles/x1.vtt", SiloPlaybackRequests.sidecars(plan) { "http://nas:8090/api/v2$it" }[0].url)
+    }
+
+    @Test
     fun sidecarMimeComesFromTheExtension() {
         assertEquals("text/vtt", sidecarMime("/a/b.VTT?st=x"))
         assertEquals("text/x-ssa", sidecarMime("x.ssa"))
@@ -265,6 +278,19 @@ class SiloReplanSyncTest {
         val json = Json.parseToJsonElement(server.requests.single().third!!).jsonObject
         assertEquals("quality_change", json.getValue("operation").jsonPrimitive.content)
         assertEquals("1080p_8m", json.getValue("quality_preference").jsonPrimitive.content)
+        // The server requires selected_tracks on every replan; an empty one keeps the tracks playing now.
+        assertEquals(0, json.getValue("selected_tracks").jsonObject.size)
+    }
+
+    @Test
+    fun everyReplanSendsSelectedTracks() = runTest {
+        for (change in listOf(Replan.Seek(1_000), Replan.Failure(1_000, "decoder_failure", null), Replan.Reconnect(1_000), Replan.Quality(1_000, "auto"))) {
+            val server = FakeServer { _, _ -> """{"outcome":"playable","session_id":"s1","playback_plan":$planJson}""" }
+            attempt(server).session(plan).replan(change)
+            val json = Json.parseToJsonElement(server.requests.single().third!!).jsonObject
+            assertTrue("missing selected_tracks for $change", "selected_tracks" in json)
+            assertTrue("missing quality_preference for $change", "quality_preference" in json)
+        }
     }
 
     private fun attemptFrom(server: FakeServer, startSeconds: Double): SiloAttempt {
