@@ -5,6 +5,8 @@
 package tv.halko.app.provider.plex
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
@@ -20,5 +22,22 @@ class PlexReaderTest {
         assertNotEquals(kids, alex)
         assertNotEquals(PlexKeys.readerOf(signedIn.values), kids)
         assertEquals(kids, PlexKeys.readerOf(signedIn.values + (PlexKeys.HOME_USER to "kids-uuid")))
+        assertEquals("home:kids-uuid", kids)
+    }
+
+    @Test
+    fun eachSignedInAccountIsADifferentReader() {
+        val other = PlexAuth.configFor(PlexResource(name = "Den", clientIdentifier = "abc", provides = "server", owned = false), "OTHER")
+
+        assertNotEquals(PlexKeys.readerOf(signedIn.values), PlexKeys.readerOf(other.values))
+        assertEquals(PlexKeys.readerOf(signedIn.values), PlexKeys.readerOf(signedIn.values.toMap()))
+    }
+
+    @Test
+    fun theAccountTokenIsNotKeptInTheReader() {
+        val reader = PlexKeys.readerOf(signedIn.values)
+
+        assertFalse(reader.contains("TOKEN"))
+        assertTrue(reader.matches(Regex("account:[0-9a-f]{16}")))
     }
 }

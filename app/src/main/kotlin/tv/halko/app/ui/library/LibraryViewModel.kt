@@ -322,6 +322,12 @@ class LibraryViewModel(
                 return@launch
             }
             val libraries = if (library != null) listOf(library) else _state.value.tabs.mapNotNull { it.library }
+            // All servers leaves out libraries waiting to be read again as this user (a Plex Home user switched, or
+            // just after an upgrade), so it says so until they are in; the read moves the revision on and reloads.
+            if (library == null) {
+                val note = stillReading(catalog.awaitingRead(libraries), sourceName)
+                _state.update { it.copy(notice = note) }
+            }
             val scope = catalog.scopeOf(libraries, merged = library == null)
             val s = _state.value
             val revision = catalog.revision.value
@@ -505,6 +511,14 @@ class LibraryViewModel(
         /** Pages held at once (about 600 titles, well under a megabyte). */
         private const val KEPT_PAGES = 10
         private const val RETRY_MS = 1_000L
+
+        /** All servers' note while [waiting] libraries are read again: "Still reading Den and Loft…"; null when none are. */
+        fun stillReading(waiting: List<Library>, name: (SourceId) -> String): String? {
+            val servers = waiting.map { it.ref.source }.distinct().map(name)
+            if (servers.isEmpty()) return null
+            val list = if (servers.size == 1) servers[0] else servers.dropLast(1).joinToString(", ") + " and " + servers.last()
+            return "Still reading $list…"
+        }
 
         /** [spine] in [sort]'s order: Random orders by a mix of each key and [seed], so one title more or less moves no other. */
         fun ordered(spine: tv.halko.app.data.catalog.Spine, sort: SortChoice, seed: Long): tv.halko.app.data.catalog.Spine {
