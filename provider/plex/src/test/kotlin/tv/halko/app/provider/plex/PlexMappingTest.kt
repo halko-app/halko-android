@@ -274,4 +274,28 @@ class PlexMappingTest {
         org.junit.Assert.assertEquals(true, item.subtitles)
         org.junit.Assert.assertEquals(2, item.versionCount)
     }
+
+    @Test
+    fun trueHdThatTheOutputCantTakePlaysASameLanguageDolbyTrackOrIsConverted() {
+        val request = PlaybackRequest(
+            videoCodecs = setOf("hevc"),
+            audioCodecs = setOf("aac", "ac3", "eac3"),
+            containers = setOf("mkv"),
+            supportsHdr = true,
+            supportsDolbyVision = false,
+            audioPassthrough = setOf("ac3", "eac3"),
+            audioAvoided = setOf("truehd"),
+        )
+        fun film(vararg audio: PlexStream) = PlexMedia(
+            "mkv", "hevc", "truehd",
+            parts = listOf(PlexPart("/library/parts/1/file.mkv", streams = listOf(PlexStream(1, 1, "hevc")) + audio)),
+        )
+        val withDolby = film(PlexStream(2, 2, "truehd", languageCode = "eng", selected = true), PlexStream(3, 2, "eac3", languageCode = "eng"))
+        assertTrue(PlexPlayback.canDirectPlay(withDolby, request))
+        val otherLanguage = film(PlexStream(2, 2, "truehd", languageCode = "eng", selected = true), PlexStream(3, 2, "eac3", languageCode = "fra"))
+        assertFalse(PlexPlayback.canDirectPlay(otherLanguage, request))
+        assertFalse(PlexPlayback.canDirectPlay(film(PlexStream(2, 2, "truehd", languageCode = "eng")), request))
+        // The device still decodes TrueHD itself when the output setting allows it.
+        assertTrue(PlexPlayback.canDirectPlay(otherLanguage, request.copy(audioCodecs = request.audioCodecs + "truehd", audioAvoided = emptySet())))
+    }
 }

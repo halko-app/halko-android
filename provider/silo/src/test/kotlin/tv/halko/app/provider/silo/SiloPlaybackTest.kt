@@ -258,4 +258,15 @@ class SiloPlaybackTest {
         val full = SiloPlaybackRequests.hdrDetails(HdrFormats(dolbyVision = mapOf(8 to 9, 5 to 6)))
         assertEquals(listOf(DolbyVisionLevel(5, 6), DolbyVisionLevel(8, 9)), full.dolbyVisionProfileLevels)
     }
+
+    @Test
+    fun trueHdTheOutputCantTakeIsLeftOutSoSiloConvertsIt() {
+        val dolbyOut = request.copy(audioCodecs = setOf("aac", "ac3", "eac3"), audioPassthrough = setOf("ac3", "eac3"), audioAvoided = setOf("truehd"))
+        val body = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", dolbyOut, 0.0, host))
+        val caps = body.getValue("client_capabilities").jsonObject.getValue("codecs_audio").jsonArray.map { it.jsonPrimitive.content }
+        assertFalse("truehd" in caps)
+        val hls = body.getValue("client_playback_context").jsonObject.getValue("deliveries").jsonObject.getValue("hls").jsonObject
+        assertFalse("truehd" in hls.getValue("audio_decode_codecs").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("ac3", "eac3"), hls.getValue("audio_passthrough_codecs").jsonArray.map { it.jsonPrimitive.content })
+    }
 }

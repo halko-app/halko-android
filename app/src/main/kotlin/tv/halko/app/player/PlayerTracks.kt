@@ -11,6 +11,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import tv.halko.app.provider.SubtitlePreference
+import tv.halko.app.provider.passthroughAlternative as alternativeTrack
 
 /** Picks tracks in a stream to match choices made against the server's track list. */
 @OptIn(UnstableApi::class)
@@ -60,6 +61,52 @@ internal object PlayerTracks {
                 )
             }
         }
+
+    /**
+     * When the playing audio track ([playing], in stream order) is in a format the output can't take ([avoided]), a
+     * track in the same language it takes as it is ([passthrough]); else null. Server codec names, Media3 MIME types.
+     */
+    fun passthroughAlternative(
+        mimeTypes: List<String?>,
+        languages: List<String?>,
+        playing: Int,
+        avoided: Set<String>,
+        passthrough: Set<String>,
+    ): Int? {
+        if (avoided.isEmpty()) return null
+        val request = tv.halko.app.provider.PlaybackRequest(
+            videoCodecs = emptySet(), audioCodecs = emptySet(), containers = emptySet(),
+            supportsHdr = false, supportsDolbyVision = false,
+            audioPassthrough = passthrough, audioAvoided = avoided,
+        )
+        val tracks = mimeTypes.mapIndexed { i, mime -> tv.halko.app.provider.AudioStreamInfo(serverAudioName(mime), languages.getOrNull(i)) }
+        return request.alternativeTrack(tracks, playing)
+    }
+
+    /** The overriding track for [passthroughAlternative] among the stream's audio tracks, or null. */
+    fun passthroughOverride(tracks: Tracks, avoided: Set<String>, passthrough: Set<String>): TrackSelectionOverride? {
+        if (avoided.isEmpty()) return null
+        val all = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            .flatMap { group -> (0 until group.length).map { group to it } }
+        val playing = all.indexOfFirst { (g, i) -> g.isTrackSelected(i) }.takeIf { it >= 0 } ?: return null
+        val chosen = passthroughAlternative(
+            all.map { (g, i) -> g.getTrackFormat(i).sampleMimeType },
+            all.map { (g, i) -> g.getTrackFormat(i).language },
+            playing, avoided, passthrough,
+        ) ?: return null
+        val (group, i) = all[chosen]
+        if (!group.isTrackSupported(i)) return null
+        return TrackSelectionOverride(group.mediaTrackGroup, i)
+    }
+
+    /** A Media3 sound format by the codec name servers use for it; null when no server name matters here. */
+    fun serverAudioName(mimeType: String?): String? = when (mimeType) {
+        MimeTypes.AUDIO_TRUEHD -> "truehd"
+        MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "eac3"
+        MimeTypes.AUDIO_AC3 -> "ac3"
+        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "dca"
+        else -> null
+    }
 
     private val BITMAP_TYPES = setOf(MimeTypes.APPLICATION_PGS, MimeTypes.APPLICATION_VOBSUB, MimeTypes.APPLICATION_DVBSUBS)
 

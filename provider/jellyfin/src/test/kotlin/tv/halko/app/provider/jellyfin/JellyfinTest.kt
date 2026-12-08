@@ -331,4 +331,28 @@ class JellyfinTest {
         }
         throw AssertionError("expected ProviderException")
     }
+
+    @Test fun `TrueHD the output can't take asks for a same-language Dolby track, or for a conversion`() {
+        val dolbyOut = request.copy(audioCodecs = setOf("aac", "ac3", "eac3"), audioPassthrough = setOf("ac3", "eac3"), audioAvoided = setOf("truehd"))
+        val source = JfMediaSource(
+            streams = listOf(
+                JfStream(index = 0, type = "Video", codec = "hevc"),
+                JfStream(index = 1, type = "Audio", codec = "truehd", language = "eng", isDefault = true),
+                JfStream(index = 2, type = "Audio", codec = "ac3", language = "eng"),
+            ),
+        )
+        assertEquals(2, JellyfinPlayback.audioStreamIndex(source, dolbyOut))
+        val body = JellyfinPlayback.playbackInfoBody(dolbyOut, JfFlavour.JELLYFIN, "u1", 0, null, audioStreamIndex = 2)
+        assertEquals("2", body.getValue("AudioStreamIndex").jsonPrimitive.content)
+        assertFalse("AudioStreamIndex" in JellyfinPlayback.playbackInfoBody(dolbyOut, JfFlavour.JELLYFIN, "u1", 0, null))
+        // No such track: the profile leaves TrueHD out, so the server converts the sound to a Dolby format.
+        assertNull(JellyfinPlayback.audioStreamIndex(source.copy(streams = source.streams.take(2)), dolbyOut))
+        val profile = JellyfinPlayback.deviceProfile(dolbyOut, JfFlavour.JELLYFIN)
+        val direct = profile.getValue("DirectPlayProfiles").jsonArray[0].jsonObject.getValue("AudioCodec").jsonPrimitive.content
+        assertFalse("truehd" in direct.split(','))
+        val target = profile.getValue("TranscodingProfiles").jsonArray[0].jsonObject.getValue("AudioCodec").jsonPrimitive.content
+        assertEquals("aac,ac3,eac3", target)
+        // Nothing avoided: the default track is left to the server as before.
+        assertNull(JellyfinPlayback.audioStreamIndex(source, request))
+    }
 }
