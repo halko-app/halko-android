@@ -283,12 +283,15 @@ class OnlineLists(
         return rows.map { it.copy(items = hydrate(it.items)) }
     }
 
-    /** How many of each list's titles the servers have, and how many it holds, by list id. */
-    suspend fun matchCounts(lists: List<OnlineList>): Map<String, Pair<Int, Int>> {
+    /**
+     * How many of each list's titles the servers have, and how many it holds, by list id. Libraries in [leaveOut]
+     * ("server/library") don't count, as in [rows].
+     */
+    suspend fun matchCounts(lists: List<OnlineList>, leaveOut: Set<String>): Map<String, Pair<Int, Int>> {
         return withContext(Dispatchers.Default) {
             lists.associate { list ->
                 val listed = cached(list.id)?.titles.orEmpty()
-                val m = ListMatcher.items(listed, catalogue(listed, list.byTitle, emptySet()), list.byTitle)
+                val m = ListMatcher.items(listed, catalogue(listed, list.byTitle, leaveOut), list.byTitle)
                 list.id to (m.matched to m.total)
             }
         }

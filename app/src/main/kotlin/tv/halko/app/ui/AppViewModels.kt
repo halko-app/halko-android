@@ -328,7 +328,11 @@ private val IPTV_KINDS = setOf(tv.halko.app.provider.iptv.M3uSourceFactory.KIND,
 @Composable
 fun onlineListsViewModel(): tv.halko.app.ui.settings.OnlineListsViewModel {
     val container = appContainer()
-    return viewModel { tv.halko.app.ui.settings.OnlineListsViewModel(container.onlineLists, container.settings) }
+    return viewModel { tv.halko.app.ui.settings.OnlineListsViewModel(
+            container.onlineLists,
+            container.settings,
+            outsideMain = container.librarySections.libraries.map(tv.halko.app.data.sections.LibrarySections::outsideMain),
+        ) }
 }
 
 @Composable

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -133,11 +134,17 @@ private fun ago(ms: Long): String {
 class OnlineListsViewModel(
     private val lists: OnlineLists,
     private val settings: SettingsRepository,
+    /**
+     * Libraries ("server/library") outside Movies and TV Shows, which the Home rows leave out, so the counts do too.
+     * Null while the places aren't known; the counts wait for them.
+     */
+    outsideMain: kotlinx.coroutines.flow.Flow<Set<String>?> = kotlinx.coroutines.flow.flowOf(emptySet()),
 ) : ViewModel(), OnlineListActions {
 
     private val extra = MutableStateFlow(OnlineListsState())
 
-    private val counts = combine(lists.lists, lists.revision) { l, _ -> l }.map { lists.matchCounts(it) }
+    private val counts = combine(lists.lists, lists.revision, outsideMain.filterNotNull()) { l, _, leaveOut -> l to leaveOut }
+        .map { (l, leaveOut) -> lists.matchCounts(l, leaveOut) }
 
     val state: StateFlow<OnlineListsState> = combine(lists.lists, lists.status, extra, counts) { l, status, e, c ->
         e.copy(lists = l, status = status, counts = c)

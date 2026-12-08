@@ -183,8 +183,18 @@ class OnlineListsTest {
         assertEquals("online:tmdb:movie/top_rated", row.id)
         assertEquals("Top rated films", row.title)
         assertEquals(listOf("one"), row.items.map { it.ref.itemId })
-        assertEquals(mapOf(topRated.id to (1 to 2)), f.lists.matchCounts(listOf(topRated)))
+        assertEquals(mapOf(topRated.id to (1 to 2)), f.lists.matchCounts(listOf(topRated), emptySet<String>()))
         assertEquals(listOf(2L), f.lists.missing(listOf(topRated)).map { it.ids.tmdb })
+    }
+
+    @Test
+    fun theEditorsCountsLeaveOutWhatTheRowLeavesOut() = runTest {
+        val f = Fixture(this)
+        f.lists.setOn(topRated, true)
+        f.lists.refresh(force = true)
+        f.leftOut.clear()
+        f.lists.matchCounts(listOf(topRated), setOf("a/hidden"))
+        assertEquals(listOf(setOf("a/hidden")), f.leftOut)
     }
 
     @Test
