@@ -296,9 +296,14 @@ class CatalogManager(
                 val due = if (whole) readByOthers else readByOthers.filterTo(HashSet()) { retry.due(it, now) }
                 if (!whole && due.isEmpty()) continue
                 val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
+                // A round cut short (the background job's time limit, Halko closing) left the libraries it reached
+                // fresh: this one carries on with the rest rather than starting again from the first, which on a slow
+                // server could mean the last libraries are never reached. A forced read still reads them all.
+                val readAt = if (whole && !force) guarded("library read times", rows = null) { db.librarySyncs(source.id) }.orEmpty() else emptyMap()
                 for (library in libraries) {
                     val key = LibraryPlaces.keyOf(library)
                     if (!whole && key !in due) continue
+                    if (key !in readByOthers && readAt[library.ref.itemId]?.let { now - it < STALE_MS } == true) continue
                     if (safety.paused()) break
                     val read = reread(source, library, now)
                     if (read) changed = true
