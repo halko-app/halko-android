@@ -186,12 +186,12 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 
 #### Tracking and Discover
 
-- 🔄 **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
+- ✅ **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
 - ⬜ **TMDB account**: Sign in to TMDB for your watchlist, ratings, favourites and lists.
 - ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
-- 🧪 **A Services section**: Streaming services get their own place, in the side menu on TV and in the bar at the bottom on phones, showing what you already have.
+- ✅ **A Services section**: Streaming services get their own place, in the side menu on TV and in the bar at the bottom on phones, showing what you already have.
 - 🔄 **A watchlist for what's coming**: Add films and shows before they're out. Halko keeps the list itself, in step with your tracking services, and shows what's ready, what's coming and when. Watched films leave your watchlist by themselves.
-- 🔄 **Cast pages with what's next**: See an actor's upcoming work and add it to your watchlist, and sort their credits by popularity, date, rating or box office.
+- ✅ **Cast pages with what's next**: See an actor's upcoming work and add it to your watchlist, and sort their credits by popularity, date, rating or box office.
 
 #### Look and feel
 
@@ -202,10 +202,10 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🧪 **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
 - ⬜ **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
-- 🔄 **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
-- 🔄 **Profile pictures**: Each profile gets its own picture and colour, so the right one is easy to pick. Change it any time.
-- 🔄 **Up next with a picture**: The next-episode card shows the episode's picture and summary, with a timer bar before it plays.
-- 🔄 **Hide spoilers**: Hide the pictures and summaries of episodes you haven't watched. Off unless you turn it on.
+- ✅ **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
+- ✅ **Profile pictures**: Each profile gets its own picture and colour, so the right one is easy to pick. Change it any time.
+- ✅ **Up next with a picture**: The next-episode card shows the episode's picture and summary, with a timer bar before it plays.
+- ✅ **Hide spoilers**: Hide the pictures and summaries of episodes you haven't watched. Off unless you turn it on.
 - 🔄 **Touch-first phone screens**: Phone screens that still behave like a remote are reworked for touch.
 - ⏸ **Phone sizing check**: Every phone screen checked for text, artwork and tap targets of the right size.
 
