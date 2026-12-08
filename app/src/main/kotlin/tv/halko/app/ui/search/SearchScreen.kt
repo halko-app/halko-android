@@ -61,8 +61,6 @@ import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.discover.DiscoverTitle
 import tv.halko.app.ui.tv.rememberFocus
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * Search everything (TV and phone). On Google TV the on-screen keyboard's microphone
@@ -157,12 +155,12 @@ fun SearchScreen(
         }
         if (results.programmes.isNotEmpty()) {
             item {
-                val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
                 val now = System.currentTimeMillis()
                 Section("In the guide", pad) {
                     items(results.programmes, key = ::guideRowKey) { (channel, programme) ->
-                        val whenText = if (programme.isLiveAt(now)) "On now" else format.format(Date(programme.startEpochMs))
-                        WideCard(channel.logo, programme.title, "$whenText · ${channel.name}", "epg:${channel.playlist.value}/${channel.id}/${programme.startEpochMs}") { onPlayChannel(channel) }
+                        val whenText = if (programme.isLiveAt(now)) "On now" else tv.halko.app.ui.common.DateWords.dayAndTime(programme.startEpochMs)
+                        val line = listOf(whenText, channel.name).filter { it.isNotBlank() }.joinToString(" · ")
+                        WideCard(channel.logo, programme.title, line, "epg:${channel.playlist.value}/${channel.id}/${programme.startEpochMs}") { onPlayChannel(channel) }
                     }
                 }
             }

@@ -31,8 +31,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
 class SyncSettingsViewModel(
     private val manager: SyncManager,
@@ -86,7 +84,7 @@ class SyncSettingsViewModel(
         if (syncing) return "$who · syncing…"
         return listOfNotNull(
             who,
-            s.latestSyncEpochMs?.let { "last sync ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))}" },
+            s.latestSyncEpochMs?.let { "last sync ${tv.halko.app.ui.common.DateWords.dayAndTime(it)}" },
             s.lastResult,
         ).joinToString(" · ")
     }
