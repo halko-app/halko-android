@@ -463,6 +463,15 @@ object PlexKeys {
     /** plex.tv token of [HOME_USER]; used to refresh server addresses and tokens. */
     const val USER_TOKEN = "userToken"
 
-    /** Which user a server's titles are read as: the Home user it acts as, or the account that signed in. */
-    fun readerOf(values: Map<String, String>): String = values[HOME_USER]?.let { "home:$it" } ?: "account"
+    /**
+     * Which user a server's titles are read as: the Home user it acts as, or the account that signed in. An account is
+     * told apart by a short one-way hash of its token, so two accounts on the same server don't share titles and the
+     * token itself is never stored with them.
+     */
+    fun readerOf(values: Map<String, String>): String {
+        values[HOME_USER]?.let { return "home:$it" }
+        val token = values[ACCOUNT_TOKEN] ?: return "account"
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+        return "account:" + digest.take(8).joinToString("") { "%02x".format(it) }
+    }
 }
