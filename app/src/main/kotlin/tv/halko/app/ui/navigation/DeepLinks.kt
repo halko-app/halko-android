@@ -42,6 +42,8 @@ object DeepLinks {
                 "channel" -> if (segments.size >= 2) nav.navigate(Routes.live(segments[0], segments[1]))
                 // Debug builds only: release builds never start playback from another app's link.
                 "play" -> if (tv.halko.app.BuildConfig.DEBUG && segments.size >= 2 && RequestPaths.isSafeId(segments[1])) {
+                    // One player at a time: one left under the new one would keep its server session (and its probe).
+                    while (nav.popBackStack(Routes.PLAY, inclusive = true) || nav.popBackStack(Routes.LIVE, inclusive = true)) Unit
                     nav.navigate(Routes.play(MediaRef(SourceId(segments[0]), segments[1])))
                 }
                 "voice" -> {
