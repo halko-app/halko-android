@@ -342,7 +342,7 @@ fun discoverServicesViewModel(): tv.halko.app.ui.discover.DiscoverServicesViewMo
 @Composable
 fun discoverSettingsViewModel(): tv.halko.app.ui.discover.DiscoverSettingsViewModel {
     val container = appContainer()
-    return viewModel { tv.halko.app.ui.discover.DiscoverSettingsViewModel(container.discover) }
+    return viewModel { tv.halko.app.ui.discover.DiscoverSettingsViewModel(container.discover, container.syncManager.local) }
 }
 
 @Composable

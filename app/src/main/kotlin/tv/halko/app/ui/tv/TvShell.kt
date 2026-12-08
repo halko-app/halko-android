@@ -207,8 +207,9 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         LaunchedEffect(outNote, toast == null, showRail) {
             val note = outNote ?: return@LaunchedEffect
             if (toast != null || !showRail) return@LaunchedEffect
-            toast = note.text
+            // Marked first: setting the toast restarts this effect, which would cancel the write.
             watchlistNotes.shown(note)
+            toast = note.text
         }
         val mediaActions = appContainer().mediaActions
         val themeMusic = appContainer().themeMusic
@@ -478,6 +479,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
                         hideMissingApps = vm.hideMissingApps.collectAsStateWithLifecycle().value,
                         onToggleHideMissingApps = vm::toggleHideMissingApps,
+                        leaveWhenWatched = vm.watchlistOptions.collectAsStateWithLifecycle().value.leaveWhenWatched,
+                        onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
                     )
                 }
                 composable(Routes.SERVICE_USES) {

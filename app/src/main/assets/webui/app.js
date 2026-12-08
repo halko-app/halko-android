@@ -1028,11 +1028,14 @@ function renderKeys(k) {
     if (form.seerrKey.value.trim()) body.seerrKey = form.seerrKey.value.trim();
     act(form.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/keys/discover', body)), 'Discover settings saved');
   });
+  const leave = h('input', { type: 'checkbox', checked: !!(k.watchlist && k.watchlist.leaveWhenWatched) });
+  leave.addEventListener('change', () => act(null, async () => renderKeys(await api('POST', '/api/watchlist', { leaveWhenWatched: leave.checked })), 'Saved'));
   $('#discover').replaceChildren(
     h('div', { class: 'card-head' }, h('h2', { text: 'Discover & requests' }), h('span', { class: 'muted small', text: 'TMDB for Discover and Services; Overseerr / Jellyseerr for requests' })),
     helpBox(d.tmdbHelp, !d.tmdbKey),
     helpBox({ ...d.seerrHelp, steps: d.seerrHelp.steps }, false),
-    form);
+    form,
+    settingRow('Watched titles leave the watchlist', 'A film once watched; a show once it has ended and every episode is watched. Halko\u2019s own watchlist only.', h('label', { class: 'switch' }, leave, h('span'))));
 }
 
 // ---------- settings ----------

@@ -333,6 +333,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onServiceUses = { nav.navigate(Routes.SERVICE_USES) },
                     hideMissingApps = hideMissing,
                     onToggleHideMissingApps = vm::toggleHideMissingApps,
+                    watchlistOptions = vm.watchlistOptions.collectAsStateWithLifecycle().value,
+                    onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
+                    onNotifyOnPhone = vm::setNotifyOnPhone,
                 )
             }
             composable(Routes.SERVICE_USES) {

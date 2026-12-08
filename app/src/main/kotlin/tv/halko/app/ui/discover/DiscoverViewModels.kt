@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.stateIn
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
@@ -281,7 +282,25 @@ class DiscoverDetailViewModel(
     }
 }
 
-class DiscoverSettingsViewModel(private val repository: DiscoverRepository) : ViewModel() {
+class DiscoverSettingsViewModel(
+    private val repository: DiscoverRepository,
+    /** The active profile's watchlist, for its settings; null leaves them out. */
+    private val watchlist: tv.halko.app.data.watchlist.Watchlist? = null,
+) : ViewModel() {
+    /** The active profile's watchlist settings. */
+    val watchlistOptions: StateFlow<tv.halko.app.data.watchlist.WatchlistOptions> =
+        (watchlist?.options ?: kotlinx.coroutines.flow.flowOf(tv.halko.app.data.watchlist.WatchlistOptions()))
+            .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), tv.halko.app.data.watchlist.WatchlistOptions())
+
+    fun toggleLeaveWhenWatched() {
+        viewModelScope.launch { watchlist?.changeOptions { it.copy(leaveWhenWatched = !it.leaveWhenWatched) } }
+    }
+
+    /** Phones: notifications when a watchlist title comes out (the permission is asked for before this is turned on). */
+    fun setNotifyOnPhone(on: Boolean) {
+        viewModelScope.launch { watchlist?.changeOptions { it.copy(notifyOnPhone = on) } }
+    }
+
     val settings: StateFlow<DiscoverSettings> = repository.settings
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
