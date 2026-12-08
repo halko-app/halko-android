@@ -96,7 +96,7 @@ fun TvSetupWizard(run: SetupRun, facts: SetupFacts, session: SetupSession, actio
         Spacer(Modifier.height(24.dp))
         when (step) {
             SetupStep.Welcome -> WelcomeStep(actions, onRemote = { session.next() }, onSkip = leave)
-            SetupStep.Have -> HaveStep(facts, onChosen = { kinds ->
+            SetupStep.Have -> HaveStep(facts, run.tickedKinds, onChosen = { kinds ->
                 if (run.single && kinds.isEmpty()) leave() else session.ticked(kinds)
             })
             is SetupStep.Source -> SourceStep(step.kind, facts, actions, onSkip = next)
@@ -128,8 +128,9 @@ private fun WelcomeStep(actions: SetupActions, onRemote: () -> Unit, onSkip: () 
 }
 
 @Composable
-private fun HaveStep(facts: SetupFacts, onChosen: (Set<SetupKind>) -> Unit) {
-    var ticked by rememberSaveable { mutableStateOf(emptyList<String>()) }
+private fun HaveStep(facts: SetupFacts, already: Set<SetupKind>, onChosen: (Set<SetupKind>) -> Unit) {
+    // Back from a later step keeps what was ticked.
+    var ticked by rememberSaveable { mutableStateOf(already.map { it.name }) }
     val chosen = ticked.mapNotNull { name -> SetupKind.entries.firstOrNull { it.name == name } }.toSet()
     val first = remember { FocusRequester() }
     LazyColumn(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -245,7 +246,11 @@ private fun FinishStep(facts: SetupFacts, actions: SetupActions, onHome: () -> U
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    LaunchedEffect(Unit) { runCatching { home.requestFocus() } }
+    // After the step has settled on screen: asked for during the change of step, the button took focus but never drew it.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { home.requestFocus() }
+    }
 }
 
 /** What stays off while a key is missing. */

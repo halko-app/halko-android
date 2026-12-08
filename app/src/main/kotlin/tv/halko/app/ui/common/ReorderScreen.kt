@@ -215,7 +215,7 @@ internal fun ResetOrderRow(onReset: () -> Unit) {
                 armed = !armed
             },
         headlineContent = { Text("Reset to the default order") },
-        supportingContent = { Text(if (armed) "Press again to reset" else "What you have shown and hidden stays as it is") },
+        supportingContent = { Text(if (armed) "Press again to reset" else "Puts back the default choices and their order") },
     )
 }
 
