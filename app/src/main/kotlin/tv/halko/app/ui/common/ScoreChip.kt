@@ -1,0 +1,77 @@
+// Copyright (C) 2026 OdinHex and the Halko contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+package tv.halko.app.ui.common
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import tv.halko.app.core.model.Rating
+
+/** A review service's short label and its own colour, for the chip beside a score on a title page. */
+internal class ScoreChipLook(val label: String, val container: Color, val content: Color)
+
+/**
+ * Every service reads the same way: a short text label on the service's colour, black on all of them. No logos or
+ * icons, so a score is read from its number. Black keeps at least 4.5 to 1 on each colour (a test checks it).
+ */
+internal fun scoreChipLook(source: Rating.Source): ScoreChipLook = when (source) {
+    Rating.Source.IMDB -> ScoreChipLook("IMDb", Color(0xFFF5C518), Color.Black)
+    Rating.Source.RT_CRITIC -> ScoreChipLook("RT", Color(0xFFFA320A), Color.Black)
+    Rating.Source.RT_AUDIENCE -> ScoreChipLook("RT Aud", Color(0xFFFA320A), Color.Black)
+    Rating.Source.TMDB -> ScoreChipLook("TMDB", Color(0xFF01B4E4), Color.Black)
+    Rating.Source.METACRITIC -> ScoreChipLook("MC", Color(0xFF66CC33), Color.Black)
+    Rating.Source.LETTERBOXD -> ScoreChipLook("LB", Color(0xFF40BCF4), Color.Black)
+    Rating.Source.TRAKT -> ScoreChipLook("Trakt", Color(0xFFED1C24), Color.Black)
+}
+
+/** The score as a screen reader says it: the service's full name, then the number. */
+internal fun scoreDescription(rating: Rating): String = when (rating.source) {
+    Rating.Source.RT_CRITIC -> "Rotten Tomatoes critics ${rating.display}"
+    Rating.Source.RT_AUDIENCE -> "Rotten Tomatoes audience ${rating.display}"
+    else -> "${rating.source.label} ${rating.display}"
+}
+
+/**
+ * One review score on a title page: the service's chip, then the number. The screens give the type styles and the
+ * colour of the number, so the chip looks the same on the TV and the phone.
+ */
+@Composable
+fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, scoreColour: Color, modifier: Modifier = Modifier) {
+    val look = scoreChipLook(rating.source)
+    Row(
+        modifier.semantics(mergeDescendants = true) { contentDescription = scoreDescription(rating) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            look.label,
+            style = chipStyle.copy(color = look.content, fontWeight = FontWeight.Black),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.background(look.container, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        BasicText(
+            rating.display,
+            style = scoreStyle.copy(color = scoreColour, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
