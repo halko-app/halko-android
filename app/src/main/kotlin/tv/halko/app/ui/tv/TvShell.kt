@@ -220,6 +220,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         val catalog = appContainer().catalog
         val badges = catalog.badges
         val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
+        // Back on a screen whose focused card has gone: the card now in its place takes focus, not the side menu.
+        LaunchedEffect(entry) { memory?.settleReturn() }
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPosterWidth provides posterWidth,
             tv.halko.app.data.settings.LocalServerHosts provides badges,
