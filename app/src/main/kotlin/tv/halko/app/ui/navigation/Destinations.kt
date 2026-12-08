@@ -91,15 +91,22 @@ val MobileNav = listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLe
 
 object Routes {
     const val SOURCES = "sources"
+    /** Set-up's steps, one pass at a time (the pass is held by the set-up session). */
+    const val SETUP_RUN = "setup/run"
+    /** Settings › Set up Halko: what is set, and any step on its own. */
+    const val SETUP_HUB = "settings/setup"
     const val SERVER_PRIORITY = "sources/priority"
     const val LIBRARIES = "sources/libraries"
     const val SETUP = "sources/setup/{kind}"
     fun setup(kind: String) = "sources/setup/$kind"
 
-    /** Sign-in; [url] carries a server address entered on the setup form. */
-    const val LINK = "sources/link/{kind}?url={url}"
-    fun link(kind: String, url: String? = null) =
-        "sources/link/$kind" + (url?.let { "?url=${Uri.encode(it)}" } ?: "")
+    /**
+     * Sign-in; [url] carries a server address entered on the setup form. [code] is the server's own code sign-in,
+     * offered beside a form's username and password.
+     */
+    const val LINK = "sources/link/{kind}?url={url}&code={code}"
+    fun link(kind: String, url: String? = null, code: Boolean = false) =
+        "sources/link/$kind?code=$code" + (url?.let { "&url=${Uri.encode(it)}" } ?: "")
 
     const val PLAYLISTS = "playlists"
     const val ADD_PLAYLIST = "playlists/add/{kind}"
@@ -122,6 +129,8 @@ object Routes {
     const val DISCOVER_SERVICE = "discover-service/{id}"
     fun discoverService(id: Int) = "discover-service/$id"
     const val DISCOVER_SERVICES = "settings/discover/services"
+    /** Where the viewer's services show: title pages and the Services page's rows, each switched apart. */
+    const val SERVICE_USES = "settings/discover/services/uses"
     /** A cast member's page; [tmdb] when known (Discover), otherwise looked up by name (server cast lists). */
     const val PERSON = "person?name={name}&tmdb={tmdb}"
     fun person(name: String, tmdbId: Long? = null) = "person?name=${android.net.Uri.encode(name)}&tmdb=${tmdbId ?: -1}"
@@ -133,6 +142,7 @@ object Routes {
     const val APPEARANCE_OPEN = "settings/appearance?open={open}"
     fun appearanceOpening(rowKey: String) = "settings/appearance?open=${Uri.encode(rowKey)}"
     const val HOME_ROWS = "settings/appearance/home"
+    const val TITLE_SCORES = "settings/appearance/scores"
     /** The same page with one row already picked up, from a card's menu. */
     const val HOME_ROWS_PICK = "settings/appearance/home?pick={pick}"
     fun homeRows(pick: String) = "settings/appearance/home?pick=${Uri.encode(pick)}"

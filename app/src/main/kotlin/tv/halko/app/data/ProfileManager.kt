@@ -8,6 +8,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import tv.halko.app.core.model.Profile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,9 +74,37 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
         return profile
     }
 
-    suspend fun delete(id: String) {
-        if (id == _active.value || _profiles.value.size <= 1) return
-        save(_profiles.value.filterNot { it.id == id })
+    /** Gives a profile a new name; a blank name changes nothing. */
+    suspend fun rename(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || profile(id) == null) return
+        save(_profiles.value.map { if (it.id == id) it.copy(name = trimmed) else it })
+    }
+
+    /**
+     * Takes a profile off the list; false for the profile in use or the last one. Its data is [ProfileRemoval]'s job:
+     * the profile is noted as removed but not cleared up, in the same write, until [removalFinished].
+     */
+    suspend fun delete(id: String): Boolean {
+        if (id == _active.value || _profiles.value.size <= 1 || profile(id) == null) return false
+        val list = _profiles.value.filterNot { it.id == id }
+        _profiles.value = list
+        dataStore.edit {
+            it[PROFILES] = json.encodeToString(serializer, list)
+            it[UNFINISHED] = it[UNFINISHED].orEmpty() + id
+        }
+        return true
+    }
+
+    /** Removed profiles whose data isn't all cleared up yet. */
+    suspend fun unfinishedRemovals(): Set<String> = dataStore.data.first()[UNFINISHED].orEmpty()
+
+    /** Notes that a removed profile's data is all cleared up. */
+    suspend fun removalFinished(id: String) {
+        dataStore.edit { p ->
+            val left = p[UNFINISHED].orEmpty() - id
+            if (left.isEmpty()) p.remove(UNFINISHED) else p[UNFINISHED] = left
+        }
     }
 
     private suspend fun save(list: List<Profile>) {
@@ -96,6 +125,7 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
 
         private val PROFILES = stringPreferencesKey("profiles")
         private val ACTIVE = stringPreferencesKey("active_profile")
+        private val UNFINISHED = stringSetPreferencesKey("profiles_removed_unfinished")
         private val json = Json { ignoreUnknownKeys = true }
         private val serializer = ListSerializer(Profile.serializer())
     }

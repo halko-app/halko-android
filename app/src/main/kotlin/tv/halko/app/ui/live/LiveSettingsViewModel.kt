@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** One row in Settings › Live TV: a label, the current value, and what pressing it does. */
+/** One row in Settings › Live TV & guide: a label, the current value, and what pressing it does. */
 data class SettingRow(
     val title: String,
     val value: String,
@@ -103,15 +103,15 @@ class LiveSettingsViewModel(
         viewModelScope.launch { repository.updateLive(change) }
     }
 
-    /** Values cycle on each press, which works the same with a remote and a touchscreen. Related settings are grouped. */
-    fun rows(s: LiveSettings): List<SettingRow> = listOf(
+    /**
+     * Values cycle on each press, which works the same with a remote and a touchscreen. Related settings are grouped.
+     * [onTv] words the remote's rows for the remote; the phone gets touch words.
+     */
+    fun rows(s: LiveSettings, onTv: Boolean = true): List<SettingRow> = listOf(
         SettingRow("Opening Live TV", if (s.resumeLastChannel) "Last channel" else "Guide") {
             update { it.copy(resumeLastChannel = !it.resumeLastChannel) }
         },
-        SettingRow("Up / Channel+ goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel") {
-            update { it.copy(invertChannelSwitching = !it.invertChannelSwitching) }
-        },
-        SettingRow("OK overlay closes after", if (s.overlayTimeoutSec == 0) "Never" else "${s.overlayTimeoutSec} s") {
+        SettingRow("Channel info closes after", if (s.overlayTimeoutSec == 0) "Never" else "${s.overlayTimeoutSec} s") {
             val choices = OVERLAY_TIMEOUTS
             update { it.copy(overlayTimeoutSec = choices[(choices.indexOf(it.overlayTimeoutSec) + 1) % choices.size]) }
         },
@@ -119,14 +119,11 @@ class LiveSettingsViewModel(
             "Guide and channels",
             listOf(
                 SettingRow("Guide layout", if (s.guideGrid) "Grid" else "List") { update { it.copy(guideGrid = !it.guideGrid) } },
-                SettingRow("Channel numbers", if (s.showChannelNumbers) "Shown" else "Hidden") {
+                SettingRow("Channel numbers", if (s.showChannelNumbers) "On" else "Off") {
                     update { it.copy(showChannelNumbers = !it.showChannelNumbers) }
                 },
-                SettingRow("Recent and All channels in categories", if (s.showAllAndRecentGroups) "Shown" else "Hidden") {
+                SettingRow("Recent and All channels in categories", if (s.showAllAndRecentGroups) "On" else "Off") {
                     update { it.copy(showAllAndRecentGroups = !it.showAllAndRecentGroups) }
-                },
-                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours)) {
-                    update { it.copy(epgShiftHours = if (it.epgShiftHours >= 12) -12 else it.epgShiftHours + 1) }
                 },
                 SettingRow("Guide shows past", "${s.guidePastHours} h") {
                     update { it.copy(guidePastHours = next(PAST_HOURS, it.guidePastHours)) }
@@ -144,38 +141,56 @@ class LiveSettingsViewModel(
                 SettingRow("Restart stalled streams", if (s.autoRestartStalled) "On" else "Off") {
                     update { it.copy(autoRestartStalled = !it.autoRestartStalled) }
                 },
-                SettingRow("Decoder", if (s.preferSoftwareDecoder) "Prefer software" else "Hardware") {
-                    update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) }
-                },
                 SettingRow("Aspect ratio", ASPECT_LABELS[s.aspectMode.coerceIn(0, 2)]) { update { it.copy(aspectMode = (it.aspectMode + 1) % 3) } },
             ),
             value = BUFFER_LABELS[s.bufferLevel.coerceIn(0, 4)] + " buffer",
         ),
+        // Rarely changed, each with a safe default: kept out of the way, last on the page.
         settingsGroup(
-            "Playlists and provider",
+            "Advanced",
             listOf(
-                SettingRow("Update playlists every", "${s.playlistUpdateHours} h") {
-                    update { it.copy(playlistUpdateHours = next(UPDATE_HOURS, it.playlistUpdateHours)) }
+                SettingRow(if (onTv) "Up / Channel+ goes to" else "Channel up goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel") {
+                    update { it.copy(invertChannelSwitching = !it.invertChannelSwitching) }
                 },
-                SettingRow("Update while Halko is closed", if (s.backgroundUpdates) "On" else "Off") {
-                    update { it.copy(backgroundUpdates = !it.backgroundUpdates) }
+                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours)) {
+                    update { it.copy(epgShiftHours = if (it.epgShiftHours >= 12) -12 else it.epgShiftHours + 1) }
                 },
-                SettingRow(
-                    "User-Agent",
-                    IptvUserAgents.labelFor(s.userAgent) ?: s.userAgent.let { if (it.length > 28) it.take(27) + "…" else it },
-                    edit = TextEdit(
-                        s.userAgent,
-                        "How Halko identifies itself to your IPTV provider. If a playlist is refused, enter the one your " +
-                            "provider asks for. Leave empty to use Halko's own.",
-                    ) { value ->
-                        update { it.copy(userAgent = value.trim().ifEmpty { IptvUserAgents.DEFAULT }) }
-                    },
-                ),
-                SettingRow("Update all playlists now", "") { manager.refreshAll() },
+                SettingRow("Decoder", if (s.preferSoftwareDecoder) "Prefer software" else "Hardware") {
+                    update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) }
+                },
             ),
-            value = "Every ${s.playlistUpdateHours} h",
+            value = "",
         ),
     )
+
+    /**
+     * How playlists update, under "Updating" on the Playlists page (with each playlist's own Update now), not on the
+     * Live TV & guide page.
+     */
+    fun playlistUpdateRows(s: LiveSettings): List<SettingRow> {
+        val heading = "Updating"
+        return listOf(
+            SettingRow("Update playlists every", "${s.playlistUpdateHours} h", section = heading) {
+                update { it.copy(playlistUpdateHours = next(UPDATE_HOURS, it.playlistUpdateHours)) }
+            },
+            SettingRow("Update while Halko is closed", if (s.backgroundUpdates) "On" else "Off", section = heading) {
+                update { it.copy(backgroundUpdates = !it.backgroundUpdates) }
+            },
+            SettingRow("Update all playlists now", "", section = heading) { manager.refreshAll() },
+            SettingRow(
+                "User-Agent",
+                IptvUserAgents.labelFor(s.userAgent) ?: s.userAgent.let { if (it.length > 28) it.take(27) + "…" else it },
+                section = heading,
+                edit = TextEdit(
+                    s.userAgent,
+                    "How Halko identifies itself to your IPTV provider. If a playlist is refused, enter the one your " +
+                        "provider asks for. Leave empty to use Halko's own.",
+                ) { value ->
+                    update { it.copy(userAgent = value.trim().ifEmpty { IptvUserAgents.DEFAULT }) }
+                },
+            ),
+        )
+    }
 
     private fun shiftLabel(hours: Int) = when {
         hours == 0 -> "None"

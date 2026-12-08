@@ -39,11 +39,15 @@ fun rowTitles(titles: List<DiscoverTitle>, owned: Set<String>, hideOwned: Boolea
  */
 data class ServicesSplit(val mine: List<StreamingService>, val more: List<StreamingService>)
 
-fun splitServices(choices: List<ServiceChoice>): ServicesSplit =
-    ServicesSplit(
-        mine = choices.filter { it.shown }.map { it.service },
-        more = TmdbClient.moreServices(choices.filterNot { it.shown }.map { it.service }, choices.map { it.service }),
+fun splitServices(choices: List<ServiceChoice>, inRows: (Int) -> Boolean = { true }): ServicesSplit {
+    // A chosen service with its row switched off is still one card away, among the others.
+    val rowed = choices.filter { it.shown && inRows(it.service.id) }
+    val rest = choices.filterNot { it in rowed }
+    return ServicesSplit(
+        mine = rowed.map { it.service },
+        more = TmdbClient.moreServices(rest.map { it.service }, choices.map { it.service }),
     )
+}
 
 /**
  * Whether the side menu offers Services: with a TMDB key and at least one chosen service. Nothing saved means the

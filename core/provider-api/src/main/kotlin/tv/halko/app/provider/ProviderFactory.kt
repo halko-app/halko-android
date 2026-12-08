@@ -94,6 +94,12 @@ interface ProviderFactory<out T> {
     fun deviceAuth(host: HostContext, input: Map<String, String> = emptyMap()): DeviceCodeAuth? = null
 
     /**
+     * For a source set up from a form ([configure]): a second way in, with a code approved on another device that is
+     * already signed in to the server. Null when the kind has none.
+     */
+    fun codeSignIn(host: HostContext): CodeSignIn? = null
+
+    /**
      * For sources set up from a form (no device sign-in): validates [input] against the
      * service and returns the sources to save. Throws [ProviderException] with a
      * user-facing message when the details are wrong.
@@ -111,6 +117,29 @@ interface ProviderFactory<out T> {
     suspend fun switchProfile(config: SourceConfig, profileId: String, pin: String?, host: HostContext): List<SourceConfig> =
         throw UnsupportedOperationException("$kind has no profiles")
 }
+
+/**
+ * Signing in to a server with a code shown on this device and approved on another one already signed in to it. The
+ * server can turn it off, so the form asks [enabled] before offering it.
+ */
+interface CodeSignIn {
+    /** Says briefly that the server has it turned off, for the sign-in form. */
+    val offNote: String
+
+    /** Whether the server at [input]'s address allows it now; null when that can't be asked (no address, no answer). */
+    suspend fun enabled(input: Map<String, String>): Boolean?
+
+    /** The sign-in itself, for the server at [input]'s address, and for the Halko profile at [PROFILE] when given. */
+    fun auth(input: Map<String, String>): DeviceCodeAuth
+
+    companion object {
+        /** Key in [auth]'s input: the Halko profile the sign-in is for, so each profile is its own device. */
+        const val PROFILE = "halkoProfile"
+    }
+}
+
+/** A sign-in code ran out before it was approved. */
+class CodeExpiredException(message: String) : ProviderException(message)
 
 /** A user or profile on a media server account. */
 @Serializable
@@ -142,6 +171,12 @@ interface DeviceCodeAuth {
 
     /** A line about one of the sources found, shown when asking which to add ("Shared with you"). */
     fun about(config: SourceConfig): String = ""
+
+    /**
+     * True when an expired code is replaced by a new one without asking. False when each code makes a request on the
+     * server, so Halko stops and offers a new code instead of asking again and again.
+     */
+    val renewsExpiredCode: Boolean get() = true
 }
 
 @Serializable
@@ -152,4 +187,6 @@ data class DeviceCode(
     val pollIntervalMs: Long,
     /** Opaque provider state needed to poll. */
     val state: Map<String, String> = emptyMap(),
+    /** The steps to show in place of "go to [verificationUrl] and enter", when the code is entered somewhere else. */
+    val instructions: String? = null,
 )

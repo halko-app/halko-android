@@ -199,7 +199,18 @@ fun MobileLinkScreen(
         ) {
             when (state) {
                 LinkState.Starting -> Text("Getting a code…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                is LinkState.ShowCode -> {
+                is LinkState.ShowCode -> if (state.instructions != null) {
+                    Text(state.instructions, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                    Text(state.code, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "This screen updates automatically once the code is approved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
                     Text("Go to ${state.url.removePrefix("https://").removePrefix("http://")} and enter", textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     Text(state.code, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
@@ -240,13 +251,18 @@ fun MobileLinkScreen(
                     Button(onClick = onConfirm, enabled = ready) { Text(if (ready) "Add" else "Tick a server to add") }
                 }
                 is LinkState.Linked -> {
-                    Text("Added ${state.serverNames.joinToString()}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Text(tv.halko.app.ui.sources.linkedTitle(state), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     state.note?.let {
                         Spacer(Modifier.height(12.dp))
                         Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     }
                     Spacer(Modifier.height(24.dp))
                     Button(onClick = onDone) { Text("Done") }
+                }
+                LinkState.Expired -> {
+                    Text("This code has expired.", textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(24.dp))
+                    Button(onClick = onRetry) { Text("Get a new code") }
                 }
                 is LinkState.Failed -> {
                     Text(state.message, textAlign = TextAlign.Center)

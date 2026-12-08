@@ -81,7 +81,9 @@ fun TvSourcesScreen(
     } else {
         emptyList()
     }
-    val rows = listOf(add) + priority + sources.mapIndexed { index, source ->
+    // It reads every server again, so it sits on this page, not inside one server.
+    val refresh = if (sources.isNotEmpty()) listOf(SettingRow("Refresh libraries", "Read every server's libraries again now") { onRefresh() }) else emptyList()
+    val rows = listOf(add) + priority + refresh + sources.mapIndexed { index, source ->
         val custom = tv.halko.app.ui.sources.customName(source)
         settingsGroup(
             tv.halko.app.ui.sources.shownName(source),
@@ -93,7 +95,6 @@ fun TvSourcesScreen(
                 ),
                 librariesGroup(libraries.filter { it.library.ref.source == source.id }, onPlace),
                 SettingRow("Switch user", "Choose who's watching on this server") { onSwitchUser(source.id) },
-                SettingRow("Refresh libraries", "Read every server's libraries again now") { onRefresh() },
                 SettingRow("Remove this server", if (pendingRemoval == source.id) "Press again to remove" else "") {
                     if (pendingRemoval == source.id) {
                         onRemove(source.id)
@@ -186,7 +187,29 @@ fun TvLinkScreen(
         Spacer(Modifier.height(32.dp))
         when (state) {
             LinkState.Starting -> Text("Getting a code…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            is LinkState.ShowCode -> {
+            is LinkState.ShowCode -> if (state.instructions != null) {
+                Text(
+                    state.instructions,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 640.dp),
+                )
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    state.code,
+                    fontSize = 72.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 12.sp,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    "This screen updates automatically once the code is approved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
                 Text(
                     "On your phone or computer, go to",
                     style = MaterialTheme.typography.titleMedium,
@@ -218,7 +241,7 @@ fun TvLinkScreen(
             is LinkState.Choose -> TvServerChoice(state, onToggle, onConfirm)
             is LinkState.Linked -> {
                 Text(
-                    "Added ${state.serverNames.joinToString()}",
+                    tv.halko.app.ui.sources.linkedTitle(state),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -228,6 +251,12 @@ fun TvLinkScreen(
                 }
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = onDone, modifier = Modifier.focusRequester(action)) { Text("Done") }
+                LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
+            }
+            LinkState.Expired -> {
+                Text("This code has expired.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = onRetry, modifier = Modifier.focusRequester(action)) { Text("Get a new code") }
                 LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
             }
             is LinkState.Failed -> {

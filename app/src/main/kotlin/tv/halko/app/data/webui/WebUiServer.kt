@@ -65,7 +65,9 @@ import java.util.concurrent.ConcurrentHashMap
  *  - the Host header must be an IP address, which defeats DNS-rebinding from a web page;
  *  - secrets are never sent back to the browser, only masked;
  *  - a saved key goes only to the address it was saved for: a new address needs its key sent again;
- *  - after five wrong pairing codes, pairing closes for a minute, doubling up to an hour, with a new code on the TV.
+ *  - after five wrong pairing codes, pairing closes for a minute, doubling up to an hour, with a new code on the TV;
+ *  - the TV's QR code puts the pairing code after `#pair=`, which browsers never send: the page posts it to
+ *    `/api/pair` like a typed code (same checks and limits) and takes it out of the address bar first.
  */
 internal class WebUiServer(
     port: Int,
@@ -87,6 +89,8 @@ internal class WebUiServer(
         @Volatile var job: Job? = null
         /** The servers found, while the browser is asked which to add. */
         @Volatile var offers: List<tv.halko.app.ui.sources.ServerOffer> = emptyList()
+        /** The servers Halko had when this sign-in began, to say "signed in again" rather than "added". */
+        @Volatile var before: List<tv.halko.app.provider.SourceConfig> = emptyList()
         val createdAt = System.currentTimeMillis()
     }
 
@@ -559,12 +563,12 @@ internal class WebUiServer(
         if (auth == null) {
             // Signs in with the form's address, username and password (Jellyfin, Emby): no code to approve, so
             // the result goes straight back and nothing waits.
-            val link = Link(kind)
+            val link = Link(kind).apply { before = c.sourceManager.configs.value }
             link.entered = input["url"]
             runBlocking {
                 try {
                     val added = c.sourceManager.configure(kind, input)
-                    link.state = "linked"; link.message = addedMessage(added, link.entered)
+                    link.state = "linked"; link.message = addedMessage(added, link)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ProviderException) {
@@ -576,7 +580,7 @@ internal class WebUiServer(
             return linkState("", link)
         }
         val id = UUID.randomUUID().toString()
-        val link = Link(kind)
+        val link = Link(kind).apply { before = c.sourceManager.configs.value }
         link.entered = input["url"]
         links[id] = link
         link.job = c.appScope.launch {
@@ -598,7 +602,7 @@ internal class WebUiServer(
                             link.offers = offers; link.state = "choose"
                         } else {
                             c.sourceManager.add(configs)
-                            link.state = "linked"; link.message = addedMessage(configs, link.entered)
+                            link.state = "linked"; link.message = addedMessage(configs, link)
                         }
                     }
                     return@launch
@@ -642,10 +646,15 @@ internal class WebUiServer(
         }
     }
 
-    /** "Added Den.", plus a line when the address typed in had to be shortened before the server answered. */
-    private fun addedMessage(configs: List<tv.halko.app.provider.SourceConfig>, entered: String?): String {
-        val note = tv.halko.app.provider.ServerAddress.noteFor(entered, configs)
-        return "Added ${configs.joinToString { it.displayName }}." + (note?.let { " $it" } ?: "")
+    /**
+     * "Added Den." or, for a server Halko already had, "Signed in again to Den.", plus a line when the address typed in
+     * had to be shortened before the server answered.
+     */
+    private fun addedMessage(configs: List<tv.halko.app.provider.SourceConfig>, link: Link): String {
+        val note = tv.halko.app.provider.ServerAddress.noteFor(link.entered, configs)
+        val again = tv.halko.app.ui.sources.signedInAgain(configs, link.before)
+        val names = configs.joinToString { c -> link.before.firstOrNull { it.id == c.id }?.let { tv.halko.app.ui.sources.shownName(it) } ?: c.displayName }
+        return (if (again) "Signed in again to $names." else "Added $names.") + (note?.let { " $it" } ?: "")
     }
 
     /** Adds the servers the browser ticked from a finished sign-in. */
@@ -656,7 +665,7 @@ internal class WebUiServer(
         val configs = ServerOffers.chosen(link.offers, picked)
         if (configs.isEmpty()) throw HttpError(Response.Status.BAD_REQUEST, "Tick a server to add.")
         runBlocking { c.sourceManager.add(configs) }
-        link.offers = emptyList(); link.state = "linked"; link.message = addedMessage(configs, link.entered)
+        link.offers = emptyList(); link.state = "linked"; link.message = addedMessage(configs, link)
         return linkState(id, link)
     }
 
@@ -937,7 +946,8 @@ internal class WebUiServer(
         val lists = c.onlineLists
         val on = lists.lists.first()
         val layout = c.settings.homeLayout.first()
-        val counts = lists.matchCounts(on)
+        // Counted as the Home rows show them: without libraries outside Movies and TV Shows.
+        val counts = lists.matchCounts(on, c.librarySections.outsideMainNow().orEmpty())
         val status = lists.status.value
         val onIds = on.mapTo(HashSet()) { it.id }
         fun offered(list: tv.halko.app.data.lists.OnlineList, group: String?) = buildJsonObject {

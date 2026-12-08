@@ -712,7 +712,7 @@ private fun TvWelcome(onAddSource: () -> Unit, onAddPlaylist: () -> Unit) {
         Button(onClick = onAddSource, modifier = Modifier.focusRequester(button)) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Add a media server")
+            Text("Set up Halko")
         }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = onAddPlaylist) { Text("Add an IPTV playlist") }

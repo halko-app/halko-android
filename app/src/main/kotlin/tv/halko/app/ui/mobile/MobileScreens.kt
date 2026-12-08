@@ -332,7 +332,7 @@ private fun ResumeMark(onClick: () -> Unit, label: String, modifier: Modifier = 
 }
 
 @Composable
-private fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
+internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
     val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(Modifier.width(96.dp)) {
         Card(
@@ -379,7 +379,7 @@ private fun MobileWelcome(onAddSource: () -> Unit) {
         Button(onClick = onAddSource) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Add a source")
+            Text("Set up Halko")
         }
         Spacer(Modifier.height(16.dp))
         Text(
@@ -403,6 +403,14 @@ fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boole
             )
         }
         items(SettingsSection.entries) { section ->
+            if (section.startsGroup) {
+                Text(
+                    section.group.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = if (section.ordinal == 0) 4.dp else 20.dp, bottom = 4.dp),
+                )
+            }
             val update = updatePending && section == SettingsSection.ABOUT
             ListItem(
                 headlineContent = { Text(section.title) },

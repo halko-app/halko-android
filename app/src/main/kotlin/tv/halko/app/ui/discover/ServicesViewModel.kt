@@ -57,7 +57,7 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
     val rows: StateFlow<Map<String, ServiceRowState>> = _rows.asStateFlow()
 
     private val _owned = MutableStateFlow<Set<String>>(emptySet())
-    /** Titles a server has, by [key], from the catalogue. */
+    /** Titles a server has, by [key], as a title page would say. */
     val owned: StateFlow<Set<String>> = _owned.asStateFlow()
 
     private val gate = Semaphore(PARALLEL_ROWS)
@@ -69,7 +69,8 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
             combine(
                 repository.settings.map { it.tmdbKey to it.region }.distinctUntilChanged(),
                 repository.savedServices,
-            ) { setup, _ -> setup }.collectLatest { (key, _) -> loadPage(key) }
+                repository.serviceUses,
+            ) { setup, _, _ -> setup }.collectLatest { (key, _) -> loadPage(key) }
         }
         viewModelScope.launch {
             // Another country lists other titles: every row starts again.
@@ -93,7 +94,7 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
         }
         if (_state.value !is ServicesState.Ready) _state.value = ServicesState.Loading
         _state.value = try {
-            val split = splitServices(repository.serviceChoices())
+            val split = splitServices(repository.serviceChoices(), repository.serviceUses.value::inRows)
             ServicesState.Ready(split.mine, split.more)
         } catch (e: CancellationException) {
             throw e
@@ -106,7 +107,12 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
     fun load(service: StreamingService) {
         val f = filter.value
         val key = rowKey(service, f)
-        if (jobs[key]?.isActive == true || _rows.value[key] is ServiceRowState.Ready) return
+        (_rows.value[key] as? ServiceRowState.Ready)?.let { loaded ->
+            // Coming back to the page: a title page opened meanwhile may have found one of these on a server.
+            viewModelScope.launch { matchOwned(loaded.titles) }
+            return
+        }
+        if (jobs[key]?.isActive == true) return
         jobs[key] = viewModelScope.launch {
             gate.withPermit {
                 val row = try {
@@ -117,12 +123,20 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
                     ServiceRowState.Failed
                 }
                 _rows.update { it + (key to row) }
-                if (row is ServiceRowState.Ready && row.titles.isNotEmpty()) {
-                    val matches = repository.catalogueMatches(row.titles)
-                    if (matches.isNotEmpty()) _owned.update { it + matches.keys }
-                }
+                if (row is ServiceRowState.Ready) matchOwned(row.titles)
             }
         }
+    }
+
+    /**
+     * Marks which of [titles] a server has, with the check a title page uses ([DiscoverRepository.localMatches]): the
+     * catalogue first, then what title pages have found, and the servers only when the catalogue can't say.
+     */
+    private suspend fun matchOwned(titles: List<DiscoverTitle>) {
+        val unknown = titles.filter { it.key() !in _owned.value }
+        if (unknown.isEmpty()) return
+        val matches = repository.localMatches(unknown)
+        if (matches.isNotEmpty()) _owned.update { it + matches.keys }
     }
 
     fun setSort(sort: ServicesSort) = save(filter.value.copy(sort = sort))

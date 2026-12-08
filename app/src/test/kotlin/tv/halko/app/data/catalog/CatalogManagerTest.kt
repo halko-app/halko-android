@@ -190,10 +190,25 @@ class CatalogManagerTest {
     fun `watching that can't be noted is left for the next read`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
         val crashes = crashes(listOf("UPDATE item SET")) { manager ->
-            manager.noteProgress(MediaRef(A, "1"), positionMs = 120_000, durationMs = 6_000_000)
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 600_000, durationMs = 6_000_000)
             manager.noteProgress(MediaRef(A, "1"), positionMs = 5_900_000, durationMs = 6_000_000)
             manager.noteWatched(MediaRef(A, "1"), watched = false)
             assertEquals(3, sql.failed.count { it.startsWith("UPDATE item SET position") || it.startsWith("UPDATE item SET watched") })
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun `a short look is not noted as progress`() {
+        store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())
+        val crashes = crashes(listOf("UPDATE item SET")) { manager ->
+            // Under 5 % of a 100-minute film: the servers keep no resume point for it either.
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 200_000, durationMs = 6_000_000)
+            // Only position and watched writes count: the manager's own start-up work may group titles meanwhile.
+            assertEquals(0, sql.failed.count { it.startsWith("UPDATE item SET position") || it.startsWith("UPDATE item SET watched") })
+            // Past 90 %: watched.
+            manager.noteProgress(MediaRef(A, "1"), positionMs = 5_400_000, durationMs = 6_000_000)
+            assertEquals(1, sql.failed.count { it.startsWith("UPDATE item SET watched") })
         }
         assertEquals(emptyList<Throwable>(), crashes)
     }
@@ -261,6 +276,22 @@ class CatalogManagerTest {
         }
         assertEquals(emptyList<Throwable>(), crashes)
         assertTrue(marked)
+    }
+
+    @Test
+    fun `smart rows and list matches leave out the libraries they're told to`() {
+        val now = System.currentTimeMillis()
+        store.read(A, "films", film(A, "1", "Harbour Lights", ExternalIds(tmdb = 1)), at = now)
+        store.read(A, "late", film(A, "2", "Night Shift", ExternalIds(tmdb = 2)), at = now)
+        val listed = listOf(ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 1)), ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 2)))
+        val crashes = crashes(emptyList()) { manager ->
+            val all = manager.smartRows(listOf(SmartList("1", "Mine"))).single().items.map { it.title }.toSet()
+            assertEquals(setOf("Harbour Lights", "Night Shift"), all)
+            val some = manager.smartRows(listOf(SmartList("1", "Mine")), leaveOut = setOf("a/late")).single().items.map { it.title }.toSet()
+            assertEquals(setOf("Harbour Lights"), some)
+            assertEquals(listOf("Harbour Lights"), manager.mergedFor(listed, byTitle = false, leaveOut = setOf("a/late")).map { it.primary.title })
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
     }
 
     @Test

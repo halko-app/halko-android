@@ -45,6 +45,10 @@ sealed interface DetailState {
         val nextEpisode: MediaItem? = null,
         /** Collections that hold this title ("Also in"). */
         val collections: List<tv.halko.app.core.model.MediaGroup> = emptyList(),
+        /** This server's own entry, for "Available on" when services follow a title on one server. */
+        val here: ServerCopy? = null,
+        /** The viewer's streaming services that carry a film or show, in their order; empty unless they chose them. */
+        val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
     ) : DetailState
 }
 
@@ -65,8 +69,14 @@ class DetailViewModel(
     private val extraRatings: suspend (MediaItem) -> List<tv.halko.app.core.model.Rating> = { emptyList() },
     /** The server a show is being watched on (its series note), if any. */
     private val seriesServer: suspend (MediaItem) -> SourceId? = { null },
-    /** Whether 4K copies may rank first (Settings › Player › Quality › 4K). */
+    /** Whether 4K copies may rank first (Settings › Playback › Quality › 4K). */
     allow4kFlow: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true),
+    /** The viewer's streaming services that carry a title, by its TMDB id (one TMDB request, kept a while). */
+    private val offersLookup: suspend (MediaType, Long) -> List<tv.halko.app.discover.ServiceOffer> = { _, _ -> emptyList() },
+    /** Marks a title watched or not on every server that has it ([tv.halko.app.data.MediaActions.setWatched]). */
+    private val setWatched: suspend (MediaItem, Boolean) -> Unit = { item, watched ->
+        registry[item.ref.source]?.setWatched(item.ref, watched)
+    },
 ) : ViewModel() {
 
     /** The latest value of [allow4kFlow]; read when Play picks a copy. */
@@ -172,6 +182,8 @@ class DetailViewModel(
                 previousEpisode = previous?.previousEpisode,
                 nextEpisode = previous?.nextEpisode,
                 collections = previous?.collections.orEmpty(),
+                here = previous?.here,
+                offers = previous?.offers.orEmpty(),
             )
             when (item.type) {
                 MediaType.SHOW -> {
@@ -199,7 +211,14 @@ class DetailViewModel(
                 else -> Unit
             }
             val servers = serversFor(item)
-            step { it.copy(servers = servers) }
+            step { it.copy(servers = servers, here = ServerCopy(ref, serverName(ref.source), current = true, kind = serverKind(ref.source))) }
+            // Where else the viewer's own services carry it: after the servers, never instead of them.
+            if (item.type == MediaType.MOVIE || item.type == MediaType.SHOW) {
+                item.externalIds.tmdb?.let { tmdb ->
+                    val offers = attempt { offersLookup(item.type, tmdb) }.orEmpty()
+                    step { it.copy(offers = offers) }
+                }
+            }
             var details = withTrailer(item, attempt { source.details(ref) } ?: previous?.details, previous?.details?.trailer)
             step { it.copy(details = details) }
             // Fill in the scores the server doesn't have (Metacritic, Letterboxd, Trakt…), keeping its own first.
@@ -281,9 +300,8 @@ class DetailViewModel(
 
     fun toggleWatched() {
         val loaded = _state.value as? DetailState.Loaded ?: return
-        val source = registry[ref.source] ?: return
         viewModelScope.launch {
-            attempt { source.setWatched(ref, !loaded.item.watchState.watched) }
+            attempt { setWatched(loaded.item, !loaded.item.watchState.watched) }
             load()
         }
     }
@@ -304,6 +322,22 @@ fun serverCopies(
     val entries = listOf(ServerCopy(current, serverName(current.source), current = true, kind = serverKind(current.source))) +
         perServer.map { ServerCopy(it.ref, serverName(it.ref.source), current = false, kind = serverKind(it.ref.source)) }
     // Same name and same type (two "Home" Plex servers): the server's id tells them apart. A different type's logo does.
+    val duplicated = entries.groupingBy { it.serverName to it.kind }.eachCount().filterValues { it > 1 }.keys
+    return entries.map { if ((it.serverName to it.kind) in duplicated) it.copy(serverName = "${it.serverName} (${it.ref.source.value.take(6)})") else it }
+}
+
+/**
+ * Every server that has a title found at [found], for a page that isn't one server's (Discover): none is "current",
+ * so each opens its own title page. Names are told apart as [serverCopies] does.
+ */
+fun availableOn(
+    found: MediaRef,
+    copies: List<MediaRef>,
+    serverName: (SourceId) -> String,
+    serverKind: (SourceId) -> String? = { null },
+): List<ServerCopy> {
+    val refs = (listOf(found) + copies).distinctBy { it.source }
+    val entries = refs.map { ServerCopy(it, serverName(it.source), current = false, kind = serverKind(it.source)) }
     val duplicated = entries.groupingBy { it.serverName to it.kind }.eachCount().filterValues { it > 1 }.keys
     return entries.map { if ((it.serverName to it.kind) in duplicated) it.copy(serverName = "${it.serverName} (${it.ref.source.value.take(6)})") else it }
 }

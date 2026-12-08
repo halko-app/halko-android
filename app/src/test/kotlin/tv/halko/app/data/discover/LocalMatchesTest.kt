@@ -17,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.Library
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
@@ -78,5 +79,23 @@ class LocalMatchesTest {
         registry.unregister(SourceId("Den"))
         registry.register(FakeSource("Media box"))
         assertEquals(emptyMap<String, MediaRef>(), repo.localMatches(listOf(film)))
+    }
+
+    // The Services page asks with the check a title page uses, so its "On your server" ticks agree with the pages.
+
+    @Test
+    fun theServicesPageFindsWhatATitlePageFindsWhenTheCatalogueCannotSay() = runBlocking {
+        // Light mode: the catalogue gives no answer, and a title page asks the servers.
+        val repo = repository(SourceRegistry().apply { register(FakeSource("Den")) }, owned = null)
+        val onPage = repo.findLocal(film)
+        assertEquals(mapOf("MOVIE:7" to onPage), repo.localMatches(listOf(film)))
+    }
+
+    @Test
+    fun theServicesPageKeepsWhatATitlePageFoundByAnotherId() = runBlocking {
+        // The catalogue has no TMDB id for the server's copy; the title page found it by its IMDb id.
+        val repo = repository(SourceRegistry().apply { register(FakeSource("Den")) }, owned = emptyMap())
+        val onPage = repo.findLocal(film, ExternalIds(imdb = "tt0000007"))
+        assertEquals(mapOf("MOVIE:7" to onPage), repo.localMatches(listOf(film)))
     }
 }

@@ -20,8 +20,16 @@ enum class HomeRowType(
     WATCHLIST("Watchlist", "Your server and tracking service watchlists"),
     RECOMMENDED("Recommended", "Suggestions from your servers"),
     FAVOURITES("Favourites", "Films and shows you've made favourites on your servers"),
-    FOR_YOU("More for you", "Rows picked for your taste by Silo, Jellyfin and Emby"),
-    SERVER_ROWS("Your servers' Home rows", "The rows on Silo's Home and pinned to Plex's Home, such as collections and seasonal picks"),
+    /**
+     * Off unless chosen: Home is for what you watch, and the servers decide these rows. Saved under a new name so
+     * layouts from before turn them off too. (The servers' taste rows, "More for you", are on Discover.)
+     */
+    SERVER_ROWS(
+        "Your servers' Home rows",
+        "The rows on Silo's Home and pinned to Plex's Home, such as collections and seasonal picks",
+        shownByDefault = false,
+        savedAs = "SERVER_HOME_ROWS",
+    ),
     /** One of the viewer's smart lists; each has its own row, named in [HomeRowPref.list]. */
     SMART_LIST("Smart list", "A row made from your own rules"),
     /** One of the viewer's online lists; each has its own row, named in [HomeRowPref.list]. */
@@ -82,7 +90,7 @@ data class HomeLayout(
 
     /**
      * The layout with a row for each smart list in [smart] and online list in [online]: rows keep their places, rows of
-     * lists that are gone are left out, and new ones join after the last list, or after More for you.
+     * lists that are gone are left out, and new ones join after the last list, or after Recommended.
      */
     fun withLists(smart: List<String>, online: List<String> = emptyList()): HomeLayout {
         fun wanted(p: HomeRowPref) = when (p.type) {
@@ -93,7 +101,7 @@ data class HomeLayout(
         val kept = rows.filter(::wanted).toMutableList()
         val missing = smart.filter { id -> kept.none { it.type == HomeRowType.SMART_LIST && it.list == id } }.map { HomeRowPref(HomeRowType.SMART_LIST, list = it) } +
             online.filter { id -> kept.none { it.type == HomeRowType.ONLINE_LIST && it.list == id } }.map { HomeRowPref(HomeRowType.ONLINE_LIST, list = it) }
-        return copy(rows = adding(kept, missing, under = HomeRowType.FOR_YOU))
+        return copy(rows = adding(kept, missing, under = HomeRowType.RECOMMENDED))
     }
 
     /**
@@ -104,7 +112,7 @@ data class HomeLayout(
         val byKey = withLists(smart, online).rows.associateBy { it.key }
         val builtIn = DEFAULT_ROWS.map { byKey[it.key] ?: it }
         val lists = smart.mapNotNull { byKey[HomeRowPref.LIST_PREFIX + it] } + online.mapNotNull { byKey[HomeRowPref.ONLINE_PREFIX + it] }
-        return copy(rows = adding(builtIn, lists, under = HomeRowType.FOR_YOU))
+        return copy(rows = adding(builtIn, lists, under = HomeRowType.RECOMMENDED))
     }
 
     /**
@@ -132,8 +140,7 @@ data class HomeLayout(
             HomeRowPref(HomeRowType.ON_NOW),
             HomeRowPref(HomeRowType.TRENDING),
             HomeRowPref(HomeRowType.RECOMMENDED),
-            HomeRowPref(HomeRowType.FOR_YOU),
-            HomeRowPref(HomeRowType.SERVER_ROWS),
+            HomeRowPref(HomeRowType.SERVER_ROWS, shown = false),
             HomeRowPref(HomeRowType.FAVOURITES),
             HomeRowPref(HomeRowType.RECENTLY_ADDED, shown = false),
         )
@@ -146,7 +153,7 @@ data class HomeLayout(
             HomeRowType.ON_NOW,
             HomeRowType.RECENTLY_ADDED,
             HomeRowType.FAVOURITES,
-            HomeRowType.FOR_YOU,
+            // More for you sat here; it is on Discover now, and a saved layout's entry for it is dropped.
             HomeRowType.SERVER_ROWS,
         )
 
@@ -176,7 +183,7 @@ data class HomeLayout(
                 rows.first().type == HomeRowType.CONTINUE_WATCHING && rows.drop(1).take(lists.size) == lists
             if (!untouched) return if (unsaved.isEmpty()) null else encode(rows)
             val byKey = rows.associateBy { it.key }
-            return encode(adding(DEFAULT_ROWS.map { byKey[it.key] ?: it }, lists, under = HomeRowType.FOR_YOU))
+            return encode(adding(DEFAULT_ROWS.map { byKey[it.key] ?: it }, lists, under = HomeRowType.RECOMMENDED))
         }
 
         /**

@@ -12,10 +12,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.SourceManager
+import tv.halko.app.provider.CodeExpiredException
+import tv.halko.app.provider.DeviceCode
+import tv.halko.app.provider.DeviceCodeAuth
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.plex.PlexSourceFactory
@@ -54,33 +58,47 @@ fun serverPriorityEntries(configs: List<SourceConfig>): List<tv.halko.app.ui.com
 
 sealed interface LinkState {
     data object Starting : LinkState
-    data class ShowCode(val code: String, val url: String) : LinkState
+    /** [instructions], when set, say where to enter the code in place of "go to [url]". */
+    data class ShowCode(val code: String, val url: String, val instructions: String? = null) : LinkState
+    /** The code ran out before it was approved; a new one is offered rather than made without asking. */
+    data object Expired : LinkState
     /** Signed in; waiting for the viewer to pick servers. */
     data class Choose(val offers: List<ServerOffer>, val picked: Set<String> = emptySet()) : LinkState
-    data class Linked(val serverNames: List<String>, val note: String? = null) : LinkState
+    /** [again] when every server was already in Halko: its sign-in was renewed, nothing was added. */
+    data class Linked(val serverNames: List<String>, val note: String? = null, val again: Boolean = false) : LinkState
     data class Failed(val message: String) : LinkState
 }
 
-/** Drives a code-based sign-in: show the code, poll until approved, then save the sources. */
+/**
+ * Drives a code-based sign-in: show the code, poll until approved, then save the sources. With [codeSignIn] it is the
+ * server's own code sign-in, offered beside a form's username and password ([tv.halko.app.provider.CodeSignIn]).
+ */
 class DeviceLinkViewModel(
     private val manager: SourceManager,
     private val kind: String,
     private val input: Map<String, String>,
+    private val codeSignIn: Boolean = false,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<LinkState>(LinkState.Starting)
     val state: StateFlow<LinkState> = _state.asStateFlow()
     private var job: Job? = null
+    private val foreground = MutableStateFlow(true)
 
     init {
         start()
+    }
+
+    /** The screen tells this when the app goes to the background and back: polling waits meanwhile. */
+    fun setForeground(on: Boolean) {
+        foreground.value = on
     }
 
     fun start() {
         job?.cancel()
         job = viewModelScope.launch {
             val auth = try {
-                manager.deviceAuth(kind, input)
+                if (codeSignIn) manager.codeSignIn(kind)?.auth(input) else manager.deviceAuth(kind, input)
             } catch (e: ProviderException) {
                 _state.value = LinkState.Failed(e.message ?: "Sign-in isn't available for this source.")
                 return@launch
@@ -91,27 +109,26 @@ class DeviceLinkViewModel(
             }
             try {
                 _state.value = LinkState.Starting
-                var code = auth.start()
-                _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl)
-                val drops = PollDrops()
-                while (true) {
-                    if (System.currentTimeMillis() >= code.expiresAtEpochMs) {
-                        code = auth.start()
-                        _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl)
+                // Polling stops when the screen closes: the loop runs in this view model's scope.
+                val outcome = CodeLinkLoop(auth, foreground).run { code ->
+                    _state.value = LinkState.ShowCode(code.userCode, code.verificationUrl, code.instructions)
+                }
+                val configs = when (outcome) {
+                    CodeLinkLoop.Outcome.Expired -> {
+                        _state.value = LinkState.Expired
+                        return@launch
                     }
-                    delay(code.pollIntervalMs)
-                    val configs = drops.poll { auth.poll(code) } ?: continue
-                    if (configs.isEmpty()) {
-                        _state.value = LinkState.Failed(noSourcesMessage())
+                    is CodeLinkLoop.Outcome.Approved -> outcome.configs
+                }
+                if (configs.isEmpty()) {
+                    _state.value = LinkState.Failed(noSourcesMessage())
+                } else {
+                    val offers = ServerOffers.of(configs, manager.configs.value.map { it.id }.toSet(), auth::about)
+                    if (auth.offersChoice && ServerOffers.needsChoice(offers)) {
+                        _state.value = LinkState.Choose(offers)
                     } else {
-                        val offers = ServerOffers.of(configs, manager.configs.value.map { it.id }.toSet(), auth::about)
-                        if (auth.offersChoice && ServerOffers.needsChoice(offers)) {
-                            _state.value = LinkState.Choose(offers)
-                        } else {
-                            add(configs)
-                        }
+                        add(configs)
                     }
-                    return@launch
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -145,13 +162,57 @@ class DeviceLinkViewModel(
     }
 
     private suspend fun add(configs: List<SourceConfig>) {
+        val before = manager.configs.value
         manager.add(configs)
-        _state.value = LinkState.Linked(configs.map { it.displayName }, tv.halko.app.provider.ServerAddress.noteFor(input["url"], configs))
+        val again = signedInAgain(configs, before)
+        _state.value = LinkState.Linked(
+            if (again) configs.map { c -> before.first { it.id == c.id }.let(::shownName) } else configs.map { it.displayName },
+            tv.halko.app.provider.ServerAddress.noteFor(input["url"], configs),
+            again,
+        )
     }
 
     private fun noSourcesMessage() = when (kind) {
         PlexSourceFactory.KIND -> "Signed in, but no Plex Media Servers are available on this account."
         else -> "Signed in, but nothing was found to add."
+    }
+}
+
+/**
+ * Shows a code and polls until it is approved. An expired code is replaced when the sign-in renews codes by itself
+ * ([DeviceCodeAuth.renewsExpiredCode]); otherwise polling stops and the outcome is [Outcome.Expired]. Nothing is
+ * polled while [foreground] is false (the app is in the background); on return the code's expiry is checked first.
+ */
+internal class CodeLinkLoop(
+    private val auth: DeviceCodeAuth,
+    private val foreground: StateFlow<Boolean> = MutableStateFlow(true),
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    sealed interface Outcome {
+        data class Approved(val configs: List<SourceConfig>) : Outcome
+        data object Expired : Outcome
+    }
+
+    /** Runs until approved or expired; [show] is given each code to put on screen. Refusals throw [ProviderException]. */
+    suspend fun run(show: (DeviceCode) -> Unit): Outcome {
+        var code = auth.start()
+        show(code)
+        val drops = PollDrops()
+        while (true) {
+            delay(code.pollIntervalMs)
+            foreground.first { it }
+            val expired = now() >= code.expiresAtEpochMs || try {
+                drops.poll { auth.poll(code) }?.let { return Outcome.Approved(it) }
+                false
+            } catch (e: CodeExpiredException) {
+                true
+            }
+            if (expired) {
+                if (!auth.renewsExpiredCode) return Outcome.Expired
+                code = auth.start()
+                show(code)
+            }
+        }
     }
 }
 
@@ -192,4 +253,19 @@ fun kindLabel(kind: String): String = when (kind) {
     tv.halko.app.provider.jellyfin.JellyfinSourceFactory.JELLYFIN -> "Jellyfin"
     tv.halko.app.provider.jellyfin.JellyfinSourceFactory.EMBY -> "Emby"
     else -> kind
+}
+
+/** True when every one of [added] was already among [before]: a renewed sign-in, not a new server. */
+fun signedInAgain(added: List<SourceConfig>, before: List<SourceConfig>): Boolean =
+    added.isNotEmpty() && added.all { c -> before.any { it.id == c.id } }
+
+/** What a finished sign-in says: "Added Den" or, for a server Halko had, "Signed in again to Den". */
+fun linkedTitle(state: LinkState.Linked): String =
+    (if (state.again) "Signed in again to " else "Added ") + state.serverNames.joinToString()
+
+/** The words for adding a server Halko already has, the same on the TV and the phone. */
+object ServerAgain {
+    fun title(name: String) = "Halko already has this server: $name"
+    const val BODY = "Sign in again to update it? Its libraries and settings stay as they are."
+    const val ACTION = "Sign in again"
 }

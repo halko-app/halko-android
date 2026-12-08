@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,8 @@ fun MobileLiveTvScreen(
     onPlay: (Channel) -> Unit,
     onToggleFavourite: (Channel) -> Unit,
     onAddPlaylist: () -> Unit,
+    onChannelGroups: () -> Unit = {},
+    onManageChannels: () -> Unit = {},
 ) {
     if (!state.hasPlaylists) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -100,9 +103,26 @@ fun MobileLiveTvScreen(
     }
     val now = System.currentTimeMillis()
     Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.groups, key = { it.key }) { group ->
-                FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.groups, key = { it.key }) { group ->
+                    FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
+                }
+            }
+            // The pages that arrange channels, one tap from the list rather than deep in Settings.
+            var arrange by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { arrange = true }) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Arrange channels")
+                }
+                androidx.compose.material3.DropdownMenu(expanded = arrange, onDismissRequest = { arrange = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Channel groups") }, onClick = { arrange = false; onChannelGroups() })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Manage channels") }, onClick = { arrange = false; onManageChannels() })
+                }
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
@@ -170,9 +190,13 @@ fun MobilePlaylistsScreen(
     onBack: () -> Unit,
     pluginKinds: List<Pair<String, String>> = emptyList(),
     onRename: (SourceId, String) -> Unit = { _, _ -> },
+    /** How playlists update, under the playlists. */
+    updating: List<tv.halko.app.ui.live.SettingRow> = emptyList(),
 ) {
     var confirm by remember { mutableStateOf<SourceConfig?>(null) }
     var renaming by remember { mutableStateOf<SourceConfig?>(null) }
+    var editing by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
+    editing?.let { row -> row.edit?.let { tv.halko.app.ui.live.SettingTextDialog(row.title, it) { editing = null } } }
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackBar("Playlists", onBack) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item {
@@ -197,6 +221,23 @@ fun MobilePlaylistsScreen(
                     },
                 )
                 HorizontalDivider()
+            }
+            if (updating.isNotEmpty()) {
+                item {
+                    Text(
+                        updating.first().section.orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+                    )
+                }
+                items(updating, key = { "updating:" + it.key }) { row ->
+                    ListItem(
+                        headlineContent = { Text(row.title) },
+                        supportingContent = row.value.takeIf { it.isNotEmpty() }?.let { v -> { Text(v) } },
+                        modifier = Modifier.clickable { if (row.edit != null) editing = row else row.onClick() },
+                    )
+                }
             }
         }
     }
@@ -231,12 +272,17 @@ fun MobileAddPlaylistScreen(
     onBack: () -> Unit,
     submitLabel: String = "Add playlist",
     help: tv.halko.app.provider.SetupHelp? = null,
+    /** Offered under the address once the server there says it allows signing in with a code. */
+    codeSignIn: tv.halko.app.ui.sources.CodeSignInOffer? = null,
 ) {
     // Kept if Android stops Halko while the viewer is away (copying a password, say); secret fields are never saved.
     val values = androidx.compose.runtime.saveable.rememberSaveable(
         saver = formValuesSaver(fields.filter { it.kind == ConfigField.Kind.SECRET }.mapTo(HashSet()) { it.key }),
     ) { mutableStateMapOf<String, String>() }
     val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
+    val addressField = fields.firstOrNull { it.kind == ConfigField.Kind.URL }
+    val address = addressField?.let { values[it.key] }.orEmpty().trim()
+    val codeAllowed = tv.halko.app.ui.sources.codeSignInAllowed(codeSignIn, address) { values.toMap() }
     LaunchedEffect(state) { if (state == AddPlaylistState.Added) onDone() }
 
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackBar(title, onBack) }) { padding ->
@@ -246,25 +292,30 @@ fun MobileAddPlaylistScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it) } }
-            items(fields, key = { it.key }) { field ->
-                OutlinedTextField(
-                    value = values[field.key].orEmpty(),
-                    onValueChange = { values[field.key] = it },
-                    label = { Text(field.label) },
-                    supportingText = field.hint?.let { hint -> { Text(hint) } },
-                    singleLine = true,
-                    visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = when (field.kind) {
-                            ConfigField.Kind.URL -> KeyboardType.Uri
-                            ConfigField.Kind.SECRET -> KeyboardType.Password
-                            ConfigField.Kind.NUMBER -> KeyboardType.Number
-                            else -> KeyboardType.Text
-                        },
-                        autoCorrectEnabled = false,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            fields.forEach { field ->
+                item(key = field.key) {
+                    OutlinedTextField(
+                        value = values[field.key].orEmpty(),
+                        onValueChange = { values[field.key] = it },
+                        label = { Text(field.label) },
+                        supportingText = field.hint?.let { hint -> { Text(hint) } },
+                        singleLine = true,
+                        visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = when (field.kind) {
+                                ConfigField.Kind.URL -> KeyboardType.Uri
+                                ConfigField.Kind.SECRET -> KeyboardType.Password
+                                ConfigField.Kind.NUMBER -> KeyboardType.Number
+                                else -> KeyboardType.Text
+                            },
+                            autoCorrectEnabled = false,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (field == addressField && codeSignIn != null && codeAllowed != null) {
+                    item(key = "code-sign-in") { MobileCodeSignInOffer(codeSignIn, codeAllowed, address) }
+                }
             }
             item {
                 Button(
@@ -278,6 +329,26 @@ fun MobileAddPlaylistScreen(
                 }
             }
         }
+    }
+}
+
+/** Under a server's address: the button to sign in with a code, or a short note that the server has it off. */
+@Composable
+private fun MobileCodeSignInOffer(offer: tv.halko.app.ui.sources.CodeSignInOffer, allowed: Boolean, address: String) {
+    if (!allowed) {
+        Text(offer.offNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Column {
+        androidx.compose.material3.OutlinedButton(onClick = { offer.onStart(address) }, modifier = Modifier.fillMaxWidth()) {
+            Text(tv.halko.app.ui.sources.CodeSignInOffer.LABEL)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            tv.halko.app.ui.sources.CodeSignInOffer.DETAIL,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
@@ -78,13 +79,25 @@ fun TvDiscoverScreen(
     onOpen: (DiscoverTitle) -> Unit,
     onConfigure: () -> Unit,
     onRetry: () -> Unit,
+    /** A title from a server's taste row: its own title page. */
+    onOpenItem: (MediaRef) -> Unit = {},
+    /** The servers' taste rows: under TMDB's rows, the set-up prompt or the message. */
+    forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
 ) {
     when (state) {
         DiscoverState.Loading -> TvLoading(TvSkeleton.ROWS)
-        DiscoverState.NotConfigured -> TvDiscoverSetupPrompt(onConfigure)
-        is DiscoverState.Failed -> TvMessage("Discover", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
+        DiscoverState.NotConfigured -> if (forYou.isEmpty()) TvDiscoverSetupPrompt(onConfigure) else TvDiscoverNotice(
+            "Discover what's new everywhere",
+            "Trending titles and new releases across streaming services. Add a free TMDB API key to turn it on.",
+            "Set up Discover", onConfigure, null, {}, forYou, onOpenItem,
+        )
+        is DiscoverState.Failed -> if (forYou.isEmpty()) {
+            TvMessage("Discover", state.message, action = "Try again", onAction = onRetry, secondary = "Discover settings", onSecondary = onConfigure)
+        } else {
+            TvDiscoverNotice("Discover", state.message, "Try again", onRetry, "Discover settings", onConfigure, forYou, onOpenItem)
+        }
         // Streaming services have their own page in the side menu (Services).
-        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen) { _ ->
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem, forYou) { _ ->
             item(key = "title") { TvPageTitle("Discover", Modifier.padding(start = TvSafeHorizontal)) }
         }
     }
@@ -146,6 +159,8 @@ fun TvDiscoverServiceScreen(
 private fun TvDiscoverRows(
     state: DiscoverState.Ready,
     onOpen: (DiscoverTitle) -> Unit,
+    onOpenItem: (MediaRef) -> Unit = {},
+    forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
     header: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -178,8 +193,70 @@ private fun TvDiscoverRows(
                 }
             }
         }
+        // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
+        tvForYouRows(forYou, onOpenItem)
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/** The servers' taste rows as rows of library posters, each opening the title's own page. */
+private fun androidx.compose.foundation.lazy.LazyListScope.tvForYouRows(rows: List<tv.halko.app.data.HomeRow>, onOpenItem: (MediaRef) -> Unit) {
+    items(rows, key = { "foryou:${it.id}" }) { row ->
+        Column {
+            Text(
+                row.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 10.dp),
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(PosterGap),
+            ) {
+                items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                    TvPosterCard(item, onClick = { onOpenItem(item.ref) })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Discover without TMDB's rows (no key, or TMDB unreachable) when the servers have taste rows: the note and its buttons
+ * at the top, focused first, then the rows, so what can be played is still there.
+ */
+@Composable
+private fun TvDiscoverNotice(
+    title: String,
+    body: String,
+    action: String,
+    onAction: () -> Unit,
+    secondary: String?,
+    onSecondary: () -> Unit,
+    forYou: List<tv.halko.app.data.HomeRow>,
+    onOpenItem: (MediaRef) -> Unit,
+) {
+    val button = remember { FocusRequester() }
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = TvSafeVertical),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(key = "notice") {
+            Column(Modifier.padding(horizontal = TvSafeHorizontal).widthIn(max = 720.dp)) {
+                TvPageTitle(title)
+                Spacer(Modifier.height(8.dp))
+                Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = onAction, modifier = Modifier.focusRequester(button)) { Text(action) }
+                    secondary?.let { OutlinedButton(onClick = onSecondary) { Text(it) } }
+                }
+            }
+        }
+        tvForYouRows(forYou, onOpenItem)
+    }
+    LaunchedEffect(Unit) { runCatching { button.requestFocus() } }
 }
 
 @Composable
@@ -211,9 +288,12 @@ internal fun TvDiscoverCard(
     /** For focus memory: unique on the screen, so a title in two rows comes back to the right one. */
     focusKey: String = "d:${title.type}:${title.tmdbId}",
 ) {
+    val menu = LocalOffServerMenu.current?.takeIf { it.enabled && !owned }
     Column(modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
+            // Hold OK (or Menu): "Watch on" with the viewer's services, and the title page.
+            onLongClick = menu?.let { m -> { m.open(title) } },
             modifier = Modifier.rememberFocus(focusKey).fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -273,6 +353,17 @@ private fun TvDiscoverDetail(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val action = discoverAction(d.title.type, state.local, state.status, canRequest)
+    val services = tv.halko.app.ui.common.rememberWatchOnOptions(state.offers)
+    // A service leads only when no server has the title; the servers' Play is never moved.
+    val watchOn = tv.halko.app.data.discover.WatchOn.main(services, onServer = state.local != null)
+    val otherServices = tv.halko.app.data.discover.WatchOn.playable(services).filter { it !== watchOn }
+    // A missing app's dialog offers the server's copy, as a library title page does: a film plays, a show opens its page.
+    val local = state.local
+    val onService = rememberTvServiceAction(
+        playFrom = local?.let { state.servers.firstOrNull { s -> s.ref == it }?.serverName ?: "your server" },
+        onPlayServer = local?.let { ref -> if (d.title.type == tv.halko.app.core.model.MediaType.MOVIE) ({ onPlay(ref) }) else ({ onOpenLocal(ref) }) },
+    )
+    val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(state.ratings)
     Box(Modifier.fillMaxSize().background(background)) {
         AsyncImage(model = d.title.backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to background.copy(alpha = 0.95f), 0.5f to background.copy(alpha = 0.6f), 1f to Color.Transparent)))
@@ -328,11 +419,19 @@ private fun TvDiscoverDetail(
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 StatusPill(discoverStatus(state.local, state.status), onServer = state.local != null)
-                                d.title.rating?.let {
-                                    Text("TMDB %.1f".format(it), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                                }
                                 d.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                                     Text(it, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                                }
+                            }
+                            // Every score is a chip on its own line, as on a library title page.
+                            if (scores.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                androidx.compose.foundation.layout.FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    scores.forEach { RatingBadge(it) }
                                 }
                             }
                             d.title.overview?.let {
@@ -346,7 +445,6 @@ private fun TvDiscoverDetail(
                             Spacer(Modifier.height(16.dp))
                             // One full button for the main action; the rest are icon buttons that show their label on focus.
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val local = state.local
                                 when (action) {
                                     DiscoverAction.PLAY -> {
                                         Button(onClick = { onPlay(local!!) }, modifier = Modifier.focusRequester(primary)) {
@@ -361,14 +459,47 @@ private fun TvDiscoverDetail(
                                         Spacer(Modifier.width(8.dp))
                                         Text("Watch on your server")
                                     }
-                                    DiscoverAction.REQUEST -> Button(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Request")
-                                    }
-                                    DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                                    DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
                                 }
-                                val watchlistFirst = action == DiscoverAction.REQUESTED || action == DiscoverAction.NONE
+                                watchOn?.let { option ->
+                                    // Logos off: the service's own colour at rest; focus looks as on every other button.
+                                    val brand = tv.halko.app.ui.common.serviceLook(option.name)
+                                        ?.takeIf { !tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos && option.installed }
+                                    Button(
+                                        onClick = { onService(option) },
+                                        modifier = Modifier.focusRequester(primary),
+                                        colors = if (brand == null) androidx.tv.material3.ButtonDefaults.colors()
+                                        else androidx.tv.material3.ButtonDefaults.colors(containerColor = brand.container, contentColor = brand.content),
+                                    ) {
+                                        Column {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos) {
+                                                    tv.halko.app.ui.common.ServiceLogo(option.offer.service.logo, 22.dp)
+                                                    if (option.offer.service.logo != null) Spacer(Modifier.width(8.dp))
+                                                }
+                                                Text("Watch on ${option.name}")
+                                                Spacer(Modifier.width(8.dp))
+                                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            }
+                                            Text(
+                                                if (option.installed) opensApp(option.name) else "The app isn't installed",
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (action == DiscoverAction.REQUEST) {
+                                    if (watchOn == null) {
+                                        Button(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
+                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Request")
+                                        }
+                                    } else {
+                                        TvActionButton(Icons.Rounded.Download, "Request", onRequest)
+                                    }
+                                }
+                                val watchlistFirst = watchOn == null && (action == DiscoverAction.REQUESTED || action == DiscoverAction.NONE)
                                 TvActionButton(
                                     Icons.Rounded.Add,
                                     "Watchlist",
@@ -379,6 +510,13 @@ private fun TvDiscoverDetail(
                                     val context = androidx.compose.ui.platform.LocalContext.current
                                     TvActionButton(Icons.Rounded.Theaters, "Trailer", { tv.halko.app.ui.common.openYoutube(context, id) })
                                 }
+                            }
+                            // Servers first (logo and name), then the services not already on the main button.
+                            if (state.servers.isNotEmpty() || otherServices.isNotEmpty()) {
+                                Spacer(Modifier.height(14.dp))
+                                TvAvailableOn(state.servers, onOpenLocal, otherServices, onService)
+                            } else if (watchOn != null) {
+                                TvJustWatchLine(Modifier.padding(top = 8.dp))
                             }
                             message?.let {
                                 Spacer(Modifier.height(12.dp))

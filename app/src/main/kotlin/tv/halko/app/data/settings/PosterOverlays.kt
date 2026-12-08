@@ -168,6 +168,17 @@ data class PosterOverlays(
     val logos: Boolean = false,
     /** The rating service's logo beside the score. */
     val scoreLogo: Boolean = false,
+    /** The review scores a title page shows, as chips on their own line; the rest are a choice in Settings. */
+    val titleScores: Set<Rating.Source> = DEFAULT_TITLE_SCORES,
+    /** The order of the scores on a title page, every service listed, shown or not. */
+    val scoreOrder: List<Rating.Source> = DEFAULT_SCORE_ORDER,
+    /**
+     * Streaming services' logos beside their names ("Watch on", "Available on"). Off, a service's chip takes its own
+     * colour instead (`serviceLook`).
+     */
+    val serviceLogos: Boolean = true,
+    /** Review services' logos in place of their short names on title page score chips, where Halko has the logo. */
+    val scoreChipLogos: Boolean = false,
 ) {
     fun spot(badge: PosterBadge): BadgeSpot = spots[badge] ?: badge.default
 
@@ -181,6 +192,25 @@ data class PosterOverlays(
         // The highest one; level scores go to the better known service.
         ScoreBadge.BEST -> scoresByFame(item).maxByOrNull { it.outOfTen }
         else -> item.ratings.firstOrNull { it.source == score.source }
+    }
+
+    /** The scores a title page shows: the viewer's choice, in the viewer's order. */
+    fun titlePageScores(ratings: List<Rating>): List<Rating> {
+        val order = scoreOrder()
+        return ratings.distinctBy { it.source }.filter { it.source in titleScores }.sortedBy { order.indexOf(it.source) }
+    }
+
+    /** [scoreOrder] with any service it lacks (one added since it was saved) at the end. */
+    fun scoreOrder(): List<Rating.Source> = scoreOrder.distinct() + Rating.Source.entries.filter { it !in scoreOrder }
+
+    /** Moves [source] [delta] places in the title page's order. */
+    fun scoreMoved(source: Rating.Source, delta: Int): PosterOverlays {
+        val order = scoreOrder().toMutableList()
+        val from = order.indexOf(source)
+        val to = (from + delta).coerceIn(0, order.lastIndex)
+        if (from < 0 || from == to) return this
+        order.add(to, order.removeAt(from))
+        return copy(scoreOrder = order)
     }
 
     /** The scores to show for [item]: every one it has with [ScoreBadge.ALL], best known first; otherwise the one. */
@@ -198,6 +228,24 @@ data class PosterOverlays(
         fun perRowFromEarlier(saved: Int?): Int? = saved?.let { if (it == 7) DEFAULT_PER_ROW else it }
         const val DEFAULT_SCALE = 100
         val SCALE_CHOICES = listOf(100 to "Standard", 90 to "Compact", 80 to "Smallest")
+
+        /** IMDb and both Rotten Tomatoes scores: the ones most people know. */
+        val DEFAULT_TITLE_SCORES = setOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.TMDB)
+
+        /** The well-known three first, then the rest as the services are listed. */
+        val DEFAULT_SCORE_ORDER = DEFAULT_TITLE_SCORES.toList() + Rating.Source.entries.filter { it !in DEFAULT_TITLE_SCORES }
+
+        /** "IMDB,RT_CRITIC": the saved form; an empty string means none, a missing one the default. */
+        fun encodeScores(sources: Set<Rating.Source>): String = Rating.Source.entries.filter { it in sources }.joinToString(",") { it.name }
+
+        fun decodeScores(value: String?): Set<Rating.Source>? = decodeOrder(value)?.toSet()
+
+        /** The order, saved the same way; unknown names are skipped. */
+        fun encodeOrder(order: List<Rating.Source>): String = order.distinct().joinToString(",") { it.name }
+
+        fun decodeOrder(value: String?): List<Rating.Source>? = value?.split(',')?.mapNotNull { n ->
+            Rating.Source.entries.firstOrNull { it.name == n }
+        }?.distinct()
 
         /** Services from the most widely recognised down: the order stacked scores show in, and who wins a tie. */
         val BEST_ORDER = listOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.TMDB, Rating.Source.RT_AUDIENCE)

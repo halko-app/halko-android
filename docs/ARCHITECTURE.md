@@ -59,6 +59,7 @@ Paths are under `app/src/main/kotlin/`, in the app's package.
 | Settings and their storage | `data/settings/`, with the screens in `ui/settings/` |
 | Colour themes and shared interface parts | `ui/theme/` |
 | Discover, streaming services (the Services page), search and online lists | `data/discover/`, `data/search/`, `data/lists/`, with the view models in `ui/discover/` |
+| "Watch on" a streaming service: where the viewer's services carry a title, and opening their apps | `data/discover/WatchOn.kt`, `data/discover/ServiceApps.kt`; offers from TMDB in `:discover` (`WatchOffers.kt`) |
 | Smart lists (rules that build a list from the library copy) | `data/smart/` |
 | Finding the next or a given episode | `data/series/` |
 | Crash report and the start-up guard | `data/diagnostics/` |
@@ -101,7 +102,9 @@ details specific to ExoPlayer.
   the picture (`tv/ArtworkProvider.kt`).
 - Setting up from a browser is off until it is turned on. It asks for a pairing code, never sends saved secrets
   back, and isn't encrypted yet, so it belongs on a trusted network only. The defences are listed at the top of
-  `data/webui/WebUiServer.kt`.
+  `data/webui/WebUiServer.kt`. The TV's QR code (`ui/common/QrEncoder.kt`, written for the app, no library) carries
+  the address with the pairing code after `#pair=`: a browser never sends that part, and the page sends the code
+  once through the same pairing call as a typed one, after taking it out of the address bar.
 - A downloaded update is checked against the SHA-256 checksum published beside it (every release has one) before Android
   is asked to install it. The file must be Halko itself, and the install is limited to Halko's own package. Android also
   checks that the new version is signed by the same key as the installed one.
@@ -111,6 +114,24 @@ details specific to ExoPlayer.
   (`data/diagnostics/StartGuard.kt`). After four unfinished starts, reading the libraries is paused until the viewer
   tries again or rebuilds the copy. The last crash is kept on the device only, with addresses and keys removed, and is
   shown in Settings > About.
+
+## Streaming services on titles
+
+"Watch on <service>" offers the viewer's own streaming services on titles, always after their servers. It is off until
+the viewer chooses their services in Manage services (or adds or removes one on its page); the services shown by
+default before that are never offered.
+
+- **What leaves the device:** with a TMDB key set and services chosen, one request to TMDB per opened library title
+  page, and per hold-OK menu on a film, show or Discover poster, with the title's TMDB id and the key. The reply holds
+  every country, so TMDB doesn't learn which services or country were chosen. Replies are kept in memory for 12 hours
+  (never near TMDB's six-month limit). A Discover title page reuses the details it already asked for.
+- **What stays on the device:** the chosen services, their order and the installed-app check. The manifest's
+  `<queries>` names only the service apps in `data/discover/ServiceApps.kt` (never every app), so Android shows Halko
+  whether those are installed; nothing is sent.
+- **Opening a service** hands its app the launch (at its home, not at the title); on a phone, TMDB's where-to-watch page
+  can open in the browser. On a TV, a service's app is opened only once its row in `ServiceApps.kt` is marked checked on
+  a real box; until then the TV shows it as information only.
+- The data is JustWatch's, through TMDB: the credit shows wherever offers do (`Notices.JUSTWATCH_SHORT`).
 
 ## Work in the background
 

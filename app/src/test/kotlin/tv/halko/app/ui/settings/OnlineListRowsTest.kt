@@ -68,7 +68,7 @@ class OnlineListRowsTest {
         val group = build(state, actions).child("Top rated films")
         assertEquals("24 of 50", group.child("On your servers").value)
         assertEquals("3 hours ago", group.child("Updated").value)
-        assertEquals("Yes", group.child("On Home").value)
+        assertEquals("On", group.child("On Home").value)
         group.child("On Home").onClick()
         group.child("Refresh now").onClick()
         group.child("Remove").children!!.single().onClick()

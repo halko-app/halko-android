@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -65,7 +66,7 @@ fun onlineListsRow(s: OnlineListsState, layout: HomeLayout, actions: OnlineListA
     val suggested = if (s.suggestions.isEmpty()) {
         listOf(
             SettingRow(
-                if (s.loaded) "Connect MDBList, Trakt or TMDB in Settings › Sync or Discover to see suggestions." else "Looking for suggestions…",
+                if (s.loaded) "Connect MDBList, Trakt or TMDB in Settings › Watch history sync or Discover & requests to see suggestions." else "Looking for suggestions…",
                 "",
             ),
         )
@@ -107,7 +108,7 @@ private fun listGroup(list: OnlineList, s: OnlineListsState, layout: HomeLayout,
     val status = s.status[list.id]
     val counts = s.counts[list.id]
     val rows = buildList {
-        add(SettingRow("On Home", if (onHome) "Yes" else "No") { actions.toggleOnHome(key) })
+        add(SettingRow("On Home", if (onHome) "On" else "Off") { actions.toggleOnHome(key) })
         add(SettingRow("On your servers", counts?.let { "${it.first} of ${it.second}" } ?: "Checking…"))
         add(SettingRow("From", list.owner?.let { "${list.source.label}, ${it}" } ?: list.source.label))
         if (list.byTitle) add(SettingRow("Matched by title and year", "Letterboxd exports have no IDs"))
@@ -133,11 +134,17 @@ private fun ago(ms: Long): String {
 class OnlineListsViewModel(
     private val lists: OnlineLists,
     private val settings: SettingsRepository,
+    /**
+     * Libraries ("server/library") outside Movies and TV Shows, which the Home rows leave out, so the counts do too.
+     * Null while the places aren't known; the counts wait for them.
+     */
+    outsideMain: kotlinx.coroutines.flow.Flow<Set<String>?> = kotlinx.coroutines.flow.flowOf(emptySet()),
 ) : ViewModel(), OnlineListActions {
 
     private val extra = MutableStateFlow(OnlineListsState())
 
-    private val counts = combine(lists.lists, lists.revision) { l, _ -> l }.map { lists.matchCounts(it) }
+    private val counts = combine(lists.lists, lists.revision, outsideMain.filterNotNull()) { l, _, leaveOut -> l to leaveOut }
+        .map { (l, leaveOut) -> lists.matchCounts(l, leaveOut) }
 
     val state: StateFlow<OnlineListsState> = combine(lists.lists, lists.status, extra, counts) { l, status, e, c ->
         e.copy(lists = l, status = status, counts = c)

@@ -88,6 +88,9 @@ class NoticesTest {
     fun `streaming availability is credited to JustWatch`() {
         assertEquals("Where to watch information comes from JustWatch, through TMDB.", Notices.JUSTWATCH)
         assertTrue(Notices.credits.any { it.name == "JustWatch" })
+        // The short form travels with every offer of a streaming service: title pages, "Play from…" and the
+        // not-installed dialog.
+        assertEquals("Streaming availability from JustWatch.", Notices.JUSTWATCH_SHORT)
     }
 
     @Test

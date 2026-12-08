@@ -22,14 +22,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,38 +37,14 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.Rating
 import tv.halko.app.core.model.TitleDetails
+import tv.halko.app.ui.common.ScoreChip
 import tv.halko.app.ui.detail.chips
 import tv.halko.app.ui.detail.infoLines
 import tv.halko.app.ui.detail.releaseLabel
 
 @Composable
 internal fun RatingBadge(rating: Rating) {
-    val (mark, tint) = when (rating.source) {
-        Rating.Source.IMDB -> "IMDb" to Color(0xFFF5C518)
-        Rating.Source.RT_CRITIC -> (if (rating.fresh) "🍅" else "🟢") to Color(0xFFFA320A)
-        Rating.Source.RT_AUDIENCE -> "🍿" to Color(0xFFFA320A)
-        Rating.Source.TMDB -> "TMDB" to Color(0xFF01B4E4)
-        Rating.Source.METACRITIC -> "MC" to Color(0xFF66CC33)
-        Rating.Source.LETTERBOXD -> "LB" to Color(0xFF40BCF4)
-        Rating.Source.TRAKT -> "Trakt" to Color(0xFFED1C24)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (rating.source != Rating.Source.RT_CRITIC && rating.source != Rating.Source.RT_AUDIENCE) {
-            Text(
-                mark,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Black,
-                color = Color.Black,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.background(tint, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
-            )
-        } else {
-            Text(mark, style = MaterialTheme.typography.titleSmall)
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(rating.display, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, softWrap = false)
-    }
+    ScoreChip(rating, MaterialTheme.typography.labelSmall, MaterialTheme.typography.titleSmall)
 }
 
 /** Cast row and full media information, below seasons/episodes. */

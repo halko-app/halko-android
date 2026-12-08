@@ -130,7 +130,7 @@ class SmartListsViewModel(
                     },
                 ),
             )
-            add(SettingRow("Show on Home", if (onHome) "Yes" else "No") { toggleOnHome(key) })
+            add(SettingRow("On Home", if (onHome) "On" else "Off") { toggleOnHome(key) })
             add(
                 SettingRow(
                     "Matches now",

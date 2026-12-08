@@ -49,9 +49,7 @@ fun homeViewModel(): HomeViewModel {
             smartRows = container.catalog::smartRows,
             onlineLists = container.onlineLists.lists,
             onlineRows = container.onlineLists::rows,
-            hiddenLibraries = container.librarySections.libraries.map { libs ->
-                libs?.filter { it.resolved != tv.halko.app.data.sections.Placement.Main }?.mapTo(HashSet()) { it.key }
-            },
+            hiddenLibraries = container.librarySections.libraries.map(tv.halko.app.data.sections.LibrarySections::outsideMain),
             discoverReady = { container.onlineLists.hasDiscover() },
             trending = container.onlineLists::trending,
             safety = container.heapSafety,
@@ -129,6 +127,7 @@ fun detailViewModel(ref: MediaRef): DetailViewModel {
             serverName = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.let { tv.halko.app.ui.sources.serverName(it) } ?: id.value },
             serverKind = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.factoryKind },
             trailerLookup = { type, tmdb -> container.discover.trailer(type, tmdb) },
+            offersLookup = { type, tmdb -> container.discover.offers(type, tmdb) },
             extraRatings = { item ->
                 if (!container.syncManager.hasRatings) {
                     emptyList()
@@ -139,6 +138,7 @@ fun detailViewModel(ref: MediaRef): DetailViewModel {
             },
             seriesServer = { show -> container.seriesNotes.find(show)?.let { tv.halko.app.core.model.SourceId(it.source) } },
             allow4kFlow = container.settings.player.map { it.allow4k },
+            setWatched = container.mediaActions::setWatched,
         )
     }
 }
@@ -159,7 +159,10 @@ fun playerViewModel(ref: MediaRef): PlayerViewModel {
             container.httpClient,
             tv.halko.app.player.TrackMemory(container.app),
             onStopped = { ref, position, duration -> container.appScope.launch { container.catalog.noteProgress(ref, position, duration) } },
-            cinemaTrailers = container.catalog::cinemaTrailers,
+            // None until the libraries outside Movies and TV Shows are known, so none of their trailers slips through.
+            cinemaTrailers = { film, count ->
+                container.librarySections.outsideMainNow()?.let { container.catalog.cinemaTrailers(film, count, it) }.orEmpty()
+            },
             serverName = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.let { c -> tv.halko.app.ui.sources.shownName(c) } ?: id.value },
             seriesNotes = container.seriesNotes,
             showCopies = container.catalog::copiesOf,
@@ -174,9 +177,11 @@ fun sourcesViewModel(): SourcesViewModel {
 }
 
 @Composable
-fun deviceLinkViewModel(kind: String, input: Map<String, String>): DeviceLinkViewModel {
+fun deviceLinkViewModel(kind: String, input: Map<String, String>, codeSignIn: Boolean = false): DeviceLinkViewModel {
     val container = appContainer()
-    return viewModel(key = "link:$kind:$input") { DeviceLinkViewModel(container.sourceManager, kind, input) }
+    // A code sign-in is told the Halko profile it is for, so each profile is its own device on the server.
+    val withProfile = if (codeSignIn) input + (tv.halko.app.provider.CodeSignIn.PROFILE to container.profileManager.active.value) else input
+    return viewModel(key = "link:$kind:$withProfile:$codeSignIn") { DeviceLinkViewModel(container.sourceManager, kind, withProfile, codeSignIn) }
 }
 
 
@@ -267,6 +272,7 @@ fun discoverViewModel(withServices: Boolean = true): tv.halko.app.ui.discover.Di
             container.discover,
             missingFromLists = { container.onlineLists.missing(container.onlineLists.lists.first()) },
             withServices = withServices,
+            forYou = { container.homeAggregator.forYou(container.sourceRegistry.sources.value) },
         )
     }
 }
@@ -281,7 +287,13 @@ fun personViewModel(name: String, tmdbId: Long?): tv.halko.app.ui.discover.Perso
 fun discoverDetailViewModel(type: MediaType, tmdbId: Long): tv.halko.app.ui.discover.DiscoverDetailViewModel {
     val container = appContainer()
     return viewModel(key = "discover:$type:$tmdbId") {
-        tv.halko.app.ui.discover.DiscoverDetailViewModel(container.discover, container.syncManager, type, tmdbId)
+        tv.halko.app.ui.discover.DiscoverDetailViewModel(container.discover, container.syncManager, type, tmdbId, serversOf = { ref ->
+            val config = { id: tv.halko.app.core.model.SourceId -> container.sourceManager.configs.value.firstOrNull { it.id == id } }
+            val name = { id: tv.halko.app.core.model.SourceId -> config(id)?.let { tv.halko.app.ui.sources.serverName(it) } ?: id.value }
+            val item = container.sourceRegistry[ref.source]?.let { runCatching { it.item(ref) }.getOrNull() }
+            val copies = item?.let { runCatching { container.catalog.copiesOf(it) }.getOrNull() }.orEmpty().map { it.ref }
+            tv.halko.app.ui.detail.availableOn(ref, copies, name) { id -> config(id)?.factoryKind }
+        })
     }
 }
 
@@ -326,7 +338,11 @@ private val IPTV_KINDS = setOf(tv.halko.app.provider.iptv.M3uSourceFactory.KIND,
 @Composable
 fun onlineListsViewModel(): tv.halko.app.ui.settings.OnlineListsViewModel {
     val container = appContainer()
-    return viewModel { tv.halko.app.ui.settings.OnlineListsViewModel(container.onlineLists, container.settings) }
+    return viewModel { tv.halko.app.ui.settings.OnlineListsViewModel(
+            container.onlineLists,
+            container.settings,
+            outsideMain = container.librarySections.libraries.map(tv.halko.app.data.sections.LibrarySections::outsideMain),
+        ) }
 }
 
 @Composable
@@ -337,7 +353,9 @@ fun smartListsViewModel(): tv.halko.app.ui.settings.SmartListsViewModel {
             repository = container.settings,
             // Smart lists can choose by watching, so it counts as a change too.
             catalogRevision = kotlinx.coroutines.flow.combine(container.catalog.revision, container.catalog.watched) { a, b -> a + b },
-            matchesOf = container.catalog::smartRows,
+            matchesOf = { lists ->
+                container.librarySections.outsideMainNow()?.let { container.catalog.smartRows(lists, it) }.orEmpty()
+            },
             choicesOf = container.catalog::smartChoices,
             servers = container.sourceManager.configs.map { configs ->
                 configs.filter { it.factoryKind !in IPTV_KINDS }

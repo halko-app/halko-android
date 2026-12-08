@@ -33,13 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import tv.halko.app.core.model.Rating
 import tv.halko.app.core.model.TitleDetails
+import tv.halko.app.ui.common.ScoreChip
 import tv.halko.app.ui.detail.chips
 import tv.halko.app.ui.detail.infoLines
 import tv.halko.app.ui.detail.releaseLabel
@@ -47,24 +46,16 @@ import tv.halko.app.ui.detail.releaseLabel
 @Composable
 fun MobileRatingsAndMedia(details: TitleDetails) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-        if (details.ratings.isNotEmpty()) {
+        val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(details.ratings)
+        if (scores.isNotEmpty()) {
             // Wraps onto a second line rather than squeezing the last score when there are many.
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                details.ratings.forEach { r ->
-                    val mark = when (r.source) {
-                        Rating.Source.IMDB -> "IMDb"
-                        Rating.Source.RT_CRITIC -> if (r.fresh) "🍅" else "🟢"
-                        Rating.Source.RT_AUDIENCE -> "🍿"
-                        Rating.Source.TMDB -> "TMDB"
-                        Rating.Source.METACRITIC -> "MC"
-                        Rating.Source.LETTERBOXD -> "Letterboxd"
-                        Rating.Source.TRAKT -> "Trakt"
-                    }
-                    Text("$mark ${r.display}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                scores.forEach { r ->
+                    ScoreChip(r, MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelLarge)
                 }
             }
         }

@@ -10,7 +10,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import tv.halko.app.data.settings.PlayerSettings
 
-/** The user's subtitle look (Settings › Player), applied to every player. */
+/** The user's subtitle look (Settings › Playback), applied to every player. */
 @UnstableApi
 object SubtitleStyles {
     /** Text height as a fraction of the video height; Media3's default is 0.0533. */

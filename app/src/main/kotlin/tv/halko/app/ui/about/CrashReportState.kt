@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import tv.halko.app.data.diagnostics.CrashReporter
 
-/** The last recorded crash on this device, for Settings › About: read it, copy it into an issue, or clear it. */
+/** The last recorded crash on this device, for Settings › About & updates: read it, copy it into an issue, or clear it. */
 class CrashReportState(private val reporter: CrashReporter, private val context: Context) {
     var text: String? by mutableStateOf(reporter.last())
         private set

@@ -69,11 +69,30 @@ class DiscoverViewModel(
     private val missingFromLists: suspend () -> List<tv.halko.app.core.model.ListedTitle> = { emptyList() },
     /** The streaming services and a row for each; off on the TV, which has a Services page for them. */
     private val withServices: Boolean = true,
+    /** The servers' taste rows, Discover's main page only. */
+    private val forYou: suspend () -> List<tv.halko.app.data.HomeRow> = { emptyList() },
 ) : ViewModel() {
     private val _state = MutableStateFlow<DiscoverState>(DiscoverState.Loading)
     val state: StateFlow<DiscoverState> = _state.asStateFlow()
 
+    private val _forYou = MutableStateFlow<List<tv.halko.app.data.HomeRow>>(emptyList())
+
+    /**
+     * The servers' taste rows ("Because you watched …"), read apart from TMDB, so they show under TMDB's rows, under the
+     * set-up prompt when there's no key, and under the message when TMDB can't be reached.
+     */
+    val forYouRows: StateFlow<List<tv.halko.app.data.HomeRow>> = _forYou.asStateFlow()
+
+    private fun loadForYou() {
+        viewModelScope.launch {
+            val found = try { forYou() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            // A failed read keeps what was there.
+            if (found != null) _forYou.value = found
+        }
+    }
+
     init {
+        loadForYou()
         viewModelScope.launch {
             // The key, the region and the chosen services: any change redraws Discover (cached rows are reused).
             kotlinx.coroutines.flow.combine(
@@ -86,10 +105,11 @@ class DiscoverViewModel(
     }
 
     fun reload() {
+        loadForYou()
         viewModelScope.launch { load(force = true) }
     }
 
-    private suspend fun load(force: Boolean) {
+    private suspend fun load(force: Boolean) = kotlinx.coroutines.coroutineScope {
         if (_state.value !is DiscoverState.Ready) _state.value = DiscoverState.Loading
         val home = try {
             repository.home(force, withServices)
@@ -97,16 +117,16 @@ class DiscoverViewModel(
             throw e
         } catch (e: Exception) {
             _state.value = DiscoverState.Failed(discoverFailureMessage(e))
-            return
+            return@coroutineScope
         }
         val rows = home.rows
         if (rows.isEmpty()) {
             _state.value = DiscoverState.Failed("TMDB has nothing to show right now. Try again later.")
-            return
+            return@coroutineScope
         }
         // Keep the in-library ticks already found, so a redraw doesn't flash them off.
-        val known = (_state.value as? DiscoverState.Ready)?.local.orEmpty()
-        _state.value = DiscoverState.Ready(rows, local = known, services = home.services)
+        val before = _state.value as? DiscoverState.Ready
+        _state.value = DiscoverState.Ready(rows, local = before?.local.orEmpty(), services = home.services)
         // The profile's requests still on their way, first, once the server answers.
         val requests = repository.myRequests()
         if (requests.isNotEmpty()) {
@@ -148,6 +168,12 @@ sealed interface DiscoverDetailState {
         val local: MediaRef?,
         /** From Seerr, when it's set up; null without it. */
         val status: tv.halko.app.discover.RequestStatus? = null,
+        /** The viewer's streaming services that carry it, in their order; empty unless they chose them. */
+        val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
+        /** Every server that has it, for "Available on": logo and name, as on a library title page. */
+        val servers: List<tv.halko.app.ui.detail.ServerCopy> = emptyList(),
+        /** Review scores: TMDB's own, then MDBList's when it's connected. The page keeps to the viewer's choice. */
+        val ratings: List<tv.halko.app.core.model.Rating> = emptyList(),
     ) : DiscoverDetailState
 }
 
@@ -156,6 +182,8 @@ class DiscoverDetailViewModel(
     private val sync: SyncManager,
     private val type: MediaType,
     private val tmdbId: Long,
+    /** The servers that have the title found at [MediaRef]; just that one when the catalogue can't say. */
+    private val serversOf: suspend (MediaRef) -> List<tv.halko.app.ui.detail.ServerCopy> = { emptyList() },
 ) : ViewModel() {
     private val _state = MutableStateFlow<DiscoverDetailState>(DiscoverDetailState.Loading)
     val state: StateFlow<DiscoverDetailState> = _state.asStateFlow()
@@ -175,13 +203,31 @@ class DiscoverDetailViewModel(
             _state.value = try {
                 val detail = repository.detail(type, tmdbId)
                 val local = repository.findLocal(detail.title, ExternalIds(imdb = detail.imdbId, tvdb = detail.tvdbId))
-                DiscoverDetailState.Ready(detail, local)
+                val tmdbScore = detail.title.rating?.let { listOf(tv.halko.app.core.model.Rating(tv.halko.app.core.model.Rating.Source.TMDB, it.toFloat())) }.orEmpty()
+                DiscoverDetailState.Ready(detail, local, offers = repository.offersIn(detail), ratings = tmdbScore)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Assign before leaving: returning from inside the try expression skipped this before.
                 _state.value = DiscoverDetailState.Failed("Couldn't load this title. Check your connection.")
                 return@launch
+            }
+            val ready = _state.value as? DiscoverDetailState.Ready ?: return@launch
+            // The servers and the other scores arrive after the page is up, so neither holds it back.
+            ready.local?.let { ref ->
+                launch {
+                    val servers = runCatching { serversOf(ref) }.getOrNull().orEmpty()
+                    _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(servers = servers) else s }
+                }
+            }
+            if (sync.hasRatings) {
+                launch {
+                    val identity = SyncIdentity(type, ExternalIds(imdb = ready.detail.imdbId, tmdb = tmdbId, tvdb = ready.detail.tvdbId))
+                    val more = try { sync.ratings(identity) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+                    _state.update { s ->
+                        if (s is DiscoverDetailState.Ready) s.copy(ratings = mergedScores(s.ratings, more)) else s
+                    }
+                }
             }
             // Request state arrives after the page is up; Seerr may be slower than TMDB.
             val status = repository.requestStatus(type, tmdbId)
@@ -222,6 +268,75 @@ class DiscoverSettingsViewModel(private val repository: DiscoverRepository) : Vi
     val status: StateFlow<String?> = _status.asStateFlow()
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    val hideMissingApps: StateFlow<Boolean> = repository.hideMissingApps
+
+    fun toggleHideMissingApps() {
+        viewModelScope.launch { repository.setHideMissingApps(!hideMissingApps.value) }
+    }
+
+    val serviceUses: StateFlow<tv.halko.app.data.discover.ServiceUses> = repository.serviceUses
+    val myServices: StateFlow<List<tv.halko.app.discover.StreamingService>?> = repository.myServices
+
+    private fun changeUses(edit: (tv.halko.app.data.discover.ServiceUses) -> tv.halko.app.data.discover.ServiceUses) {
+        viewModelScope.launch { repository.setServiceUses(edit(repository.serviceUses.value)) }
+    }
+
+    /**
+     * Settings › Discover & requests › Where services show: a switch for title pages and one for the Services page's
+     * rows, then each chosen service with the same two switches of its own.
+     */
+    fun serviceUseRows(
+        uses: tv.halko.app.data.discover.ServiceUses,
+        mine: List<tv.halko.app.discover.StreamingService>?,
+    ): List<tv.halko.app.ui.live.SettingRow> {
+        fun onOff(on: Boolean) = if (on) "On" else "Off"
+        val all = listOf(
+            tv.halko.app.ui.live.SettingRow(
+                SERVICE_TITLES_ROW,
+                onOff(uses.titles),
+                section = "All your services",
+                detail = "Offer to play a title in the service's app",
+            ) { changeUses { it.copy(titles = !it.titles) } },
+            tv.halko.app.ui.live.SettingRow(
+                SERVICE_ROWS_ROW,
+                onOff(uses.rows),
+                section = "All your services",
+                detail = "A row of each service's titles",
+            ) { changeUses { it.copy(rows = !it.rows) } },
+        )
+        val each = mine.orEmpty().map { service ->
+            val titles = uses.onTitles(service.id)
+            val rows = uses.inRows(service.id)
+            tv.halko.app.ui.live.SettingRow(
+                title = service.name,
+                value = serviceUseValue(titles, rows),
+                section = "Each service",
+                key = "service:${service.id}",
+                children = listOf(
+                    tv.halko.app.ui.live.SettingRow(SERVICE_TITLES_ROW, onOff(titles), detail = if (!uses.titles) "Off for all services" else null) {
+                        changeUses { it.withTitles(service.id, service.id in it.offTitles) }
+                    },
+                    tv.halko.app.ui.live.SettingRow(SERVICE_ROWS_ROW, onOff(rows), detail = if (!uses.rows) "Off for all services" else null) {
+                        changeUses { it.withRows(service.id, service.id in it.offRows) }
+                    },
+                ),
+            )
+        }
+        // Nothing to set one by one until services are chosen: say so rather than leave the page short.
+        val none = if (each.isEmpty()) {
+            listOf(
+                tv.halko.app.ui.live.SettingRow(
+                    "No services chosen yet",
+                    "",
+                    section = "Each service",
+                    detail = "Choose yours in Streaming services; each then gets its own switches here.",
+                ) {},
+            )
+        } else {
+            emptyList()
+        }
+        return all + each + none
+    }
 
     fun save(new: DiscoverSettings) {
         if (_saving.value) return
@@ -317,6 +432,20 @@ class DiscoverServiceViewModel(private val repository: DiscoverRepository, priva
     }
 }
 
+const val SERVICE_TITLES_ROW = "On title pages"
+const val SERVICE_ROWS_ROW = "Rows on the Services page"
+
+/** One service's row value in "Where services show". */
+internal fun serviceUseValue(titles: Boolean, rows: Boolean): String = when {
+    titles && rows -> "Title pages and a row"
+    titles -> "Title pages only"
+    rows -> "A row only"
+    else -> "Off"
+}
+
+/** What Manage services says it is for: the services chosen there are also offered on titles. */
+const val MANAGE_SERVICES_NOTE = "Choose your services and their order. Each one you show gets a row on the Services page and is offered on titles it carries; Settings › Discover & requests › Where services show turns either off. The list starts with the most popular services in your country, then well-known ones from the US, the UK, Canada, New Zealand and Australia."
+
 /** Manage services: which services are the viewer's own, and in what order. */
 class DiscoverServicesViewModel(private val repository: DiscoverRepository) : ViewModel() {
     private val _choices = MutableStateFlow<List<tv.halko.app.data.discover.ServiceChoice>>(emptyList())
@@ -346,3 +475,7 @@ class DiscoverServicesViewModel(private val repository: DiscoverRepository) : Vi
         viewModelScope.launch { repository.saveServiceChoices(next) }
     }
 }
+
+/** MDBList's scores in its order, with TMDB's own score kept when MDBList has none for TMDB. */
+internal fun mergedScores(own: List<tv.halko.app.core.model.Rating>, more: List<tv.halko.app.core.model.Rating>): List<tv.halko.app.core.model.Rating> =
+    more.distinctBy { it.source } + own.filter { o -> more.none { it.source == o.source } }

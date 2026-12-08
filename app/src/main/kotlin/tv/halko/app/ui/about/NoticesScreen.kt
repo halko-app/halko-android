@@ -49,7 +49,7 @@ import tv.halko.app.R
 import tv.halko.app.ui.theme.Radius
 
 /**
- * Settings › About › Credits and notices. [tv] shows the legal page as a QR code and address (a TV has no browser to
+ * Settings › About & updates › Credits and notices. [tv] shows the legal page as a QR code and address (a TV has no browser to
  * follow a link); the phone opens it. Every block takes focus, so a remote can scroll the whole page.
  */
 @Composable

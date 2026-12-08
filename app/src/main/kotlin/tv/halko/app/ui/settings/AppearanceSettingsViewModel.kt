@@ -137,33 +137,72 @@ class AppearanceSettingsViewModel(
             },
             value = current.label,
             sample = { tv.halko.app.ui.theme.ThemeSwatches(current) },
-            note = "Colours for the whole app. OK applies a theme; the video player and posters look the same in every theme.",
+            note = "Colours for the whole app. Choosing a theme applies it; the video player and posters look the same in every theme.",
         ).copy(detail = "Colours for the whole app")
     }
 
-    fun rows(o: PosterOverlays): List<SettingRow> = listOf(
-        SettingRow("Movies and TV Shows open on", o.defaultLibrarySection.label) {
-            update {
-                val all = LibrarySection.entries
-                it.copy(defaultLibrarySection = all[(it.defaultLibrarySection.ordinal + 1) % all.size])
-            }
-        },
-        SettingRow("Interface size (TV)", PosterOverlays.SCALE_CHOICES.firstOrNull { it.first == o.interfaceScale }?.second ?: "Standard") {
-            update {
-                val choices = PosterOverlays.SCALE_CHOICES.map { c -> c.first }
-                it.copy(interfaceScale = choices[(choices.indexOf(it.interfaceScale) + 1) % choices.size])
-            }
-        },
-        SettingRow("Backdrop follows selection (TV)", onOff(o.focusBackdrop)) { update { it.copy(focusBackdrop = !it.focusBackdrop) } },
-        SettingRow("Theme music on title pages", onOff(o.themeMusic)) { update { it.copy(themeMusic = !it.themeMusic) } },
-        SettingRow("Posters per row (TV)", o.postersPerRow.toString()) {
-            update {
-                val choices = PosterOverlays.PER_ROW_CHOICES
-                it.copy(postersPerRow = choices[(choices.indexOf(it.postersPerRow) + 1) % choices.size])
-            }
-        },
-        settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),
-    )
+    /**
+     * The whole Appearance page, in headed groups: how it looks, what Home holds, the menu and libraries, title pages,
+     * then posters. [onTv] keeps the rows that only change the TV (interface size, posters per row, the backdrop) and
+     * the TV's Continue watching choice; the phone leaves them out. Nothing moves to another page, so links into a
+     * list's page (from Home's row menu) keep working.
+     */
+    fun page(
+        o: PosterOverlays,
+        theme: SettingRow,
+        home: List<SettingRow>,
+        lists: List<SettingRow>,
+        sideMenu: SettingRow?,
+        onTv: Boolean,
+        onOpenScores: () -> Unit,
+    ): List<SettingRow> {
+        fun List<SettingRow>.under(heading: String) = map { it.copy(section = heading) }
+        val look = listOfNotNull(
+            theme,
+            SettingRow("Interface size", PosterOverlays.SCALE_CHOICES.firstOrNull { it.first == o.interfaceScale }?.second ?: "Standard") {
+                update {
+                    val choices = PosterOverlays.SCALE_CHOICES.map { c -> c.first }
+                    it.copy(interfaceScale = choices[(choices.indexOf(it.interfaceScale) + 1) % choices.size])
+                }
+            }.takeIf { onTv },
+            SettingRow("Posters per row", o.postersPerRow.toString()) {
+                update {
+                    val choices = PosterOverlays.PER_ROW_CHOICES
+                    it.copy(postersPerRow = choices[(choices.indexOf(it.postersPerRow) + 1) % choices.size])
+                }
+            }.takeIf { onTv },
+            SettingRow("Backdrop follows selection", onOff(o.focusBackdrop)) { update { it.copy(focusBackdrop = !it.focusBackdrop) } }
+                .takeIf { onTv },
+        )
+        val menu = listOfNotNull(
+            sideMenu,
+            SettingRow("Movies and TV Shows open on", o.defaultLibrarySection.label) {
+                update {
+                    val all = LibrarySection.entries
+                    it.copy(defaultLibrarySection = all[(it.defaultLibrarySection.ordinal + 1) % all.size])
+                }
+            },
+        )
+        val titlePages = listOf(
+            titleScoresRow(o, onOpenScores),
+            SettingRow(
+                "Logos on title page scores",
+                onOff(o.scoreChipLogos),
+                detail = "The service's logo in place of its short name, where Halko has it (TMDB and Trakt for now)",
+            ) { update { it.copy(scoreChipLogos = !it.scoreChipLogos) } },
+            SettingRow(
+                "Streaming service logos",
+                onOff(o.serviceLogos),
+                detail = if (o.serviceLogos) "Each service's logo beside its name" else "Each service's chip in its own colour",
+            ) { update { it.copy(serviceLogos = !it.serviceLogos) } },
+            SettingRow("Theme music on title pages", onOff(o.themeMusic)) { update { it.copy(themeMusic = !it.themeMusic) } },
+        )
+        val posters = listOf(
+            settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),
+        )
+        return look.under("Look") + (home + lists).under("Home") + menu.under(if (sideMenu != null) "Menu and libraries" else "Libraries") +
+            titlePages.under("Title pages") + posters.under("Posters")
+    }
 
     /**
      * Everything a poster card can show, in Appearance › Poster badges, grouped by what it tells you, each with a
@@ -281,6 +320,42 @@ class AppearanceSettingsViewModel(
                 update { it.copy(spots = emptyMap()) }
             },
         )
+    }
+
+    /** The row that opens the title page's scores: which show, and their order. */
+    private fun titleScoresRow(o: PosterOverlays, onOpen: () -> Unit): SettingRow {
+        val first = o.titlePageScores(o.scoreOrder().map { tv.halko.app.core.model.Rating(it, 0f) }).firstOrNull()
+        return SettingRow(
+            "Scores on title pages",
+            "${o.titleScores.size} shown · choose and reorder",
+            sample = first?.let { r -> { tv.halko.app.ui.common.ScoreChipSample(tv.halko.app.core.model.Rating(r.source, if (r.source.percent) 92f else 7.3f)) } },
+            onClick = onOpen,
+        )
+    }
+
+    /** Every review service, in the title page's order, for the show / hide and reorder screen. */
+    fun titleScoreEntries(o: PosterOverlays): List<tv.halko.app.ui.common.ReorderEntry> = o.scoreOrder().map { source ->
+        tv.halko.app.ui.common.ReorderEntry(
+            key = source.name,
+            name = tv.halko.app.ui.common.scoreServiceName(source),
+            detail = null,
+            hidden = source !in o.titleScores,
+        )
+    }
+
+    fun toggleTitleScore(entry: tv.halko.app.ui.common.ReorderEntry) {
+        val source = tv.halko.app.core.model.Rating.Source.entries.firstOrNull { it.name == entry.key } ?: return
+        update { cur -> cur.copy(titleScores = if (source in cur.titleScores) cur.titleScores - source else cur.titleScores + source) }
+    }
+
+    fun moveTitleScore(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) {
+        val source = tv.halko.app.core.model.Rating.Source.entries.firstOrNull { it.name == entry.key } ?: return
+        update { it.scoreMoved(source, delta) }
+    }
+
+    /** IMDb and both Rotten Tomatoes scores, in that order, as Halko starts. */
+    fun resetTitleScores() = update {
+        it.copy(titleScores = PosterOverlays.DEFAULT_TITLE_SCORES, scoreOrder = PosterOverlays.DEFAULT_SCORE_ORDER)
     }
 
     private inline fun <reified E : Enum<E>> cycle(value: E): E = enumValues<E>().let { it[(value.ordinal + 1) % it.size] }

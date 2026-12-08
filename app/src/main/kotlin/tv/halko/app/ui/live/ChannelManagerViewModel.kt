@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 data class ManagedGroup(val playlist: SourceId, val id: String, val name: String, val channels: Int, val hidden: Int)
 
 /**
- * Settings › Live TV › Manage channels: groups → channels → one channel (rename, renumber, hide, reset).
+ * Settings › Live TV & guide › Manage channels: groups → channels → one channel (rename, renumber, hide, reset).
  * Changes are stored as overrides, so they survive playlist refreshes.
  */
 class ChannelManagerViewModel(private val manager: IptvManager) : ViewModel() {

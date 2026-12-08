@@ -8,7 +8,7 @@ import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.Programme
 
 /** What a live channel's or a guide programme's menu can do. The screen showing the menu carries each one out. */
-enum class LiveMenuAction { FAVOURITE, WATCH, WATCH_FROM_START, OPEN_GUIDE, HIDE, REMIND, DETAILS }
+enum class LiveMenuAction { FAVOURITE, WATCH, WATCH_FROM_START, OPEN_GUIDE, HIDE, REMIND, DETAILS, CHANNEL_GROUPS, MANAGE_CHANNELS }
 
 data class LiveMenuChoice(val action: LiveMenuAction, val label: String)
 
@@ -87,6 +87,18 @@ fun programmeChannelChoices(f: ProgrammeMenuFacts): List<LiveMenuChoice> = chann
 const val THIS_CHANNEL_HEADING = "This channel"
 
 /**
+ * The last section of every channel and programme menu: the pages that arrange channels, one press from the guide
+ * rather than deep in Settings.
+ */
+fun channelListChoices(): List<LiveMenuChoice> = listOf(
+    LiveMenuChoice(LiveMenuAction.CHANNEL_GROUPS, "Channel groups"),
+    LiveMenuChoice(LiveMenuAction.MANAGE_CHANNELS, "Manage channels"),
+)
+
+/** The heading over [channelListChoices]. */
+const val CHANNEL_LISTS_HEADING = "All channels"
+
+/**
  * Which entry of a live menu takes the focus: Details again on the way back from its description, else the first.
  * Entries are keyed by action, so the focus stays on its entry when the clock adds or removes others.
  */
@@ -105,4 +117,4 @@ private const val DAY_MS = 24 * HOUR_MS
 private const val WATCH_FROM_START = "Watch from start"
 
 /** Said after a channel is hidden from a menu, with where to bring it back. */
-const val CHANNEL_HIDDEN_MESSAGE = "Channel hidden. Bring it back in Settings › Live TV › Manage channels."
+const val CHANNEL_HIDDEN_MESSAGE = "Channel hidden. Bring it back in Settings › Live TV & guide › Manage channels."

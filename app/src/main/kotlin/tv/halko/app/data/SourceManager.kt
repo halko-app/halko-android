@@ -45,7 +45,15 @@ class SourceManager(
         return configs
     }
     private val host = AndroidHostContext(context, ::updateValues, catalogLookup)
+    /** For servers of a profile not in use: values they refresh are dropped, never saved over the profile in use. */
+    private val detachedHost = AndroidHostContext(context, { _, _ -> })
     private val lock = Mutex()
+
+    /** Ends [config]'s sign-in on its server without adding it to the servers in use (a removed profile's server). */
+    suspend fun signOut(config: SourceConfig) {
+        val factory = factories[config.factoryKind] ?: return
+        tv.halko.app.provider.runCatchingCancellable { factory.create(config, detachedHost).signOut() }
+    }
 
     private val _configs = MutableStateFlow<List<SourceConfig>>(emptyList())
     val configs: StateFlow<List<SourceConfig>> = _configs.asStateFlow()
@@ -104,8 +112,20 @@ class SourceManager(
     fun deviceAuth(kind: String, input: Map<String, String> = emptyMap()): DeviceCodeAuth? =
         factories[kind]?.deviceAuth(host, input)
 
+    /** A form-configured kind's second way in, with a code approved on another device; null when it has none. */
+    fun codeSignIn(kind: String): tv.halko.app.provider.CodeSignIn? = factories[kind]?.codeSignIn(host)
+
     /** Fields to ask for before sign-in (e.g. a server address); empty when none. */
     fun configFields(kind: String): List<ConfigField> = factories[kind]?.configFields.orEmpty()
+
+    /**
+     * The server Halko already has at [address], if any, of whatever type: checked before signing in, so adding a
+     * server twice is a choice ("Sign in again") rather than a quiet replacement.
+     */
+    fun alreadyAt(address: String?): SourceConfig? {
+        val typed = address?.takeIf { it.isNotBlank() } ?: return null
+        return _configs.value.firstOrNull { c -> c.values["url"]?.let { tv.halko.app.provider.ServerAddress.same(typed, it) } == true }
+    }
 
     /** Adds or replaces sources (matched by id). */
     suspend fun add(newConfigs: List<SourceConfig>) = lock.withLock {

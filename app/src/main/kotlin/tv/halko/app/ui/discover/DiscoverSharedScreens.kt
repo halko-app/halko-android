@@ -4,8 +4,10 @@
 
 package tv.halko.app.ui.discover
 
+import tv.halko.app.isTelevision
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.ui.draw.clip
 import tv.halko.app.ui.common.PosterOverlayLayer
 import androidx.compose.foundation.background
@@ -68,6 +70,11 @@ fun DiscoverSettingsScreen(
     saving: Boolean,
     onSave: (DiscoverSettings) -> Unit,
     onCountry: () -> Unit = {},
+    /** The phone's way to Manage services; null leaves it out. */
+    onServices: (() -> Unit)? = null,
+    onServiceUses: () -> Unit = {},
+    hideMissingApps: Boolean = false,
+    onToggleHideMissingApps: () -> Unit = {},
 ) {
     var tmdb by rememberSaveable { mutableStateOf("") }
     var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
@@ -75,7 +82,7 @@ fun DiscoverSettingsScreen(
     val first = remember { FocusRequester() }
 
     LazyColumn(Modifier.fillMaxSize().widthIn(max = 720.dp), contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { Text("Discover", style = MaterialTheme.typography.headlineMedium) }
+        item { Text("Discover & requests", style = MaterialTheme.typography.headlineMedium) }
         item {
             Text(
                 "Discover uses The Movie Database (TMDB). Create a free account at themoviedb.org, then copy the API key " +
@@ -96,6 +103,16 @@ fun DiscoverSettingsScreen(
         }
         item {
             TextButton(onClick = onCountry) { Text("Country: ${tv.halko.app.data.settings.countryName(current.region)}. Change it in Settings › Country.") }
+        }
+        if (onServices != null && current.configured) {
+            item { TextButton(onClick = onServices) { Text("Streaming services: the ones on Discover and on titles") } }
+            item { TextButton(onClick = onServiceUses) { Text("Where services show: title pages and the Services page, apart") } }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Hide services whose app isn't installed", modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = hideMissingApps, onCheckedChange = { onToggleHideMissingApps() })
+                }
+            }
         }
         item {
             Text(
@@ -145,31 +162,47 @@ fun DiscoverSettingsScreen(
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    // The remote needs a starting point; on a touch screen, focus on the key field would raise the keyboard unasked.
+    val television = androidx.compose.ui.platform.LocalContext.current.isTelevision()
+    LaunchedEffect(Unit) { if (television) runCatching { first.requestFocus() } }
 }
 
 /** Phone Discover rows. */
 @Composable
-fun MobileDiscoverScreen(state: DiscoverState, onOpen: (DiscoverTitle) -> Unit, onConfigure: () -> Unit, onRetry: () -> Unit) {
+fun MobileDiscoverScreen(
+    state: DiscoverState,
+    onOpen: (DiscoverTitle) -> Unit,
+    onConfigure: () -> Unit,
+    onRetry: () -> Unit,
+    /** A title from a server's taste row: its own title page. */
+    onOpenItem: (MediaRef) -> Unit = {},
+    /** The servers' taste rows: under TMDB's rows, the set-up prompt or the message. */
+    forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
+) {
+    val bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current
     when (state) {
         DiscoverState.Loading -> Box(Modifier.fillMaxSize())
-        DiscoverState.NotConfigured -> Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("Discover what's new everywhere", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
-            Text("Add a free TMDB API key to see trending titles and new releases.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onConfigure) { Text("Set up Discover") }
+        DiscoverState.NotConfigured -> if (forYou.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { MobileSetupNote(onConfigure) }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { MobileSetupNote(onConfigure) } }
+                mobileForYouRows(forYou, onOpenItem)
+            }
         }
-        is DiscoverState.Failed -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-            Text(state.message)
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = onRetry) { Text("Try again") }
+        is DiscoverState.Failed -> if (forYou.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) { MobileFailedNote(state.message, onRetry) }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { MobileFailedNote(state.message, onRetry) } }
+                mobileForYouRows(forYou, onOpenItem)
+            }
         }
-        is DiscoverState.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        is DiscoverState.Ready -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = bottom), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             items(state.rows, key = { it.title }) { row ->
                 Column {
                     Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
@@ -178,6 +211,38 @@ fun MobileDiscoverScreen(state: DiscoverState, onOpen: (DiscoverTitle) -> Unit, 
                             MobileDiscoverCard(title, owned = state.local.containsKey(title.key()), onClick = { onOpen(title) })
                         }
                     }
+                }
+            }
+            // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
+            mobileForYouRows(forYou, onOpenItem)
+        }
+    }
+}
+
+@Composable
+private fun MobileSetupNote(onConfigure: () -> Unit) {
+    Text("Discover what's new everywhere", style = MaterialTheme.typography.titleLarge)
+    Spacer(Modifier.height(8.dp))
+    Text("Add a free TMDB API key to see trending titles and new releases.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(16.dp))
+    Button(onClick = onConfigure) { Text("Set up Discover") }
+}
+
+@Composable
+private fun MobileFailedNote(message: String, onRetry: () -> Unit) {
+    Text(message)
+    Spacer(Modifier.height(12.dp))
+    OutlinedButton(onClick = onRetry) { Text("Try again") }
+}
+
+/** The servers' taste rows as rows of library posters, each opening the title's own page. */
+private fun androidx.compose.foundation.lazy.LazyListScope.mobileForYouRows(rows: List<tv.halko.app.data.HomeRow>, onOpenItem: (MediaRef) -> Unit) {
+    items(rows, key = { "foryou:${it.id}" }) { row ->
+        Column {
+            Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(row.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                    tv.halko.app.ui.mobile.MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
                 }
             }
         }
@@ -205,6 +270,11 @@ fun MobileDiscoverDetailScreen(
             val d = state.detail
             val background = MaterialTheme.colorScheme.background
             val action = discoverAction(d.title.type, state.local, state.status, canRequest)
+            val services = tv.halko.app.ui.common.rememberWatchOnOptions(state.offers)
+            // A service leads only when no server has the title.
+            val watchOn = tv.halko.app.data.discover.WatchOn.main(services, onServer = state.local != null)
+            val onService = tv.halko.app.ui.mobile.rememberMobileServiceAction()
+            val context = androidx.compose.ui.platform.LocalContext.current
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
@@ -232,12 +302,22 @@ fun MobileDiscoverDetailScreen(
                         Text(
                             listOfNotNull(
                                 discoverStatus(state.local, state.status),
-                                d.title.rating?.let { "TMDB %.1f".format(it) },
                                 d.genres.take(3).joinToString().takeIf { it.isNotEmpty() },
                             ).joinToString("  ·  "),
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (state.local != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // Every score is a chip on its own line, as on a library title page.
+                        val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(state.ratings)
+                        if (scores.isNotEmpty()) {
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                scores.forEach { tv.halko.app.ui.common.ScoreChip(it, MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelLarge) }
+                            }
+                        }
                         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val local = state.local
                             when (action) {
@@ -246,8 +326,28 @@ fun MobileDiscoverDetailScreen(
                                     OutlinedButton(onClick = { onOpenLocal(local!!) }) { Text("Title page") }
                                 }
                                 DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }) { Text("Watch on your server") }
-                                DiscoverAction.REQUEST -> Button(onClick = onRequest) { Text("Request") }
-                                DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                                DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                            }
+                            watchOn?.let { option ->
+                                // Logos off: the service's own colour.
+                                val brand = tv.halko.app.ui.common.serviceLook(option.name)
+                                    ?.takeIf { !tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos && option.installed }
+                                Button(
+                                    onClick = { onService(option) },
+                                    colors = if (brand == null) androidx.compose.material3.ButtonDefaults.buttonColors()
+                                    else androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = brand.container, contentColor = brand.content),
+                                ) {
+                                    if (tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos) {
+                                        tv.halko.app.ui.common.ServiceLogo(option.offer.service.logo, 20.dp)
+                                        if (option.offer.service.logo != null) Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text("Watch on ${option.name}")
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (action == DiscoverAction.REQUEST) {
+                                if (watchOn == null) Button(onClick = onRequest) { Text("Request") } else OutlinedButton(onClick = onRequest) { Text("Request") }
                             }
                             OutlinedButton(onClick = onWatchlist) { Text("Watchlist") }
                             d.trailerYoutubeId?.let { id ->
@@ -255,6 +355,37 @@ fun MobileDiscoverDetailScreen(
                                 OutlinedButton(onClick = { tv.halko.app.ui.common.openYoutube(context, id) }) { Text("Trailer") }
                             }
                         }
+                        watchOn?.let {
+                            Text(
+                                if (it.installed) tv.halko.app.ui.tv.opensApp(it.name) else "The ${it.name} app isn't installed",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        // The title on TMDB's where-to-watch page, in the browser: from there each service opens its app at the title.
+                        (watchOn?.offer?.link ?: services.firstOrNull()?.offer?.link)?.let { link ->
+                            androidx.compose.material3.TextButton(onClick = { tv.halko.app.data.discover.ServiceApps.openPage(context, link) }) {
+                                Text("Open where-to-watch page")
+                            }
+                        }
+                        // Servers first (logo and name), then the services not already on the main button.
+                        val otherServices = tv.halko.app.data.discover.WatchOn.playable(services).filter { it !== watchOn }
+                        if (state.servers.isNotEmpty() || otherServices.isNotEmpty()) {
+                            Text("Available on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (state.servers.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(state.servers, key = { it.ref.source.value }) { server ->
+                                    androidx.compose.material3.FilterChip(
+                                        selected = false,
+                                        onClick = { onOpenLocal(server.ref) },
+                                        label = { Text(server.serverName) },
+                                        leadingIcon = server.kind?.let { kind -> { tv.halko.app.ui.common.ServerKindLogo(kind) } },
+                                    )
+                                }
+                            }
+                        }
+                        tv.halko.app.ui.mobile.MobileServiceChips(otherServices, onService)
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                         d.title.overview?.let { Text(it) }
                         d.crewLine()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

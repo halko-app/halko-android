@@ -286,6 +286,11 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         }
     }
 
+    /** Deletes a removed profile's favourite channels and reminders. */
+    fun removeProfile(profile: String) = writableDatabase.inTransaction {
+        listOf("favourite", "reminder").forEach { delete(it, "profile = ?", arrayOf(profile)) }
+    }
+
     fun removePlaylist(playlist: SourceId) = writableDatabase.inTransaction {
         val p = arrayOf(playlist.value)
         listOf("channel_group", "channel", "programme", "programme_staging", "name_match", "group_pref", "channel_pref", "reminder").forEach { delete(it, "playlist = ?", p) }

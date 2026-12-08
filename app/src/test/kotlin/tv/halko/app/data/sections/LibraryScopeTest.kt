@@ -61,4 +61,17 @@ class LibraryScopeTest {
         assertFalse(phoneMovies.includes(placed("h", Placement.Hidden)))
         assertFalse(phoneMovies.includes(placed("ks", Placement.In(RailSection.KIDS), MediaType.SHOW)))
     }
+
+    @Test
+    fun `Home and smart lists leave out every library outside Movies and TV Shows`() {
+        val libs = listOf(
+            placed("f", Placement.Main),
+            placed("k", Placement.In(RailSection.KIDS)),
+            placed("a", Placement.In(RailSection.ADULT)),
+            placed("h", Placement.Hidden),
+            placed("o", Placement.Off),
+        )
+        assertEquals(setOf("s/k", "s/a", "s/h", "s/o"), LibrarySections.outsideMain(libs))
+        assertEquals(null, LibrarySections.outsideMain(null))
+    }
 }

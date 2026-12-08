@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -74,8 +76,20 @@ class LibrarySections(
     /** Libraries in [scope], in server priority order. */
     fun librariesIn(scope: LibraryScope): Flow<List<PlacedLibrary>?> = libraries.map { libs -> libs?.filter(scope::includes) }
 
+    /** [outsideMain] as soon as the places are known, waiting a few seconds; null when they aren't known by then. */
+    suspend fun outsideMainNow(): Set<String>? =
+        kotlinx.coroutines.withTimeoutOrNull(KNOWN_WAIT_MS) { libraries.filterNotNull().first() }?.let { outsideMain(it) }
+
     companion object {
         private const val SETTLE_MS = 3_000L
         private const val STOP_MS = 5_000L
+        private const val KNOWN_WAIT_MS = 5_000L
+
+        /**
+         * The libraries ("server/library") outside Movies and TV Shows: Hidden, Off and every other section. Home's rows,
+         * smart lists and cinema trailers leave them out. Null while the places aren't known.
+         */
+        fun outsideMain(libraries: List<PlacedLibrary>?): Set<String>? =
+            libraries?.filter { it.resolved != Placement.Main }?.mapTo(HashSet()) { it.key }
     }
 }

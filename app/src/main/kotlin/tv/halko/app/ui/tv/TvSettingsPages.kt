@@ -31,6 +31,7 @@ import tv.halko.app.data.update.UpdateSettings
 import tv.halko.app.data.update.UpdateState
 import tv.halko.app.data.webui.WebUiManager
 import tv.halko.app.data.webui.WebUiStatus
+import tv.halko.app.ui.common.QrCode
 import tv.halko.app.ui.live.SettingRow
 import tv.halko.app.ui.live.TextEdit
 import tv.halko.app.ui.theme.Radius
@@ -112,7 +113,7 @@ fun TvAboutScreen(
     )
 }
 
-/** Settings › Web configuration on TV: the address and code side by side, with the switches as rows. */
+/** Settings › Web configuration on TV: a QR code that opens the page already paired, the address and code beside it, and the switches as rows. */
 @Composable
 fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: () -> Unit) {
     val rows = buildList {
@@ -145,36 +146,54 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.RoundedCornerShape(Radius.large))
                             .padding(horizontal = 20.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(40.dp),
-                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("On the same network, open", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (status.addresses.isEmpty()) {
-                                Text("No network connection found.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                            }
-                            status.addresses.forEach {
+                        // Scanning opens the page already paired; the address and code stay as text for typing.
+                        val link = status.pairingLink
+                        if (link != null) {
+                            QrCode(link, "QR code. Scan it with your phone's camera to open web configuration, already connected.", size = 180.dp)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (link != null) {
                                 Text(
-                                    it,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    "Scan the code with your phone's camera to open set-up, already signed in.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                        }
-                        Column {
-                            Text("Then enter this code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                status.code.chunked(4).joinToString("  "),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 3.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            Column {
+                                Text(
+                                    if (link != null) "Or, on the same network, open" else "On the same network, open",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (status.addresses.isEmpty()) {
+                                    Text("No network connection found.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                                }
+                                status.addresses.forEach {
+                                    Text(
+                                        it,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(if (link != null) "and enter this code" else "Then enter this code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    status.code.chunked(4).joinToString("  "),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 3.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
                     PageNote(
@@ -195,10 +214,13 @@ fun TvDiscoverSettingsScreen(
     saving: Boolean,
     onSave: (DiscoverSettings) -> Unit,
     onServices: () -> Unit = {},
+    onServiceUses: () -> Unit = {},
     onCountry: () -> Unit = {},
+    hideMissingApps: Boolean = false,
+    onToggleHideMissingApps: () -> Unit = {},
 ) {
     TvLiveSettingsScreen(
-        title = "Discover",
+        title = "Discover & requests",
         rows = listOfNotNull(
             SettingRow(
                 "TMDB API key or read access token",
@@ -209,7 +231,19 @@ fun TvDiscoverSettingsScreen(
                 },
             ),
             SettingRow("Country", tv.halko.app.data.settings.countryName(current.region), detail = "Change it in Settings › Country", onClick = onCountry),
-            SettingRow("Manage services", "Choose and order", detail = "The services on the Services page", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
+            SettingRow("Streaming services", "Choose and order", detail = "The services on the Services page and on titles", sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.TMDB), onClick = onServices).takeIf { current.configured },
+            SettingRow(
+                "Where services show",
+                "Title pages, Services page",
+                detail = "Switch title pages and the Services page's rows apart, for all or each service",
+                onClick = onServiceUses,
+            ).takeIf { current.configured },
+            SettingRow(
+                "Hide services whose app isn't installed",
+                if (hideMissingApps) "On" else "Off",
+                detail = "On title pages",
+                onClick = onToggleHideMissingApps,
+            ).takeIf { current.configured },
             SettingRow(
                 "Overseerr or Jellyseerr address",
                 current.seerrUrl ?: "Not set",
@@ -251,7 +285,9 @@ fun TvProfilesSettingsScreen(
     activeId: String,
     onSwitch: () -> Unit,
     onAdd: () -> Unit,
-    onDelete: (String) -> Unit,
+    error: String?,
+    /** Removes a profile; the PIN is null for a profile without one. */
+    onRemove: (Profile, String?) -> Unit,
 ) {
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     val rows = listOf(
@@ -263,16 +299,25 @@ fun TvProfilesSettingsScreen(
             SettingRow(profile.name, (listOf("Active") + tags).joinToString(" · "))
         } else {
             val confirming = pendingDelete == profile.id
-            SettingRow(profile.name, if (confirming) "Press again to remove" else (tags + "Remove").joinToString(" · ")) {
-                if (confirming) {
-                    onDelete(profile.id)
-                    pendingDelete = null
-                } else {
-                    pendingDelete = profile.id
+            val value = when {
+                !confirming -> (tags + "Remove").joinToString(" · ")
+                profile.pinHash != null -> "Enter its PIN below"
+                else -> "Press again to remove"
+            }
+            SettingRow(profile.name, value) {
+                when {
+                    // A profile with a PIN is removed from its PIN field below; pressing again closes it.
+                    confirming && profile.pinHash != null -> pendingDelete = null
+                    confirming -> {
+                        onRemove(profile, null)
+                        pendingDelete = null
+                    }
+                    else -> pendingDelete = profile.id
                 }
             }
         }
     }
+    val asking = profiles.firstOrNull { it.id == pendingDelete && it.pinHash != null }
     TvLiveSettingsScreen(
         title = "Profiles",
         rows = rows,
@@ -281,6 +326,9 @@ fun TvProfilesSettingsScreen(
                 "Each profile has its own media servers, tracking sign-ins and favourites. IPTV playlists are shared.",
                 Modifier.padding(bottom = 6.dp),
             )
+        },
+        footer = asking?.let { profile ->
+            { tv.halko.app.ui.profiles.RemoveProfilePin(profile, error, { pin -> onRemove(profile, pin) }, Modifier.padding(top = 12.dp)) }
         },
     )
 }

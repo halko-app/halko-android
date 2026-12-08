@@ -104,6 +104,11 @@ internal fun TvDetailHero(
     onRate: (() -> Unit)? = null,
     /** Shows and seasons: play every episode in random order. */
     onShuffle: (() -> Unit)? = null,
+    /** This server, shown alone before the services when no other server has the title. */
+    here: ServerCopy? = null,
+    /** The viewer's streaming services that carry it, after the servers in "Available on". */
+    services: List<tv.halko.app.data.discover.WatchOnOption> = emptyList(),
+    onService: (tv.halko.app.data.discover.WatchOnOption) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val playable = media.type == MediaType.MOVIE || media.type == MediaType.EPISODE
@@ -162,9 +167,17 @@ internal fun TvDetailHero(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     heroBadges(media, details, tv.halko.app.ui.common.LocalCountry.current).forEach { HeroBadge(it) }
-                    details?.ratings?.takeIf { it.isNotEmpty() }?.let { ratings ->
-                        Spacer(Modifier.width(8.dp))
-                        ratings.forEach { RatingBadge(it) }
+                }
+                // Scores have their own line under the details, so neither line wraps into the other.
+                val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(details?.ratings.orEmpty())
+                if (scores.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        scores.forEach { RatingBadge(it) }
                     }
                 }
                 media.overview?.takeIf { it.isNotBlank() }?.let {
@@ -276,9 +289,11 @@ internal fun TvDetailHero(
                         }
                     }
                 }
-                if (servers.isNotEmpty()) {
+                val playable = tv.halko.app.data.discover.WatchOn.playable(services)
+                val shownServers = if (servers.isEmpty() && playable.isNotEmpty()) listOfNotNull(here) else servers
+                if (shownServers.isNotEmpty() || playable.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
-                    TvServerPicker(servers, onOpenItem)
+                    TvAvailableOn(shownServers, onOpenItem, playable, onService)
                 }
             }
         }

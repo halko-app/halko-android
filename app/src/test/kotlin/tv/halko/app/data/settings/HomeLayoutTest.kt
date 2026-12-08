@@ -59,9 +59,9 @@ class HomeLayoutTest {
     }
 
     @Test
-    fun `each smart list is its own row, new ones after More for you`() {
+    fun `each smart list is its own row, new ones after Recommended`() {
         val layout = HomeLayout().withLists(listOf("x", "y"))
-        assertEquals(listOf("FOR_YOU", "list:x", "list:y", "SERVER_ROWS"), layout.rows.map { it.key }.dropWhile { it != "FOR_YOU" }.take(4))
+        assertEquals(listOf("RECOMMENDED", "list:x", "list:y", "SERVER_ROWS"), layout.rows.map { it.key }.dropWhile { it != "RECOMMENDED" }.take(4))
         val moved = layout.moved("list:y", 99).toggled("list:x")
         val back = HomeLayout(rows = HomeLayout.decode(HomeLayout.encode(moved.rows))).withLists(listOf("x", "y"))
         assertEquals(moved.rows, back.rows)
@@ -72,7 +72,7 @@ class HomeLayoutTest {
     @Test
     fun `online lists are rows of their own after the smart lists`() {
         val layout = HomeLayout().withLists(listOf("x"), listOf("tmdb:movie/top_rated"))
-        assertEquals(listOf("FOR_YOU", "list:x", "online:tmdb:movie/top_rated", "SERVER_ROWS"), layout.rows.map { it.key }.dropWhile { it != "FOR_YOU" }.take(4))
+        assertEquals(listOf("RECOMMENDED", "list:x", "online:tmdb:movie/top_rated", "SERVER_ROWS"), layout.rows.map { it.key }.dropWhile { it != "RECOMMENDED" }.take(4))
         assertEquals(HomeRowType.ONLINE_LIST, layout.rows.first { it.key == "online:tmdb:movie/top_rated" }.type)
     }
 
@@ -147,7 +147,7 @@ class HomeLayoutTest {
     @Test
     fun `the default order puts what you were watching first`() {
         assertEquals(
-            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "TRENDING", "RECOMMENDED", "FOR_YOU", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
+            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "TRENDING", "RECOMMENDED", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
             HomeLayout.DEFAULT_ROWS.map { it.key },
         )
     }
@@ -166,7 +166,7 @@ class HomeLayoutTest {
         val saved = earlierDefault.replace("CONTINUE_WATCHING,", "CONTINUE_WATCHING,!online:b,online:a,")
         // The smart list "x" was never saved: it was showing under Continue watching.
         val upgraded = HomeLayout.decode(HomeLayout.upgradeSaved(saved, listOf("x")))
-        assertEquals(listOf("FOR_YOU", "online:b", "online:a", "list:x", "SERVER_ROWS"), upgraded.map { it.key }.dropWhile { it != "FOR_YOU" }.take(5))
+        assertEquals(listOf("RECOMMENDED", "online:b", "online:a", "list:x", "SERVER_ROWS"), upgraded.map { it.key }.dropWhile { it != "RECOMMENDED" }.take(5))
         assertFalse(upgraded.first { it.key == "online:b" }.shown)
     }
 
@@ -198,10 +198,10 @@ class HomeLayoutTest {
             .moved(HomeRowType.FAVOURITES, -99).moved("online:a", -99).toggled(HomeRowType.ON_NOW).toggled("list:x")
         val reset = arranged.inDefaultOrder(smart = listOf("x"), online = listOf("a"))
         assertEquals(
-            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "TRENDING", "RECOMMENDED", "FOR_YOU", "list:x", "online:a", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
+            listOf("CONTINUE_WATCHING", "WATCHLIST", "ON_NOW", "TRENDING", "RECOMMENDED", "list:x", "online:a", "SERVER_ROWS", "FAVOURITES", "RECENTLY_ADDED"),
             reset.rows.map { it.key },
         )
-        assertEquals(listOf("ON_NOW", "list:x", "RECENTLY_ADDED"), reset.rows.filter { !it.shown }.map { it.key })
+        assertEquals(listOf("ON_NOW", "list:x", "SERVER_ROWS", "RECENTLY_ADDED"), reset.rows.filter { !it.shown }.map { it.key })
     }
 
     @Test
@@ -210,13 +210,31 @@ class HomeLayoutTest {
         val decoded = HomeLayout.decode(saved)
         assertEquals(listOf("CONTINUE_WATCHING", "WATCHLIST", "TRENDING", "RECOMMENDED"), decoded.map { it.key }.subList(2, 6))
         assertEquals(true, decoded.first { it.key == "TRENDING" }.shown)
-        // Nothing else moves or changes.
-        assertEquals(saved, HomeLayout.encode(decoded.filter { it.key != "TRENDING" }))
+        // Nothing else moves or changes, apart from More for you leaving for Discover and the servers' rows turning off.
+        assertEquals(saved.replace(",FOR_YOU,SERVER_ROWS", ",!SERVER_HOME_ROWS"), HomeLayout.encode(decoded.filter { it.key != "TRENDING" }))
     }
 
     @Test
     fun `Trending now stays where it was put`() {
         val moved = HomeLayout().moved(HomeRowType.TRENDING, 99).toggled(HomeRowType.TRENDING)
         assertEquals(moved.rows, HomeLayout.decode(HomeLayout.encode(moved.rows)))
+    }
+
+    @Test
+    fun `an update turns the servers' own rows off and takes More for you off Home, keeping the order`() {
+        val saved = "ON_NOW,CONTINUE_WATCHING,WATCHLIST,RECOMMENDED,FOR_YOU,SERVER_ROWS,FAVOURITES"
+        val decoded = HomeLayout.decode(saved)
+        assertFalse(decoded.any { it.key == "FOR_YOU" })
+        assertFalse(decoded.first { it.key == "SERVER_ROWS" }.shown)
+        assertEquals(listOf("ON_NOW", "CONTINUE_WATCHING", "WATCHLIST", "RECOMMENDED", "SERVER_ROWS", "FAVOURITES"), decoded.map { it.key }.filter { it != "TRENDING" && it != "RECENTLY_ADDED" })
+        // Turned back on, it stays on.
+        val on = HomeLayout(rows = decoded).toggled(HomeRowType.SERVER_ROWS)
+        assertEquals(true, HomeLayout.decode(HomeLayout.encode(on.rows)).first { it.key == "SERVER_ROWS" }.shown)
+    }
+
+    @Test
+    fun `a new home starts without the servers' own rows`() {
+        assertFalse(HomeLayout.DEFAULT_ROWS.first { it.type == HomeRowType.SERVER_ROWS }.shown)
+        assertFalse(HomeLayout().shownRows.contains(HomeRowType.SERVER_ROWS))
     }
 }

@@ -467,12 +467,18 @@ class CatalogManager(
     /**
      * The merged titles that [listed] could match, and nothing else: found through the id indexes (and by name for a
      * list matched by title), then widened to every copy of what was found. Memory follows the list, not the catalogue.
+     * Libraries in [leaveOut] ("server/library") are left out, as Off ones are.
      */
-    suspend fun mergedFor(listed: List<tv.halko.app.core.model.ListedTitle>, byTitle: Boolean, asker: String = ""): List<MergedTitle> {
+    suspend fun mergedFor(
+        listed: List<tv.halko.app.core.model.ListedTitle>,
+        byTitle: Boolean,
+        asker: String = "",
+        leaveOut: Set<String> = emptySet(),
+    ): List<MergedTitle> {
         if (safety.light()) return emptyList()
         val ids = registry.sources.value.map { it.id }
         return read("merged lookup", emptyList()) {
-            val hidden = hidden()
+            val hidden = hidden() + leaveOut
             ReadLog.timed("merged lookup for $asker", { it.size }) {
                 listed.groupBy { it.type }.flatMap { (type, titles) ->
                     if (type != MediaType.MOVIE && type != MediaType.SHOW) return@flatMap emptyList()
@@ -511,12 +517,13 @@ class CatalogManager(
     /**
      * Up to [count] trailers to run before [film]: trailer videos held by any server for other unwatched films.
      * Each server is asked about a few films at a time, and whatever has been found when the wait runs out is used.
+     * Libraries in [leaveOut] ("server/library") are left out, as Off ones are.
      */
-    suspend fun cinemaTrailers(film: MediaItem, count: Int): List<tv.halko.app.core.model.MediaRef> {
+    suspend fun cinemaTrailers(film: MediaItem, count: Int, leaveOut: Set<String> = emptySet()): List<tv.halko.app.core.model.MediaRef> {
         val ids = registry.sources.value.map { it.id }.filter { it !in withoutTrailers }
         if (!upToDate()) return emptyList()
         val genres = CatalogDerived.genreKeys(film.genres).map { it.first }.toSet()
-        val films = read("trailer films", emptyList()) { db.unwatchedFilms(ids, hidden(), genres, TRAILER_SAMPLE) }
+        val films = read("trailer films", emptyList()) { db.unwatchedFilms(ids, hidden() + leaveOut, genres, TRAILER_SAMPLE) }
         val candidates = withContext(Dispatchers.Default) { CinemaPicks.candidates(film, films) }
         val found = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, tv.halko.app.core.model.MediaRef>>()
         withTimeoutOrNull(TRAILER_WAIT_MS) {
@@ -542,16 +549,17 @@ class CatalogManager(
 
     /**
      * A Home row for each of [lists], answered from every server's catalogued films and shows. None in light mode, or
-     * when the pass fails (running out of memory marks the next start for light mode).
+     * when the pass fails (running out of memory marks the next start for light mode). Libraries in [leaveOut]
+     * ("server/library") are left out, as Off ones are.
      */
-    suspend fun smartRows(lists: List<SmartList>): List<HomeRow> {
+    suspend fun smartRows(lists: List<SmartList>, leaveOut: Set<String> = emptySet()): List<HomeRow> {
         if (lists.isEmpty() || safety.light() || !upToDate()) return emptyList()
         val ids = registry.sources.value.map { it.id }
         val now = System.currentTimeMillis()
         // One pass over the catalogue for every list, holding only each list's best titles so far.
         val pickers = lists.map { SmartListEngine.Picker(it, now) }
         read("smart rows", null) {
-            val hidden = hidden()
+            val hidden = hidden() + leaveOut
             for (type in listOf(MediaType.MOVIE, MediaType.SHOW)) {
                 val start = System.nanoTime()
                 var titles = 0
@@ -588,9 +596,11 @@ class CatalogManager(
      */
     suspend fun noteProgress(ref: tv.halko.app.core.model.MediaRef, positionMs: Long, durationMs: Long) {
         if (durationMs <= 0) return
+        // The player gives a play finished at the credits as the full runtime, so the runtime alone is enough here.
+        val points = tv.halko.app.player.WatchPoints(durationMs, creditsStartMs = null)
         when {
-            positionMs >= durationMs * WATCHED_AT -> noteWatched(ref, true)
-            positionMs >= MIN_PROGRESS_MS ->
+            points.finished(positionMs) -> noteWatched(ref, true)
+            points.started(positionMs) ->
                 if (guarded("progress", rows = null) { db.setProgress(ref, positionMs) } != null) _watched.update { it + 1 }
         }
     }
@@ -737,8 +747,6 @@ class CatalogManager(
                 .mapValues { (_, copies) -> copies.minBy { rank[it.ref.source] ?: Int.MAX_VALUE }.ref }
         }
         private const val OFF_SETTLE_MS = 4_000L
-        private const val WATCHED_AT = 0.9
-        private const val MIN_PROGRESS_MS = 60_000L
 
         /**
          * Groups copies of the same title (same type and a shared IMDb/TMDB/TVDB id); items without ids stay separate.
