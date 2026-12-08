@@ -155,9 +155,16 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
                             QrCode(link, "QR code. Scan it with your phone's camera to open web configuration, already connected.", size = 180.dp)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (link != null) {
+                                Text(
+                                    "Scan the code with your phone's camera to open set-up, already signed in.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                             Column {
                                 Text(
-                                    if (link != null) "Scan the code with your phone's camera, or on the same network open" else "On the same network, open",
+                                    if (link != null) "Or, on the same network, open" else "On the same network, open",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -177,7 +184,7 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
                                 }
                             }
                             Column {
-                                Text("Then enter this code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (link != null) "and enter this code" else "Then enter this code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     status.code.chunked(4).joinToString("  "),
                                     fontFamily = FontFamily.Monospace,
