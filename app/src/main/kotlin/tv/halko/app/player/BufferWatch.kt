@@ -14,8 +14,11 @@ import tv.halko.app.data.settings.WhenBuffering
  */
 class BufferWatch(
     private val choice: WhenBuffering,
-    /** The viewer chose this quality for this play: never lowered without asking. */
-    private val viewerPicked: Boolean,
+    /**
+     * Whether the viewer chose the quality now playing: never lowered without asking. Asked at each decision, since the
+     * viewer can pick a quality in the player after the watch began.
+     */
+    private val viewerPicked: () -> Boolean,
 ) {
     sealed interface Decision {
         data object None : Decision
@@ -44,7 +47,7 @@ class BufferWatch(
             toldCant = true
             return Decision.CantLower
         }
-        return if (choice == WhenBuffering.ASK_FIRST || viewerPicked) Decision.Ask(target) else Decision.Lower(target)
+        return if (choice == WhenBuffering.ASK_FIRST || viewerPicked()) Decision.Ask(target) else Decision.Lower(target)
     }
 
     /** The viewer chose to keep the quality: no more asking during this play. */

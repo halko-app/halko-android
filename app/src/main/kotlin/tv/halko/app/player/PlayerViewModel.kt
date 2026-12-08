@@ -550,7 +550,7 @@ class PlayerViewModel(
         viewModelScope.launch {
             val watch = bufferWatch ?: BufferWatch(
                 playerSettings.first().whenBuffering,
-                viewerPicked = PlayOptionsStore[ref].maxBitrateKbps != null,
+                viewerPicked = { PlayOptionsStore[ref].maxBitrateKbps != null },
             ).also { bufferWatch = it }
             // The server's own reading when it has one; otherwise what the player measured while it played (ExoPlayer's
             // shared bandwidth meter, real by now since data has flowed).
