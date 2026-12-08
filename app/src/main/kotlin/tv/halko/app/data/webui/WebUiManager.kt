@@ -33,7 +33,15 @@ data class WebUiStatus(
     val code: String = "",
     val sessions: Int = 0,
     val error: String? = null,
-)
+) {
+    /**
+     * The first address with the pairing code, for the QR code on the TV: scanning it opens the page and pairs. The
+     * code goes after '#', which a browser keeps to itself and never sends, so it stays out of requests and any log;
+     * the page sends it once through the usual pairing call and then takes it out of the address bar.
+     */
+    val pairingLink: String?
+        get() = addresses.firstOrNull()?.takeIf { running && code.isNotEmpty() }?.let { "$it/#pair=$code" }
+}
 
 /**
  * The browser-based configuration tool.

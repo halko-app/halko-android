@@ -65,7 +65,9 @@ import java.util.concurrent.ConcurrentHashMap
  *  - the Host header must be an IP address, which defeats DNS-rebinding from a web page;
  *  - secrets are never sent back to the browser, only masked;
  *  - a saved key goes only to the address it was saved for: a new address needs its key sent again;
- *  - after five wrong pairing codes, pairing closes for a minute, doubling up to an hour, with a new code on the TV.
+ *  - after five wrong pairing codes, pairing closes for a minute, doubling up to an hour, with a new code on the TV;
+ *  - the TV's QR code puts the pairing code after `#pair=`, which browsers never send: the page posts it to
+ *    `/api/pair` like a typed code (same checks and limits) and takes it out of the address bar first.
  */
 internal class WebUiServer(
     port: Int,

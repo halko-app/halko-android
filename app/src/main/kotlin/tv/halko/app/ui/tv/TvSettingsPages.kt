@@ -31,6 +31,7 @@ import tv.halko.app.data.update.UpdateSettings
 import tv.halko.app.data.update.UpdateState
 import tv.halko.app.data.webui.WebUiManager
 import tv.halko.app.data.webui.WebUiStatus
+import tv.halko.app.ui.common.QrCode
 import tv.halko.app.ui.live.SettingRow
 import tv.halko.app.ui.live.TextEdit
 import tv.halko.app.ui.theme.Radius
@@ -112,7 +113,7 @@ fun TvAboutScreen(
     )
 }
 
-/** Settings › Web configuration on TV: the address and code side by side, with the switches as rows. */
+/** Settings › Web configuration on TV: a QR code that opens the page already paired, the address and code beside it, and the switches as rows. */
 @Composable
 fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: () -> Unit) {
     val rows = buildList {
@@ -145,36 +146,47 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.RoundedCornerShape(Radius.large))
                             .padding(horizontal = 20.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(40.dp),
-                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("On the same network, open", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (status.addresses.isEmpty()) {
-                                Text("No network connection found.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                            }
-                            status.addresses.forEach {
+                        // Scanning opens the page already paired; the address and code stay as text for typing.
+                        val link = status.pairingLink
+                        if (link != null) {
+                            QrCode(link, "QR code. Scan it with your phone's camera to open web configuration, already connected.", size = 180.dp)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Column {
                                 Text(
-                                    it,
+                                    if (link != null) "Scan the code with your phone's camera, or on the same network open" else "On the same network, open",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (status.addresses.isEmpty()) {
+                                    Text("No network connection found.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                                }
+                                status.addresses.forEach {
+                                    Text(
+                                        it,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Column {
+                                Text("Then enter this code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    status.code.chunked(4).joinToString("  "),
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 3.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                        }
-                        Column {
-                            Text("Then enter this code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                status.code.chunked(4).joinToString("  "),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 3.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
                         }
                     }
                     PageNote(

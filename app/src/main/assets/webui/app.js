@@ -132,12 +132,36 @@ const initials = (k) => (KIND_LABEL[k] || k).slice(0, 2).toUpperCase();
 
 // ---------- pairing ----------
 
-function showPair() {
+// The QR code on the TV opens this page as …/#pair=12345678. The part after '#' never leaves the browser; take it
+// out of the address bar and this page's history entry straight away, then send it once, through the same pairing
+// call (and the same checks and limits) as a typed code.
+let codeFromLink = (() => {
+  if (!location.hash.startsWith('#pair=')) return null;
+  const m = /^#pair=(\d{8})$/.exec(location.hash);
+  history.replaceState(null, '', location.pathname + location.search);
+  return m ? m[1] : null;
+})();
+
+/** Pairs with the code from the link, once: null when there was nothing to try, '' when paired, else the error. */
+async function pairFromLink(paired) {
+  const code = codeFromLink;
+  codeFromLink = null;
+  if (!code || paired) return null;
+  try {
+    await api('POST', '/api/pair', { code });
+    return '';
+  } catch (ex) {
+    return `The scanned code didn’t work. ${ex.message}`;
+  }
+}
+
+function showPair(message) {
   stopPolling();
   $('#app').hidden = true;
   $('#pair').hidden = false;
   const boxes = $('#code-boxes');
   if (!boxes.children.length) buildCodeBoxes(boxes);
+  $('#pair-error').textContent = message || '';
   boxes.querySelector('input').focus();
 }
 
@@ -212,9 +236,11 @@ function stopPolling() {
 }
 
 async function boot() {
-  const s = await api('GET', '/api/session');
+  let s = await api('GET', '/api/session');
+  const fromLink = await pairFromLink(s.paired);
+  if (fromLink === '') s = await api('GET', '/api/session');
   $('#pair-device').textContent = s.device || 'your TV';
-  if (!s.paired) { showPair(); return; }
+  if (!s.paired) { showPair(fromLink); return; }
   $('#pair').hidden = true;
   $('#app').hidden = false;
   $('#device-name').textContent = s.device;

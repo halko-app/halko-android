@@ -102,7 +102,9 @@ details specific to ExoPlayer.
   the picture (`tv/ArtworkProvider.kt`).
 - Setting up from a browser is off until it is turned on. It asks for a pairing code, never sends saved secrets
   back, and isn't encrypted yet, so it belongs on a trusted network only. The defences are listed at the top of
-  `data/webui/WebUiServer.kt`.
+  `data/webui/WebUiServer.kt`. The TV's QR code (`ui/common/QrEncoder.kt`, written for the app, no library) carries
+  the address with the pairing code after `#pair=`: a browser never sends that part, and the page sends the code
+  once through the same pairing call as a typed one, after taking it out of the address bar.
 - A downloaded update is checked against the SHA-256 checksum published beside it (every release has one) before Android
   is asked to install it. The file must be Halko itself, and the install is limited to Halko's own package. Android also
   checks that the new version is signed by the same key as the installed one.
