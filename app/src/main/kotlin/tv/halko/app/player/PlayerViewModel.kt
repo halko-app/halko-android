@@ -702,7 +702,10 @@ class PlayerViewModel(
             endSession()
             viewModelScope.launch {
                 if (playerSettings.first().transcodeFallback) {
-                    start(request.copy(containers = emptySet(), startPositionMs = position))
+                    // After a decoder failure, copying the same picture or sound into the converted stream would fail
+                    // again: the server re-encodes both.
+                    val reencode = failureClass(error) == "decoder_failure"
+                    start(request.copy(containers = emptySet(), startPositionMs = position, allowDirectPlay = !reencode))
                 } else {
                     fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.")
                 }

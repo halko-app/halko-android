@@ -57,6 +57,20 @@ class SiloPlaybackTest {
     }
 
     @Test
+    fun anEightBitOnlyCodecIsDeclaredWithItsBitDepths() {
+        fun decode(r: tv.halko.app.provider.PlaybackRequest) =
+            encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", r, 90.0, host)).getValue("client_capabilities").jsonObject["video_decode"]
+        // Nothing is sent when every codec decodes at 10 bits, so the server's checks stay as they were.
+        assertTrue(decode(request) == null)
+        val entries = decode(request.copy(eightBitOnly = setOf("hevc")))!!.jsonArray.map { it.jsonObject }
+        assertEquals(request.videoCodecs, entries.map { it.getValue("codec").jsonPrimitive.content }.toSet())
+        fun depths(codec: String) = entries.single { it.getValue("codec").jsonPrimitive.content == codec }
+            .getValue("bit_depths").jsonArray.map { it.jsonPrimitive.int }
+        assertEquals(listOf(8), depths("hevc"))
+        assertEquals(listOf(8, 10), depths(request.videoCodecs.first { it != "hevc" }))
+    }
+
+    @Test
     fun startBodyCarriesTheFinalizedV3Shape() {
         val json = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", request, 90.0, host))
 
