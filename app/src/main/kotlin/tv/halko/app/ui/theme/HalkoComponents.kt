@@ -34,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -187,6 +190,24 @@ fun Modifier.listRowFocus(focused: Boolean, grow: Boolean = true): Modifier = co
         )
 }
 
+/**
+ * Taps for a tv-material surface. Its clickable surfaces answer the remote's OK and accessibility only, so on a touch screen
+ * a tap on them does nothing. This adds tap and press-and-hold without making a second focus target, so the remote is
+ * unchanged.
+ */
+fun Modifier.touchClicks(enabled: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier =
+    if (!enabled) this else composed {
+        val click by rememberUpdatedState(onClick)
+        val longClick by rememberUpdatedState(onLongClick)
+        val hasLongClick = onLongClick != null
+        pointerInput(hasLongClick) {
+            detectTapGestures(
+                onTap = { click() },
+                onLongPress = if (hasLongClick) ({ longClick?.invoke() }) else null,
+            )
+        }
+    }
+
 /** A list row's surface border: the focus ring only where the theme's rows keep it (Strong); elsewhere the bar shows focus. */
 @Composable
 fun listRowSurfaceBorder(shape: Shape = RoundedCornerShape(Radius.medium)): ClickableSurfaceBorder =
@@ -264,7 +285,7 @@ fun ListItem(
     } else {
         trailingContent
     }
-    val rowModifier = modifier.listRowFocus(focused)
+    val rowModifier = modifier.listRowFocus(focused).touchClicks(enabled, onClick, onLongClick)
     CompositionLocalProvider(LocalListRowFocused provides focused) {
         if (dense) {
             androidx.tv.material3.DenseListItem(

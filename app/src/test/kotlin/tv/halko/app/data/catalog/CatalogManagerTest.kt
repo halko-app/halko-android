@@ -141,6 +141,42 @@ class CatalogManagerTest {
 
     @Test fun `the titles a library already holds can't be looked up`() = roundSurvives("SELECT id FROM item WHERE source = ? AND library = ? AND id IN")
 
+    /** A server with a film library per name in [names], each holding one film, that counts each library's whole reads. */
+    private class Libraries(private val names: List<String>) : MediaSource {
+        val reads = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+        override val id = A
+        override val capabilities = emptySet<MediaSource.Capability>()
+        override suspend fun libraries() = names.map { Library(MediaRef(A, it), it, MediaType.MOVIE) }
+        override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?): Page<MediaItem> {
+            // A whole read, not the look for new titles (newest first).
+            if (query.sort != BrowseQuery.Sort.ADDED) reads.getOrPut(library.itemId) { AtomicInteger() }.incrementAndGet()
+            return Page(listOf(film(A, "${library.itemId}-1", "Film")))
+        }
+        override suspend fun item(ref: MediaRef): MediaItem = error("unused")
+        override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
+        override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
+    }
+
+    @Test
+    fun `a round cut short carries on with the libraries it didn't reach`() = runBlocking {
+        val now = System.currentTimeMillis()
+        // The last round read the first library, then stopped (a time limit, Halko closing) before the second.
+        store.read(A, "first", film(A, "first-1", "Film"), at = now - 60_000)
+        store.read(A, "second", film(A, "second-1", "Film"), at = 0L)
+        val server = Libraries(listOf("first", "second"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val manager = CatalogManager(store, SourceRegistry().apply { register(server) }, scope, flowOf(LibraryLoading()), HeapSafety.NONE)
+        try {
+            manager.start()
+            manager.refreshDue()
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+        // Each read starts from the first library otherwise, so one that never fits the time limit is never finished.
+        assertEquals(null, server.reads["first"]?.get())
+        assertTrue((server.reads["second"]?.get() ?: 0) >= 1)
+    }
+
     @Test
     fun `new titles that can't be added are added next time`() {
         store.read(A, "films", film(A, "1", "Old"), at = System.currentTimeMillis())

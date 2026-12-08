@@ -56,10 +56,10 @@ class PendingStopsTest {
         var now = 0L
         val stops = PendingStops(now = { now })
         val film = MediaRef(SourceId("plex:a"), "42")
-        stops.stopped(film, 1_446_402)
+        stops.stopped("me", film, 1_446_402)
         now += 9_000
-        assertEquals(1_446_402L, stops.resumeAt(film))
-        assertNull(stops.resumeAt(MediaRef(SourceId("plex:a"), "43")))
+        assertEquals(1_446_402L, stops.resumeAt("me", film))
+        assertNull(stops.resumeAt("me", MediaRef(SourceId("plex:a"), "43")))
     }
 
     @Test
@@ -67,18 +67,18 @@ class PendingStopsTest {
         var now = 0L
         val stops = PendingStops(now = { now })
         val film = MediaRef(SourceId("plex:a"), "42")
-        stops.stopped(film, 1_446_402)
+        stops.stopped("me", film, 1_446_402)
         now += PendingStops.TRUST_STOP_MS + 1
-        assertNull(stops.resumeAt(film))
+        assertNull(stops.resumeAt("me", film))
     }
 
     @Test
     fun `a finished play leaves no position behind`() {
         val stops = PendingStops(now = { 0L })
         val film = MediaRef(SourceId("plex:a"), "42")
-        stops.stopped(film, 1_446_402)
-        stops.stopped(film, null)
-        assertNull(stops.resumeAt(film))
+        stops.stopped("me", film, 1_446_402)
+        stops.stopped("me", film, null)
+        assertNull(stops.resumeAt("me", film))
     }
 
     @Test
@@ -88,5 +88,14 @@ class PendingStopsTest {
         advanceTimeBy(200)
         runCurrent()
         assertTrue(stops.isEmpty())
+    }
+
+    @Test
+    fun `another profile's stop is not where this profile resumes`() {
+        val stops = PendingStops(now = { 0L })
+        val film = MediaRef(SourceId("plex:a"), "42")
+        stops.stopped("parent", film, 1_446_402)
+        assertNull(stops.resumeAt("child", film))
+        assertEquals(1_446_402L, stops.resumeAt("parent", film))
     }
 }

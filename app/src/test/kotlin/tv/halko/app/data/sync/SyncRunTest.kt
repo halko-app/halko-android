@@ -68,13 +68,18 @@ class SyncRunTest {
 
     private fun config(source: MediaSource) = SourceConfig(source.id, "jellyfin", source.id.value, emptyMap())
 
+    /** What MDBList's watchlist answers, when a test sets it. */
+    @Volatile private var watchlistReply: (() -> String)? = null
+
     /** Requests the services received, as "host method path". */
     private val sent = ArrayList<String>()
 
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
         synchronized(sent) { sent += "${request.url.host} ${request.method} ${request.url.encodedPath}" }
-        val body = if (request.url.host.contains("mdblist")) """{"movies":[],"episodes":[]}""" else "[]"
+        val watchlist = request.method == "GET" && request.url.encodedPath.endsWith("watchlist/items")
+        val body = watchlistReply?.takeIf { watchlist }?.invoke()
+            ?: if (request.url.host.contains("mdblist")) """{"movies":[],"episodes":[]}""" else "[]"
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .body(body.toResponseBody("application/json".toMediaType())).build()
     }.build()
@@ -154,5 +159,35 @@ class SyncRunTest {
         val p = store.data.first()
         val left = p.asMap().keys.map { it.name }.toSet()
         assertEquals(setOf("mdblist_api_key", "trakt_client_id", "trakt_tokens"), left)
+    }
+
+    @Test
+    fun aProfileSwitchWhileAWatchlistIsReadKeepsItInTheProfileItWasReadFor() = run { sync, store ->
+        watchlistReply = {
+            // The viewer switches profile while MDBList answers.
+            profile.value = "other"
+            """{"movies":[{"ids":{"tmdb":101}}],"shows":[]}"""
+        }
+
+        sync.syncWatchlist(force = true)
+
+        val p = store.data.first()
+        val mine = tv.halko.app.data.watchlist.Watchlist.decode(p[stringPreferencesKey("watchlist")])
+        val theirs = tv.halko.app.data.watchlist.Watchlist.decode(p[stringPreferencesKey("watchlist@other")])
+        assertEquals(listOf(101L), mine.entries.map { it.tmdb })
+        assertTrue("the other profile's list took this profile's titles", theirs.entries.isEmpty())
+    }
+
+    @Test
+    fun eachProfileJoinsItsOwnWatchlistsOnItsOwnClock() = run { sync, store ->
+        sync.syncWatchlist()
+        profile.value = "other"
+        store.edit { it[stringPreferencesKey("mdblist_api_key@other")] = "other-key" }
+        watchlistReply = { """{"movies":[{"ids":{"tmdb":202}}],"shows":[]}""" }
+
+        sync.syncWatchlist()
+
+        val theirs = tv.halko.app.data.watchlist.Watchlist.decode(store.data.first()[stringPreferencesKey("watchlist@other")])
+        assertEquals("the first profile's sync held back the second's", listOf(202L), theirs.entries.map { it.tmdb })
     }
 }

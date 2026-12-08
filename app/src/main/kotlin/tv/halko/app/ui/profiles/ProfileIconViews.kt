@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -202,6 +204,9 @@ fun ProfileIconDialog(profile: Profile, onSave: (ProfileIcon) -> Unit, onDismiss
         Column(
             Modifier
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                // Taller than a TV screen (540 dp) or a phone on its side: it scrolls, and focus brings each choice and
+                // the buttons into view.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -233,6 +238,9 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
         Column(
             Modifier
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                // Taller than a TV screen (540 dp) or a phone on its side: it scrolls, and focus brings each choice and
+                // the buttons into view.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

@@ -216,9 +216,44 @@ data class PlaybackRequest(
     val maxHeight: Int? = null,
     /** False asks the server to convert the video even when the device could play the file as it is. */
     val allowDirectPlay: Boolean = true,
+    /**
+     * False asks the server to re-encode the picture (after the device failed to decode it) while still copying the
+     * sound where it can, so audio passthrough is kept. [allowDirectPlay] false converts both.
+     */
+    val copyVideo: Boolean = true,
     /** False forbids converting: a file the device can't play as it is fails instead. */
     val allowTranscode: Boolean = true,
+    /** The HDR formats in detail, for servers that plan HDR from them; null when the display couldn't be asked. */
+    val hdr: HdrSupport? = null,
 )
+
+/**
+ * HDR formats, each one either supported or not. [dolbyVision] maps each Dolby Vision profile number to the highest
+ * level supported (1 to 13), or 0 when no level is known.
+ */
+data class HdrFormats(
+    val hdr10: Boolean = false,
+    val hdr10Plus: Boolean = false,
+    val hlg: Boolean = false,
+    val dolbyVision: Map<Int, Int> = emptyMap(),
+)
+
+/**
+ * What the device's decoders handle ([decoders]), what the connected display accepts ([display]) and what can be shown
+ * as it is ([output]: both at once).
+ */
+data class HdrSupport(
+    val decoders: HdrFormats,
+    val display: HdrFormats,
+) {
+    val output: HdrFormats
+        get() = HdrFormats(
+            hdr10 = decoders.hdr10 && display.hdr10,
+            hdr10Plus = decoders.hdr10Plus && display.hdr10Plus,
+            hlg = decoders.hlg && display.hlg,
+            dolbyVision = decoders.dolbyVision.filterKeys { it in display.dolbyVision },
+        )
+}
 
 /**
  * A playable stream plus the server-side session it belongs to.

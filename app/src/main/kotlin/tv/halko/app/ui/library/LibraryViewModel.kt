@@ -416,7 +416,7 @@ class LibraryViewModel(
                 }
                 LibrarySection.COLLECTIONS -> {
                     val groups = parallel(libraries) { lib -> registry[lib.ref.source]?.collections(lib.ref) }
-                    _state.update { it.copy(groups = groups.sortedBy { g -> g.title.lowercase() }, sectionLoading = false) }
+                    _state.update { it.copy(groups = collectionGroups(groups), sectionLoading = false) }
                 }
                 LibrarySection.FAVOURITES -> {
                     val sources = libraries.map { it.ref.source }.distinct()
@@ -576,3 +576,10 @@ class LibraryViewModel(
         }
     }
 }
+
+/**
+ * The collections to show, by title. A server can return one collection from each of its libraries that holds it, so a
+ * collection is kept once per server, kind and id (the grid's key), with the first library that returned it.
+ */
+internal fun collectionGroups(groups: List<tv.halko.app.core.model.MediaGroup>): List<tv.halko.app.core.model.MediaGroup> =
+    groups.distinctBy { Triple(it.ref.source, it.kind, it.ref.itemId) }.sortedBy { it.title.lowercase() }

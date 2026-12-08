@@ -6,6 +6,7 @@ package tv.halko.app.provider.silo
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -17,6 +18,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.halko.app.core.model.SourceId
+import tv.halko.app.provider.HdrFormats
+import tv.halko.app.provider.HdrSupport
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.PlaybackRequest
 
@@ -141,5 +144,92 @@ class SiloPlaybackTest {
         assertEquals("http://nas:8090/api/v2/playback/transcode/s1/master.m3u8?st=abc", http.absolute(decision.playbackPlan!!.stream.url))
         assertEquals("http://nas:8090/api/v2/stream/s1", http.absolute("/api/v2/stream/s1"))
         assertEquals("https://node.example/x", http.absolute("https://node.example/x"))
+    }
+
+    private fun hdrOf(json: JsonObject): Triple<JsonObject?, JsonObject?, JsonObject> {
+        val caps = json.getValue("client_capabilities").jsonObject["hdr_details"]?.jsonObject
+        val output = json.getValue("client_playback_context").jsonObject.getValue("output").jsonObject
+        return Triple(caps, output["hdr_details"]?.jsonObject, output.getValue("display").jsonObject)
+    }
+
+    private fun flags(hdr: JsonObject) = listOf("hdr10", "hdr10_plus", "hlg").filter { hdr.getValue(it).jsonPrimitive.boolean }
+
+    private fun profiles(hdr: JsonObject) = hdr.getValue("dolby_vision_profiles").jsonArray.map { it.jsonPrimitive.int }
+
+    @Test
+    fun anHdrDisplaySendsTheDetailsSilosPlannerReads() {
+        val decoders = HdrFormats(hdr10 = true, hdr10Plus = true, hlg = true, dolbyVision = mapOf(5 to 9, 8 to 9))
+        val display = HdrFormats(hdr10 = true, hlg = true, dolbyVision = mapOf(5 to 0, 8 to 0))
+        val json = encode(SiloPlaybackRequests.startBody("i", "1", "p", request.copy(hdr = HdrSupport(decoders, display)), null, host))
+        val (caps, output, panel) = hdrOf(json)
+
+        assertEquals(listOf("hdr10", "hdr10_plus", "hlg"), flags(caps!!))
+        // The output is the decoders and the display together: no HDR10+ on a display without it.
+        assertEquals(listOf("hdr10", "hlg"), flags(output!!))
+        assertEquals(listOf(5, 8), profiles(output))
+        val levels = output.getValue("dolby_vision_profile_levels").jsonArray.map {
+            it.jsonObject.getValue("profile").jsonPrimitive.int to it.jsonObject.getValue("max_level").jsonPrimitive.int
+        }
+        assertEquals(listOf(5 to 9, 8 to 9), levels)
+
+        assertEquals("exact", panel.getValue("hdr_evidence").jsonPrimitive.content)
+        val types = panel.getValue("hdr_types").jsonObject
+        assertEquals(listOf("hdr10", "hlg"), flags(types))
+        assertEquals(listOf(5, 8), profiles(types))
+        // The display reports no levels, so it bounds none (the server would refuse a level of 0).
+        assertFalse("dolby_vision_profile_levels" in types)
+    }
+
+    /** Silo refuses a start whose output claims a range or profile the exact display record doesn't carry. */
+    @Test
+    fun theOutputNeverClaimsMoreThanTheDisplay() {
+        val decoders = HdrFormats(hdr10 = true, hdr10Plus = true, hlg = true, dolbyVision = mapOf(5 to 9, 7 to 6, 8 to 9))
+        val displays = listOf(
+            HdrFormats(),
+            HdrFormats(hdr10 = true),
+            HdrFormats(hdr10Plus = true, dolbyVision = mapOf(8 to 0)),
+            HdrFormats(hdr10 = true, hdr10Plus = true, hlg = true, dolbyVision = mapOf(5 to 0, 7 to 0, 8 to 0)),
+        )
+        for (display in displays) {
+            val (_, output, panel) = hdrOf(encode(
+                SiloPlaybackRequests.startBody("i", "1", "p", request.copy(hdr = HdrSupport(decoders, display)), null, host),
+            ))
+            val types = panel.getValue("hdr_types").jsonObject
+            assertTrue(flags(types).containsAll(flags(output!!)))
+            assertTrue(profiles(types).containsAll(profiles(output)))
+        }
+    }
+
+    @Test
+    fun anSdrDisplayIsReportedAsExactWithNoHdr() {
+        val decoders = HdrFormats(hdr10 = true, hlg = true, dolbyVision = mapOf(8 to 9))
+        val (caps, output, panel) = hdrOf(encode(
+            SiloPlaybackRequests.startBody("i", "1", "p", request.copy(hdr = HdrSupport(decoders, HdrFormats())), null, host),
+        ))
+        assertEquals(listOf("hdr10", "hlg"), flags(caps!!))
+        assertEquals(emptyList<String>(), flags(output!!))
+        assertEquals(emptyList<Int>(), profiles(output))
+        assertEquals("exact", panel.getValue("hdr_evidence").jsonPrimitive.content)
+    }
+
+    @Test
+    fun anUnknownDisplayClaimsNoHdrOutput() {
+        val (caps, output, panel) = hdrOf(encode(SiloPlaybackRequests.startBody("i", "1", "p", request.copy(hdr = null), null, host)))
+        assertEquals(null, caps)
+        assertEquals("unknown", panel.getValue("hdr_evidence").jsonPrimitive.content)
+        assertFalse("hdr_types" in panel)
+        // An empty record, so a server that predates the display record doesn't fall back to the decoders' facts.
+        assertEquals(emptyList<String>(), flags(output!!))
+        assertEquals(emptyList<Int>(), profiles(output))
+    }
+
+    /** Once one profile has a level, Silo refuses every profile without one, and only accepts levels 1 to 13. */
+    @Test
+    fun levelsAreSentOnlyWhenEveryProfileHasOne() {
+        val partial = SiloPlaybackRequests.hdrDetails(HdrFormats(dolbyVision = mapOf(5 to 9, 8 to 0)))
+        assertEquals(listOf(5, 8), partial.dolbyVisionProfiles)
+        assertEquals(null, partial.dolbyVisionProfileLevels)
+        val full = SiloPlaybackRequests.hdrDetails(HdrFormats(dolbyVision = mapOf(8 to 9, 5 to 6)))
+        assertEquals(listOf(DolbyVisionLevel(5, 6), DolbyVisionLevel(8, 9)), full.dolbyVisionProfileLevels)
     }
 }

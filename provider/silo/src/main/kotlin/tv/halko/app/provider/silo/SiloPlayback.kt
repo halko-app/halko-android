@@ -5,6 +5,8 @@
 package tv.halko.app.provider.silo
 
 import tv.halko.app.provider.AiSubtitleKind
+import tv.halko.app.provider.HdrFormats
+import tv.halko.app.provider.HdrSupport
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.PlaybackMarker
@@ -70,7 +72,29 @@ internal data class CodecCapabilities(
     val codecsAudio: List<String>,
     val containers: List<String>,
     val hdr: Boolean,
+    /** What the decoders handle, whatever the display; null when the display couldn't be asked. */
+    val hdrDetails: HdrDetails? = null,
 )
+
+/** Silo's HDR record: the ranges and Dolby Vision profiles supported (with a level bound for each when known). */
+@Serializable
+internal data class HdrDetails(
+    val hdr10: Boolean = false,
+    val hdr10Plus: Boolean = false,
+    val hlg: Boolean = false,
+    val dolbyVisionProfiles: List<Int> = emptyList(),
+    val dolbyVisionProfileLevels: List<DolbyVisionLevel>? = null,
+)
+
+@Serializable
+internal data class DolbyVisionLevel(val profile: Int, val maxLevel: Int)
+
+/**
+ * The display's own HDR facts and how they were found: "exact" when the platform answered (no types then means an
+ * SDR display) or "unknown", which tells the server not to plan any HDR output.
+ */
+@Serializable
+internal data class OutputDisplay(val hdrEvidence: String, val hdrTypes: HdrDetails? = null)
 
 @Serializable
 internal data class PlaybackContext(
@@ -86,7 +110,12 @@ internal data class PlaybackContext(
 internal data class DeviceContext(val platform: String = "android")
 
 @Serializable
-internal data class OutputContext(val outputContextId: String = "default")
+internal data class OutputContext(
+    val outputContextId: String = "default",
+    /** What can be shown as it is: decoders and display together. The server plans native HDR only from this. */
+    val hdrDetails: HdrDetails? = null,
+    val display: OutputDisplay? = null,
+)
 
 @Serializable
 internal data class DeliveryCapability(
@@ -202,7 +231,11 @@ internal data class ReplanBody(
     val bandwidthCapKbps: Int? = null,
     val clientCapabilities: CodecCapabilities,
     val clientPlaybackContext: PlaybackContext,
-    val selectedTracks: SelectedTracks? = null,
+    /**
+     * Required on every replan: a request without it is refused. Empty keeps the tracks playing now, except on a
+     * track_change, where an omitted subtitle means subtitles off.
+     */
+    val selectedTracks: SelectedTracks = SelectedTracks(),
 )
 
 /** A track_change's wanted tracks; an omitted subtitle there means subtitles off. */
@@ -236,6 +269,34 @@ internal data class StopBody(
 )
 
 internal object SiloPlaybackRequests {
+
+    /**
+     * The output's HDR facts. An unknown display is reported as such, with an empty output record so a server that
+     * predates the display record doesn't fall back to the decoders' facts and claim HDR the display may not show.
+     */
+    fun output(hdr: HdrSupport?): OutputContext =
+        if (hdr == null) {
+            OutputContext(hdrDetails = HdrDetails(), display = OutputDisplay(hdrEvidence = "unknown"))
+        } else {
+            OutputContext(
+                hdrDetails = hdrDetails(hdr.output),
+                display = OutputDisplay(hdrEvidence = "exact", hdrTypes = hdrDetails(hdr.display)),
+            )
+        }
+
+    /** Levels go only when every profile has one: once any is bounded, the server refuses a profile without one. */
+    fun hdrDetails(formats: HdrFormats): HdrDetails {
+        val profiles = formats.dolbyVision.keys.filter { it >= 0 }.sorted().take(16)
+        val levels = profiles.map { DolbyVisionLevel(it, formats.dolbyVision.getValue(it)) }
+            .takeIf { list -> list.isNotEmpty() && list.all { it.maxLevel in 1..13 } }
+        return HdrDetails(
+            hdr10 = formats.hdr10,
+            hdr10Plus = formats.hdr10Plus,
+            hlg = formats.hlg,
+            dolbyVisionProfiles = profiles,
+            dolbyVisionProfileLevels = levels,
+        )
+    }
 
     /** Plex/ffmpeg names from [PlaybackRequest] to the names Silo normalises to. */
     private fun audioNames(codecs: Set<String>): List<String> =
@@ -275,14 +336,16 @@ internal object SiloPlaybackRequests {
                 codecsAudio = audio,
                 containers = containers,
                 hdr = request.supportsHdr,
+                hdrDetails = request.hdr?.decoders?.let(::hdrDetails),
             ),
             clientPlaybackContext = PlaybackContext(
                 formFactor = if (host.isTelevision) "tv" else "phone",
                 appVersion = host.appVersion,
                 device = DeviceContext(),
+                output = output(request.hdr),
                 deliveries = buildMap {
                     // An empty container list means "let the server transcode" (Halko's fallback).
-                    if (containers.isNotEmpty() && request.allowDirectPlay) {
+                    if (containers.isNotEmpty() && request.allowDirectPlay && request.copyVideo) {
                         put("original_http", delivery)
                         put("progressive", delivery)
                     }
@@ -365,9 +428,16 @@ internal fun SiloPlaybackRequests.subtitlePreference(detail: CatalogItem): Subti
     )
 }
 
-/** Sidecar subtitles Media3 can show, from the plan's inventory. Their cues are on the source timeline. */
+/**
+ * Sidecar subtitles Media3 can show, from the plan's inventory. Their cues are on the source timeline. The player sends
+ * no account token, so each file carries the stream's signed reference (`st`), which the server accepts for the
+ * session's subtitle files as it does for its media.
+ */
 internal fun SiloPlaybackRequests.sidecars(plan: Plan, absolute: (String) -> String): List<SubtitleTrack> {
     val direct = plan.delivery == "original_http"
+    val reference = streamReference(plan.stream.url)
+    // The reference authorises this server's files only: a file on another host never receives it.
+    val streamOrigin = absolute(plan.stream.url)
     return plan.subtitle?.inventory.orEmpty().mapNotNull { item ->
         val url = item.url?.takeIf { item.delivery == "sidecar" && !item.unplayable } ?: return@mapNotNull null
         // A file played as-is carries its own embedded tracks; a server stream doesn't, so offer those as files too.
@@ -379,8 +449,36 @@ internal fun SiloPlaybackRequests.sidecars(plan: Plan, absolute: (String) -> Str
             "Forced".takeIf { item.forced },
             "SDH".takeIf { item.hearingImpaired },
         ).joinToString(" · ")
-        SubtitleTrack(id = item.trackId, language = language, label = label, url = absolute(url), mimeType = mime)
+        SubtitleTrack(id = item.trackId, language = language, label = label, url = absolute(if (sameOrigin(absolute(url), streamOrigin)) withStreamReference(url, reference) else url), mimeType = mime)
     }
+}
+
+/** The signed stream reference a plan's stream URL carries (still URL-encoded), or null when it has none. */
+internal fun streamReference(url: String): String? =
+    url.substringAfter('?', "").substringBefore('#').split('&')
+        .firstOrNull { it.startsWith("$STREAM_REFERENCE=") }?.substringAfter('=')?.takeIf { it.isNotEmpty() }
+
+/** [url] with the stream reference added, unless it has one already or there is none. */
+internal fun withStreamReference(url: String, reference: String?): String {
+    if (reference == null || streamReference(url) != null) return url
+    val (path, fragment) = url.substringBefore('#') to url.substringAfter('#', "")
+    val joined = path + (if ('?' in path) "&" else "?") + "$STREAM_REFERENCE=$reference"
+    return if (fragment.isEmpty()) joined else "$joined#$fragment"
+}
+
+private const val STREAM_REFERENCE = "st"
+
+/** True when [a] and [b] are absolute addresses with the same scheme, host and port; false when either can't be read. */
+internal fun sameOrigin(a: String, b: String): Boolean {
+    fun origin(url: String): Triple<String, String, Int>? = runCatching {
+        val uri = java.net.URI(url)
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        val port = if (uri.port != -1) uri.port else if (scheme == "https") 443 else if (scheme == "http") 80 else return null
+        Triple(scheme, host, port)
+    }.getOrNull()
+    val left = origin(a) ?: return false
+    return left == origin(b)
 }
 
 /** The format a sidecar URL serves, from its extension; null for formats the player can't load as a file. */
@@ -521,7 +619,7 @@ internal class SiloPlaybackSession(
         return next.takeIf { s -> s.subtitles.any { it.id == track } }?.let { it to track }
     }
 
-    private suspend fun replanAs(operation: String, positionMs: Long, tracks: SelectedTracks? = null): PlaybackSession? {
+    private suspend fun replanAs(operation: String, positionMs: Long, tracks: SelectedTracks = SelectedTracks()): PlaybackSession? {
         val body = ReplanBody(
             operation = operation,
             installationId = attempt.start.installationId,
@@ -574,7 +672,7 @@ internal class SiloPlaybackSession(
             clientCapabilities = attempt.start.clientCapabilities,
             clientPlaybackContext = attempt.start.clientPlaybackContext,
             // A track change that names no subtitle turns them off, so name the one showing.
-            selectedTracks = if (change is Replan.Reconnect) shownSubtitle() else null,
+            selectedTracks = (if (change is Replan.Reconnect) shownSubtitle() else null) ?: SelectedTracks(),
         )
         val decision = http.post(
             "/api/v2/playback/${attempt.sessionId}/replan",

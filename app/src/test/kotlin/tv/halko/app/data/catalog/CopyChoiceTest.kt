@@ -82,6 +82,31 @@ class CopyChoiceTest {
     }
 
     @Test
+    fun `the opened copy's own resume point beats another server's later one`() {
+        // The page shows this copy ticked with "Resume from" its own position, so Resume plays it from there.
+        val opened = copy("two", position = 441_000, at = 1)
+        val copies = listOf(copy("one", position = 1_100_000, at = 9), copy("two"))
+        assertEquals(listOf("two", "one"), CopyChoice.refsFor(opened, copies, priority, fromStart = false, keepOpened = false).map { it.source.value })
+    }
+
+    @Test
+    fun `an opened copy without progress still resumes where another server has it`() {
+        val opened = copy("two")
+        val copies = listOf(copy("one", position = 1_100_000, at = 9), copy("two"))
+        assertEquals("one", CopyChoice.refsFor(opened, copies, priority, fromStart = false, keepOpened = false).first().source.value)
+    }
+
+    @Test
+    fun `a watched opened copy doesn't hold Resume`() {
+        val opened = MediaItem(
+            MediaRef(SourceId("two"), "1"), MediaType.MOVIE, "Film",
+            watchState = WatchState(positionMs = 441_000, watched = true, lastWatchedAtEpochMs = 1),
+        )
+        val copies = listOf(copy("one", position = 1_100_000, at = 9), copy("two"))
+        assertEquals("one", CopyChoice.refsFor(opened, copies, priority, fromStart = false, keepOpened = false).first().source.value)
+    }
+
+    @Test
     fun `a title on one server plays from there`() {
         assertEquals(listOf("one"), CopyChoice.refsFor(copy("one"), emptyList(), priority, fromStart = false, keepOpened = false).map { it.source.value })
     }

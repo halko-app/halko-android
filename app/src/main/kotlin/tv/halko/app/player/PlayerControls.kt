@@ -69,6 +69,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -223,6 +234,13 @@ fun PlayerControls(
         poke()
     }
 
+    fun seekTo(targetMs: Long) {
+        val target = targetMs.coerceIn(0, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        player.seekTo(target)
+        position = target
+        poke()
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -284,7 +302,11 @@ fun PlayerControls(
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
                         .padding(horizontal = tv.halko.app.ui.tv.TvSafeHorizontal, vertical = 24.dp),
                 ) {
-                    SeekBar(position, buffered, duration, markers, onSeekBy = ::seekBy, onInteract = ::poke, previews = previews, chapters = chapters)
+                    SeekBar(
+                        position, buffered, duration, markers,
+                        onSeekBy = ::seekBy, onSeekTo = ::seekTo, onInteract = ::poke,
+                        previews = previews, chapters = chapters, touch = onClose != null,
+                    )
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(formatTime(position), color = Color.White, style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.weight(1f))
@@ -306,9 +328,18 @@ fun PlayerControls(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ControlButton(Icons.Rounded.Replay10, "Back 10 seconds") { seekBy(-SEEK_MS) }
+                    // A touch screen gets 48 dp buttons. When the row doesn't fit (a phone held upright), the
+                    // transport buttons take a line of their own and the rest wrap below, so none goes off screen.
+                    val buttonSize = if (onClose != null) TOUCH_BUTTON_DP else REMOTE_BUTTON_DP
+                    val transportCount = 3 + (if (onRestart == null && duration > 0) 1 else 0)
+                    val toolCount = 3 + listOf(
+                        onQuality != null, sync != null, onCycleAspect != null, chapters.size > 1,
+                        episodes.isNotEmpty(), onPrevious != null, hasNext, onRestart != null,
+                    ).count { it }
+                    val transportButtons: @Composable () -> Unit = {
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Replay10, "Back 10 seconds") { seekBy(-SEEK_MS) }
                         ControlButton(
+                            size = buttonSize,
                             if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             if (playing) "Pause" else "Play",
                             Modifier.focusRequester(playFocus),
@@ -316,34 +347,64 @@ fun PlayerControls(
                             if (player.isPlaying) player.pause() else player.play()
                             poke()
                         }
-                        ControlButton(Icons.Rounded.Forward10, "Forward 10 seconds") { seekBy(SEEK_MS) }
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Forward10, "Forward 10 seconds") { seekBy(SEEK_MS) }
                         if (onRestart == null && duration > 0) {
-                            ControlButton(Icons.Rounded.Replay, "Start over") {
+                            ControlButton(size = buttonSize, icon = Icons.Rounded.Replay, "Start over") {
                                 player.seekTo(0)
                                 position = 0
                                 poke()
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                        ControlButton(Icons.Rounded.Audiotrack, "Audio", Modifier.focusRequester(panelFocus.getValue(DIALOG_AUDIO))) { dialog = DIALOG_AUDIO }
-                        ControlButton(Icons.Rounded.Subtitles, "Subtitles", Modifier.focusRequester(panelFocus.getValue(DIALOG_TEXT))) { dialog = DIALOG_TEXT }
-                        ControlButton(Icons.Rounded.Speed, "Playback speed", Modifier.focusRequester(panelFocus.getValue(DIALOG_SPEED))) { dialog = DIALOG_SPEED }
-                        if (onQuality != null) ControlButton(Icons.Rounded.HighQuality, "Quality", Modifier.focusRequester(panelFocus.getValue(DIALOG_QUALITY))) { dialog = DIALOG_QUALITY }
-                        if (sync != null) ControlButton(Icons.Rounded.AvTimer, "Audio and subtitle sync", Modifier.focusRequester(panelFocus.getValue(DIALOG_SYNC))) { dialog = DIALOG_SYNC }
+                    }
+                    val toolButtons: @Composable () -> Unit = {
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Audiotrack, "Audio", Modifier.focusRequester(panelFocus.getValue(DIALOG_AUDIO))) { dialog = DIALOG_AUDIO }
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Subtitles, "Subtitles", Modifier.focusRequester(panelFocus.getValue(DIALOG_TEXT))) { dialog = DIALOG_TEXT }
+                        ControlButton(size = buttonSize, icon = Icons.Rounded.Speed, "Playback speed", Modifier.focusRequester(panelFocus.getValue(DIALOG_SPEED))) { dialog = DIALOG_SPEED }
+                        if (onQuality != null) ControlButton(size = buttonSize, icon = Icons.Rounded.HighQuality, "Quality", Modifier.focusRequester(panelFocus.getValue(DIALOG_QUALITY))) { dialog = DIALOG_QUALITY }
+                        if (sync != null) ControlButton(size = buttonSize, icon = Icons.Rounded.AvTimer, "Audio and subtitle sync", Modifier.focusRequester(panelFocus.getValue(DIALOG_SYNC))) { dialog = DIALOG_SYNC }
                         onCycleAspect?.let { cycle ->
-                            ControlButton(Icons.Rounded.AspectRatio, aspectLabel?.let { "Picture: $it" } ?: "Picture size") {
+                            ControlButton(size = buttonSize, icon = Icons.Rounded.AspectRatio, aspectLabel?.let { "Picture: $it" } ?: "Picture size") {
                                 cycle()
                                 poke()
                             }
                         }
-                        if (chapters.size > 1) ControlButton(Icons.Rounded.Bookmarks, "Chapters", Modifier.focusRequester(panelFocus.getValue(DIALOG_CHAPTERS))) { dialog = DIALOG_CHAPTERS }
-                        if (episodes.isNotEmpty()) ControlButton(Icons.Rounded.VideoLibrary, "Episodes", Modifier.focusRequester(panelFocus.getValue(DIALOG_EPISODES))) { dialog = DIALOG_EPISODES }
-                        onPrevious?.let { ControlButton(Icons.Rounded.SkipPrevious, "Previous episode", onClick = it) }
-                        if (hasNext) ControlButton(Icons.Rounded.SkipNext, "Next episode", onClick = onNext)
+                        if (chapters.size > 1) ControlButton(size = buttonSize, icon = Icons.Rounded.Bookmarks, "Chapters", Modifier.focusRequester(panelFocus.getValue(DIALOG_CHAPTERS))) { dialog = DIALOG_CHAPTERS }
+                        if (episodes.isNotEmpty()) ControlButton(size = buttonSize, icon = Icons.Rounded.VideoLibrary, "Episodes", Modifier.focusRequester(panelFocus.getValue(DIALOG_EPISODES))) { dialog = DIALOG_EPISODES }
+                        onPrevious?.let { ControlButton(size = buttonSize, icon = Icons.Rounded.SkipPrevious, "Previous episode", onClick = it) }
+                        if (hasNext) ControlButton(size = buttonSize, icon = Icons.Rounded.SkipNext, "Next episode", onClick = onNext)
                         onRestart?.let { restart ->
-                            ControlButton(Icons.Rounded.RestartAlt, "Restart stream") {
+                            ControlButton(size = buttonSize, icon = Icons.Rounded.RestartAlt, "Restart stream") {
                                 restart()
                                 poke()
+                            }
+                        }
+                    }
+                    val oneRow: @Composable () -> Unit = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp)) {
+                            transportButtons()
+                            Spacer(Modifier.weight(1f))
+                            toolButtons()
+                        }
+                    }
+                    // A remote's screen is always wide enough, so the TV skips the measuring.
+                    if (onClose == null) oneRow() else BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (controlsFitOneRow(transportCount + toolCount, maxWidth.value, buttonSize, BUTTON_GAP_DP)) {
+                            oneRow()
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp)) {
+                                    transportButtons()
+                                }
+                                androidx.compose.foundation.layout.FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    toolButtons()
+                                }
                             }
                         }
                     }
@@ -431,23 +492,33 @@ private fun SeekBar(
     duration: Long,
     markers: List<PlaybackMarker>,
     onSeekBy: (Long) -> Unit,
+    onSeekTo: (Long) -> Unit,
     onInteract: () -> Unit,
     previews: SeekPreviewLoader? = null,
     chapters: List<tv.halko.app.provider.Chapter> = emptyList(),
+    /** A touch screen: tap or drag the bar to seek, in a 48 dp band around it. */
+    touch: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    // While a finger drags, the bar shows where it will land; the seek happens once, on release.
+    var dragTarget by remember { mutableStateOf<Long?>(null) }
+    val scrubbing = focused || dragTarget != null
+    val shown = dragTarget ?: position
+    val fraction = if (duration > 0) (shown.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val currentDuration by rememberUpdatedState(duration)
+    val seekTo by rememberUpdatedState(onSeekTo)
+    val interact by rememberUpdatedState(onInteract)
     val bufferedFraction = if (duration > 0) (buffered.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val barHeight = if (focused) 6.dp else 4.dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth
         Column {
             // While scrubbing, a picture of that moment (when the server has previews) above the time.
-            if (previews != null && focused && duration > 0) {
-                val frameIndex = previews.frameIndex(position)
+            if (previews != null && scrubbing && duration > 0) {
+                val frameIndex = previews.frameIndex(shown)
                 var frame by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-                LaunchedEffect(frameIndex) { previews.frame(position)?.let { frame = it } }
+                LaunchedEffect(frameIndex) { previews.frame(shown)?.let { frame = it } }
                 frame?.let { image ->
                     val previewWidth = 240.dp
                     androidx.compose.foundation.Image(
@@ -464,66 +535,117 @@ private fun SeekBar(
                     Spacer(Modifier.height(6.dp))
                 }
             }
-            Box(Modifier.fillMaxWidth().height(28.dp)) {
-                if (focused && duration > 0) {
-                    Text(
-                        formatTime(position),
-                        color = Color.Black,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .offset(x = (width * fraction - 32.dp).coerceIn(0.dp, (width - 64.dp).coerceAtLeast(0.dp)))
-                            .width(64.dp)
-                            .background(Color.White, RoundedCornerShape(tv.halko.app.ui.theme.Radius.small))
-                            .padding(vertical = 2.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
-                }
-            }
-            Box(
+            // The time label, the bar and (on touch) room below it make one band: a finger anywhere in it seeks,
+            // and a screen reader hears it as one slider.
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .height(barHeight)
-                    .focusable(interactionSource = interaction)
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        // Holding the key repeats; the longer it's held, the bigger each step.
-                        val step = seekStep(event.nativeKeyEvent.repeatCount)
-                        when (event.key) {
-                            Key.DirectionLeft -> { onSeekBy(-step); true }
-                            Key.DirectionRight -> { onSeekBy(step); true }
-                            else -> { onInteract(); false }
+                    .then(
+                        if (touch) {
+                            Modifier
+                                .pointerInput(Unit) {
+                                    detectTapGestures { offset ->
+                                        interact()
+                                        seekTo(seekTargetAt(offset.x, size.width.toFloat(), currentDuration))
+                                    }
+                                }
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { offset ->
+                                            interact()
+                                            dragTarget = seekTargetAt(offset.x, size.width.toFloat(), currentDuration)
+                                        },
+                                        onDragEnd = {
+                                            dragTarget?.let(seekTo)
+                                            dragTarget = null
+                                        },
+                                        onDragCancel = { dragTarget = null },
+                                    ) { change, _ ->
+                                        change.consume()
+                                        interact()
+                                        dragTarget = seekTargetAt(change.position.x, size.width.toFloat(), currentDuration)
+                                    }
+                                }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "Position"
+                        if (duration > 0) {
+                            stateDescription = spokenPosition(shown, duration)
+                            progressBarRangeInfo = ProgressBarRangeInfo(shown / 1000f, 0f..(duration / 1000f))
+                            setProgress { seconds ->
+                                seekTo((seconds * 1000).toLong())
+                                true
+                            }
                         }
-                    }
-                    .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(3.dp)),
+                    },
             ) {
-                Box(Modifier.fillMaxWidth(bufferedFraction).height(barHeight).background(Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp)))
-                // Intro, recap and credits as lighter bands.
-                if (duration > 0) markers.forEach { m ->
-                    val start = (m.startMs.toFloat() / duration).coerceIn(0f, 1f)
-                    val end = (m.endMs.toFloat() / duration).coerceIn(start, 1f)
-                    Box(
-                        Modifier
-                            .offset(x = width * start)
-                            .width(width * (end - start))
-                            .height(barHeight)
-                            .background(Color.White.copy(alpha = 0.45f)),
-                    )
+                Box(Modifier.fillMaxWidth().height(28.dp)) {
+                    if (scrubbing && duration > 0) {
+                        Text(
+                            formatTime(shown),
+                            color = Color.Black,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .offset(x = (width * fraction - 32.dp).coerceIn(0.dp, (width - 64.dp).coerceAtLeast(0.dp)))
+                                .width(64.dp)
+                                .background(Color.White, RoundedCornerShape(tv.halko.app.ui.theme.Radius.small))
+                                .padding(vertical = 2.dp)
+                                .clearAndSetSemantics {},
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
                 }
-                Box(Modifier.fillMaxWidth(fraction).height(barHeight).background(HalkoColors.Primary, RoundedCornerShape(3.dp)))
-                // Chapter starts as small gaps in the bar.
-                if (duration > 0) chapters.drop(1).forEach { c ->
-                    val at = (c.startMs.toFloat() / duration).coerceIn(0f, 1f)
-                    Box(Modifier.offset(x = width * at - 1.dp).width(2.dp).height(barHeight).background(Color.Black.copy(alpha = 0.7f)))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(barHeight)
+                        .focusable(interactionSource = interaction)
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            // Holding the key repeats; the longer it's held, the bigger each step.
+                            val step = seekStep(event.nativeKeyEvent.repeatCount)
+                            when (event.key) {
+                                Key.DirectionLeft -> { onSeekBy(-step); true }
+                                Key.DirectionRight -> { onSeekBy(step); true }
+                                else -> { onInteract(); false }
+                            }
+                        }
+                        .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(3.dp)),
+                ) {
+                    Box(Modifier.fillMaxWidth(bufferedFraction).height(barHeight).background(Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp)))
+                    // Intro, recap and credits as lighter bands.
+                    if (duration > 0) markers.forEach { m ->
+                        val start = (m.startMs.toFloat() / duration).coerceIn(0f, 1f)
+                        val end = (m.endMs.toFloat() / duration).coerceIn(start, 1f)
+                        Box(
+                            Modifier
+                                .offset(x = width * start)
+                                .width(width * (end - start))
+                                .height(barHeight)
+                                .background(Color.White.copy(alpha = 0.45f)),
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth(fraction).height(barHeight).background(HalkoColors.Primary, RoundedCornerShape(3.dp)))
+                    // Chapter starts as small gaps in the bar.
+                    if (duration > 0) chapters.drop(1).forEach { c ->
+                        val at = (c.startMs.toFloat() / duration).coerceIn(0f, 1f)
+                        Box(Modifier.offset(x = width * at - 1.dp).width(2.dp).height(barHeight).background(Color.Black.copy(alpha = 0.7f)))
+                    }
+                    // Focused: a round handle at the playhead, overlapping the bar without moving anything.
+                    if (scrubbing && duration > 0) {
+                        Box(
+                            Modifier
+                                .offset(x = (width * fraction - 7.dp).coerceIn(0.dp, (width - 14.dp).coerceAtLeast(0.dp)))
+                                .requiredSize(14.dp)
+                                .background(Color.White, androidx.compose.foundation.shape.CircleShape),
+                        )
+                    }
                 }
-                // Focused: a round handle at the playhead, overlapping the bar without moving anything.
-                if (focused && duration > 0) {
-                    Box(
-                        Modifier
-                            .offset(x = (width * fraction - 7.dp).coerceIn(0.dp, (width - 14.dp).coerceAtLeast(0.dp)))
-                            .requiredSize(14.dp)
-                            .background(Color.White, androidx.compose.foundation.shape.CircleShape),
-                    )
-                }
+                // 28 dp above the bar and 16 below make the 48 dp touch band; a remote needs no extra room.
+                if (touch) Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -535,6 +657,34 @@ internal fun seekStep(repeatCount: Int): Long = when {
     repeatCount >= 6 -> 30_000L
     else -> SEEK_MS
 }
+
+/** The point of the title under a finger [x] pixels along a bar [width] pixels wide. */
+internal fun seekTargetAt(x: Float, width: Float, duration: Long): Long {
+    if (width <= 0f || duration <= 0) return 0
+    return ((x / width).coerceIn(0f, 1f) * duration).toLong()
+}
+
+/** The position for a screen reader: "12 minutes of 45", or "1 hour 5 minutes of 2 hours 10 minutes". */
+internal fun spokenPosition(position: Long, duration: Long): String {
+    if (duration <= 0) return spokenTime(position)
+    val pos = (position / 1000).coerceAtLeast(0)
+    val total = duration / 1000
+    if (pos >= 60 && pos < 3600 && total >= 60 && total < 3600) return "${plural(pos / 60, "minute")} of ${total / 60}"
+    return "${spokenTime(position)} of ${spokenTime(duration)}"
+}
+
+private fun spokenTime(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    if (total < 60) return plural(total, "second")
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    return listOfNotNull(
+        plural(hours, "hour").takeIf { hours > 0 },
+        plural(minutes, "minute").takeIf { minutes > 0 || hours == 0L },
+    ).joinToString(" ")
+}
+
+private fun plural(n: Long, unit: String) = if (n == 1L) "1 $unit" else "$n ${unit}s"
 
 /** The time now, and when the title will finish at the current speed. */
 @Composable
@@ -570,7 +720,13 @@ private fun pictureLabel(player: Player): String? {
 }
 
 @Composable
-private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ControlButton(
+    size: Float,
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Box(contentAlignment = Alignment.TopCenter) {
@@ -578,8 +734,8 @@ private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier =
             onClick = onClick,
             interactionSource = interaction,
             modifier = modifier
-                .size(44.dp)
-                .background(if (focused) Color.White else Color.Transparent, RoundedCornerShape(22.dp)),
+                .size(size.dp)
+                .background(if (focused) Color.White else Color.Transparent, RoundedCornerShape((size / 2).dp)),
         ) {
             Icon(icon, contentDescription = label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
         }
@@ -674,6 +830,16 @@ internal fun formatTime(ms: Long): String {
 
 private const val HIDE_AFTER_MS = 5_000L
 private const val SEEK_MS = 10_000L
+
+/** The player's control buttons: a remote's size, and a touch target. */
+internal const val REMOTE_BUTTON_DP = 44f
+internal const val TOUCH_BUTTON_DP = 48f
+internal const val BUTTON_GAP_DP = 6f
+
+/** Whether [buttons] control buttons of [button] dp, [gap] dp apart, fit on one line [width] dp wide. */
+internal fun controlsFitOneRow(buttons: Int, width: Float, button: Float, gap: Float): Boolean =
+    buttons * button + (buttons - 1).coerceAtLeast(0) * gap <= width
+
 internal const val DIALOG_AUDIO = "audio"
 internal const val DIALOG_TEXT = "text"
 internal const val DIALOG_FIND = "find"

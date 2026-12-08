@@ -281,7 +281,8 @@ class DetailViewModel(
             found.firstOrNull { it.ref.source == home && it.ref != ref }?.let { _redirect.value = it.ref }
         }
         // The catalogue's progress can be hours old and has no "last watched" time, which decides between two servers
-        // with progress. Read each other copy from its server meanwhile, so Play picks the one really watched last.
+        // with progress. Read each other copy from its server meanwhile, so Play picks the one really watched last
+        // (when the opened copy has no progress of its own: one that has resumes there, as its button says).
         if (item.type == MediaType.MOVIE && found.size > 1) {
             viewModelScope.launch {
                 val live = coroutineScope {

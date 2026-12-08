@@ -277,7 +277,7 @@ class PlayerViewModel(
         startPositionMs = handedOverAt
             ?: if (PlayOptionsStore.takeStartOver(ref) || ref in PlayQueue || CinemaQueue.isTrailer(ref)) 0L
             // Reopened soon after leaving: where Halko last stopped it, which the server may not have taken in yet.
-            else PendingStops.shared.resumeAt(ref),
+            else PendingStops.shared.resumeAt(profileId(), ref),
     )
     /** The audio track picked on the title page, applied once the stream's tracks are known. */
     private var pendingAudio: Int? = options.audio
@@ -388,7 +388,7 @@ class PlayerViewModel(
             val points = WatchPoints(duration, s.creditsStartMs())
             onScrobble(ref, ScrobbleEvent.Action.STOP, points.scrobblePercent(reached))
             val position = points.stopPosition(reached, startedFromMs = s.startPositionMs + offset)
-            PendingStops.shared.stopped(ref, position.takeUnless { duration > 0 && it >= duration })
+            PendingStops.shared.stopped(profileId(), ref, position.takeUnless { duration > 0 && it >= duration })
             sendStop { s.stop(position, duration) }
         }
         _state.value = PlayerUiState.Finished
@@ -550,7 +550,7 @@ class PlayerViewModel(
         viewModelScope.launch {
             val watch = bufferWatch ?: BufferWatch(
                 playerSettings.first().whenBuffering,
-                viewerPicked = PlayOptionsStore[ref].maxBitrateKbps != null,
+                viewerPicked = { PlayOptionsStore[ref].maxBitrateKbps != null },
             ).also { bufferWatch = it }
             // The server's own reading when it has one; otherwise what the player measured while it played (ExoPlayer's
             // shared bandwidth meter, real by now since data has flowed).
@@ -563,7 +563,10 @@ class PlayerViewModel(
                     showNotice("Quality lowered to stop buffering", "Choose Quality in the player to change it back.")
                 }
                 is BufferWatch.Decision.Ask ->
-                    showNotice("Playback keeps buffering", "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}.")
+                    showNotice(
+                        "Playback keeps buffering",
+                        "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}, or choose the ticked quality to keep it.",
+                    )
                 BufferWatch.Decision.CantLower -> showNotice(null, "Can't lower quality for this video")
             }
         }
@@ -762,9 +765,9 @@ class PlayerViewModel(
             viewModelScope.launch {
                 if (playerSettings.first().transcodeFallback) {
                     // After the picture failed to decode, copying it into the converted stream would fail again: the
-                    // server re-encodes it.
+                    // server re-encodes it. The sound is still copied where the server can, so passthrough stays.
                     val reencode = videoDecoderFailed(error)
-                    start(request.copy(containers = emptySet(), startPositionMs = position, allowDirectPlay = !reencode))
+                    start(request.copy(containers = emptySet(), startPositionMs = position, copyVideo = request.copyVideo && !reencode))
                 } else {
                     fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.")
                 }
@@ -1171,7 +1174,7 @@ class PlayerViewModel(
             loadPreviews(newSession)
             _stream.value = StreamInfo(
                 newSession.isTranscode,
-                PlayOptionsStore[ref].maxBitrateKbps,
+                shownQuality(),
                 newSession.markers,
                 chapters = newSession.chapters,
                 qualities = newSession.qualities,
@@ -1278,9 +1281,16 @@ class PlayerViewModel(
         }
     }
 
+    /** The cap the Quality menu ticks: one buffering lowered the stream to, else the viewer's own choice. */
+    private fun shownQuality(): Int? = bufferWatch?.lowered ?: PlayOptionsStore[ref].maxBitrateKbps
+
     /** Changes the quality cap mid-play: a new server session from the current position. */
     fun setQuality(kbps: Int?) {
+        // The quality already playing (as after "Playback keeps buffering", to keep it): no need to restart.
+        val same = kbps == shownQuality()
         PlayOptionsStore[ref] = PlayOptionsStore[ref].copy(maxBitrateKbps = kbps)
+        bufferWatch?.viewerChose(kbps)
+        if (same) return
         val position = player?.currentPosition ?: 0L
         endSession()
         fellBackToTranscode = false
@@ -1498,7 +1508,7 @@ class PlayerViewModel(
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) {
-            if (!isTrailer) PendingStops.shared.stopped(_nowPlaying.value?.ref ?: ref, position.takeUnless { duration > 0 && it >= duration })
+            if (!isTrailer) PendingStops.shared.stopped(profileId(), _nowPlaying.value?.ref ?: ref, position.takeUnless { duration > 0 && it >= duration })
             sendStop { s.stop(position, duration) }
         }
     }

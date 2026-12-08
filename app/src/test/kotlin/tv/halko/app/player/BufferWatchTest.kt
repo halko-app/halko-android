@@ -11,7 +11,7 @@ import tv.halko.app.player.BufferWatch.Decision
 
 class BufferWatchTest {
     private fun watch(choice: WhenBuffering = WhenBuffering.AUTOMATICALLY, picked: Boolean = false) =
-        BufferWatch(choice, viewerPicked = picked)
+        BufferWatch(choice, viewerPicked = { picked })
 
     /** Three stalls 10 s apart, as a struggling connection gives. */
     private fun BufferWatch.struggle(current: Int?, measured: Int? = null): Decision {
@@ -80,5 +80,67 @@ class BufferWatchTest {
         assertEquals(Decision.None, w.stall(25_000, 12_000, null))
         w.keep()
         assertEquals(Decision.None, w.struggle(current = 12_000))
+    }
+
+    @Test
+    fun `a quality picked in the player after the watch began is only lowered after asking`() {
+        var picked = false
+        val w = BufferWatch(WhenBuffering.AUTOMATICALLY, viewerPicked = { picked })
+        w.stall(0, null, null)
+        // The viewer chooses 12 Mbps from the player's Quality menu.
+        picked = true
+        w.stall(10_000, 12_000, null)
+        assertEquals(Decision.Ask(8_000), w.stall(20_000, 12_000, null))
+    }
+
+    @Test
+    fun `a lowering is kept for the Quality menu until the viewer chooses`() {
+        val w = watch()
+        assertEquals(null, w.lowered)
+        assertEquals(Decision.Lower(8_000), w.struggle(current = 12_000))
+        assertEquals(8_000, w.lowered)
+        // Lowered again from there.
+        w.stall(30_000, 8_000, null)
+        w.stall(40_000, 8_000, null)
+        assertEquals(Decision.Lower(4_000), w.stall(50_000, 8_000, null))
+        assertEquals(4_000, w.lowered)
+        // The viewer picks Original in the player.
+        w.viewerChose(null)
+        assertEquals(null, w.lowered)
+    }
+
+    @Test
+    fun `asking doesn't count as lowering`() {
+        val w = watch(WhenBuffering.ASK_FIRST)
+        assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
+        assertEquals(null, w.lowered)
+    }
+
+    @Test
+    fun `answering the question with a higher quality keeps it for the rest of the play`() {
+        val w = watch(WhenBuffering.ASK_FIRST)
+        assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
+        // The viewer chooses the ticked 12 Mbps again: keep it.
+        w.viewerChose(12_000)
+        assertEquals(Decision.None, w.struggle(current = 12_000))
+        val original = watch(picked = true)
+        assertEquals(Decision.Ask(BufferWatch.FROM_NO_LIMIT), original.struggle(current = null))
+        original.viewerChose(null)
+        assertEquals(Decision.None, original.struggle(current = null))
+    }
+
+    @Test
+    fun `taking the suggestion leaves the watch running`() {
+        val w = watch(WhenBuffering.ASK_FIRST)
+        assertEquals(Decision.Ask(8_000), w.struggle(current = 12_000))
+        w.viewerChose(8_000)
+        assertEquals(Decision.Ask(4_000), w.struggle(current = 8_000))
+    }
+
+    @Test
+    fun `a choice made before any question isn't a keep`() {
+        val w = watch()
+        w.viewerChose(12_000)
+        assertEquals(Decision.Lower(8_000), w.struggle(current = 12_000))
     }
 }

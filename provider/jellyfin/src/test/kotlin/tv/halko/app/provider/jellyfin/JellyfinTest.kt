@@ -184,6 +184,15 @@ class JellyfinTest {
         assertEquals("true", normal.getValue("EnableTranscoding").jsonPrimitive.content)
     }
 
+    @Test fun `re-encoding the picture still copies the sound`() {
+        val body = JellyfinPlayback.playbackInfoBody(request.copy(copyVideo = false), JfFlavour.JELLYFIN, "u1", 0, null)
+        assertEquals("false", body.getValue("EnableDirectPlay").jsonPrimitive.content)
+        assertEquals("false", body.getValue("EnableDirectStream").jsonPrimitive.content)
+        assertEquals("false", body.getValue("AllowVideoStreamCopy").jsonPrimitive.content)
+        assertEquals("true", body.getValue("AllowAudioStreamCopy").jsonPrimitive.content)
+        assertEquals("true", body.getValue("EnableTranscoding").jsonPrimitive.content)
+    }
+
     @Test fun `the device profile widens codec names and limits HDR to what the TV shows`() {
         val p = JellyfinPlayback.deviceProfile(request, JfFlavour.JELLYFIN)
         val direct = p.getValue("DirectPlayProfiles").jsonArray[0].jsonObject

@@ -43,4 +43,17 @@ class WatchlistDueTest {
         org.junit.Assert.assertEquals("Watchlist: 12 in, 3 out", tv.halko.app.data.sync.SyncManager.WatchlistMoved(12, 3).line)
         org.junit.Assert.assertNull(tv.halko.app.data.sync.SyncManager.WatchlistMoved(0, 0).line)
     }
+
+    @Test
+    fun `looked-up details go onto the list as it is now, keeping what a sync changed meanwhile`() {
+        val before = entry(null, 0, title = null).copy(pending = setOf("trakt"))
+        val looked = before.copy(title = "Film", year = 2027, released = "2027-01-01", checkedAt = now)
+        // While TMDB answered, a sync delivered the title to the service.
+        val now = tv.halko.app.data.watchlist.WatchlistData(listOf(before.copy(pending = emptySet(), seenOn = setOf("trakt"))))
+        val after = WatchlistViewModel.withDetails(now, listOf(looked)).entries.single()
+        org.junit.Assert.assertEquals("Film", after.title)
+        org.junit.Assert.assertEquals("2027-01-01", after.released)
+        org.junit.Assert.assertEquals(emptySet<String>(), after.pending)
+        org.junit.Assert.assertEquals(setOf("trakt"), after.seenOn)
+    }
 }

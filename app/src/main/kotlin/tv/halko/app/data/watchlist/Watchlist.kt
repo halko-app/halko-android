@@ -23,15 +23,22 @@ import tv.halko.app.data.ProfileManager
 class Watchlist(private val dataStore: DataStore<Preferences>, private val profile: StateFlow<String>) {
     private fun key(profileId: String = profile.value) = stringPreferencesKey(KEY + ProfileManager.scope(profileId))
 
+    /** The active profile's id, for work that must keep to one profile across a wait. */
+    val profileId: String get() = profile.value
+
     /** The active profile's list, as it changes. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val data: Flow<WatchlistData> = profile.flatMapLatest { id -> dataStore.data.map { decode(it[key(id)]) } }
 
-    suspend fun read(): WatchlistData = decode(dataStore.data.first()[key()])
+    /** [profileId]'s list; the active profile's unless given. */
+    suspend fun read(profileId: String = profile.value): WatchlistData = decode(dataStore.data.first()[key(profileId)])
 
-    /** Applies [change] to the active profile's list in one write, and returns the result. */
-    suspend fun change(change: (WatchlistData) -> WatchlistData): WatchlistData {
-        val k = key()
+    /**
+     * Applies [change] to [profileId]'s list (the active profile's unless given) in one write, and returns the result.
+     * Work that spans a network call names its profile, so a switch meanwhile can't send it to another profile's list.
+     */
+    suspend fun change(profileId: String = profile.value, change: (WatchlistData) -> WatchlistData): WatchlistData {
+        val k = key(profileId)
         var result = WatchlistData()
         dataStore.edit { p ->
             result = change(decode(p[k]))
