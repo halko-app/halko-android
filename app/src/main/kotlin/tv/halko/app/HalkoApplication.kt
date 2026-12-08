@@ -185,6 +185,7 @@ class AppContainer(val app: Application) {
         syncManager,
         onWatched = { ref, watched -> catalog.noteWatched(ref, watched) },
         continueCopies = homeAggregator::continueCopies,
+        copies = { catalog.copiesOf(it) },
     )
     val themeMusic = tv.halko.app.data.ThemeMusic(app)
 

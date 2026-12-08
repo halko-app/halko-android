@@ -67,6 +67,10 @@ class DetailViewModel(
     private val seriesServer: suspend (MediaItem) -> SourceId? = { null },
     /** Whether 4K copies may rank first (Settings › Player › Quality › 4K). */
     allow4kFlow: kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true),
+    /** Marks a title watched or not on every server that has it ([tv.halko.app.data.MediaActions.setWatched]). */
+    private val setWatched: suspend (MediaItem, Boolean) -> Unit = { item, watched ->
+        registry[item.ref.source]?.setWatched(item.ref, watched)
+    },
 ) : ViewModel() {
 
     /** The latest value of [allow4kFlow]; read when Play picks a copy. */
@@ -281,9 +285,8 @@ class DetailViewModel(
 
     fun toggleWatched() {
         val loaded = _state.value as? DetailState.Loaded ?: return
-        val source = registry[ref.source] ?: return
         viewModelScope.launch {
-            attempt { source.setWatched(ref, !loaded.item.watchState.watched) }
+            attempt { setWatched(loaded.item, !loaded.item.watchState.watched) }
             load()
         }
     }
