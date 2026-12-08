@@ -51,4 +51,18 @@ class ServerCopiesTest {
         assertEquals(listOf("Media box", "Media box"), result.map { it.serverName })
         assertEquals(listOf("jellyfin", "emby"), result.map { it.kind })
     }
+
+    @Test
+    fun `a Discover page lists every server once, the one found first, none of them current`() {
+        val found = MediaRef(SourceId("silo1"), "a")
+        val result = availableOn(found, listOf(MediaRef(SourceId("plex1"), "1"), MediaRef(SourceId("silo1"), "a")), { names.getValue(it.value) })
+        assertEquals(listOf("Silo", "Home Plex"), result.map { it.serverName })
+        assertTrue(result.none { it.current })
+    }
+
+    @Test
+    fun `a Discover page shows the one server when the catalogue has nothing`() {
+        val found = MediaRef(SourceId("plex1"), "1")
+        assertEquals(listOf("Home Plex"), availableOn(found, emptyList(), { names.getValue(it.value) }).map { it.serverName })
+    }
 }

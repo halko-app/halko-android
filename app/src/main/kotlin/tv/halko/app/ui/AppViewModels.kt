@@ -286,7 +286,13 @@ fun personViewModel(name: String, tmdbId: Long?): tv.halko.app.ui.discover.Perso
 fun discoverDetailViewModel(type: MediaType, tmdbId: Long): tv.halko.app.ui.discover.DiscoverDetailViewModel {
     val container = appContainer()
     return viewModel(key = "discover:$type:$tmdbId") {
-        tv.halko.app.ui.discover.DiscoverDetailViewModel(container.discover, container.syncManager, type, tmdbId)
+        tv.halko.app.ui.discover.DiscoverDetailViewModel(container.discover, container.syncManager, type, tmdbId, serversOf = { ref ->
+            val config = { id: tv.halko.app.core.model.SourceId -> container.sourceManager.configs.value.firstOrNull { it.id == id } }
+            val name = { id: tv.halko.app.core.model.SourceId -> config(id)?.let { tv.halko.app.ui.sources.serverName(it) } ?: id.value }
+            val item = container.sourceRegistry[ref.source]?.let { runCatching { it.item(ref) }.getOrNull() }
+            val copies = item?.let { runCatching { container.catalog.copiesOf(it) }.getOrNull() }.orEmpty().map { it.ref }
+            tv.halko.app.ui.detail.availableOn(ref, copies, name) { id -> config(id)?.factoryKind }
+        })
     }
 }
 

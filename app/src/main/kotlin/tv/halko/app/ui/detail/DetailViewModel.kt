@@ -326,6 +326,22 @@ fun serverCopies(
     return entries.map { if ((it.serverName to it.kind) in duplicated) it.copy(serverName = "${it.serverName} (${it.ref.source.value.take(6)})") else it }
 }
 
+/**
+ * Every server that has a title found at [found], for a page that isn't one server's (Discover): none is "current",
+ * so each opens its own title page. Names are told apart as [serverCopies] does.
+ */
+fun availableOn(
+    found: MediaRef,
+    copies: List<MediaRef>,
+    serverName: (SourceId) -> String,
+    serverKind: (SourceId) -> String? = { null },
+): List<ServerCopy> {
+    val refs = (listOf(found) + copies).distinctBy { it.source }
+    val entries = refs.map { ServerCopy(it, serverName(it.source), current = false, kind = serverKind(it.source)) }
+    val duplicated = entries.groupingBy { it.serverName to it.kind }.eachCount().filterValues { it > 1 }.keys
+    return entries.map { if ((it.serverName to it.kind) in duplicated) it.copy(serverName = "${it.serverName} (${it.ref.source.value.take(6)})") else it }
+}
+
 /** "2019 · PG-13 · 2h 11m" style metadata line. */
 fun MediaItem.metaLine(country: String? = null): String = listOfNotNull(
     when {

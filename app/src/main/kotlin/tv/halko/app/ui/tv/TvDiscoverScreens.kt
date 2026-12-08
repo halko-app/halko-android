@@ -281,7 +281,13 @@ private fun TvDiscoverDetail(
     // A service leads only when no server has the title; the servers' Play is never moved.
     val watchOn = tv.halko.app.data.discover.WatchOn.main(services, onServer = state.local != null)
     val otherServices = services.filter { it !== watchOn }
-    val onService = rememberTvServiceAction()
+    // A missing app's dialog offers the server's copy, as a library title page does: a film plays, a show opens its page.
+    val local = state.local
+    val onService = rememberTvServiceAction(
+        playFrom = local?.let { state.servers.firstOrNull { s -> s.ref == it }?.serverName ?: "your server" },
+        onPlayServer = local?.let { ref -> if (d.title.type == tv.halko.app.core.model.MediaType.MOVIE) ({ onPlay(ref) }) else ({ onOpenLocal(ref) }) },
+    )
+    val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(state.ratings)
     Box(Modifier.fillMaxSize().background(background)) {
         AsyncImage(model = d.title.backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to background.copy(alpha = 0.95f), 0.5f to background.copy(alpha = 0.6f), 1f to Color.Transparent)))
@@ -337,11 +343,19 @@ private fun TvDiscoverDetail(
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 StatusPill(discoverStatus(state.local, state.status), onServer = state.local != null)
-                                d.title.rating?.let {
-                                    Text("TMDB %.1f".format(it), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                                }
                                 d.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                                     Text(it, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                                }
+                            }
+                            // Every score is a chip on its own line, as on a library title page.
+                            if (scores.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                androidx.compose.foundation.layout.FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    scores.forEach { RatingBadge(it) }
                                 }
                             }
                             d.title.overview?.let {
@@ -355,7 +369,6 @@ private fun TvDiscoverDetail(
                             Spacer(Modifier.height(16.dp))
                             // One full button for the main action; the rest are icon buttons that show their label on focus.
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val local = state.local
                                 when (action) {
                                     DiscoverAction.PLAY -> {
                                         Button(onClick = { onPlay(local!!) }, modifier = Modifier.focusRequester(primary)) {
@@ -410,9 +423,10 @@ private fun TvDiscoverDetail(
                                     TvActionButton(Icons.Rounded.Theaters, "Trailer", { tv.halko.app.ui.common.openYoutube(context, id) })
                                 }
                             }
-                            if (otherServices.isNotEmpty()) {
+                            // Servers first (logo and name), then the services not already on the main button.
+                            if (state.servers.isNotEmpty() || otherServices.isNotEmpty()) {
                                 Spacer(Modifier.height(14.dp))
-                                TvAvailableOn(emptyList(), {}, otherServices, onService)
+                                TvAvailableOn(state.servers, onOpenLocal, otherServices, onService)
                             } else if (watchOn != null) {
                                 TvJustWatchLine(Modifier.padding(top = 8.dp))
                             }

@@ -150,6 +150,10 @@ sealed interface DiscoverDetailState {
         val status: tv.halko.app.discover.RequestStatus? = null,
         /** The viewer's streaming services that carry it, in their order; empty unless they chose them. */
         val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
+        /** Every server that has it, for "Available on": logo and name, as on a library title page. */
+        val servers: List<tv.halko.app.ui.detail.ServerCopy> = emptyList(),
+        /** Review scores: TMDB's own, then MDBList's when it's connected. The page keeps to the viewer's choice. */
+        val ratings: List<tv.halko.app.core.model.Rating> = emptyList(),
     ) : DiscoverDetailState
 }
 
@@ -158,6 +162,8 @@ class DiscoverDetailViewModel(
     private val sync: SyncManager,
     private val type: MediaType,
     private val tmdbId: Long,
+    /** The servers that have the title found at [MediaRef]; just that one when the catalogue can't say. */
+    private val serversOf: suspend (MediaRef) -> List<tv.halko.app.ui.detail.ServerCopy> = { emptyList() },
 ) : ViewModel() {
     private val _state = MutableStateFlow<DiscoverDetailState>(DiscoverDetailState.Loading)
     val state: StateFlow<DiscoverDetailState> = _state.asStateFlow()
@@ -177,13 +183,31 @@ class DiscoverDetailViewModel(
             _state.value = try {
                 val detail = repository.detail(type, tmdbId)
                 val local = repository.findLocal(detail.title, ExternalIds(imdb = detail.imdbId, tvdb = detail.tvdbId))
-                DiscoverDetailState.Ready(detail, local, offers = repository.offersIn(detail))
+                val tmdbScore = detail.title.rating?.let { listOf(tv.halko.app.core.model.Rating(tv.halko.app.core.model.Rating.Source.TMDB, it.toFloat())) }.orEmpty()
+                DiscoverDetailState.Ready(detail, local, offers = repository.offersIn(detail), ratings = tmdbScore)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Assign before leaving: returning from inside the try expression skipped this before.
                 _state.value = DiscoverDetailState.Failed("Couldn't load this title. Check your connection.")
                 return@launch
+            }
+            val ready = _state.value as? DiscoverDetailState.Ready ?: return@launch
+            // The servers and the other scores arrive after the page is up, so neither holds it back.
+            ready.local?.let { ref ->
+                launch {
+                    val servers = runCatching { serversOf(ref) }.getOrNull().orEmpty()
+                    _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(servers = servers) else s }
+                }
+            }
+            if (sync.hasRatings) {
+                launch {
+                    val identity = SyncIdentity(type, ExternalIds(imdb = ready.detail.imdbId, tmdb = tmdbId, tvdb = ready.detail.tvdbId))
+                    val more = try { sync.ratings(identity) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+                    _state.update { s ->
+                        if (s is DiscoverDetailState.Ready) s.copy(ratings = mergedScores(s.ratings, more)) else s
+                    }
+                }
             }
             // Request state arrives after the page is up; Seerr may be slower than TMDB.
             val status = repository.requestStatus(type, tmdbId)
@@ -356,3 +380,7 @@ class DiscoverServicesViewModel(private val repository: DiscoverRepository) : Vi
         viewModelScope.launch { repository.saveServiceChoices(next) }
     }
 }
+
+/** MDBList's scores in its order, with TMDB's own score kept when MDBList has none for TMDB. */
+internal fun mergedScores(own: List<tv.halko.app.core.model.Rating>, more: List<tv.halko.app.core.model.Rating>): List<tv.halko.app.core.model.Rating> =
+    more.distinctBy { it.source } + own.filter { o -> more.none { it.source == o.source } }

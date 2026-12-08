@@ -251,12 +251,22 @@ fun MobileDiscoverDetailScreen(
                         Text(
                             listOfNotNull(
                                 discoverStatus(state.local, state.status),
-                                d.title.rating?.let { "TMDB %.1f".format(it) },
                                 d.genres.take(3).joinToString().takeIf { it.isNotEmpty() },
                             ).joinToString("  ·  "),
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (state.local != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // Every score is a chip on its own line, as on a library title page.
+                        val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(state.ratings)
+                        if (scores.isNotEmpty()) {
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                scores.forEach { tv.halko.app.ui.common.ScoreChip(it, MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelLarge) }
+                            }
+                        }
                         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val local = state.local
                             when (action) {
@@ -296,7 +306,24 @@ fun MobileDiscoverDetailScreen(
                                 Text("Open where-to-watch page")
                             }
                         }
-                        tv.halko.app.ui.mobile.MobileServiceChips(services.filter { it !== watchOn }, onService)
+                        // Servers first (logo and name), then the services not already on the main button.
+                        val otherServices = services.filter { it !== watchOn }
+                        if (state.servers.isNotEmpty() || otherServices.isNotEmpty()) {
+                            Text("Available on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (state.servers.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(state.servers, key = { it.ref.source.value }) { server ->
+                                    androidx.compose.material3.FilterChip(
+                                        selected = false,
+                                        onClick = { onOpenLocal(server.ref) },
+                                        label = { Text(server.serverName) },
+                                        leadingIcon = server.kind?.let { kind -> { tv.halko.app.ui.common.ServerKindLogo(kind) } },
+                                    )
+                                }
+                            }
+                        }
+                        tv.halko.app.ui.mobile.MobileServiceChips(otherServices, onService)
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                         d.title.overview?.let { Text(it) }
                         d.crewLine()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
