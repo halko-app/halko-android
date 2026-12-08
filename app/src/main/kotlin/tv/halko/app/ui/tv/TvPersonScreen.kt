@@ -137,6 +137,8 @@ internal fun CreditRow(
     focus: FocusRequester?,
     owned: Boolean,
     caption: (DiscoverTitle) -> String? = { null },
+    /** Hold OK on a card: the screen's own menu, when it has one. */
+    onHold: ((DiscoverTitle) -> Unit)? = null,
     onClick: (DiscoverTitle) -> Unit,
 ) {
     Column {
@@ -145,11 +147,12 @@ internal fun CreditRow(
             items(titles, key = { it.key() }) { t ->
                 val m = if (focus != null && t === titles.first()) Modifier.focusRequester(focus) else Modifier
                 val line = caption(t)
+                val hold = onHold?.let { h -> { h(t) } }
                 if (line == null) {
-                    TvDiscoverCard(t, owned = owned, onClick = { onClick(t) }, modifier = m)
+                    TvDiscoverCard(t, owned = owned, onClick = { onClick(t) }, modifier = m, onHold = hold)
                 } else {
                     Column(Modifier.width(LocalPosterWidth.current)) {
-                        TvDiscoverCard(t, owned = owned, onClick = { onClick(t) }, modifier = m)
+                        TvDiscoverCard(t, owned = owned, onClick = { onClick(t) }, modifier = m, onHold = hold)
                         Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
@@ -164,7 +167,23 @@ fun TvWatchlistScreen(
     state: tv.halko.app.ui.discover.WatchlistState,
     onOpenLocal: (MediaRef) -> Unit,
     onOpenTitle: (DiscoverTitle) -> Unit,
+    /** Takes a title off the watchlist, from its hold-OK menu. */
+    onRemove: suspend (DiscoverTitle) -> Unit = {},
 ) {
+    val menu = LocalOffServerMenu.current
+    val play = LocalPlayTitle.current
+    // Hold OK: Play for a film a server has, Watch on, the title page (the server's copy when there is one) and Remove.
+    fun hold(state: tv.halko.app.ui.discover.WatchlistState.Ready): (DiscoverTitle) -> Unit = { t ->
+        val local = state.local[t.key()]
+        menu?.open(
+            t,
+            OffServerMenuExtras(
+                play = local?.takeIf { t.type == tv.halko.app.core.model.MediaType.MOVIE && play != null }?.let { ref -> { play?.invoke(ref) } },
+                details = local?.let { ref -> { onOpenLocal(ref) } },
+                remove = { onRemove(t) },
+            ),
+        )
+    }
     when (state) {
         tv.halko.app.ui.discover.WatchlistState.Loading -> TvLoading(TvSkeleton.ROWS)
         tv.halko.app.ui.discover.WatchlistState.Empty -> TvMessage(
@@ -181,7 +200,7 @@ fun TvWatchlistScreen(
             ) {
                 item { TvPageTitle("Watchlist", Modifier.padding(start = TvSafeHorizontal)) }
                 if (state.ready.isNotEmpty()) item {
-                    CreditRow("Ready to watch", state.ready, first.takeIf { firstRow === state.ready }, owned = true) { t ->
+                    CreditRow("Ready to watch", state.ready, first.takeIf { firstRow === state.ready }, owned = true, onHold = hold(state)) { t ->
                         state.local[t.key()]?.let(onOpenLocal) ?: onOpenTitle(t)
                     }
                 }
@@ -192,11 +211,12 @@ fun TvWatchlistScreen(
                         first.takeIf { firstRow === state.comingSoon },
                         owned = false,
                         caption = { tv.halko.app.ui.discover.PersonCredits.dueLabel(it.released) },
+                        onHold = hold(state),
                         onClick = onOpenTitle,
                     )
                 }
                 if (state.elsewhere.isNotEmpty()) item {
-                    CreditRow("Out, not on your servers", state.elsewhere, first.takeIf { firstRow === state.elsewhere }, owned = false, onClick = onOpenTitle)
+                    CreditRow("Out, not on your servers", state.elsewhere, first.takeIf { firstRow === state.elsewhere }, owned = false, onHold = hold(state), onClick = onOpenTitle)
                 }
             }
             LaunchedEffect(Unit) { runCatching { first.requestFocus() } }

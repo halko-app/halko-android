@@ -102,11 +102,14 @@ fun mediaMenuChoices(f: MenuFacts): List<MenuChoice> {
 
 /**
  * The menu of a title no server has: one "Watch on" entry first ("Watch on <service>", or "Watch on…" opening the list
- * when two or more of the viewer's [services] carry it), then the title page.
+ * when two or more of the viewer's [services] carry it), then the title page. On the watchlist page a film a server has
+ * leads with Play ([playable]), and every title can be taken off the list ([onWatchlist]), last, as menus end with removals.
  */
-fun offServerMenuChoices(services: List<String>): List<MenuChoice> = listOfNotNull(
+fun offServerMenuChoices(services: List<String>, playable: Boolean = false, onWatchlist: Boolean = false): List<MenuChoice> = listOfNotNull(
+    MenuChoice(MenuAction.PLAY, "Play").takeIf { playable },
     watchOnLabel(services)?.let { MenuChoice(MenuAction.WATCH_ON, it) },
     MenuChoice(MenuAction.DETAILS, "Details"),
+    MenuChoice(MenuAction.WATCHLIST, "Remove from watchlist").takeIf { onWatchlist },
 )
 
 /** "Watch on <service>" for one service, "Watch on…" for several, null for none. */

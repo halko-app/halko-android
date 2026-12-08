@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -228,13 +231,26 @@ private fun TvNotInstalledDialog(option: WatchOnOption, playFrom: String?, onPla
 @androidx.compose.runtime.Stable
 class OffServerMenuController {
     internal var target by mutableStateOf<tv.halko.app.discover.DiscoverTitle?>(null)
+    internal var extras by mutableStateOf<OffServerMenuExtras?>(null)
     var enabled by mutableStateOf(false)
         internal set
 
-    fun open(title: tv.halko.app.discover.DiscoverTitle) {
+    /** [extras]: the watchlist page's own entries (Play, its own title page, Remove from watchlist). */
+    fun open(title: tv.halko.app.discover.DiscoverTitle, extras: OffServerMenuExtras? = null) {
+        this.extras = extras
         target = title
     }
 }
+
+/**
+ * What the watchlist page adds to a title's menu: [play] for a film a server has, [details] when its page is the
+ * server's copy, and [remove] to take it off the list.
+ */
+class OffServerMenuExtras(
+    val play: (() -> Unit)? = null,
+    val details: (() -> Unit)? = null,
+    val remove: (suspend () -> Unit)? = null,
+)
 
 val LocalOffServerMenu = androidx.compose.runtime.staticCompositionLocalOf<OffServerMenuController?> { null }
 
@@ -254,7 +270,9 @@ fun TvOffServerMenuHost(
         controller.enabled = tv.halko.app.data.discover.WatchOn.applies(settings.configured, mine)
     }
     val title = controller.target ?: return
+    val extras = controller.extras
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var services by remember(title) { mutableStateOf<List<WatchOnOption>?>(null) }
     var picking by remember(title) { mutableStateOf(false) }
     LaunchedEffect(title) {
@@ -272,8 +290,13 @@ fun TvOffServerMenuHost(
     val list = services ?: return
     fun close() {
         controller.target = null
+        controller.extras = null
     }
-    val choices = tv.halko.app.ui.common.offServerMenuChoices(list.map { it.name })
+    val choices = tv.halko.app.ui.common.offServerMenuChoices(
+        list.map { it.name },
+        playable = extras?.play != null,
+        onWatchlist = extras?.remove != null,
+    )
     val first = remember(title) { FocusRequester() }
     TvMenuDialog(
         target = title,
@@ -305,15 +328,30 @@ fun TvOffServerMenuHost(
                             } else {
                                 picking = true
                             }
-                            else -> {
+                            tv.halko.app.ui.common.MenuAction.PLAY -> {
                                 close()
-                                onOpen(title)
+                                extras?.play?.invoke()
+                            }
+                            tv.halko.app.ui.common.MenuAction.WATCHLIST -> {
+                                val remove = extras?.remove
+                                close()
+                                if (remove != null) scope.launch { tv.halko.app.data.attempt { remove() } }
+                            }
+                            else -> {
+                                val details = extras?.details
+                                close()
+                                details?.invoke() ?: onOpen(title)
                             }
                         }
                     },
                     leadingContent = {
                         Icon(
-                            if (choice.action == tv.halko.app.ui.common.MenuAction.WATCH_ON) Icons.AutoMirrored.Rounded.OpenInNew else Icons.Rounded.Info,
+                            when (choice.action) {
+                                tv.halko.app.ui.common.MenuAction.WATCH_ON -> Icons.AutoMirrored.Rounded.OpenInNew
+                                tv.halko.app.ui.common.MenuAction.PLAY -> Icons.Rounded.PlayArrow
+                                tv.halko.app.ui.common.MenuAction.WATCHLIST -> Icons.Rounded.BookmarkRemove
+                                else -> Icons.Rounded.Info
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(22.dp),
                         )
