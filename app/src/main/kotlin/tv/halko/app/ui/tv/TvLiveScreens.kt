@@ -453,11 +453,16 @@ fun TvAddPlaylistScreen(
     onDone: () -> Unit,
     submitLabel: String = "Add playlist",
     help: tv.halko.app.provider.SetupHelp? = null,
+    /** Offered under the address once the server there says it allows signing in with a code. */
+    codeSignIn: tv.halko.app.ui.sources.CodeSignInOffer? = null,
 ) {
     val values = remember { mutableStateMapOf<String, String>() }
     val first = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
+    val addressField = fields.firstOrNull { it.kind == ConfigField.Kind.URL }
+    val address = addressField?.let { values[it.key] }.orEmpty().trim()
+    val codeAllowed = tv.halko.app.ui.sources.codeSignInAllowed(codeSignIn, address) { values.toMap() }
 
     LaunchedEffect(state) { if (state == AddPlaylistState.Added) onDone() }
 
@@ -468,31 +473,36 @@ fun TvAddPlaylistScreen(
     ) {
         item { TvPageTitle(title) }
         help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it, Modifier.widthIn(max = 760.dp)) } }
-        items(fields, key = { it.key }) { field ->
-            OutlinedTextField(
-                value = values[field.key].orEmpty(),
-                onValueChange = { values[field.key] = it },
-                label = { androidx.compose.material3.Text(field.label) },
-                supportingText = field.hint?.let { hint -> { androidx.compose.material3.Text(hint) } },
-                singleLine = true,
-                visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = when (field.kind) {
-                        ConfigField.Kind.URL -> KeyboardType.Uri
-                        ConfigField.Kind.SECRET -> KeyboardType.Password
-                        ConfigField.Kind.NUMBER -> KeyboardType.Number
-                        else -> KeyboardType.Text
-                    },
-                    autoCorrectEnabled = false,
-                    // The keyboard's tick moves to the next field, and submits from the last.
-                    imeAction = if (field == fields.last()) androidx.compose.ui.text.input.ImeAction.Done else androidx.compose.ui.text.input.ImeAction.Next,
-                ),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                    onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
-                    onDone = { if (ready && state != AddPlaylistState.Checking) onSubmit(values.toMap()) },
-                ),
-                modifier = Modifier.width(640.dp).then(if (field == fields.first()) Modifier.focusRequester(first) else Modifier),
-            )
+        fields.forEach { field ->
+            item(key = field.key) {
+                OutlinedTextField(
+                    value = values[field.key].orEmpty(),
+                    onValueChange = { values[field.key] = it },
+                    label = { androidx.compose.material3.Text(field.label) },
+                    supportingText = field.hint?.let { hint -> { androidx.compose.material3.Text(hint) } },
+                    singleLine = true,
+                    visualTransformation = if (field.kind == ConfigField.Kind.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = when (field.kind) {
+                            ConfigField.Kind.URL -> KeyboardType.Uri
+                            ConfigField.Kind.SECRET -> KeyboardType.Password
+                            ConfigField.Kind.NUMBER -> KeyboardType.Number
+                            else -> KeyboardType.Text
+                        },
+                        autoCorrectEnabled = false,
+                        // The keyboard's tick moves to the next field, and submits from the last.
+                        imeAction = if (field == fields.last()) androidx.compose.ui.text.input.ImeAction.Done else androidx.compose.ui.text.input.ImeAction.Next,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
+                        onDone = { if (ready && state != AddPlaylistState.Checking) onSubmit(values.toMap()) },
+                    ),
+                    modifier = Modifier.width(640.dp).then(if (field == fields.first()) Modifier.focusRequester(first) else Modifier),
+                )
+            }
+            if (field == addressField && codeSignIn != null && codeAllowed != null) {
+                item(key = "code-sign-in") { TvCodeSignInOffer(codeSignIn, codeAllowed, address) }
+            }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -507,6 +517,27 @@ fun TvAddPlaylistScreen(
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/** Under a server's address: the button to sign in with a code, or a short note that the server has it off. */
+@Composable
+private fun TvCodeSignInOffer(offer: tv.halko.app.ui.sources.CodeSignInOffer, allowed: Boolean, address: String) {
+    if (!allowed) {
+        Text(offer.offNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.tv.material3.OutlinedButton(onClick = { offer.onStart(address) }) {
+            Text(tv.halko.app.ui.sources.CodeSignInOffer.LABEL)
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            tv.halko.app.ui.sources.CodeSignInOffer.DETAIL,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(max = 420.dp),
+        )
+    }
 }
 
 private const val CLOCK_TICK_MS = 30_000L

@@ -700,12 +700,19 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     val kind = entry.arguments?.getString("kind").orEmpty()
                     val vm = addSourceFormViewModel(kind)
                     val state by vm.state.collectAsStateWithLifecycle()
+                    val sources = appContainer().sourceManager
+                    val codeSignIn = remember(kind) {
+                        sources.codeSignIn(kind)?.let { signIn ->
+                            tv.halko.app.ui.sources.CodeSignInOffer(signIn) { address -> nav.navigate(Routes.link(kind, address, code = true)) }
+                        }
+                    }
                     TvAddPlaylistScreen(
                         title = "Add " + (appContainer().sourceManager.factoryList.value.firstOrNull { it.kind == kind }?.displayName?.let { "$it server" } ?: kind),
                         help = appContainer().sourceManager.factoryList.value.firstOrNull { it.kind == kind }?.setupHelp,
                         submitLabel = "Sign in",
                         fields = vm.fields,
                         state = state,
+                        codeSignIn = codeSignIn,
                         onSubmit = vm::submit,
                         onDone = { nav.popBackStack(TopLevel.HOME.route, inclusive = false) },
                     )
@@ -889,11 +896,20 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             nullable = true
                             defaultValue = null
                         },
+                        navArgument("code") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
                     ),
                 ) { entry ->
                     val kind = entry.arguments?.getString("kind").orEmpty()
                     val url = entry.arguments?.getString("url")
-                    val vm = deviceLinkViewModel(kind, url?.let { mapOf("url" to it) }.orEmpty())
+                    val vm = deviceLinkViewModel(kind, url?.let { mapOf("url" to it) }.orEmpty(), entry.arguments?.getBoolean("code") == true)
+                    // Polling waits while the app is in the background.
+                    androidx.lifecycle.compose.LifecycleStartEffect(vm) {
+                        vm.setForeground(true)
+                        onStopOrDispose { vm.setForeground(false) }
+                    }
                     val state by vm.state.collectAsStateWithLifecycle()
                     TvLinkScreen(
                         title = "Sign in to ${kindLabel(kind)}",

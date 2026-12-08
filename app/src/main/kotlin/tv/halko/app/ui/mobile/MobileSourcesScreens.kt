@@ -199,7 +199,18 @@ fun MobileLinkScreen(
         ) {
             when (state) {
                 LinkState.Starting -> Text("Getting a code…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                is LinkState.ShowCode -> {
+                is LinkState.ShowCode -> if (state.instructions != null) {
+                    Text(state.instructions, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                    Text(state.code, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "This screen updates automatically once the code is approved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
                     Text("Go to ${state.url.removePrefix("https://").removePrefix("http://")} and enter", textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     Text(state.code, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
@@ -247,6 +258,11 @@ fun MobileLinkScreen(
                     }
                     Spacer(Modifier.height(24.dp))
                     Button(onClick = onDone) { Text("Done") }
+                }
+                LinkState.Expired -> {
+                    Text("This code has expired.", textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(24.dp))
+                    Button(onClick = onRetry) { Text("Get a new code") }
                 }
                 is LinkState.Failed -> {
                     Text(state.message, textAlign = TextAlign.Center)

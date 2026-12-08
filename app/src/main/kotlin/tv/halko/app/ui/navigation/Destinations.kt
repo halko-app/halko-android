@@ -96,10 +96,13 @@ object Routes {
     const val SETUP = "sources/setup/{kind}"
     fun setup(kind: String) = "sources/setup/$kind"
 
-    /** Sign-in; [url] carries a server address entered on the setup form. */
-    const val LINK = "sources/link/{kind}?url={url}"
-    fun link(kind: String, url: String? = null) =
-        "sources/link/$kind" + (url?.let { "?url=${Uri.encode(it)}" } ?: "")
+    /**
+     * Sign-in; [url] carries a server address entered on the setup form. [code] is the server's own code sign-in,
+     * offered beside a form's username and password.
+     */
+    const val LINK = "sources/link/{kind}?url={url}&code={code}"
+    fun link(kind: String, url: String? = null, code: Boolean = false) =
+        "sources/link/$kind?code=$code" + (url?.let { "&url=${Uri.encode(it)}" } ?: "")
 
     const val PLAYLISTS = "playlists"
     const val ADD_PLAYLIST = "playlists/add/{kind}"

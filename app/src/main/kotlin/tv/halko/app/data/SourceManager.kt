@@ -112,6 +112,9 @@ class SourceManager(
     fun deviceAuth(kind: String, input: Map<String, String> = emptyMap()): DeviceCodeAuth? =
         factories[kind]?.deviceAuth(host, input)
 
+    /** A form-configured kind's second way in, with a code approved on another device; null when it has none. */
+    fun codeSignIn(kind: String): tv.halko.app.provider.CodeSignIn? = factories[kind]?.codeSignIn(host)
+
     /** Fields to ask for before sign-in (e.g. a server address); empty when none. */
     fun configFields(kind: String): List<ConfigField> = factories[kind]?.configFields.orEmpty()
 
