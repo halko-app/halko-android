@@ -35,6 +35,8 @@ fun FirstRunSetup(container: AppContainer, open: () -> Unit) {
         }
         val done = session.done.filterNotNull().first()
         if (SetupPlan.showOnStart(done, SetupFacts())) {
+            // A first run starts on today's layout: nothing has moved for it.
+            session.settingsMoveTold()
             session.start(SetupPlan.firstRun())
             open()
         }

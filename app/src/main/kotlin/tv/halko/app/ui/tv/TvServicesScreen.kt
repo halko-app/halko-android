@@ -84,7 +84,7 @@ fun TvServicesScreen(
         ServicesState.Loading -> TvLoading(TvSkeleton.ROWS)
         ServicesState.NotConfigured -> TvMessage(
             "Services",
-            "Add a TMDB key in Settings › Discover to see what's on your streaming services.",
+            "Add a TMDB key in Settings › Discover & requests to see what's on your streaming services.",
             action = "Discover settings",
             onAction = onConfigure,
         )

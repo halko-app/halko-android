@@ -69,15 +69,25 @@ class RailItemsTest {
         assertEquals(TvNav, railItems(emptyList(), current = TopLevel.SERVICES, services = false))
     }
 
-    @Test
-    fun `the phone bar has no Services`() {
-        assertEquals(false, TopLevel.SERVICES in MobileNav)
-    }
 
     @Test
     fun `the phone bar drops Live TV the same way`() {
-        assertEquals(MobileNav - TopLevel.LIVE_TV, mobileNavItems(liveTv = false))
-        assertEquals(MobileNav, mobileNavItems(liveTv = true))
-        assertEquals(MobileNav, mobileNavItems(liveTv = false, current = TopLevel.LIVE_TV))
+        assertEquals(MobileNav - TopLevel.LIVE_TV, mobileNavItems(liveTv = false, services = true))
+        assertEquals(MobileNav, mobileNavItems(liveTv = true, services = true))
+        assertEquals(MobileNav, mobileNavItems(liveTv = false, services = true, current = TopLevel.LIVE_TV))
+    }
+
+    @Test
+    fun `the phone bar shows Services only when it is set up, and stays while it is open`() {
+        assertEquals(MobileNav - TopLevel.SERVICES, mobileNavItems(liveTv = true, services = false))
+        assertEquals(MobileNav, mobileNavItems(liveTv = true, services = false, current = TopLevel.SERVICES))
+        assertEquals(listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIBRARY), mobileNavItems(liveTv = false, services = false))
+    }
+
+    @Test
+    fun `the phone bar holds five at most and Settings is not on it`() {
+        assertEquals(true, mobileNavItems(liveTv = true, services = true).size <= 5)
+        assertEquals(false, TopLevel.MORE in MobileNav)
+        assertEquals(false, TopLevel.SETTINGS in MobileNav)
     }
 }

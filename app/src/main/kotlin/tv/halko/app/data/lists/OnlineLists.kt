@@ -315,7 +315,7 @@ class OnlineLists(
             val token = if (list.origin == ListOrigin.OWN) traktToken() else null
             TraktLists(http, clientId, USER_AGENT, token).items(list.ref, MAX_LIST_TITLES)
         }
-        ListSource.TMDB -> (tmdb() ?: throw ListException("Add a TMDB key in Settings › Discover to read this list.")).listTitles(list.ref, MAX_LIST_TITLES)
+        ListSource.TMDB -> (tmdb() ?: throw ListException("Add a TMDB key in Settings › Discover & requests to read this list.")).listTitles(list.ref, MAX_LIST_TITLES)
         ListSource.IMDB_FILE, ListSource.LETTERBOXD_FILE -> cached(list.id)?.titles.orEmpty()
     }
 

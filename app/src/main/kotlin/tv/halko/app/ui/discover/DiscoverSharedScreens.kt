@@ -445,7 +445,7 @@ fun MobilePersonScreen(state: PersonState, onOpenLocal: (MediaRef) -> Unit, onOp
         PersonState.Loading -> Box(Modifier.fillMaxSize())
         is PersonState.Failed -> Text(state.message, modifier = Modifier.statusBarsPadding().padding(24.dp))
         is PersonState.NeedsTmdb -> Text(
-            "Add a TMDB key in Settings › Discover to see what else ${state.name} has been in.",
+            "Add a TMDB key in Settings › Discover & requests to see what else ${state.name} has been in.",
             modifier = Modifier.statusBarsPadding().padding(24.dp),
         )
         is PersonState.Ready -> {

@@ -397,7 +397,7 @@ fun homeRowEntries(
             name = names[it.key] ?: it.type.label,
             // The service's logo says where an online list comes from, so the line under it doesn't have to.
             detail = list?.let { o -> if (o.source.isUpload) "Uploaded list" else "Online list" }
-                ?: "Needs a TMDB key or Trakt. Set one up in Settings › Discover or Sync"
+                ?: "Needs a TMDB key or Trakt. Set one up in Settings › Discover & requests or Watch history sync"
                     .takeIf { _ -> it.type == tv.halko.app.data.settings.HomeRowType.TRENDING && !trendingAvailable }
                 ?: it.type.detail,
             hidden = !it.shown,

@@ -45,7 +45,7 @@ fun TvPersonScreen(state: PersonState, onOpenLocal: (MediaRef) -> Unit, onOpenTi
     when (state) {
         PersonState.Loading -> TvLoading(TvSkeleton.ROWS)
         is PersonState.Failed -> TvMessage("Cast", state.message, action = "Try again", onAction = onRetry)
-        is PersonState.NeedsTmdb -> TvPlaceholderScreen(state.name, "Add a TMDB key in Settings › Discover to see what else ${state.name} has been in.")
+        is PersonState.NeedsTmdb -> TvPlaceholderScreen(state.name, "Add a TMDB key in Settings › Discover & requests to see what else ${state.name} has been in.")
         is PersonState.Ready -> TvPerson(state, onOpenLocal, onOpenTitle)
     }
 }

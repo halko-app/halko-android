@@ -310,7 +310,7 @@ private fun MobileLibraryGrid(
 
 /** A filter chip that opens a menu of choices. */
 @Composable
-private fun MenuChip(label: String, selected: Boolean, options: List<Pair<String, () -> Unit>>) {
+internal fun MenuChip(label: String, selected: Boolean, options: List<Pair<String, () -> Unit>>) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(

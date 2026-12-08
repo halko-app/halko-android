@@ -42,6 +42,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import tv.halko.app.ui.common.cardLabel
 import androidx.compose.ui.layout.ContentScale
@@ -75,10 +78,16 @@ fun MobileHomeScreen(
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
     onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit = { _, _ -> },
     onOpenDiscover: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    /** Press and hold on the logo: "Who's watching". Null with one profile. */
+    onSwitchProfile: (() -> Unit)? = null,
+    /** The active profile's initial, shown on the logo when there are several profiles. */
+    profileInitial: String? = null,
+    updatePending: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            HalkoMark()
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            HalkoMark(onOpenSettings, onSwitchProfile, profileInitial, updatePending)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             androidx.compose.material3.IconButton(onClick = onSearch) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
@@ -88,22 +97,74 @@ fun MobileHomeScreen(
     }
 }
 
-/** The app's icon, at the top of Home. */
+/**
+ * The app's icon at the top of Home, and the way into Settings: a tap opens Settings, press and hold switches profile
+ * ([onSwitchProfile], with two or more profiles). It carries the active profile's initial and the update dot.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HalkoMark() {
+private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, initial: String?, updatePending: Boolean) {
+    val label = if (updatePending) "Settings, update available" else "Settings"
     Box(
-        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
-            .background(androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)),
+        Modifier
+            .size(48.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
+            .combinedClickable(
+                onClickLabel = "Open settings",
+                onLongClickLabel = if (onSwitchProfile != null) "Switch profile" else null,
+                onLongClick = onSwitchProfile,
+                onClick = onOpenSettings,
+            )
+            .settingsMarkSemantics(label, onSwitchProfile),
         contentAlignment = Alignment.Center,
     ) {
-        // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.
-        androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(tv.halko.app.R.drawable.ic_launcher_foreground),
-            contentDescription = "Halko",
-            modifier = Modifier.requiredSize(55.dp),
-        )
+        Box(
+            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
+                .background(androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)),
+            contentAlignment = Alignment.Center,
+        ) {
+            // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(tv.halko.app.R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.requiredSize(55.dp),
+            )
+        }
+        initial?.let {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(18.dp)
+                    .background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape)
+                    .padding(1.5.dp)
+                    .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, maxLines = 1)
+            }
+        }
+        if (updatePending) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(10.dp)
+                    .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
+            )
+        }
     }
 }
+
+/** The logo reads as one button, "Settings", with switching profile offered as a named action. */
+private fun Modifier.settingsMarkSemantics(label: String, onSwitchProfile: (() -> Unit)?): Modifier =
+    this.then(
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = label
+            role = androidx.compose.ui.semantics.Role.Button
+            if (onSwitchProfile != null) {
+                customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Switch profile") { onSwitchProfile(); true })
+            }
+        },
+    )
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -392,15 +453,20 @@ private fun MobileWelcome(onAddSource: () -> Unit) {
 }
 
 @Composable
-fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boolean = false) {
-    // Unlike the other screens, Settings stops at the top of the bottom bar instead of scrolling under it.
-    LazyColumn(Modifier.fillMaxSize().padding(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
+fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boolean = false, onBack: (() -> Unit)? = null) {
+    // Opened from the logo on Home, as a page of its own: the bar hides and a back arrow leads back.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
-            Text(
-                "Settings",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
+                if (onBack != null) {
+                    androidx.compose.material3.IconButton(onClick = onBack) {
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                } else {
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text("Settings", style = MaterialTheme.typography.headlineSmall)
+            }
         }
         items(SettingsSection.entries) { section ->
             if (section.startsGroup) {
