@@ -37,7 +37,7 @@ enum class TopLevel(
     DISCOVER("discover", "Discover", Icons.Rounded.Explore),
     SEARCH("search", "Search", Icons.Rounded.Search),
     LIVE_TV("livetv", "Live TV", Icons.Rounded.LiveTv),
-    /** What is on the viewer's streaming services (TMDB). TV only for now. */
+    /** What is on the viewer's streaming services (TMDB). */
     SERVICES("services", "Services", Icons.Rounded.Subscriptions),
     MOVIES("movies", "Movies", Icons.Rounded.Movie),
     SHOWS("shows", "TV Shows", Icons.Rounded.Tv),
@@ -80,14 +80,19 @@ fun railItems(
 }
 
 /**
- * The phone's bottom bar. Live TV has no content until a playlist is added, so it leaves the bar then (and stays while
- * its screen is open).
+ * The phone's bottom bar, by the TV rail's rules: Live TV needs a playlist ([liveTv]) and Services a TMDB key and a
+ * chosen service ([services]); each stays while its screen is open ([current]).
  */
-fun mobileNavItems(liveTv: Boolean, current: TopLevel? = null): List<TopLevel> =
-    MobileNav.filter { it != TopLevel.LIVE_TV || liveTv || current == TopLevel.LIVE_TV }
+fun mobileNavItems(liveTv: Boolean, services: Boolean = false, current: TopLevel? = null): List<TopLevel> =
+    MobileNav
+        .filter { it != TopLevel.LIVE_TV || liveTv || current == TopLevel.LIVE_TV }
+        .filter { it != TopLevel.SERVICES || services || current == TopLevel.SERVICES }
 
-/** Bottom bar on phones. "More" holds settings, profiles and sources. Search joins in a later update. */
-val MobileNav = listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.LIBRARY, TopLevel.MORE)
+/**
+ * Bottom bar on phones: five at most. Settings (with profiles and sources) opens from the logo at the top of Home
+ * ([TopLevel.MORE] is its route); Search is the icon beside it.
+ */
+val MobileNav = listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.SERVICES, TopLevel.LIBRARY)
 
 object Routes {
     const val SOURCES = "sources"
@@ -129,6 +134,8 @@ object Routes {
     const val DISCOVER_SERVICE = "discover-service/{id}"
     fun discoverService(id: Int) = "discover-service/$id"
     const val DISCOVER_SERVICES = "settings/discover/services"
+    /** The whole watchlist, from the end of Home's Watchlist row. */
+    const val WATCHLIST = "watchlist"
     /** Where the viewer's services show: title pages and the Services page's rows, each switched apart. */
     const val SERVICE_USES = "settings/discover/services/uses"
     /** A cast member's page; [tmdb] when known (Discover), otherwise looked up by name (server cast lists). */

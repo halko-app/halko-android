@@ -6,6 +6,7 @@ package tv.halko.app.player
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.view.Display
 import java.util.Locale
@@ -29,11 +30,23 @@ object DeviceCapabilities {
         startPositionMs: Long? = null,
         passthrough: AudioPassthrough = AudioPassthrough.AUTO,
     ): PlaybackRequest {
-        val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .filterNot { it.isEncoder }
+        val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filterNot { it.isEncoder }
+        val decoders = infos
             .flatMap { it.supportedTypes.asList() }
             .map { it.lowercase(Locale.ROOT) }
             .toSet()
+        // A software decoder listing Main 10 can't stand in for a hardware one without it: when a type has hardware
+        // decoders, only theirs count.
+        val hardware = if (android.os.Build.VERSION.SDK_INT >= 29) infos.filter { it.isHardwareAccelerated } else emptyList()
+        val profiles = buildMap<String, MutableSet<Int>> {
+            for (info in infos) for (type in info.supportedTypes) {
+                if (android.os.Build.VERSION.SDK_INT >= 29 && !info.isHardwareAccelerated &&
+                    hardware.any { h -> h.supportedTypes.any { it.equals(type, ignoreCase = true) } }
+                ) continue
+                val levels = runCatching { info.getCapabilitiesForType(type).profileLevels }.getOrNull() ?: continue
+                getOrPut(type.lowercase(Locale.ROOT)) { mutableSetOf() }.addAll(levels.map { it.profile })
+            }
+        }
 
         val video = buildSet {
             add("h264")
@@ -58,6 +71,7 @@ object DeviceCapabilities {
         return PlaybackRequest(
             startPositionMs = startPositionMs,
             videoCodecs = video,
+            eightBitOnly = eightBitOnly(video, profiles),
             audioCodecs = audio,
             audioPassthrough = AudioOutput.passthroughCodecs(context, passthrough),
             containers = CONTAINERS,
@@ -66,6 +80,32 @@ object DeviceCapabilities {
             preferredAudioLanguage = Locale.getDefault().language,
         )
     }
+
+    /** The 10-bit profiles of each codec checked, by its Plex/ffmpeg name and decoder type. */
+    private val TEN_BIT = mapOf(
+        "hevc" to ("video/hevc" to setOf(
+            CodecProfileLevel.HEVCProfileMain10, CodecProfileLevel.HEVCProfileMain10HDR10, CodecProfileLevel.HEVCProfileMain10HDR10Plus,
+        )),
+        "av1" to ("video/av01" to setOf(
+            CodecProfileLevel.AV1ProfileMain10, CodecProfileLevel.AV1ProfileMain10HDR10, CodecProfileLevel.AV1ProfileMain10HDR10Plus,
+        )),
+        "vp9" to ("video/x-vnd.on2.vp9" to setOf(
+            CodecProfileLevel.VP9Profile2, CodecProfileLevel.VP9Profile3, CodecProfileLevel.VP9Profile2HDR,
+            CodecProfileLevel.VP9Profile3HDR, CodecProfileLevel.VP9Profile2HDR10Plus, CodecProfileLevel.VP9Profile3HDR10Plus,
+        )),
+        // H.264 is left out: almost no device decodes High 10, and limiting it would convert ordinary files whose
+        // bit depth a server doesn't know.
+    )
+
+    /**
+     * The codecs in [video] that no decoder here offers a 10-bit profile for, from each decoder type's [profiles]. A
+     * device with an HEVC decoder but no Main 10 profile would otherwise be sent 10-bit HEVC it can't decode.
+     */
+    internal fun eightBitOnly(video: Set<String>, profiles: Map<String, Set<Int>>): Set<String> =
+        video.filterTo(mutableSetOf()) { codec ->
+            val (type, tenBit) = TEN_BIT[codec] ?: return@filterTo false
+            profiles[type].orEmpty().none { it in tenBit }
+        }
 
     @Suppress("DEPRECATION") // Display.hdrCapabilities is the only API that works back to minSdk 28.
     private fun hdrTypes(context: Context): Set<Int> {

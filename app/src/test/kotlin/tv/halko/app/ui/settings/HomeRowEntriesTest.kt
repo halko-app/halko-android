@@ -41,7 +41,7 @@ class HomeRowEntriesTest {
         val only = HomeLayout(rows = listOf(HomeRowPref(HomeRowType.TRENDING)))
         assertEquals("This week's trending films and shows that your servers have", homeRowEntries(only, emptyList()).single().detail)
         assertEquals(
-            "Needs a TMDB key or Trakt. Set one up in Settings › Discover or Sync",
+            "Needs a TMDB key or Trakt. Set one up in Settings › Discover & requests or Watch history sync",
             homeRowEntries(only, emptyList(), trendingAvailable = false).single().detail,
         )
     }

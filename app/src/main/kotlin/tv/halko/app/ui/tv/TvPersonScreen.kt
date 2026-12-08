@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -41,22 +42,38 @@ import tv.halko.app.ui.discover.key
 
 /** A cast member: who they are, then their titles on your servers, then everything else they've been in. */
 @Composable
-fun TvPersonScreen(state: PersonState, onOpenLocal: (MediaRef) -> Unit, onOpenTitle: (DiscoverTitle) -> Unit, onRetry: () -> Unit = {}) {
+fun TvPersonScreen(
+    state: PersonState,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+    onRetry: () -> Unit = {},
+    onSort: (tv.halko.app.ui.discover.CreditSort) -> Unit = {},
+) {
     when (state) {
         PersonState.Loading -> TvLoading(TvSkeleton.ROWS)
         is PersonState.Failed -> TvMessage("Cast", state.message, action = "Try again", onAction = onRetry)
-        is PersonState.NeedsTmdb -> TvPlaceholderScreen(state.name, "Add a TMDB key in Settings › Discover to see what else ${state.name} has been in.")
-        is PersonState.Ready -> TvPerson(state, onOpenLocal, onOpenTitle)
+        is PersonState.NeedsTmdb -> TvPlaceholderScreen(state.name, "Add a TMDB key in Settings › Discover & requests to see what else ${state.name} has been in.")
+        is PersonState.Ready -> TvPerson(state, onOpenLocal, onOpenTitle, onSort)
     }
 }
 
 @Composable
-private fun TvPerson(state: PersonState.Ready, onOpenLocal: (MediaRef) -> Unit, onOpenTitle: (DiscoverTitle) -> Unit) {
+private fun TvPerson(
+    state: PersonState.Ready,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+    onSort: (tv.halko.app.ui.discover.CreditSort) -> Unit,
+) {
     val p = state.person
     val colors = MaterialTheme.colorScheme
     val first = remember { FocusRequester() }
     val onServer = state.onServer
     val elsewhere = state.elsewhere
+    val upcoming = state.upcoming
+    val caption: (DiscoverTitle) -> String? = { t ->
+        tv.halko.app.ui.discover.PersonCredits.moneyLabel(state.sort, state.money[t.tmdbId])
+            ?.let { "${state.sort.label} $it" }
+    }
     LazyColumn(
         contentPadding = PaddingValues(top = TvSafeVertical, bottom = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(32.dp),
@@ -82,25 +99,107 @@ private fun TvPerson(state: PersonState.Ready, onOpenLocal: (MediaRef) -> Unit, 
                 }
             }
         }
+        // Work still to come, soonest first: its page has Add to watchlist.
+        if (upcoming.isNotEmpty()) item {
+            CreditRow("Coming up", upcoming, first, owned = false, caption = { tv.halko.app.ui.discover.PersonCredits.dueLabel(it.released) }, onClick = onOpenTitle)
+        }
+        item {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = TvSafeHorizontal),
+            ) {
+                Text("Sort by", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                tv.halko.app.ui.discover.CreditSort.entries.forEach { s ->
+                    TvChip(s.label, selected = state.sort == s, onClick = { onSort(s) })
+                }
+                if (state.moneyLoading) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("Reading box office…", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
+            }
+        }
         if (onServer.isNotEmpty()) item {
-            CreditRow("On your server", onServer, first, owned = true) { t -> state.local[t.key()]?.let(onOpenLocal) }
+            CreditRow("On your server", onServer, first.takeIf { upcoming.isEmpty() }, owned = true, caption = caption) { t -> state.local[t.key()]?.let(onOpenLocal) }
         }
         if (elsewhere.isNotEmpty()) item {
-            CreditRow("More from ${p.name}", elsewhere, first.takeIf { onServer.isEmpty() }, owned = false, onClick = onOpenTitle)
+            CreditRow("More from ${p.name}", elsewhere, first.takeIf { onServer.isEmpty() && upcoming.isEmpty() }, owned = false, caption = caption, onClick = onOpenTitle)
         }
     }
-    LaunchedEffect(p.id, onServer.isNotEmpty()) { runCatching { first.requestFocus() } }
+    LaunchedEffect(p.id) { runCatching { first.requestFocus() } }
 }
 
 @Composable
-private fun CreditRow(title: String, titles: List<DiscoverTitle>, focus: FocusRequester?, owned: Boolean, onClick: (DiscoverTitle) -> Unit) {
+internal fun CreditRow(
+    title: String,
+    titles: List<DiscoverTitle>,
+    focus: FocusRequester?,
+    owned: Boolean,
+    caption: (DiscoverTitle) -> String? = { null },
+    onClick: (DiscoverTitle) -> Unit,
+) {
     Column {
         Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(start = TvSafeHorizontal, bottom = 12.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = TvSafeHorizontal), horizontalArrangement = Arrangement.spacedBy(PosterGap)) {
             items(titles, key = { it.key() }) { t ->
                 val m = if (focus != null && t === titles.first()) Modifier.focusRequester(focus) else Modifier
-                TvDiscoverCard(t, owned = owned, onClick = { onClick(t) }, modifier = m)
+                val line = caption(t)
+                if (line == null) {
+                    TvDiscoverCard(t, owned = owned, onClick = { onClick(t) }, modifier = m)
+                } else {
+                    Column(Modifier.width(LocalPosterWidth.current)) {
+                        TvDiscoverCard(t, owned = owned, onClick = { onClick(t) }, modifier = m)
+                        Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
             }
+        }
+    }
+}
+
+/** The whole watchlist: ready to watch, coming soon (with its date) and out but on none of the servers. */
+@Composable
+fun TvWatchlistScreen(
+    state: tv.halko.app.ui.discover.WatchlistState,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+) {
+    when (state) {
+        tv.halko.app.ui.discover.WatchlistState.Loading -> TvLoading(TvSkeleton.ROWS)
+        tv.halko.app.ui.discover.WatchlistState.Empty -> TvMessage(
+            "Watchlist",
+            "Nothing on your watchlist yet. Add a film or show from its page, even before it's out.",
+        )
+        is tv.halko.app.ui.discover.WatchlistState.Ready -> {
+            val first = remember { FocusRequester() }
+            val firstRow = listOf(state.ready, state.comingSoon, state.elsewhere).first { it.isNotEmpty() }
+            LazyColumn(
+                contentPadding = PaddingValues(top = TvSafeVertical, bottom = TvSafeVertical),
+                verticalArrangement = Arrangement.spacedBy(32.dp),
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            ) {
+                item { TvPageTitle("Watchlist", Modifier.padding(start = TvSafeHorizontal)) }
+                if (state.ready.isNotEmpty()) item {
+                    CreditRow("Ready to watch", state.ready, first.takeIf { firstRow === state.ready }, owned = true) { t ->
+                        state.local[t.key()]?.let(onOpenLocal) ?: onOpenTitle(t)
+                    }
+                }
+                if (state.comingSoon.isNotEmpty()) item {
+                    CreditRow(
+                        "Coming soon",
+                        state.comingSoon,
+                        first.takeIf { firstRow === state.comingSoon },
+                        owned = false,
+                        caption = { tv.halko.app.ui.discover.PersonCredits.dueLabel(it.released) },
+                        onClick = onOpenTitle,
+                    )
+                }
+                if (state.elsewhere.isNotEmpty()) item {
+                    CreditRow("Out, not on your servers", state.elsewhere, first.takeIf { firstRow === state.elsewhere }, owned = false, onClick = onOpenTitle)
+                }
+            }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
         }
     }
 }

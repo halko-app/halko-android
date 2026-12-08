@@ -179,6 +179,29 @@ class PlexMappingTest {
     }
 
     @Test
+    fun tenBitVideoOnAnEightBitDecoderIsConvertedNotPlayedOrCopied() {
+        val eightBit = PlaybackRequest(
+            videoCodecs = setOf("h264", "hevc"), eightBitOnly = setOf("hevc"), audioCodecs = setOf("aac"), containers = setOf("mkv"),
+            supportsHdr = true, supportsDolbyVision = false,
+        )
+        fun film(codec: String, depth: Int?) =
+            PlexMedia("mkv", codec, "aac", parts = listOf(PlexPart("/p", streams = listOf(PlexStream(1, 1, codec, bitDepth = depth)))))
+        assertFalse(PlexPlayback.canDirectPlay(film("hevc", 10), eightBit))
+        assertTrue(PlexPlayback.canDirectPlay(film("hevc", 8), eightBit))
+        assertTrue(PlexPlayback.canDirectPlay(film("hevc", null), eightBit))
+        assertTrue(PlexPlayback.canDirectPlay(film("hevc", 10), eightBit.copy(eightBitOnly = emptySet())))
+        fun directStream(media: PlexMedia) =
+            PlexPlayback.transcodeUrl(base, "1", 0, "s", eightBit, "c", "TOKEN", media = media).queryParameter("directStream")
+        assertEquals("0", directStream(film("hevc", 10)))
+        assertEquals("1", directStream(film("hevc", 8)))
+        // With copying off (the retry after a decoder failure), the sound isn't copied either.
+        fun audioCopy(r: PlaybackRequest) =
+            PlexPlayback.transcodeUrl(base, "1", 0, "s", r, "c", "TOKEN", media = film("hevc", 8)).queryParameter("directStreamAudio")
+        assertEquals("1", audioCopy(eightBit))
+        assertEquals("0", audioCopy(eightBit.copy(allowDirectPlay = false)))
+    }
+
+    @Test
     fun resourcesFilterToServers() {
         val json = """[
           {"name":"Den TV","clientIdentifier":"p1","provides":"player,pubsub-player"},

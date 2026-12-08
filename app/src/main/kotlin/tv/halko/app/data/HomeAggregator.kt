@@ -23,10 +23,18 @@ data class HomeRow(
     val id: String = kind.name,
     /** A server's row of collections; [items] is then empty. */
     val groups: List<tv.halko.app.core.model.MediaGroup> = emptyList(),
-    /** The row ends with a card that opens Discover, where the titles you don't have are. */
-    val opensDiscover: Boolean = false,
+    /** A card at the row's end that opens more: Discover, or the whole watchlist. */
+    val end: End? = null,
 ) {
-    val isEmpty: Boolean get() = items.isEmpty() && groups.isEmpty()
+    /** A row with only an end card still shows: the watchlist page has titles no server has yet. */
+    val isEmpty: Boolean get() = items.isEmpty() && groups.isEmpty() && end == null
+
+    enum class End(val label: String) {
+        /** Discover, where the titles you don't have are. */
+        DISCOVER("More in Discover"),
+        /** The watchlist page: titles not out yet and ones on none of the servers too. */
+        WATCHLIST("Whole watchlist"),
+    }
 
     enum class Kind(val title: String) {
         CONTINUE_WATCHING("Continue watching"),
@@ -51,7 +59,15 @@ data class HomeRow(
 data class HomeContent(
     val rows: List<HomeRow>,
     val failedSources: Set<SourceId>,
-)
+) {
+    /** The Watchlist row with its end card, added on its own when Halko's watchlist has titles no server has. */
+    fun withWatchlistEnd(saved: Boolean): HomeContent {
+        if (!saved) return this
+        val has = rows.any { it.kind == HomeRow.Kind.WATCHLIST }
+        val marked = rows.map { if (it.kind == HomeRow.Kind.WATCHLIST) it.copy(end = HomeRow.End.WATCHLIST) else it }
+        return copy(rows = if (has) marked else marked + HomeRow(HomeRow.Kind.WATCHLIST, emptyList(), end = HomeRow.End.WATCHLIST))
+    }
+}
 
 /**
  * Builds the consolidated home rows across every source. All sources are queried in

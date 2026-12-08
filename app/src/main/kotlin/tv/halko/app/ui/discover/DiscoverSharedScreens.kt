@@ -349,7 +349,7 @@ fun MobileDiscoverDetailScreen(
                             if (action == DiscoverAction.REQUEST) {
                                 if (watchOn == null) Button(onClick = onRequest) { Text("Request") } else OutlinedButton(onClick = onRequest) { Text("Request") }
                             }
-                            OutlinedButton(onClick = onWatchlist) { Text("Watchlist") }
+                            OutlinedButton(onClick = onWatchlist) { Text(if (state.inWatchlist) "On watchlist" else "Watchlist") }
                             d.trailerYoutubeId?.let { id ->
                                 val context = androidx.compose.ui.platform.LocalContext.current
                                 OutlinedButton(onClick = { tv.halko.app.ui.common.openYoutube(context, id) }) { Text("Trailer") }
@@ -443,12 +443,18 @@ internal fun MobileDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: (
 
 /** Phone page for a cast member: photo and biography, their titles on your servers, then everything else. */
 @Composable
-fun MobilePersonScreen(state: PersonState, onOpenLocal: (MediaRef) -> Unit, onOpenTitle: (DiscoverTitle) -> Unit, onBack: () -> Unit) {
+fun MobilePersonScreen(
+    state: PersonState,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+    onBack: () -> Unit,
+    onSort: (CreditSort) -> Unit = {},
+) {
     when (state) {
         PersonState.Loading -> Box(Modifier.fillMaxSize())
         is PersonState.Failed -> Text(state.message, modifier = Modifier.statusBarsPadding().padding(24.dp))
         is PersonState.NeedsTmdb -> Text(
-            "Add a TMDB key in Settings › Discover to see what else ${state.name} has been in.",
+            "Add a TMDB key in Settings › Discover & requests to see what else ${state.name} has been in.",
             modifier = Modifier.statusBarsPadding().padding(24.dp),
         )
         is PersonState.Ready -> {
@@ -482,13 +488,32 @@ fun MobilePersonScreen(state: PersonState, onOpenLocal: (MediaRef) -> Unit, onOp
                         )
                     }
                 }
+                // Work still to come, soonest first: its page has Add to watchlist.
+                val upcoming = state.upcoming
+                if (upcoming.isNotEmpty()) item {
+                    PersonRow("Coming up", upcoming, owned = false, caption = { PersonCredits.dueLabel(it.released) }, onClick = onOpenTitle)
+                }
+                item {
+                    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        tv.halko.app.ui.mobile.MenuChip(
+                            "Sort: ${state.sort.label}",
+                            selected = state.sort != CreditSort.POPULAR,
+                            options = CreditSort.entries.map { s -> (if (s == state.sort) "✓  ${s.label}" else s.label) to { onSort(s) } },
+                        )
+                        if (state.moneyLoading) {
+                            Spacer(Modifier.width(12.dp))
+                            Text("Reading box office…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                val caption: (DiscoverTitle) -> String? = { t -> PersonCredits.moneyLabel(state.sort, state.money[t.tmdbId])?.let { "${state.sort.label} $it" } }
                 val onServer = state.onServer
                 if (onServer.isNotEmpty()) item {
-                    PersonRow("On your server", onServer, owned = true) { t -> state.local[t.key()]?.let(onOpenLocal) }
+                    PersonRow("On your server", onServer, owned = true, caption = caption) { t -> state.local[t.key()]?.let(onOpenLocal) }
                 }
                 val elsewhere = state.elsewhere
                 if (elsewhere.isNotEmpty()) item {
-                    PersonRow("More from ${p.name}", elsewhere, owned = false, onClick = onOpenTitle)
+                    PersonRow("More from ${p.name}", elsewhere, owned = false, caption = caption, onClick = onOpenTitle)
                 }
             }
         }
@@ -496,11 +521,64 @@ fun MobilePersonScreen(state: PersonState, onOpenLocal: (MediaRef) -> Unit, onOp
 }
 
 @Composable
-private fun PersonRow(title: String, titles: List<DiscoverTitle>, owned: Boolean, onClick: (DiscoverTitle) -> Unit) {
+internal fun PersonRow(
+    title: String,
+    titles: List<DiscoverTitle>,
+    owned: Boolean,
+    caption: (DiscoverTitle) -> String? = { null },
+    onClick: (DiscoverTitle) -> Unit,
+) {
     Column(Modifier.padding(top = 12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(titles, key = { it.key() }) { t -> MobileDiscoverCard(t, owned = owned, onClick = { onClick(t) }) }
+            items(titles, key = { it.key() }) { t ->
+                Column(Modifier.width(96.dp)) {
+                    MobileDiscoverCard(t, owned = owned, onClick = { onClick(t) })
+                    caption(t)?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The whole watchlist on the phone: ready to watch, coming soon (with its date) and out but on none of the servers. */
+@Composable
+fun MobileWatchlistScreen(
+    state: WatchlistState,
+    onOpenLocal: (MediaRef) -> Unit,
+    onOpenTitle: (DiscoverTitle) -> Unit,
+    onBack: () -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Text("Watchlist", style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        when (state) {
+            WatchlistState.Loading -> Unit
+            WatchlistState.Empty -> item {
+                Text(
+                    "Nothing on your watchlist yet. Add a film or show from its page, even before it's out.",
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+            is WatchlistState.Ready -> {
+                if (state.ready.isNotEmpty()) item {
+                    PersonRow("Ready to watch", state.ready, owned = true) { t -> state.local[t.key()]?.let(onOpenLocal) ?: onOpenTitle(t) }
+                }
+                if (state.comingSoon.isNotEmpty()) item {
+                    PersonRow("Coming soon", state.comingSoon, owned = false, caption = { PersonCredits.dueLabel(it.released) }, onClick = onOpenTitle)
+                }
+                if (state.elsewhere.isNotEmpty()) item {
+                    PersonRow("Out, not on your servers", state.elsewhere, owned = false, onClick = onOpenTitle)
+                }
+            }
         }
     }
 }

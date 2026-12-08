@@ -65,7 +65,20 @@ class SetupSession(
         scope.launch { store.edit { it[DONE] = true } }
     }
 
+    /**
+     * Whether the phone still owes "Settings moved: tap the logo" to someone who used the old bar; null until read.
+     * Told once, and never to a first run, which starts on the new bar ([settingsMoveTold] when set-up first opens).
+     */
+    val settingsMoveDue: StateFlow<Boolean?> =
+        store.data.map { it[SETTINGS_MOVE_TOLD] != true }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    fun settingsMoveTold() {
+        if (settingsMoveDue.value == false) return
+        scope.launch { store.edit { it[SETTINGS_MOVE_TOLD] = true } }
+    }
+
     private companion object {
         val DONE = booleanPreferencesKey("setup_done")
+        val SETTINGS_MOVE_TOLD = booleanPreferencesKey("settings_move_told")
     }
 }

@@ -5,7 +5,10 @@
 package tv.halko.app.ui.home
 
 import tv.halko.app.data.smart.SmartList
+import kotlinx.coroutines.flow.collectIndexed
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -138,7 +141,21 @@ class HomeViewModel(
         refreshes.value++
     }
 
+    /** Changes when a title is added to or taken off Halko's watchlist, so the Watchlist row is matched again. */
+    @Volatile private var watchlistRevision = 0L
+
     init {
+        // An add or removal anywhere (a title page, Discover, a sync) redraws Home's Watchlist row.
+        syncManager?.local?.let { list ->
+            viewModelScope.launch {
+                list.data.map { d -> d.entries.size.toLong() * 31 + (d.entries.maxOfOrNull { it.addedAt } ?: 0) }
+                    .distinctUntilChanged()
+                    .collectIndexed { i, rev ->
+                        watchlistRevision = rev
+                        if (i > 0) refresh()
+                    }
+            }
+        }
         // Once Home has something to show, give it a moment to draw, then let the launch screen go.
         viewModelScope.launch {
             val first = _state.first { s -> s !is HomeUiState.Loading }
@@ -180,7 +197,7 @@ class HomeViewModel(
                     sources,
                     // Keyed by the servers and the profile's sync settings, so a switch never picks up the last profile's match.
                     extraWatchlist = {
-                        externalWatchlist.get(sources.map { it.id } to syncManager?.settings?.value) {
+                        externalWatchlist.get(Triple(sources.map { it.id }, syncManager?.settings?.value, watchlistRevision)) {
                             syncManager?.watchlistItems(sources).orEmpty()
                         }
                     },
@@ -191,7 +208,7 @@ class HomeViewModel(
                     serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                     hiddenLibraries = hidden.orEmpty(),
                     showIds = showIds,
-                )
+                ).withWatchlistEnd(saved = syncManager?.local?.read()?.entries?.isNotEmpty() == true)
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
                 // empty Home waits, so it isn't taken for having nothing.)
@@ -262,7 +279,7 @@ class HomeViewModel(
         /** The Trending now row from the trending titles the servers have, or null when there are too few. */
         fun trendingRow(items: List<MediaItem>, discover: Boolean): HomeRow? =
             if (items.size < TRENDING_MINIMUM) null
-            else HomeRow(HomeRow.Kind.TRENDING, items.take(tv.halko.app.data.lists.ListMatcher.ROW_LIMIT), opensDiscover = discover)
+            else HomeRow(HomeRow.Kind.TRENDING, items.take(tv.halko.app.data.lists.ListMatcher.ROW_LIMIT), end = if (discover) HomeRow.End.DISCOVER else null)
 
         /**
          * Whether the featured titles are still to come after a full pass: they are chosen only once it is known which

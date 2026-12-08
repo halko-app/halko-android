@@ -5,6 +5,7 @@
 package tv.halko.app.ui.tv
 
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -51,6 +52,30 @@ class FocusRestoreTest {
         val memory = FocusMemory().apply { restorePending = true; lastKey = "p:Den/12" }
         assertFalse(awaitWith(memory, Frames()))
         // It can't pull focus away later, when it is drawn again.
+        assertFalse(memory.restorePending)
+    }
+
+    @Test fun theNextCardInTheSameRowIsNearerThanTheCardAboveOrBelow() {
+        val removed = Offset(1000f, 800f)
+        val nextInRow = Offset(1500f, 800f)
+        val above = Offset(1000f, 300f)
+        val below = Offset(1000f, 1300f)
+        assertTrue(nearness(removed, nextInRow) < nearness(removed, above))
+        assertTrue(nearness(removed, nextInRow) < nearness(removed, below))
+        // A row's last card gone: the one before it, in the same row, rather than the row below.
+        assertTrue(nearness(Offset(3000f, 800f), Offset(2500f, 800f)) < nearness(Offset(3000f, 800f), Offset(3000f, 1300f)))
+    }
+
+    @Test fun theShellLeavesAScreenThatSettledFocusAlone() {
+        val memory = FocusMemory().apply { restorePending = true; lastKey = "p:Den/12" }
+        val frames = Frames { if (it == 3) memory.restorePending = false }
+        runBlocking { withContext(frames) { memory.settleReturn() } }
+        assertEquals(3, frames.count)
+    }
+
+    @Test fun theShellEndsAReturnNoCardTookBack() {
+        val memory = FocusMemory().apply { restorePending = true; lastKey = "p:Den/12" }
+        runBlocking { withContext(Frames()) { memory.settleReturn() } }
         assertFalse(memory.restorePending)
     }
 }

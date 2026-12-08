@@ -367,7 +367,7 @@ fun TvEpisodeCard(item: MediaItem, onClick: () -> Unit) {
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {
                 AsyncImage(
-                    model = item.artwork.thumb ?: item.artwork.backdrop,
+                    model = tv.halko.app.data.settings.Spoilers.picture(item, tv.halko.app.data.settings.LocalPosterOverlays.current.hideSpoilers),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

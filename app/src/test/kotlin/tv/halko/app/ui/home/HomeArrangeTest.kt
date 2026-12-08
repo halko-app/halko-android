@@ -71,8 +71,8 @@ class HomeArrangeTest {
         val row = HomeViewModel.trendingRow(films(6), discover = true)!!
         assertEquals(HomeRow.Kind.TRENDING, row.kind)
         assertEquals("Trending now", row.title)
-        assertTrue(row.opensDiscover)
-        assertEquals(false, HomeViewModel.trendingRow(films(6), discover = false)!!.opensDiscover)
+        assertEquals(HomeRow.End.DISCOVER, row.end)
+        assertEquals(null, HomeViewModel.trendingRow(films(6), discover = false)!!.end)
         assertEquals(50, HomeViewModel.trendingRow(films(80), discover = true)!!.items.size)
     }
 

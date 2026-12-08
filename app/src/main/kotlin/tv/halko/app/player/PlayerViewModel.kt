@@ -386,7 +386,7 @@ class PlayerViewModel(
             val points = WatchPoints(duration, s.creditsStartMs())
             onScrobble(ref, ScrobbleEvent.Action.STOP, points.scrobblePercent(reached))
             val position = points.stopPosition(reached, startedFromMs = s.startPositionMs + offset)
-            appScope.launch { attempt { s.stop(position, duration) } }
+            sendStop { s.stop(position, duration) }
         }
         _state.value = PlayerUiState.Finished
     }
@@ -523,11 +523,64 @@ class PlayerViewModel(
         scrobble(ScrobbleEvent.Action.START)
     }
 
+    /** Counts stalls once playback has started; made on the first one, kept across restarts of this play. */
+    private var bufferWatch: BufferWatch? = null
+    /** A seek buffers too; that isn't the connection struggling. */
+    private var lastSeekAt = 0L
+    /** The server's speed reading ([tv.halko.app.provider.MediaSource.measureSpeedKbps]), taken once, at the first stall. */
+    @Volatile private var measuredKbps: Int? = null
+    private var measuring: Job? = null
+
+    /**
+     * Playback stopped to buffer after it had started. Repeated stalls lower the quality ([BufferWatch]), or say how to,
+     * per Settings › Playback › Quality › When it keeps buffering. A server that offers its own qualities handles
+     * buffering itself, so it is left alone here.
+     */
+    private fun onStall() {
+        if (_stream.value?.qualities?.isNotEmpty() == true) return
+        if (measuring == null) {
+            val playing = _nowPlaying.value?.ref ?: ref
+            measuring = viewModelScope.launch {
+                measuredKbps = tv.halko.app.provider.runCatchingCancellable { registry[playing.source]?.measureSpeedKbps() }.getOrNull()
+            }
+        }
+        viewModelScope.launch {
+            val watch = bufferWatch ?: BufferWatch(
+                playerSettings.first().whenBuffering,
+                viewerPicked = PlayOptionsStore[ref].maxBitrateKbps != null,
+            ).also { bufferWatch = it }
+            // The server's own reading when it has one; otherwise what the player measured while it played (ExoPlayer's
+            // shared bandwidth meter, real by now since data has flowed).
+            val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
+                .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
+            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured)) {
+                BufferWatch.Decision.None -> Unit
+                is BufferWatch.Decision.Lower -> {
+                    lowerTo(d.kbps)
+                    showNotice("Quality lowered to stop buffering", "Choose Quality in the player to change it back.")
+                }
+                is BufferWatch.Decision.Ask ->
+                    showNotice("Playback keeps buffering", "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}.")
+                BufferWatch.Decision.CantLower -> showNotice(null, "Can't lower quality for this video")
+            }
+        }
+    }
+
+    /** Restarts at the same position at [kbps], without making it the viewer's own choice for this title. */
+    private fun lowerTo(kbps: Int) {
+        val position = player?.currentPosition ?: 0L
+        endSession()
+        fellBackToTranscode = false
+        start(request.copy(maxBitrateKbps = kbps, startPositionMs = position))
+    }
+
     private val listener = object : Player.Listener {
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             when (reason) {
-                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT, Player.DISCONTINUITY_REASON_SKIP ->
+                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT, Player.DISCONTINUITY_REASON_SKIP -> {
+                    lastSeekAt = System.currentTimeMillis()
                     clock.seeked()
+                }
                 Player.DISCONTINUITY_REASON_INTERNAL -> Unit
                 else -> clock.rebase()
             }
@@ -556,7 +609,10 @@ class PlayerViewModel(
                 backoff.reset()
             }
             when (playbackState) {
-                Player.STATE_BUFFERING -> report(PlayerState.BUFFERING)
+                Player.STATE_BUFFERING -> {
+                    report(PlayerState.BUFFERING)
+                    if (hasPlayed && player?.playWhenReady == true && System.currentTimeMillis() - lastSeekAt > SEEK_SETTLE_MS) onStall()
+                }
                 Player.STATE_ENDED -> {
                     endSession()
                     val next = nextEpisode
@@ -702,7 +758,10 @@ class PlayerViewModel(
             endSession()
             viewModelScope.launch {
                 if (playerSettings.first().transcodeFallback) {
-                    start(request.copy(containers = emptySet(), startPositionMs = position))
+                    // After the picture failed to decode, copying it into the converted stream would fail again: the
+                    // server re-encodes it.
+                    val reencode = videoDecoderFailed(error)
+                    start(request.copy(containers = emptySet(), startPositionMs = position, allowDirectPlay = !reencode))
                 } else {
                     fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.")
                 }
@@ -925,6 +984,13 @@ class PlayerViewModel(
     }
 
     /** A short reason for the server, from Media3's error code. */
+    /** The video decoder couldn't start or decode (not the passing "resources reclaimed"). */
+    private fun videoDecoderFailed(error: PlaybackException): Boolean =
+        error is androidx.media3.exoplayer.ExoPlaybackException &&
+            error.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER &&
+            androidx.media3.common.MimeTypes.isVideo(error.rendererFormat?.sampleMimeType) &&
+            error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED until PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+
     private fun failureClass(error: PlaybackException): String = when (error.errorCode) {
         in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> "decoder_failure"
         in PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED..PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED -> "audio_output_failure"
@@ -1002,9 +1068,27 @@ class PlayerViewModel(
         }
     }
 
+    /** Debug builds only: a state line in the log and commands by broadcast, for scripted playback checks. */
+    private val probe = PlaybackProbe(
+        app,
+        status = {
+            val st = _stream.value
+            PlaybackProbe.Status(
+                ref = (_nowPlaying.value?.ref ?: ref).let { r -> "${android.net.Uri.encode(r.source.value)}/${android.net.Uri.encode(r.itemId)}" },
+                state = _state.value::class.simpleName.orEmpty(),
+                transcoding = st?.transcoding,
+                quality = st?.quality ?: st?.maxBitrateKbps?.let { "${it}kbps" } ?: "original",
+                error = (_state.value as? PlayerUiState.Failed)?.message,
+            )
+        },
+        player = { player },
+        setQuality = ::setQuality,
+    )
+
     init {
         start(request)
         handOverNotice?.let { showNotice(null, it) }
+        probe.start()
     }
 
     fun retry() {
@@ -1051,6 +1135,8 @@ class PlayerViewModel(
             }
             // The title (for its show's remembered languages) loads alongside the server's playback decision.
             val item = if (_nowPlaying.value == null) async { attempt { source.item(ref) } } else null
+            // The last session's stop reaches the server first, or the server can end this one when it handles it.
+            PendingStops.shared.await(ref.source.value)
             val newSession = try {
                 // Leaving while the server answers closes the session it opened, rather than leaving it running.
                 openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it, playbackRequest.startPositionMs) })
@@ -1408,7 +1494,7 @@ class PlayerViewModel(
             ?: request.startPositionMs ?: 0L
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
-        if (tellServer) appScope.launch { attempt { s.stop(position, duration) } }
+        if (tellServer) sendStop { s.stop(position, duration) }
     }
 
     /**
@@ -1416,7 +1502,12 @@ class PlayerViewModel(
      * some servers forget a resume point the viewer never moved.
      */
     private fun closeUnused(s: PlaybackSession, startPositionMs: Long?) {
-        appScope.launch { attempt { s.stop(startPositionMs ?: 0L, 0) } }
+        sendStop { s.stop(startPositionMs ?: 0L, 0) }
+    }
+
+    /** Sends a session's stop without waiting for it; the next start on this server waits ([PendingStops]). */
+    private fun sendStop(stop: suspend () -> Unit) {
+        PendingStops.shared.track(ref.source.value, appScope.launch { attempt { stop() } })
     }
 
     fun pause() {
@@ -1458,6 +1549,7 @@ class PlayerViewModel(
     }
 
     override fun onCleared() {
+        probe.stop()
         overlayJob?.cancel()
         // Leaving shuffle play (rather than moving on to its next title) ends it.
         if (ref in PlayQueue && _playNext.value == null) PlayQueue.clear()
@@ -1472,6 +1564,9 @@ class PlayerViewModel(
     }
 
     private companion object {
+        /** Buffering this soon after a seek is the seek, not the connection. */
+        private const val SEEK_SETTLE_MS = 3_000L
+
         const val REPORT_INTERVAL_MS = 10_000L
         /** While paused, every third interval: well inside the server's idle limits. */
         const val PAUSED_REPORT_EVERY = 3
@@ -1483,7 +1578,7 @@ class PlayerViewModel(
         /** Playing this long without an error gives the recoveries back. */
         const val RECOVERIES_RESET_MS = 60_000L
         const val UP_NEXT_FALLBACK_MS = 30_000L
-        const val UP_NEXT_COUNTDOWN_S = 10L
+        const val UP_NEXT_COUNTDOWN_S = UP_NEXT_SECONDS
         const val MAX_OFFSET_MS = 10_000L
         /** How long a message from the server stays on screen. */
         const val NOTICE_MS = 10_000L

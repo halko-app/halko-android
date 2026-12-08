@@ -85,6 +85,8 @@ data class PlayerSettings(
     val transcodeFallback: Boolean = true,
     /** The most the video may use, in kilobits per second; 0 is no limit. */
     val maxBitrateKbps: Int = 0,
+    /** What happens when playback keeps stopping to buffer: lower the quality, ask first, or never. */
+    val whenBuffering: WhenBuffering = WhenBuffering.AUTOMATICALLY,
 ) {
     companion object {
         const val MAX_TRAILERS = 3
@@ -125,6 +127,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             directPlay = p[DIRECT_PLAY] ?: d.directPlay,
             transcodeFallback = p[TRANSCODE_FALLBACK] ?: d.transcodeFallback,
             maxBitrateKbps = p[MAX_BITRATE] ?: d.maxBitrateKbps,
+            whenBuffering = p[WHEN_BUFFERING]?.let { v -> WhenBuffering.entries.firstOrNull { it.name == v } } ?: d.whenBuffering,
         )
     }
 
@@ -150,6 +153,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[DIRECT_PLAY] = next.directPlay
             p[TRANSCODE_FALLBACK] = next.transcodeFallback
             p[MAX_BITRATE] = next.maxBitrateKbps
+            p[WHEN_BUFFERING] = next.whenBuffering.name
         }
     }
 
@@ -299,6 +303,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[TITLE_SCORE_ORDER] = PosterOverlays.encodeOrder(next.scoreOrder)
             p[SERVICE_LOGOS] = next.serviceLogos
             p[SCORE_CHIP_LOGOS] = next.scoreChipLogos
+            p[HIDE_SPOILERS] = next.hideSpoilers
             p[POSTER_SERVER_ALL] = next.serverAll
             p[POSTER_WATCHED] = next.watched
             p[POSTER_PROGRESS] = next.progress
@@ -340,6 +345,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             scoreOrder = PosterOverlays.decodeOrder(p[TITLE_SCORE_ORDER])?.takeIf { it.isNotEmpty() } ?: d.scoreOrder,
             serviceLogos = p[SERVICE_LOGOS] ?: d.serviceLogos,
             scoreChipLogos = p[SCORE_CHIP_LOGOS] ?: d.scoreChipLogos,
+            hideSpoilers = p[HIDE_SPOILERS] ?: d.hideSpoilers,
             serverAll = p[POSTER_SERVER_ALL] ?: d.serverAll,
             server = p[POSTER_SERVER_BADGE]?.let { n -> ServerBadge.entries.firstOrNull { it.name == n } } ?: d.server,
             watched = p[POSTER_WATCHED] ?: d.watched,
@@ -369,6 +375,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val TITLE_SCORE_ORDER = androidx.datastore.preferences.core.stringPreferencesKey("title_page_score_order")
         val SERVICE_LOGOS = booleanPreferencesKey("service_logos")
         val SCORE_CHIP_LOGOS = booleanPreferencesKey("score_chip_logos")
+        val HIDE_SPOILERS = booleanPreferencesKey("hide_spoilers")
         val POSTER_RESOLUTION = booleanPreferencesKey("poster_resolution")
         val POSTER_EDITION = booleanPreferencesKey("poster_edition")
         val POSTER_SHOW_STATUS = booleanPreferencesKey("poster_show_status")
@@ -439,5 +446,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val DIRECT_PLAY = booleanPreferencesKey("player_direct_play")
         val TRANSCODE_FALLBACK = booleanPreferencesKey("player_transcode_fallback")
         val MAX_BITRATE = androidx.datastore.preferences.core.intPreferencesKey("player_max_bitrate")
+        val WHEN_BUFFERING = androidx.datastore.preferences.core.stringPreferencesKey("player_when_buffering")
     }
+}
+
+/** Settings › Playback › Quality › "When it keeps buffering". */
+enum class WhenBuffering(val label: String) {
+    AUTOMATICALLY("Lower the quality"),
+    ASK_FIRST("Ask first"),
+    NEVER("Keep the quality"),
 }

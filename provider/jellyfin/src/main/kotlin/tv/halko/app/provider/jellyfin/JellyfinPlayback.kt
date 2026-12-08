@@ -116,7 +116,9 @@ internal object JellyfinPlayback {
                     put("Container", "ts")
                     put("Protocol", "hls")
                     put("Context", "Streaming")
-                    put("VideoCodec", video.filter { it == "hevc" || it == "h264" }.ifEmpty { listOf("h264") }.joinToString(","))
+                    // A conversion for a device that decodes HEVC only at 8 bits could come back as 10-bit HEVC: H.264 only.
+                    val targets = video.filter { it == "h264" || (it == "hevc" && "hevc" !in request.eightBitOnly) }
+                    put("VideoCodec", targets.ifEmpty { listOf("h264") }.joinToString(","))
                     put("AudioCodec", listOf("aac", "ac3", "eac3").filter { it == "aac" || it in audio.split(',') }.joinToString(","))
                     put("MaxAudioChannels", "6")
                     put("MinSegments", 1)
@@ -148,17 +150,28 @@ internal object JellyfinPlayback {
                     }
                 }
                 // Emby doesn't know VideoRangeType; it decides HDR from the device's own settings.
-                if (flavour == JfFlavour.JELLYFIN) {
-                    for (codec in listOf("hevc", "av1")) {
-                        addJsonObject {
-                            put("Type", "Video")
-                            put("Codec", codec)
-                            putJsonArray("Conditions") {
+                val ranged = if (flavour == JfFlavour.JELLYFIN) listOf("hevc", "av1") else emptyList()
+                val eightBit = videoCodecs(request.copy(videoCodecs = request.eightBitOnly))
+                for (codec in (ranged + eightBit).distinct()) {
+                    addJsonObject {
+                        put("Type", "Video")
+                        put("Codec", codec)
+                        putJsonArray("Conditions") {
+                            if (codec in ranged) {
                                 addJsonObject {
                                     put("Condition", "EqualsAny")
                                     put("Property", "VideoRangeType")
                                     put("Value", videoRanges(request).joinToString("|"))
                                     put("IsRequired", false)
+                                }
+                            }
+                            // This device decodes the codec only at 8 bits: a 10-bit file is converted, never copied.
+                            if (codec in eightBit) {
+                                addJsonObject {
+                                    put("Condition", "LessThanEqual")
+                                    put("Property", "VideoBitDepth")
+                                    put("Value", "8")
+                                    put("IsRequired", true)
                                 }
                             }
                         }

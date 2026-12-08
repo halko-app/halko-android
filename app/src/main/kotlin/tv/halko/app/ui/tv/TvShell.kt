@@ -220,6 +220,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         val catalog = appContainer().catalog
         val badges = catalog.badges
         val memory: FocusMemory? = entry?.let { androidx.lifecycle.viewmodel.compose.viewModel<FocusMemory>(viewModelStoreOwner = it) }
+        // Back on a screen whose focused card has gone: the card now in its place takes focus, not the side menu.
+        LaunchedEffect(entry) { memory?.settleReturn() }
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPosterWidth provides posterWidth,
             tv.halko.app.data.settings.LocalServerHosts provides badges,
@@ -310,7 +312,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             onRetry = vm::refresh,
                             onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
                             onOpenGroup = { nav.navigate(Routes.group(it)) },
-                            onOpenDiscover = { nav.navigateTopLevel(TopLevel.DISCOVER) },
+                            onOpenEnd = { end -> if (end == tv.halko.app.data.HomeRow.End.WATCHLIST) nav.navigate(Routes.WATCHLIST) else nav.navigateTopLevel(TopLevel.DISCOVER) },
                             continueOkResumes = homeLayout.continueResumes,
                         )
                     }
@@ -369,6 +371,16 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onKind = vm::setKind,
                         onToggleHideOwned = vm::toggleHideOwned,
                         onManage = { nav.navigate(Routes.DISCOVER_SERVICES) },
+                        onMoveService = vm::moveService,
+                    )
+                }
+                composable(Routes.WATCHLIST) {
+                    val vm = tv.halko.app.ui.watchlistViewModel()
+                    val state by vm.state.collectAsStateWithLifecycle()
+                    TvWatchlistScreen(
+                        state = state,
+                        onOpenLocal = { nav.navigate(Routes.item(it)) },
+                        onOpenTitle = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
                     )
                 }
                 composable(
@@ -404,7 +416,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         message = message,
                         canRequest = vm.canRequest,
                         onPlay = { ref -> nav.navigate(Routes.play(ref)) { launchSingleTop = true } },
-                        onWatchlist = vm::addToWatchlist,
+                        onWatchlist = vm::toggleWatchlist,
                         onRequest = vm::request,
                         onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
                         onOpenTitle = { t -> nav.navigate(Routes.discoverTitle(t.type, t.tmdbId)) },
@@ -429,6 +441,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
                         onOpenTitle = { t -> nav.navigate(Routes.discoverTitle(t.type, t.tmdbId)) },
                         onRetry = vm::load,
+                        onSort = vm::sortBy,
                     )
                 }
                 composable(Routes.COUNTRY_SETTINGS) {
@@ -758,12 +771,13 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onAdd = { nav.navigate(Routes.ADD_PROFILE) },
                         error = error,
                         onRemove = { profile, pin -> vm.remove(profile, pin) },
+                        onSetIcon = vm::setIcon,
                     )
                 }
                 composable(Routes.ADD_PROFILE) {
                     val vm = profilesViewModel()
                     val error by vm.error.collectAsStateWithLifecycle()
-                    AddProfileScreen(error = error, onCreate = { name, kids, pin -> vm.create(name, kids, pin) { nav.popBackStack() } })
+                    AddProfileScreen(error = error, suggested = remember { vm.suggestedIcon() }, onCreate = { name, kids, pin, icon -> vm.create(name, kids, pin, icon) { nav.popBackStack() } })
                 }
                 composable(Routes.CHOOSE_PROFILE) {
                     val vm = profilesViewModel()

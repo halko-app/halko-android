@@ -93,6 +93,13 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         SettingRow("Play the original file when possible", if (s.directPlay) "On" else "Off") {
             update { it.copy(directPlay = !it.directPlay) }
         },
+        SettingRow(
+            "When it keeps buffering",
+            s.whenBuffering.label,
+            detail = "Halko can lower the quality until it plays smoothly. A quality you choose in the player is only lowered if you say so.",
+        ) {
+            update { it.copy(whenBuffering = tv.halko.app.data.settings.WhenBuffering.entries[(it.whenBuffering.ordinal + 1) % tv.halko.app.data.settings.WhenBuffering.entries.size]) }
+        },
     )
 
     private fun next(choices: List<Int>, current: Int): Int =
