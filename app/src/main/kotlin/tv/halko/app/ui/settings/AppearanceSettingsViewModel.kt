@@ -164,6 +164,11 @@ class AppearanceSettingsViewModel(
         },
         titleScoresRow(o, onOpenScores),
         SettingRow(
+            "Logos on title page scores",
+            onOff(o.scoreChipLogos),
+            detail = "The service's logo in place of its short name, where Halko has it (TMDB and Trakt for now)",
+        ) { update { it.copy(scoreChipLogos = !it.scoreChipLogos) } },
+        SettingRow(
             "Streaming service logos",
             onOff(o.serviceLogos),
             detail = if (o.serviceLogos) "Each service's logo beside its name" else "Each service's chip in its own colour",

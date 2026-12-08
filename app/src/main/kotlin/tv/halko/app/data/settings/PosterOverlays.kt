@@ -177,6 +177,8 @@ data class PosterOverlays(
      * colour instead (`serviceLook`).
      */
     val serviceLogos: Boolean = true,
+    /** Review services' logos in place of their short names on title page score chips, where Halko has the logo. */
+    val scoreChipLogos: Boolean = false,
 ) {
     fun spot(badge: PosterBadge): BadgeSpot = spots[badge] ?: badge.default
 

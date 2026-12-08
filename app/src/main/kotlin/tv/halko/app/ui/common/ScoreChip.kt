@@ -7,6 +7,7 @@ package tv.halko.app.ui.common
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,8 +59,16 @@ internal fun scoreDescription(rating: Rating): String = when (rating.source) {
  * chip looks the same on the TV and the phone.
  */
 @Composable
-fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, modifier: Modifier = Modifier) {
-    val look = scoreChipLook(rating.source)
+fun ScoreChip(
+    rating: Rating,
+    chipStyle: TextStyle,
+    scoreStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    logos: Boolean = tv.halko.app.data.settings.LocalPosterOverlays.current.scoreChipLogos,
+) {
+    // With logos on, a service Halko has a logo for shows it on a dark chip, so the logo's own colours read.
+    val logo = if (logos) ratingLogo(rating.source) else null
+    val look = if (logo != null) ScoreChipLook("", LogoChip, Color.White) else scoreChipLook(rating.source)
     Row(
         modifier
             .semantics(mergeDescendants = true) { contentDescription = scoreDescription(rating) }
@@ -67,12 +76,22 @@ fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, modif
             .padding(horizontal = 5.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(
-            look.label,
-            style = chipStyle.copy(color = look.content, fontWeight = FontWeight.Black),
-            maxLines = 1,
-            softWrap = false,
-        )
+        if (logo != null) {
+            val height = with(androidx.compose.ui.platform.LocalDensity.current) { scoreStyle.fontSize.toDp() }
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(logo),
+                contentDescription = null,
+                modifier = Modifier.height(height),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
+        } else {
+            BasicText(
+                look.label,
+                style = chipStyle.copy(color = look.content, fontWeight = FontWeight.Black),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
         Spacer(Modifier.width(5.dp))
         BasicText(
             rating.display,
@@ -83,6 +102,9 @@ fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, modif
         )
     }
 }
+
+/** The chip behind a service's logo: dark, so every logo's own colours read on it. */
+private val LogoChip = Color(0xFF1B1B1F)
 
 /** A chip at a settings row's size, so the row shows how the score will look. */
 @Composable
