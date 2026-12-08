@@ -633,7 +633,7 @@ private fun OutNotificationsRow(on: Boolean, onChange: (Boolean) -> Unit) {
     Column {
         SwitchRow(
             "Notify me when a watchlist title comes out",
-            if (refused) "Notifications are off for Halko. Allow them in Android's settings › Apps › Halko." else "On this phone, as a notification.",
+            if (refused) "Notifications are off for Halko. Allow them in Android's settings › Apps › Halko." else "Also when one reaches your server. On this phone, as a notification.",
             on,
         ) { wanted ->
             when {

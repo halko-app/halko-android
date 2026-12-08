@@ -64,6 +64,15 @@ class CatalogStoreTest {
     }
 
     @Test
+    fun `id lookups leave out libraries the profile can't see`() {
+        store.read(A, "films", film(A, "1", "Alpha", ExternalIds(tmdb = 11)))
+        store.read(A, "kids", film(A, "2", "Beta", ExternalIds(tmdb = 22)))
+
+        val seen = store.byExternalIds(MediaType.MOVIE, emptyList(), listOf(11L, 22L), emptyList(), listOf(A), setOf("a/films"))
+        assertEquals(listOf("2"), seen.map { it.ref.itemId })
+    }
+
+    @Test
     fun `titles are found by any external id and by name`() {
         store.read(A, "films", film(A, "1", "Alpha", ExternalIds(imdb = "tt1")), film(A, "2", "Beta", ExternalIds(tmdb = 22)))
         store.read(B, "films", film(B, "3", "Gamma", ExternalIds(tvdb = 33)))

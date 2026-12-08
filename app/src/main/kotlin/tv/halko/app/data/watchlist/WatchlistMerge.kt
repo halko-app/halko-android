@@ -35,6 +35,8 @@ data class WatchlistEntry(
     val outNoted: Boolean = false,
     /** A server's copy was seen not yet watched, so watching it later takes it off ([WatchlistLeave]). */
     val seenUnwatched: Boolean = false,
+    /** The viewer has been told it reached one of their servers ([WatchlistArrived]). */
+    val arrivedNoted: Boolean = false,
 ) {
     val ids: ExternalIds get() = ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
     val identity: SyncIdentity get() = SyncIdentity(type, ids)

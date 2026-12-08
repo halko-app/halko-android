@@ -34,6 +34,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -215,7 +218,7 @@ class AppContainer(val app: Application) {
 
     val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope) { type, ids -> catalog.owned(type, ids) }
 
-    /** Watchlist titles that came out: a note in Halko, Watch Next cards on a TV, a notification on a phone if wanted. */
+    /** Watchlist titles that came out or reached a server: a note in Halko, Watch Next cards on a TV, a notification on a phone if wanted. */
     val watchlistNotes by lazy {
         val dates = tv.halko.app.data.watchlist.WatchlistDates(discover)
         val notifications = tv.halko.app.data.watchlist.OutNotifications(app)
@@ -225,6 +228,7 @@ class AppContainer(val app: Application) {
             television = app.isTelevision(),
             publishCards = watchNext::publishWatchlist,
             notify = notifications::post,
+            copies = { entries -> catalog.copiesWith(entries.map { it.type to it.ids }) },
         )
     }
 
@@ -337,11 +341,20 @@ class AppContainer(val app: Application) {
     val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     /**
-     * Checks for watchlist titles that came out a little after start-up and after each profile switch, then every few
-     * hours while Halko runs. The background job checks too ([tv.halko.app.data.background.BackgroundUpdateJob]).
+     * Checks for watchlist titles that came out or reached a server a little after start-up and after each profile
+     * switch, then every few hours while Halko runs, and once the titles settle after a library read or a sync (not more
+     * than every few minutes). The background job checks too ([tv.halko.app.data.background.BackgroundUpdateJob]).
      */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
     fun watchlistNotesStart() {
+        appScope.launch {
+            kotlinx.coroutines.flow.merge(
+                catalog.revision.drop(1).map { },
+                syncManager.syncing.drop(1).filter { !it }.map { },
+            ).debounce(WATCHLIST_NOTE_SETTLE_MS).collect {
+                runCatching { watchlistNotes.check() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            }
+        }
         appScope.launch {
             profileManager.active.collectLatest {
                 kotlinx.coroutines.delay(WATCHLIST_NOTE_DELAY_MS)
@@ -358,6 +371,8 @@ class AppContainer(val app: Application) {
 private const val WATCHLIST_NOTE_LOOKUPS = 20
 private const val WATCHLIST_NOTE_DELAY_MS = 20_000L
 private const val WATCHLIST_NOTE_EVERY_MS = 6 * 60 * 60_000L
+/** Quiet time after a library read or sync before looking for watchlist titles that reached a server. */
+private const val WATCHLIST_NOTE_SETTLE_MS = 2 * 60_000L
 
 /**
  * Waits for [AppContainer.started], so a screen or a link doesn't take the empty server list of the first moments for

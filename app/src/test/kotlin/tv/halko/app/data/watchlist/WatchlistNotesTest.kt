@@ -18,7 +18,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import tv.halko.app.core.model.ExternalIds
+import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.SourceId
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -33,6 +37,9 @@ class WatchlistNotesTest {
 
     private class Run(val list: Watchlist, val notes: WatchlistNotes, val notified: MutableList<String>, val cards: MutableList<List<Long?>>)
 
+    /** What each profile's libraries hold: the catalogue answers for the active profile only. */
+    private val libraries = mutableMapOf<String, List<MediaItem>>()
+
     private fun run(television: Boolean, allowNotify: Boolean = true, test: suspend Run.() -> Unit) = runBlocking {
         val scope = CoroutineScope(Dispatchers.IO + Job())
         try {
@@ -44,8 +51,9 @@ class WatchlistNotesTest {
                 list,
                 refreshDates = { _, _, _ -> },
                 television = television,
-                publishCards = { cards += it.map { e -> e.tmdb } },
-                notify = { text, _ -> if (allowNotify) notified += text; allowNotify },
+                publishCards = { cards += it.map { c -> c.entry.tmdb } },
+                notify = { note -> if (allowNotify) notified += note.text; allowNotify },
+                copies = { libraries[profile.value].orEmpty() },
                 zone = { zone },
                 clock = { now },
             )
@@ -123,5 +131,72 @@ class WatchlistNotesTest {
         notes.check()
         assertEquals("Out now from your watchlist: Dune", notes.note.value?.text)
         assertFalse(list.read("default").entries.single().outNoted)
+    }
+
+    private fun onServer(tmdb: Long, added: String) =
+        MediaItem(MediaRef(SourceId("den"), "item$tmdb"), MediaType.MOVIE, "Server $tmdb", externalIds = ExternalIds(tmdb = tmdb), addedAtEpochMs = ms(added))
+
+    @Test
+    fun `a title reaching a server is told once, opening the server's copy`() = run(television = true) {
+        profile.value = "default"
+        list.put("default", 1, "Dune", "2027-06-01")
+        libraries["default"] = listOf(onServer(1, "2027-03-08"))
+        notes.check()
+        val note = notes.note.value!!
+        assertEquals("From your watchlist, ready to watch: Dune", note.text)
+        assertTrue(note.arrived)
+        assertEquals(MediaRef(SourceId("den"), "item1"), note.opens)
+        assertEquals(listOf(listOf<Long?>(1)), cards)
+        notes.shown(note)
+        assertTrue(list.read("default").entries.single().arrivedNoted)
+        notes.check()
+        assertNull(notes.note.value)
+    }
+
+    @Test
+    fun `an arrival and an out-now note for other titles both come, one after the other`() = run(television = true) {
+        profile.value = "default"
+        list.put("default", 1, "Dune", "2027-06-01")
+        list.put("default", 2, "Up", "2027-03-09")
+        libraries["default"] = listOf(onServer(1, "2027-03-08"))
+        notes.check()
+        val first = notes.note.value!!
+        assertTrue(first.arrived)
+        notes.shown(first)
+        assertEquals("Out now from your watchlist: Up", notes.note.value!!.text)
+    }
+
+    @Test
+    fun `each profile hears of its own titles, and not of a library it can't see`() = run(television = true) {
+        list.put("default", 1, "Dune", "2027-06-01")
+        list.put("kids", 1, "Dune", "2027-06-01")
+        // The title is in a library only the first profile can see.
+        libraries["default"] = listOf(onServer(1, "2027-03-08"))
+        profile.value = "kids"
+        notes.check()
+        assertNull(notes.note.value)
+        assertFalse(list.read("kids").entries.single().arrivedNoted)
+        profile.value = "default"
+        notes.check()
+        notes.shown(notes.note.value!!)
+        assertFalse(list.read("kids").entries.single().arrivedNoted)
+        // Once the second profile can see it, it is told there too.
+        libraries["kids"] = listOf(onServer(1, "2027-03-08"))
+        profile.value = "kids"
+        notes.check()
+        assertEquals("From your watchlist, ready to watch: Dune", notes.note.value?.text)
+    }
+
+    @Test
+    fun `a phone notifies of an arrival once a server has the title`() = run(television = false) {
+        profile.value = "default"
+        list.put("default", 1, "Dune", "2027-06-01")
+        list.changeOptions("default") { it.copy(notifyOnPhone = true) }
+        notes.check(inBackground = true)
+        assertTrue(notified.isEmpty())
+        libraries["default"] = listOf(onServer(1, "2027-03-08"))
+        notes.check(inBackground = true)
+        assertEquals(listOf("From your watchlist, ready to watch: Dune"), notified)
+        assertTrue(list.read("default").entries.single().arrivedNoted)
     }
 }

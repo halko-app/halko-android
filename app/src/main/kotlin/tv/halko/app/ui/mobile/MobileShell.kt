@@ -148,7 +148,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             snackbar.showSnackbar("Settings moved: tap the logo at the top.", duration = androidx.compose.material3.SnackbarDuration.Long)
         }
     }
-    // A watchlist title came out and no notification told of it: a snackbar on a main page, once.
+    // A watchlist title came out or reached a server and no notification told of it: a snackbar on a main page, once.
     val outNote by container.watchlistNotes.note.collectAsStateWithLifecycle()
     LaunchedEffect(outNote, current != null) {
         val note = outNote ?: return@LaunchedEffect
@@ -159,7 +159,14 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 val one = note.titles.singleOrNull()
                 val tmdb = one?.tmdb
-                nav.navigate(if (one != null && tmdb != null) Routes.discoverTitle(one.type, tmdb) else Routes.WATCHLIST)
+                val opens = note.opens
+                nav.navigate(
+                    when {
+                        opens != null -> Routes.item(opens)
+                        one != null && tmdb != null -> Routes.discoverTitle(one.type, tmdb)
+                        else -> Routes.WATCHLIST
+                    },
+                )
             }
         }
     }

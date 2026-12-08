@@ -21,7 +21,7 @@ import tv.halko.app.data.ProfileManager
 data class WatchlistOptions(
     /** Watched titles leave Halko's own list ([WatchlistLeave]). */
     val leaveWhenWatched: Boolean = true,
-    /** On a phone: a system notification when a title comes out ([WatchlistOut]). */
+    /** On a phone: a system notification when a title comes out ([WatchlistOut]) or reaches a server ([WatchlistArrived]). */
     val notifyOnPhone: Boolean = false,
 )
 

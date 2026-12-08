@@ -50,7 +50,7 @@ Paths are under `app/src/main/kotlin/`, in the app's package.
 | Side menu sections: where each library goes | `data/sections/` |
 | Playlists and guide | `data/iptv/` |
 | Watch history, and sync with tracking services | `data/history/`, `data/sync/` |
-| Each profile's own watchlist: its rules, release dates, titles coming out and watched titles leaving | `data/watchlist/` |
+| Each profile's own watchlist: its rules, release dates, titles coming out or reaching a server (matched through the catalogue's id index) and watched titles leaving | `data/watchlist/` |
 | Player | `player/` |
 | Television and phone interfaces | `ui/tv/`, `ui/mobile/`, with shared parts in the other `ui/` folders |
 | Launcher integration: Watch Next, search results, artwork | `tv/` |

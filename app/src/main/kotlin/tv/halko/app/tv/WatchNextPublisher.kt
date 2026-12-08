@@ -16,7 +16,7 @@ import tv.halko.app.isTelevision
 
 /**
  * Publishes On Deck to the Android TV / Google TV "Watch Next" (Continue watching)
- * row, and watchlist titles that have just come out ([publishWatchlist]). Each card deep-links back into Halko (halko://item/<source>/<id>). Halko
+ * row, and watchlist titles that have just come out or reached a server ([publishWatchlist]). Each card deep-links back into Halko (halko://item/<source>/<id>). Halko
  * replaces its own entries on every update; failures are ignored (not every
  * launcher has the provider).
  */
@@ -65,26 +65,28 @@ class WatchNextPublisher(private val context: Context) {
     }
 
     /**
-     * Puts watchlist titles that have just come out on the row as "watchlist" cards, replacing the last ones. Each opens
-     * the title's page in Halko (halko://title/<type>/<tmdb id>), which shows where it can be watched.
+     * Puts watchlist titles that have just come out or reached a server on the row as "watchlist" cards, replacing the
+     * last ones. A card opens the server's copy when a server has it (halko://item/<source>/<id>), else the title's page
+     * (halko://title/<type>/<tmdb id>), which shows where it can be watched.
      */
     @SuppressLint("RestrictedApi")
-    fun publishWatchlist(titles: List<tv.halko.app.data.watchlist.WatchlistEntry>) {
+    fun publishWatchlist(cards: List<tv.halko.app.data.watchlist.WatchlistArrived.Card>) {
         if (!context.isTelevision()) return
         runCatching {
             val resolver = context.contentResolver
             prefs.getStringSet(KEY_WATCHLIST_IDS, emptySet()).orEmpty().forEach { id ->
                 runCatching { resolver.delete(TvContractCompat.buildWatchNextProgramUri(id.toLong()), null, null) }
             }
-            val published = titles.mapNotNull { e ->
-                val tmdb = e.tmdb ?: return@mapNotNull null
+            val published = cards.mapNotNull { card ->
+                val e = card.entry
+                val link = card.copy?.let(::deepLink) ?: e.tmdb?.let { titleLink(e.type, it) } ?: return@mapNotNull null
                 val builder = WatchNextProgram.Builder()
                     .setType(if (e.type == MediaType.SHOW) TvContractCompat.PreviewPrograms.TYPE_TV_SERIES else TvContractCompat.PreviewPrograms.TYPE_MOVIE)
                     .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_WATCHLIST)
                     .setLastEngagementTimeUtcMillis(e.addedAt)
-                    .setTitle(e.title)
-                    .setInternalProviderId("watchlist/${e.type.name}/$tmdb")
-                    .setIntentUri(titleLink(e.type, tmdb))
+                    .setTitle(card.title)
+                    .setInternalProviderId("watchlist/${e.type.name}/${e.tmdb ?: e.imdb ?: e.tvdb}")
+                    .setIntentUri(link)
                 e.poster?.let { poster ->
                     builder.setPosterArtUri(ArtworkProvider.publicUri(context, poster))
                     builder.setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
@@ -107,9 +109,12 @@ class WatchNextPublisher(private val context: Context) {
             .build()
         private const val MAX_ITEMS = 10
 
-        fun deepLink(item: MediaItem): Uri = Uri.Builder()
+        fun deepLink(item: MediaItem): Uri = deepLink(item.ref)
+
+        /** A server copy's page. */
+        fun deepLink(ref: tv.halko.app.core.model.MediaRef): Uri = Uri.Builder()
             .scheme("halko").authority("item")
-            .appPath(item.ref.source.value).appPath(item.ref.itemId)
+            .appPath(ref.source.value).appPath(ref.itemId)
             .build()
 
         private fun Uri.Builder.appPath(segment: String) = appendPath(segment)

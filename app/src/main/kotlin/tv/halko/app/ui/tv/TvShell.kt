@@ -201,7 +201,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
         val appearanceVm = tv.halko.app.ui.appearanceSettingsViewModel()
         var toast by remember { mutableStateOf<String?>(null) }
-        // A watchlist title came out: said quietly on a main screen (never over the player or a title page), once.
+        // A watchlist title came out or reached a server: said quietly on a main screen (never over the player or a title page), once.
         val watchlistNotes = appContainer().watchlistNotes
         val outNote by watchlistNotes.note.collectAsStateWithLifecycle()
         LaunchedEffect(outNote, toast == null, showRail) {

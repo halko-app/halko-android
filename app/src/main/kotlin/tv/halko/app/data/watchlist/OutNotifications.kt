@@ -18,8 +18,9 @@ import androidx.core.content.ContextCompat
 import tv.halko.app.MainActivity
 
 /**
- * The phone's system notification for watchlist titles that came out. Posted only when the profile turned it on and
- * Android allows it; tapping it opens the title's page (one title) or the watchlist (several).
+ * The phone's system notification for watchlist titles that came out or reached a server. Posted only when the profile
+ * turned it on and Android allows it; tapping it opens the server's copy or the title's page (one title) or the watchlist
+ * (several).
  */
 class OutNotifications(private val context: Context) {
     /** Whether Android will show Halko's notifications now (the permission on Android 13 and later, and not turned off). */
@@ -29,38 +30,50 @@ class OutNotifications(private val context: Context) {
         return granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    /** Posts [text] for [titles]; false when it can't be shown. */
-    fun post(text: String, titles: List<WatchlistEntry>): Boolean {
+    /** Posts [note]; false when it can't be shown. */
+    fun post(note: WatchlistNotes.Note): Boolean {
+        val titles = note.titles
+        val text = note.text
         if (!allowed()) return false
         return runCatching {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Watchlist", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "When a title on your watchlist comes out"
+                    description = "When a title on your watchlist comes out or reaches your server"
                 },
             )
             val single = titles.singleOrNull()
-            val link = if (single?.tmdb != null) {
+            val link = if (note.opens != null) {
+                tv.halko.app.tv.WatchNextPublisher.deepLink(note.opens)
+            } else if (single?.tmdb != null) {
                 tv.halko.app.tv.WatchNextPublisher.titleLink(single.type, single.tmdb)
             } else {
                 android.net.Uri.parse(WATCHLIST_LINK)
             }
             val open = PendingIntent.getActivity(
                 context,
-                0,
+                if (note.arrived) 1 else 0,
                 Intent(Intent.ACTION_VIEW, link, context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val notification = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(tv.halko.app.R.drawable.ic_launcher_monochrome)
-                .setContentTitle(if (titles.size == 1) "Out now" else "${titles.size} titles out now")
+                .setContentTitle(
+                    when {
+                        note.arrived && titles.size == 1 -> "Ready to watch"
+                        note.arrived -> "${titles.size} titles ready to watch"
+                        titles.size == 1 -> "Out now"
+                        else -> "${titles.size} titles out now"
+                    },
+                )
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
                 .build()
-            manager.notify(NOTIFICATION_ID, notification)
+            // Its own number for each kind, so one doesn't replace the other.
+            manager.notify(if (note.arrived) ARRIVED_ID else NOTIFICATION_ID, notification)
             true
         }.getOrDefault(false)
     }
@@ -68,6 +81,7 @@ class OutNotifications(private val context: Context) {
     companion object {
         private const val CHANNEL = "watchlist"
         private const val NOTIFICATION_ID = 4301
+        private const val ARRIVED_ID = 4302
         /** Opens the watchlist page. */
         const val WATCHLIST_LINK = "halko://watchlist"
     }
