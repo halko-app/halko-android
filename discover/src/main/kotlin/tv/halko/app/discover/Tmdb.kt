@@ -44,7 +44,17 @@ data class DiscoverTitle(
     val backdrop: String?,
     /** TMDB vote average, 0–10. */
     val rating: Double?,
+    /** The release or first air date, "2027-05-14", when TMDB has one. */
+    val released: String? = null,
+    /** TMDB's popularity score: higher is more popular. */
+    val popularity: Double? = null,
 )
+
+/** A film's takings and cost, in US dollars, where TMDB has them. */
+data class BoxOffice(val revenue: Long?, val budget: Long?) {
+    /** Takings less cost; null unless both are known. */
+    val profit: Long? get() = if (revenue != null && budget != null) revenue - budget else null
+}
 
 data class StreamingService(
     val id: Int,
@@ -377,6 +387,13 @@ class TmdbClient(
             ?: (results?.firstOrNull() as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull?.toLongOrNull()
     }
 
+    /** A film's box office and budget; zeros (TMDB's "unknown") read as null. */
+    suspend fun boxOffice(movieId: Long): BoxOffice {
+        val json = TmdbJson.parseToJsonElement(get("movie/$movieId")).jsonObject
+        fun money(key: String) = json[key]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong()?.takeIf { it > 0 }
+        return BoxOffice(revenue = money("revenue"), budget = money("budget"))
+    }
+
     suspend fun person(id: Long): PersonDetail =
         parsePerson(TmdbJson.parseToJsonElement(get("person/$id", mapOf("append_to_response" to "combined_credits"))).jsonObject)
 
@@ -454,10 +471,13 @@ class TmdbClient(
                 poster = posterPath?.let { "${IMAGE_BASE}w342$it" },
                 backdrop = backdropPath?.let { "${IMAGE_BASE}w1280$it" },
                 rating = voteAverage?.takeIf { it > 0 },
+                released = date?.takeIf { it.isNotBlank() },
+                popularity = popularity,
             )
         }
 
-        internal fun parsePerson(json: JsonObject): PersonDetail {
+        /** [today] as "2026-12-08": work still to come is kept even before it has a poster. */
+        internal fun parsePerson(json: JsonObject, today: String = java.time.LocalDate.now().toString()): PersonDetail {
             val credits = json["combined_credits"] as? JsonObject
             fun list(key: String) = (credits?.get(key) as? kotlinx.serialization.json.JsonArray)
                 ?.let { TmdbJson.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(TmdbResult.serializer()), it) }
@@ -466,7 +486,7 @@ class TmdbClient(
             val all = list("cast") + list("crew").filter { it.job == "Director" }
             val titles = all.sortedByDescending { it.popularity ?: 0.0 }
                 .mapNotNull { it.toTitle(null) }
-                .filter { it.poster != null }
+                .filter { it.poster != null || (it.released != null && it.released > today) }
                 .distinctBy { "${it.type}:${it.tmdbId}" }
             return PersonDetail(
                 id = json["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0,

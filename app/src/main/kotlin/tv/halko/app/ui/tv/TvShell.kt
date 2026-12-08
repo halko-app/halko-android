@@ -429,6 +429,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
                         onOpenTitle = { t -> nav.navigate(Routes.discoverTitle(t.type, t.tmdbId)) },
                         onRetry = vm::load,
+                        onSort = vm::sortBy,
                     )
                 }
                 composable(Routes.COUNTRY_SETTINGS) {

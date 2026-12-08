@@ -294,6 +294,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onOpenLocal = { ref -> nav.navigate(Routes.item(ref)) },
                     onOpenTitle = { t -> nav.navigate(Routes.discoverTitle(t.type, t.tmdbId)) },
                     onBack = { nav.popBackStack() },
+                    onSort = vm::sortBy,
                 )
             }
             composable(Routes.COUNTRY_SETTINGS) {

@@ -76,4 +76,17 @@ class PersonTest {
         assertEquals("Someone", person.name)
         assertEquals(listOf("Big", "Directed", "Small"), person.credits.map { it.title })
     }
+
+    @Test
+    fun `work still to come is kept without a poster, with its date`() {
+        val json = TmdbJson.parseToJsonElement(
+            """{"id":5,"name":"Someone","combined_credits":{"cast":[
+                {"id":7,"media_type":"movie","title":"Announced","release_date":"2027-05-14","popularity":3.0},
+                {"id":8,"media_type":"tv","name":"Old talk show","first_air_date":"2001-01-01","popularity":40.0}
+            ]}}""",
+        ).jsonObject
+        val person = TmdbClient.parsePerson(json, today = "2026-12-08")
+        assertEquals(listOf("Announced"), person.credits.map { it.title })
+        assertEquals("2027-05-14", person.credits.single().released)
+    }
 }
