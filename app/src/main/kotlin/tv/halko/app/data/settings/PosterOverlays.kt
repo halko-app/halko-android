@@ -168,6 +168,8 @@ data class PosterOverlays(
     val logos: Boolean = false,
     /** The rating service's logo beside the score. */
     val scoreLogo: Boolean = false,
+    /** The review scores a title page shows, as chips on their own line; the rest are a choice in Settings. */
+    val titleScores: Set<Rating.Source> = DEFAULT_TITLE_SCORES,
 ) {
     fun spot(badge: PosterBadge): BadgeSpot = spots[badge] ?: badge.default
 
@@ -182,6 +184,9 @@ data class PosterOverlays(
         ScoreBadge.BEST -> scoresByFame(item).maxByOrNull { it.outOfTen }
         else -> item.ratings.firstOrNull { it.source == score.source }
     }
+
+    /** The scores a title page shows, in the order they came, kept to the viewer's choice. */
+    fun titlePageScores(ratings: List<Rating>): List<Rating> = ratings.filter { it.source in titleScores }
 
     /** The scores to show for [item]: every one it has with [ScoreBadge.ALL], best known first; otherwise the one. */
     fun scoresFor(item: MediaItem): List<Rating> =
@@ -198,6 +203,16 @@ data class PosterOverlays(
         fun perRowFromEarlier(saved: Int?): Int? = saved?.let { if (it == 7) DEFAULT_PER_ROW else it }
         const val DEFAULT_SCALE = 100
         val SCALE_CHOICES = listOf(100 to "Standard", 90 to "Compact", 80 to "Smallest")
+
+        /** IMDb and both Rotten Tomatoes scores: the ones most people know. */
+        val DEFAULT_TITLE_SCORES = setOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.RT_AUDIENCE)
+
+        /** "IMDB,RT_CRITIC": the saved form; an empty string means none, a missing one the default. */
+        fun encodeScores(sources: Set<Rating.Source>): String = Rating.Source.entries.filter { it in sources }.joinToString(",") { it.name }
+
+        fun decodeScores(value: String?): Set<Rating.Source>? = value?.split(',')?.mapNotNull { n ->
+            Rating.Source.entries.firstOrNull { it.name == n }
+        }?.toSet()
 
         /** Services from the most widely recognised down: the order stacked scores show in, and who wins a tie. */
         val BEST_ORDER = listOf(Rating.Source.IMDB, Rating.Source.RT_CRITIC, Rating.Source.TMDB, Rating.Source.RT_AUDIENCE)

@@ -162,6 +162,7 @@ class AppearanceSettingsViewModel(
                 it.copy(postersPerRow = choices[(choices.indexOf(it.postersPerRow) + 1) % choices.size])
             }
         },
+        titleScoreRows(o),
         settingsGroup("Poster badges", badgeRows(o), value = "${tv.halko.app.data.settings.PosterBadge.entries.count { isOn(o, it) }} on"),
     )
 
@@ -280,6 +281,27 @@ class AppearanceSettingsViewModel(
             SettingRow("Put every badge back in its usual place", if (o.spots.isEmpty()) "" else "${o.spots.size} moved", section = "Positions") {
                 update { it.copy(spots = emptyMap()) }
             },
+        )
+    }
+
+    /** Which review scores a title page shows, each on or off, with its chip as the sample. */
+    private fun titleScoreRows(o: PosterOverlays): SettingRow {
+        val rows = tv.halko.app.core.model.Rating.Source.entries.map { source ->
+            val sample = tv.halko.app.core.model.Rating(source, if (source.percent) 92f else 7.3f)
+            SettingRow(
+                tv.halko.app.ui.common.scoreServiceName(source),
+                onOff(source in o.titleScores),
+                key = "title-score-${source.name}",
+                sample = { tv.halko.app.ui.common.ScoreChipSample(sample) },
+            ) {
+                update { cur -> cur.copy(titleScores = if (source in cur.titleScores) cur.titleScores - source else cur.titleScores + source) }
+            }
+        }
+        return settingsGroup(
+            "Scores on title pages",
+            rows,
+            value = "${o.titleScores.size} on",
+            note = "The review scores under a title's name. A title shows only the scores its services have.",
         )
     }
 

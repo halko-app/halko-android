@@ -40,11 +40,16 @@ internal fun scoreChipLook(source: Rating.Source): ScoreChipLook = when (source)
     Rating.Source.TRAKT -> ScoreChipLook("Trakt", Color(0xFFED1C24), Color.Black)
 }
 
+/** The service's full name, for Settings. */
+internal fun scoreServiceName(source: Rating.Source): String = when (source) {
+    Rating.Source.RT_CRITIC -> "Rotten Tomatoes critics"
+    Rating.Source.RT_AUDIENCE -> "Rotten Tomatoes audience"
+    else -> source.label
+}
+
 /** The score as a screen reader says it: the service's full name, then the number. */
 internal fun scoreDescription(rating: Rating): String = when (rating.source) {
-    Rating.Source.RT_CRITIC -> "Rotten Tomatoes critics ${rating.display}"
-    Rating.Source.RT_AUDIENCE -> "Rotten Tomatoes audience ${rating.display}"
-    else -> "${rating.source.label} ${rating.display}"
+    else -> "${scoreServiceName(rating.source)} ${rating.display}"
 }
 
 /**
@@ -77,4 +82,11 @@ fun ScoreChip(rating: Rating, chipStyle: TextStyle, scoreStyle: TextStyle, modif
             overflow = TextOverflow.Clip,
         )
     }
+}
+
+/** A chip at a settings row's size, so the row shows how the score will look. */
+@Composable
+fun ScoreChipSample(rating: Rating) {
+    val style = TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp))
+    ScoreChip(rating, style, style)
 }

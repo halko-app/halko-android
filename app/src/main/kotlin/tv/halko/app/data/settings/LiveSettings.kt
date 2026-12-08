@@ -295,6 +295,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[POSTER_LOGOS] = next.logos
             p[POSTER_RESOLUTION_ALL] = next.resolutionAll
             p[POSTER_SCORE_LOGO] = next.scoreLogo
+            p[TITLE_SCORES] = PosterOverlays.encodeScores(next.titleScores)
             p[POSTER_SERVER_ALL] = next.serverAll
             p[POSTER_WATCHED] = next.watched
             p[POSTER_PROGRESS] = next.progress
@@ -332,6 +333,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             logos = p[POSTER_LOGOS] ?: d.logos,
             resolutionAll = p[POSTER_RESOLUTION_ALL] ?: d.resolutionAll,
             scoreLogo = p[POSTER_SCORE_LOGO] ?: d.scoreLogo,
+            titleScores = PosterOverlays.decodeScores(p[TITLE_SCORES]) ?: d.titleScores,
             serverAll = p[POSTER_SERVER_ALL] ?: d.serverAll,
             server = p[POSTER_SERVER_BADGE]?.let { n -> ServerBadge.entries.firstOrNull { it.name == n } } ?: d.server,
             watched = p[POSTER_WATCHED] ?: d.watched,
@@ -357,6 +359,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val HOME_ROWS = HOME_ROWS_KEY
         val POSTER_SCORE = androidx.datastore.preferences.core.stringPreferencesKey("poster_score_shown")
         val EARLIER_SCORE = androidx.datastore.preferences.core.stringPreferencesKey("poster_score")
+        val TITLE_SCORES = androidx.datastore.preferences.core.stringPreferencesKey("title_page_scores")
         val POSTER_RESOLUTION = booleanPreferencesKey("poster_resolution")
         val POSTER_EDITION = booleanPreferencesKey("poster_edition")
         val POSTER_SHOW_STATUS = booleanPreferencesKey("poster_show_status")
