@@ -17,7 +17,14 @@ enum class RowAction { MOVE, HIDE, EDIT_LIST }
  * between several rows on screen (one row for each server, for each library, for each taste row): hiding one hides them all,
  * and the words say so.
  */
-data class HomeRowContext(val key: String, val title: String, val shared: Boolean, val isList: Boolean) {
+data class HomeRowContext(
+    val key: String,
+    val title: String,
+    val shared: Boolean,
+    val isList: Boolean,
+    /** False when the row's titles can't play yet (Coming soon), so the remote's play button leaves them be. */
+    val playable: Boolean = true,
+) {
     /** The actions this row offers, in the order the menu shows them. */
     val actions: List<RowAction> get() = if (isList) listOf(RowAction.MOVE, RowAction.HIDE, RowAction.EDIT_LIST) else listOf(RowAction.MOVE, RowAction.HIDE)
 
@@ -59,6 +66,7 @@ fun HomeSection.rowContext(): HomeRowContext = when (this) {
 fun HomeRow.rowContext(): HomeRowContext = when (kind) {
     HomeRow.Kind.CONTINUE_WATCHING -> HomeRowContext(HomeRowType.CONTINUE_WATCHING.name, title, shared = false, isList = false)
     HomeRow.Kind.WATCHLIST -> HomeRowContext(HomeRowType.WATCHLIST.name, title, shared = false, isList = false)
+    HomeRow.Kind.COMING_SOON -> HomeRowContext(HomeRowType.COMING_SOON.name, title, shared = false, isList = false, playable = false)
     HomeRow.Kind.TRENDING -> HomeRowContext(HomeRowType.TRENDING.name, title, shared = false, isList = false)
     HomeRow.Kind.FAVOURITES -> HomeRowContext(HomeRowType.FAVOURITES.name, title, shared = false, isList = false)
     HomeRow.Kind.RECOMMENDED -> HomeRowContext(HomeRowType.RECOMMENDED.name, title, shared = false, isList = false)

@@ -316,7 +316,7 @@ private fun TvMediaRow(
                     TvContinueCard(item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
                 }
             } else {
-                TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier)
+                TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, modifier = modifier, caption = row.captions[item.ref])
             }
         }
         row.end?.let { end ->
@@ -627,7 +627,7 @@ fun TvPosterCard(
             onLongClick = if (item == null) null else menu?.let { m -> { m.open(item, row = row) } },
             // The remote's play button plays a film or episode without opening its page. Home rows only: elsewhere a
             // card can be a title that can't play yet (the calendar's coming episodes).
-            onPlay = play?.takeIf { row != null }?.takeIf { item?.type == tv.halko.app.core.model.MediaType.MOVIE || item?.type == tv.halko.app.core.model.MediaType.EPISODE }
+            onPlay = play?.takeIf { row != null && row.playable }?.takeIf { item?.type == tv.halko.app.core.model.MediaType.MOVIE || item?.type == tv.halko.app.core.model.MediaType.EPISODE }
                 ?.let { p -> { item?.let { p(it.ref) } } },
             modifier = Modifier
                 .rememberFocus(focusKey ?: item?.let { posterFocusKey(row?.let { r -> "${r.key}/${r.title}" }, it.ref.source.value, it.ref.itemId) }.orEmpty())
