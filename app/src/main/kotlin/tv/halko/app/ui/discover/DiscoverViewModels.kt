@@ -7,6 +7,7 @@ package tv.halko.app.ui.discover
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -271,6 +272,9 @@ class DiscoverDetailViewModel(
             val states = runCatching { repository.requestStates(type, tmdbId, targets.orEmpty()) }.getOrDefault(emptyList())
             // Where it can be requested depends on which servers have it: never offer a place before they are known.
             serversJob?.join()
+            // The lookups above swallow failures, cancellation included: a load replaced meanwhile stops here, so it can't
+            // mark the new load's request state known before that load has it.
+            ensureActive()
             _state.update { s ->
                 if (s is DiscoverDetailState.Ready) {
                     s.copy(requests = states, status = requestSummary(states), nowhereToRequest = targets?.isEmpty() == true, requestsFailed = targets == null)

@@ -238,7 +238,7 @@ const val SEERR_SERVES_ANY = "Any server"
 const val SEERR_SERVES_ANY_DETAIL = "Requests for any title go through this Seerr"
 const val SEERR_SERVES_CHOOSE = "Choose a server"
 const val SEERR_REMOVE_TITLE = "Remove this Seerr"
-const val SEERR_REMOVE_DETAIL = "Every profile on this device is signed out of it"
+const val SEERR_REMOVE_DETAIL = "Every profile's sign-in to it is deleted from this device"
 
 /** A Seerr row's second line: who this profile is signed in as, in the same words on the TV and the phone. */
 fun seerrAccountLine(entry: tv.halko.app.ui.discover.SeerrEntry): String = when {

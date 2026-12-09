@@ -5,6 +5,7 @@
 package tv.halko.app.discover
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,5 +45,20 @@ class SeerrRedirectTest {
             server.close()
             worker.join(1_000)
         }
+    }
+
+    @Test
+    fun `a move to https on the same machine names the address to use, and nothing else does`() {
+        val saved = "http://192.168.1.20:5055/seerr/".toHttpUrl()
+        val from = "http://192.168.1.20:5055/seerr/api/v1/status".toHttpUrl()
+
+        assertEquals(
+            "This Seerr answers at https://192.168.1.20:5443/seerr/ instead. Change its address in Settings › Discover & requests.",
+            SeerrClient.redirected(saved, from, "https://192.168.1.20:5443/seerr/api/v1/status"),
+        )
+        // Another machine, or a move away from https, is never suggested: the sign-in must not follow it.
+        assertEquals(SeerrClient.MOVED, SeerrClient.redirected(saved, from, "https://elsewhere.example/seerr/api/v1/status"))
+        assertEquals(SeerrClient.MOVED, SeerrClient.redirected(saved, from, "/elsewhere"))
+        assertEquals(SeerrClient.MOVED, SeerrClient.redirected(saved, from, null))
     }
 }

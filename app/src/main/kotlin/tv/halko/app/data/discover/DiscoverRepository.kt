@@ -753,7 +753,8 @@ class DiscoverRepository(
         val accounts = seerrAccounts ?: return
         for (seerr in settings.value.seerrs) {
             val session = accounts.session(seerr.id, profileId) ?: continue
-            runCatching { SeerrClient(client, seerr.url, session).signOut() }
+            // Best effort, and brief: removing a profile waits for this, and a Seerr that doesn't answer mustn't hold it up.
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { SeerrClient(client, seerr.url, session).signOut() } }
         }
     }
 
