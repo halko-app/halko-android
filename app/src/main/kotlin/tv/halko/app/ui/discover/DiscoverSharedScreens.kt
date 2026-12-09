@@ -224,47 +224,55 @@ private fun SeerrCard(
                 }
             }
             if (entry.choices.isNotEmpty()) {
-                Box {
-                    TextButton(onClick = { picking = true }) {
-                        Text("${tv.halko.app.ui.tv.SEERR_SERVES_TITLE}: ${entry.serves ?: tv.halko.app.ui.tv.SEERR_SERVES_CHOOSE}")
-                    }
-                    androidx.compose.material3.DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-                        entry.choices.forEach { c ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(c.name) },
-                                onClick = { picking = false; onTie(c.key) },
-                                trailingIcon = { if (c.key == entry.seerr.server) Icon(Icons.Rounded.Check, contentDescription = "In use") },
-                            )
-                        }
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(tv.halko.app.ui.tv.SEERR_SERVES_ANY) },
-                            onClick = { picking = false; onTie(null) },
-                            trailingIcon = { if (entry.seerr.server == null) Icon(Icons.Rounded.Check, contentDescription = "In use") },
-                        )
-                    }
+                TextButton(onClick = { picking = true }) {
+                    Text("${tv.halko.app.ui.tv.SEERR_SERVES_TITLE}: ${entry.serves ?: tv.halko.app.ui.tv.SEERR_SERVES_CHOOSE}")
+                }
+                if (picking) {
+                    SeerrServesSheet(entry, onPick = { key -> picking = false; onTie(key) }, onDismiss = { picking = false })
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(tv.halko.app.ui.tv.seerrAccountLine(entry), style = MaterialTheme.typography.bodyMedium)
-                    if (entry.account == null) {
-                        Text(
-                            error ?: if (entry.ended) "Sign in again to request, and to hear how your requests are going." else tv.halko.app.ui.tv.SEERR_ACCOUNT_NONE + ".",
-                            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
+            // The account text takes the card's width, with its button underneath: side by side, a long button name
+            // squeezed the text onto three lines.
+            Text(tv.halko.app.ui.tv.seerrAccountLine(entry), style = MaterialTheme.typography.bodyMedium)
+            if (entry.account == null) {
+                Text(
+                    error ?: if (entry.ended) "Sign in again to request, and to hear how your requests are going." else tv.halko.app.ui.tv.SEERR_ACCOUNT_NONE + ".",
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (entry.account != null) {
+                TextButton(onClick = { if (confirm == "out:$id") onSignOut() else onConfirm("out:$id") }) {
+                    Text(if (confirm == "out:$id") "Tap again to sign out" else "Sign out")
                 }
-                if (entry.account != null) {
-                    TextButton(onClick = { if (confirm == "out:$id") onSignOut() else onConfirm("out:$id") }) {
-                        Text(if (confirm == "out:$id") "Tap again to sign out" else "Sign out")
-                    }
-                } else {
-                    TextButton(onClick = onSignIn) { Text(seerrSignInTitle(entry.serves, false)) }
-                }
+            } else {
+                TextButton(onClick = onSignIn) { Text(seerrSignInTitle(entry.serves, false)) }
             }
             TextButton(onClick = { if (confirm == "remove:$id") onRemove() else onConfirm("remove:$id") }) {
                 Text(if (confirm == "remove:$id") "Tap again to remove" else tv.halko.app.ui.tv.SEERR_REMOVE_TITLE)
+            }
+        }
+    }
+}
+
+/** Which server a Seerr serves, as a sheet like the request chooser's, with the one in use ticked. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SeerrServesSheet(entry: SeerrEntry, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
+            Text(
+                tv.halko.app.ui.tv.SEERR_SERVES_TITLE,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+            )
+            val rows = entry.choices.map { it.key to it.name } + (null to tv.halko.app.ui.tv.SEERR_SERVES_ANY)
+            rows.forEach { (key, name) ->
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(name) },
+                    trailingContent = { if (key == entry.seerr.server) Icon(Icons.Rounded.Check, contentDescription = "In use") },
+                    modifier = Modifier.clickable { onPick(key) },
+                )
             }
         }
     }
