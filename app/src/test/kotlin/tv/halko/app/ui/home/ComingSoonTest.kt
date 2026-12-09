@@ -71,13 +71,22 @@ class ComingSoonTest {
         val tomorrow = episode("b1", "Beacon", 2, 1, today.plusDays(1), badges = setOf(CalendarBadge.SEASON_PREMIERE))
         val later = episode("a5", "Atlas", 2, 5, today.plusDays(5))
         val row = ComingSoon.row(listOf(tomorrow, later), today, noon, zone)!!
-        assertEquals("Tomorrow · S2 · E1 · Season premiere", row.captions[tomorrow.item.ref])
-        assertEquals(true, row.captions[later.item.ref]!!.endsWith(" · S2 · E5"))
+        assertEquals("Tomorrow · S2E1 · New", row.captions[tomorrow.item.ref])
+        assertEquals(true, row.captions[later.item.ref]!!.endsWith(" · S2E5"))
     }
 
     @Test
     fun `the row's cards don't play`() {
         val row = ComingSoon.row(listOf(film("f", today.plusDays(2))), today, noon, zone)!!
         assertEquals(false, row.rowContext().playable)
+    }
+
+    @Test
+    fun `a badge that would be cut off is left out`() {
+        val tomorrowFinale = episode("s", "Scrubs", 2, 11, today.plusDays(1), badges = setOf(CalendarBadge.FINALE))
+        val todayFinale = episode("n", "NCIS", 3, 10, today, at = noon + 3_600_000, badges = setOf(CalendarBadge.FINALE))
+        val row = ComingSoon.row(listOf(tomorrowFinale, todayFinale), today, noon, zone)!!
+        assertEquals("Tomorrow · S2E11", row.captions[tomorrowFinale.item.ref])
+        assertEquals("Today · S3E10 · Finale", row.captions[todayFinale.item.ref])
     }
 }

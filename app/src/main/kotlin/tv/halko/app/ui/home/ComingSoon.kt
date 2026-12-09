@@ -8,11 +8,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import tv.halko.app.core.model.CalendarBadge
 import tv.halko.app.core.model.CalendarEntry
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.data.HomeRow
-import tv.halko.app.ui.library.CalendarDay
 
 /**
  * Home's Coming soon row, from the servers' calendars: what airs from now until [DAYS] days ahead, one card for each show
@@ -21,6 +21,9 @@ import tv.halko.app.ui.library.CalendarDay
 object ComingSoon {
     const val DAYS = 14L
     const val LIMIT = 20
+
+    /** About what fits under a poster on the TV. */
+    private const val MAX_CAPTION = 22
 
     private val SHORT_DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 
@@ -41,18 +44,30 @@ object ComingSoon {
         return HomeRow(
             HomeRow.Kind.COMING_SOON,
             shown.map { it.first.item },
-            captions = shown.associate { (e, day) -> e.item.ref to caption(e, day, today, zone) },
+            captions = shown.associate { (e, day) -> e.item.ref to caption(e, day, today) },
         )
     }
 
-    /** "Tomorrow · S2 · E1", "Thu 18 Dec · Season premiere", "Today · 20:30". */
-    fun caption(e: CalendarEntry, day: LocalDate, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {
+    /**
+     * "Tomorrow · S2E1 · New", "Thu 18 Dec · S2E5 · Finale", "Today": short enough for a poster's width, so the
+     * air time and long badges are left to the Calendar.
+     */
+    fun caption(e: CalendarEntry, day: LocalDate, today: LocalDate): String {
         val whenLabel = when (day) {
             today -> "Today"
             today.plusDays(1) -> "Tomorrow"
             else -> SHORT_DAY.format(day)
         }
-        return listOfNotNull(whenLabel, CalendarDay.caption(e, zone)).joinToString(" · ")
+        val i = e.item
+        val number = if (i.seasonNumber != null && i.episodeNumber != null) "S${i.seasonNumber}E${i.episodeNumber}" else null
+        val badge = when {
+            CalendarBadge.FINALE in e.badges -> "Finale"
+            CalendarBadge.SERIES_PREMIERE in e.badges || CalendarBadge.SEASON_PREMIERE in e.badges -> "New"
+            else -> null
+        }
+        val full = listOfNotNull(whenLabel, number, badge).joinToString(" · ")
+        // A badge that would be cut off mid-word goes instead; the Calendar still has it.
+        return if (full.length <= MAX_CAPTION) full else listOfNotNull(whenLabel, number).joinToString(" · ")
     }
 
     /** A show's episodes share a card; a film, or an episode with no show named, has its own. */
