@@ -224,7 +224,7 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
                         response.code == 404 && !signingIn -> throw SeerrNotFound()
                         response.code == 409 -> throw ProviderException("This has already been requested.")
                         signingIn && response.code == 500 -> throw ProviderException("That way of signing in is turned off in Seerr.")
-                        response.code in 300..399 -> throw ProviderException("Seerr sent Halko to another address. Check the Seerr address in Settings › Discover & requests.")
+                        response.code in 300..399 -> throw ProviderException(redirected(base, request.url, response.header("Location")))
                         else -> throw ProviderException("Seerr returned an error (HTTP ${response.code}).")
                     }
                 }
@@ -244,6 +244,21 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
 
         /** A request Seerr didn't make, because there was nothing left to ask for. */
         const val NOTHING_LEFT = "There's nothing left to request: every season is already requested or on a server."
+
+        /** A redirect Halko didn't follow, to anywhere but the same machine over https. */
+        const val MOVED = "Seerr sent Halko to another address. Check the Seerr address in Settings › Discover & requests."
+
+        /**
+         * What to say when Seerr answers [from] with a redirect to [location]. Only a move from http to https on the same
+         * machine names the address to use instead ([saved] with the new scheme and port): any other target could be
+         * someone else's, so it is never suggested, and the sign-in never follows it.
+         */
+        fun redirected(saved: HttpUrl, from: HttpUrl, location: String?): String {
+            val to = location?.let { from.resolve(it) } ?: return MOVED
+            if (from.scheme != "http" || to.scheme != "https" || to.host != from.host) return MOVED
+            val use = saved.newBuilder().scheme("https").port(to.port).build()
+            return "This Seerr answers at $use instead. Change its address in Settings › Discover & requests."
+        }
 
         /** The name of Seerr's session cookie. */
         const val COOKIE = "connect.sid"
