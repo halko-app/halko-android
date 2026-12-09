@@ -56,4 +56,23 @@ class SeerrEndedTest {
         accounts.dataStore.edit { SeerrAccounts.clearAll(it) }
         assertFalse(accounts.ended.first())
     }
+
+    @Test
+    fun `sign-ins of profiles that no longer exist are swept, others kept`() = withAccounts { accounts, _ ->
+        val store = accounts.dataStore
+        fun k(name: String) = androidx.datastore.preferences.core.stringPreferencesKey(name)
+        store.edit {
+            it[k("discover_seerr_session")] = "default's"
+            it[k("discover_seerr_session@den")] = "den's"
+            it[k("discover_seerr_session@gone")] = "gone's"
+            it[k("discover_seerr_ended@gone")] = "1"
+            it[k("discover_seerr_servers")] = "[]"
+        }
+        accounts.keepOnly { setOf("default", "den") }
+        val left = store.data.first().asMap().keys.map { it.name }.toSet()
+        assertTrue(left.toString(), left == setOf("discover_seerr_session", "discover_seerr_session@den", "discover_seerr_servers"))
+        // An empty list means the profiles aren't known yet: nothing is deleted.
+        accounts.keepOnly { emptySet() }
+        assertTrue(store.data.first().asMap().size == 3)
+    }
 }

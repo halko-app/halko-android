@@ -616,6 +616,16 @@ class DiscoverRepository(
         if (session != null) runCatching { SeerrClient(client, url, session).signOut() }
     }
 
+    /**
+     * Ends profile [profileId]'s sign-in on Seerr itself, when it can be reached, before the profile is removed; the copy on
+     * this device is deleted by the removal.
+     */
+    suspend fun endSeerrSessionsOf(profileId: String) {
+        val session = seerrAccounts?.session(profileId) ?: return
+        val url = settings.value.seerrUrl ?: return
+        runCatching { SeerrClient(client, url, session).signOut() }
+    }
+
     // How the Seerr at an address lets people sign in, asked once rather than on every title page.
     @Volatile private var seerrLogins: Pair<String, tv.halko.app.discover.SeerrLogins>? = null
 
