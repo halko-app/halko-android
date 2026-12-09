@@ -54,9 +54,15 @@ sealed interface PlayerUiState {
     data class Ready(val player: Player) : PlayerUiState
     /**
      * [alternative] names another server that has the title, offered to the viewer; [other] a second server offered
-     * alongside it (a show's own server, when it only has a lower quality).
+     * alongside it (a show's own server, when it only has a lower quality). [retry] names the button that starts again
+     * from the same place.
      */
-    data class Failed(val message: String, val alternative: String? = null, val other: String? = null) : PlayerUiState
+    data class Failed(
+        val message: String,
+        val alternative: String? = null,
+        val other: String? = null,
+        val retry: String = "Try again",
+    ) : PlayerUiState
     /** Playback reached the end; the screen should close. */
     data object Finished : PlayerUiState
     /** The server ended playback (an administrator stopped it); [message] says so before the screen closes. */
@@ -831,10 +837,7 @@ class PlayerViewModel(
         request = request.copy(startPositionMs = player?.currentPosition ?: current.startPositionMs)
         endSession(tellServer = false)
         player?.exo?.stop()
-        _state.value = PlayerUiState.Failed(
-            if (refusal.kind == ServerRefusal.Kind.PAUSED_TOO_LONG) "Playback stopped because it was paused too long."
-            else "The server ended this playback.",
-        )
+        _state.value = PlaybackProblem.ended(serverName(ref.source), refusal.kind)
     }
 
     private fun fallBack(current: PlaybackSession?, error: PlaybackException) {
