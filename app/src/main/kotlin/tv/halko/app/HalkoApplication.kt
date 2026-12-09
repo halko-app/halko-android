@@ -94,6 +94,14 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
         })
+        // The image cache reads its whole index the first time a picture is asked for, and every picture waits for it:
+        // more than a second at start-up on a busy device. Read it now, alongside the servers, so Home's first pictures
+        // (which the launch screen waits for) don't.
+        container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            tv.halko.app.data.diagnostics.StartTiming.timed({ "start: image cache" }) {
+                runCatching { coil3.SingletonImageLoader.get(this@HalkoApplication).diskCache?.size }
+            }
+        }
         container.appScope.launch {
             // Profiles first: which servers and sync account load depends on the active profile.
             val timing = tv.halko.app.data.diagnostics.StartTiming
