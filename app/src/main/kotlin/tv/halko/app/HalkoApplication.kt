@@ -294,7 +294,7 @@ class AppContainer(val app: Application) {
     }
 
     /** Each library's side menu place, for the rail and the library screens. */
-    val librarySections by lazy { tv.halko.app.data.sections.LibrarySections(sourceRegistry, catalog, libraryPlaces, appScope) }
+    val librarySections by lazy { tv.halko.app.data.sections.LibrarySections(sourceRegistry, catalog, libraryPlaces, appScope, tv.halko.app.data.sections.SavedSuggestions(libraryPlaces)) }
 
     val history = tv.halko.app.data.history.WatchHistory(app)
 
