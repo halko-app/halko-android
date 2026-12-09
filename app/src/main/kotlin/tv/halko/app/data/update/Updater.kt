@@ -359,7 +359,7 @@ class Updater(
                 ?.let { (r, apk, sum) ->
                     AvailableUpdate(
                         version = r.tag.removePrefix("v"),
-                        notes = r.body?.trim().orEmpty(),
+                        notes = UpdateNotes.plain(r.body.orEmpty()),
                         prerelease = r.prerelease,
                         apkUrl = apk.url,
                         apkSize = apk.size,
