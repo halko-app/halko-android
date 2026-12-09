@@ -47,6 +47,8 @@ internal object UpdateSources {
 
     /** The largest list, notes or checksum file read, and the largest APK downloaded. */
     const val MAX_LIST_BYTES = 1_000_000
+    /** GitHub's answer for 20 releases repeats every file's uploader, so it is several times larger than halko.tv's list. */
+    const val MAX_GITHUB_LIST_BYTES = 8_000_000
     const val MAX_CHECKSUM_BYTES = 4_096
     const val MAX_APK_BYTES = 200L * 1024 * 1024
     const val MAX_NOTES_CHARS = 4_000
@@ -74,9 +76,12 @@ internal object UpdateSources {
         list
             .filter { validTag(it.tag) && (beta || !isPrerelease(it.tag, it.prerelease)) }
             .mapNotNull { release ->
-                val files = release.assets.filter { apkName.matches(it.name) && sha256.matches(it.sha256.lowercase()) }
+                // The file for this device is chosen first, then it must have a proper checksum: a bad checksum on a
+                // processor's own build never turns into an offer of another file.
+                val files = release.assets.filter { apkName.matches(it.name) }
                 val apk = Updater.apkFor(files.map { GhAsset(it.name, "", it.size) }, abis) ?: return@mapNotNull null
                 val sum = files.first { it.name == apk.name }.sha256.lowercase()
+                if (!sha256.matches(sum)) return@mapNotNull null
                 Triple(release, apk, sum)
             }
             .maxByOrNull { (release, _, _) -> Updater.versionCode(release.tag) }
@@ -105,12 +110,19 @@ internal object UpdateSources {
         else -> first
     }
 
-    /** One source failing is not an error; "no update" from one doesn't hide an update the other offers. Both failing is. */
+    /**
+     * One source failing is not an error; "no update" from one doesn't hide an update the other offers. Both failing is,
+     * and the message gives both reasons.
+     */
     fun combine(first: Result<AvailableUpdate?>, second: Result<AvailableUpdate?>): Result<AvailableUpdate?> {
-        val a = first.getOrNull()
-        val b = second.getOrNull()
-        return if (first.isFailure && second.isFailure) first
-        else Result.success(newest(a, b))
+        val a = first.exceptionOrNull()
+        val b = second.exceptionOrNull()
+        if (a != null && b != null) {
+            val both = IllegalStateException("Couldn't check for updates. halko.tv: ${a.message} GitHub: ${b.message}", a)
+            both.addSuppressed(b)
+            return Result.failure(both)
+        }
+        return Result.success(newest(first.getOrNull(), second.getOrNull()))
     }
 
     /** Where a download may start: halko.tv's download host, or GitHub's own. Always HTTPS. */

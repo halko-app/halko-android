@@ -126,7 +126,19 @@ class UpdateSourcesTest {
         assertEquals("0.8.1", UpdateSources.combine(down, Result.success(offer("0.8.1"))).getOrThrow()?.version)
         assertEquals("0.8.1", UpdateSources.combine(Result.success(offer("0.8.1")), down).getOrThrow()?.version)
         assertNull(UpdateSources.combine(down, Result.success(null)).getOrThrow())
-        assertTrue(UpdateSources.combine(down, Result.failure(IllegalStateException("also down"))).isFailure)
+        val both = UpdateSources.combine(down, Result.failure(IllegalStateException("also down")))
+        assertTrue(both.isFailure)
+        val message = both.exceptionOrNull()!!.message!!
+        assertTrue(message, "down" in message && "also down" in message)
+    }
+
+    @Test
+    fun `a bad checksum on this device's own build never becomes an offer of another file`() {
+        val split = HostRelease(
+            "v1.0.1",
+            assets = listOf(HostAsset("halko-1.0.1.apk", 100, sum), HostAsset("halko-1.0.1-arm64-v8a.apk", 60, "")),
+        )
+        assertNull(UpdateSources.pickHost(listOf(split), beta = false, installedCode = 1, abis = arm))
     }
 
     // Addresses

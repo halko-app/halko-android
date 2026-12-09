@@ -34,6 +34,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -224,7 +225,7 @@ class Updater(
         val releases = http.newCall(request).execute().use { r ->
             if (r.code == 404) throw IllegalStateException("No public releases found for $repo.")
             if (!r.isSuccessful) throw IllegalStateException("The update server returned HTTP ${r.code}.")
-            json.decodeFromString(ListSerializer(GhRelease.serializer()), readLimited(r.body, UpdateSources.MAX_LIST_BYTES))
+            json.decodeFromString(ListSerializer(GhRelease.serializer()), readLimited(r.body, UpdateSources.MAX_GITHUB_LIST_BYTES))
         }
         return pick(releases, beta, installed, abis)
     }
@@ -237,9 +238,9 @@ class Updater(
         }
         scope.launch {
             try {
-                val (file, used) = download(update)
+                val file = download(update)
                 _state.value = UpdateState.Installing(update)
-                runInterruptible(Dispatchers.IO) { commit(file, used) }
+                runInterruptible(Dispatchers.IO) { commit(file) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -259,21 +260,38 @@ class Updater(
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /**
-     * Downloads [update]; when that fails and the other source offered the same version, tries it. Returns the file
-     * and the offer it came from.
+     * Downloads and checks [update]; when either fails and the other source offered the same version, tries that one.
+     * A file that downloads whole but is refused (the wrong version, another key) counts as a failure here, so the
+     * other source still gets its turn. Returns a file that is safe to hand to Android.
      */
-    private suspend fun download(update: AvailableUpdate): Pair<File, AvailableUpdate> {
+    private suspend fun download(update: AvailableUpdate): File {
         try {
-            return fetchApk(update) to update
+            return fetchChecked(update)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             val other = update.fallback ?: throw e
-            return fetchApk(other) to other
+            try {
+                return fetchChecked(other)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (second: Exception) {
+                // The first source's reason is the one shown; the second is kept with it.
+                e.addSuppressed(second)
+                throw e
+            }
         }
     }
 
+    private suspend fun fetchChecked(update: AvailableUpdate): File {
+        val file = fetchApk(update)
+        runInterruptible(Dispatchers.IO) { verifyDownload(file, update) }
+        return file
+    }
+
     private suspend fun fetchApk(update: AvailableUpdate): File = runInterruptible(Dispatchers.IO) {
+        // The checksum's address is checked before the APK is fetched, so a bad one costs nothing to find.
+        if (update.sha256 == null) startAllowed(update.checksumUrl)
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "halko-${update.version}.apk")
@@ -324,7 +342,8 @@ class Updater(
         ApkFacts(it.packageName, it.versionName, it.longVersionCode, signers)
     }
 
-    private fun commit(file: File, offered: AvailableUpdate) {
+    /** Throws, and deletes [file], unless it is safe to install as [offered]. */
+    private fun verifyDownload(file: File, offered: AvailableUpdate) {
         // The checksum comes from the same place as the APK, so it only proves the download is whole. What makes it safe
         // to install is here: it must be Halko, the version offered, newer, on the right channel and signed by the key
         // the installed app has. Android enforces the key itself too, and the session is pinned to Halko's package.
@@ -339,6 +358,10 @@ class Updater(
             file.delete()
             throw IllegalStateException(problem)
         }
+    }
+
+    /** Hands [file], already checked by [verifyDownload], to Android's installer. */
+    private fun commit(file: File) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
@@ -372,10 +395,7 @@ class Updater(
          * The first address must also be one of the two download homes.
          */
         internal fun open(client: OkHttpClient, url: String): Response {
-            var current = requireHttps(url).toHttpUrl()
-            if (!UpdateSources.downloadAllowed(current)) {
-                throw IllegalStateException("The update's address isn't one Halko downloads from, so nothing was downloaded.")
-            }
+            var current = startAllowed(url)
             repeat(UpdateSources.MAX_REDIRECTS + 1) {
                 val response = client.newCall(Request.Builder().url(current).build()).execute()
                 if (!response.isRedirect) return response
@@ -387,6 +407,15 @@ class Updater(
                 current = next
             }
             throw IllegalStateException("The update's download was sent on too many times, so it was stopped.")
+        }
+
+        /** [url] as an address a download may start at (HTTPS, at one of the two download homes); otherwise it throws. */
+        internal fun startAllowed(url: String): HttpUrl {
+            val parsed = requireHttps(url).toHttpUrl()
+            if (!UpdateSources.downloadAllowed(parsed)) {
+                throw IllegalStateException("The update's address isn't one Halko downloads from, so nothing was downloaded.")
+            }
+            return parsed
         }
 
         /** The body as text, refusing one longer than [max] bytes (by its header, and again as it is read). */
@@ -475,7 +504,7 @@ class Updater(
                 ?.let { (r, apk, sum) ->
                     AvailableUpdate(
                         version = r.tag.removePrefix("v"),
-                        notes = UpdateNotes.plain(r.body.orEmpty()),
+                        notes = UpdateNotes.plain(r.body.orEmpty()).take(UpdateSources.MAX_NOTES_CHARS),
                         prerelease = UpdateSources.isPrerelease(r.tag, r.prerelease),
                         apkUrl = apk.url,
                         apkSize = apk.size,
