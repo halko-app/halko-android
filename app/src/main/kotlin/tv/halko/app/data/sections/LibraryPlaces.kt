@@ -113,6 +113,11 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         }
     }
 
+    /** Deletes a removed profile's side menu choices; other profiles' stay. */
+    suspend fun forget(profileId: String) {
+        dataStore.edit { p -> listOf(PLACES, SECTIONS, SEEN, BEFORE_OFF).forEach { p.remove(key(it, profileId)) } }
+    }
+
     private suspend fun editMap(name: String, change: (Map<String, String>) -> Map<String, String>) {
         val k = key(name, profile.value)
         dataStore.edit { p -> p[k] = json.encodeToString(MAP, change(decodeMap(p[k]))) }

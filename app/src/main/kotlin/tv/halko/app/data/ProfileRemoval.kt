@@ -11,8 +11,9 @@ import tv.halko.app.provider.SourceConfig
 
 /**
  * Removes a Halko profile with what it kept on this device. A profile with a PIN needs it. Its servers are signed out
- * where no other profile uses the same sign-in, and its saved servers, sync sign-ins and settings, and favourites are
- * deleted. Other profiles' data is never touched. The profile in use, or the last one, isn't removed.
+ * where no other profile uses the same sign-in, and its saved servers, sync sign-ins and settings, favourites, watch
+ * history, side menu choices and series notes are deleted. Other profiles' data is never touched. The profile in use,
+ * or the last one, isn't removed.
  *
  * Each clear-up step runs even when another fails. A profile with a failed step stays noted in [ProfileManager], and
  * [finishUnfinished] (at start-up) runs every step again: each one is safe to repeat.
@@ -23,7 +24,7 @@ class ProfileRemoval(
     private val servers: suspend (profileId: String) -> List<SourceConfig>,
     /** Ends a server's sign-in on the server. Best effort, and tried once. */
     private val signOut: suspend (SourceConfig) -> Unit,
-    /** The steps that delete what a profile kept on this device: its servers, sync sign-ins and settings, favourites. */
+    /** The steps that delete what a profile kept on this device, one per store. */
     private val forget: List<suspend (profileId: String) -> Unit>,
     /** Where a failed step is reported. */
     private val log: (String, Throwable) -> Unit = { _, _ -> },
