@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -275,14 +276,17 @@ fun ProfileIconDialog(profile: Profile, onSave: (ProfileIcon) -> Unit, onDismiss
 
 /**
  * Changing profile icons on a TV, where the profile rows already act on OK: the profiles along the top, the chosen
- * one's icon to change below. Starts on [start], or the first profile.
+ * one's icon to change below. Starts on [start], or the first profile. A pick is only a pick until Save: it can be made
+ * for several profiles, Save keeps them all, and Cancel (or Back) keeps none.
  */
 @Composable
 fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile, ProfileIcon) -> Unit, onDismiss: () -> Unit) {
     if (profiles.isEmpty()) return
     var chosenId by remember { mutableStateOf(start ?: profiles.first().id) }
     val profile = profiles.firstOrNull { it.id == chosenId } ?: profiles.first()
-    var icon by remember(profile.id) { mutableStateOf(ProfileIcon.parse(profile.avatar) ?: ProfileIcon(ProfilePicture.STAR, 0)) }
+    // Icons picked in this dialog and not saved yet, by profile id.
+    val picks = remember { mutableStateMapOf<String, ProfileIcon>() }
+    val icon = picks[profile.id] ?: ProfileIcon.parse(profile.avatar) ?: ProfileIcon(ProfilePicture.STAR, 0)
     val first = remember { FocusRequester() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -309,7 +313,7 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp)) {
                             // The tick sits on the picture's corner, not on the end of the name below it.
                             Box {
-                                ProfileAvatar(p, 36.dp)
+                                ProfileAvatar(picks[p.id]?.let { p.copy(avatar = it.encode()) } ?: p, 36.dp)
                                 if (p.id == profile.id) ChosenTick(Modifier.align(Alignment.BottomEnd))
                             }
                             Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -318,12 +322,17 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
                 }
             }
             Spacer(Modifier.height(16.dp))
-            ProfileIconPicker(icon, profile.name, { icon = it })
+            ProfileIconPicker(icon, profile.name, { picks[profile.id] = it })
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // The TV's own buttons: focus fills them, so it can be seen from the sofa.
-                androidx.tv.material3.OutlinedButton(onClick = onDismiss) { androidx.tv.material3.Text("Done") }
-                androidx.tv.material3.Button(onClick = { onSave(profile, icon) }) { androidx.tv.material3.Text("Save ${profile.name}'s icon") }
+                androidx.tv.material3.OutlinedButton(onClick = onDismiss) { androidx.tv.material3.Text("Cancel") }
+                androidx.tv.material3.Button(
+                    onClick = {
+                        profiles.forEach { p -> picks[p.id]?.let { onSave(p, it) } }
+                        onDismiss()
+                    },
+                ) { androidx.tv.material3.Text("Save") }
             }
         }
     }
