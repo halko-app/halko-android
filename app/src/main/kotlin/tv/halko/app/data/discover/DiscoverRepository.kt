@@ -734,6 +734,18 @@ class DiscoverRepository(
         if (session != null) runCatching { SeerrClient(client, seerr.url, session).signOut() }
     }
 
+    /**
+     * Ends profile [profileId]'s sign-in on each Seerr itself, when it can be reached, before the profile is removed; the
+     * copies on this device are deleted by the removal.
+     */
+    suspend fun endSeerrSessionsOf(profileId: String) {
+        val accounts = seerrAccounts ?: return
+        for (seerr in settings.value.seerrs) {
+            val session = accounts.session(seerr.id, profileId) ?: continue
+            runCatching { SeerrClient(client, seerr.url, session).signOut() }
+        }
+    }
+
     // How the Seerr at each address lets people sign in, asked once rather than on every title page.
     private val seerrLogins = ConcurrentHashMap<String, tv.halko.app.discover.SeerrLogins>()
 
