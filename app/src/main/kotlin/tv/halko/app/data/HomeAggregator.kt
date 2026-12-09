@@ -132,7 +132,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         }
 
         val d = onDeck.await()
-        val deck = groupOnDeck(d.lists, knownShowIds(d.lists, showIds))
+        val deck = groupOnDeck(d.lists, tv.halko.app.data.diagnostics.StartTiming.timed({ "home: show ids" }) { knownShowIds(d.lists, showIds) })
         onDeckCopies = deck.filter { it.size > 1 }.associate { it.first().ref to it.drop(1) }
         val w = watchlist.await()
         val r = recommended.await()

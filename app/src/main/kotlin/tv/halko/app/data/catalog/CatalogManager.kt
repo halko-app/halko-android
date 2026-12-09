@@ -510,7 +510,7 @@ class CatalogManager(
 
     /** The external ids the catalogue holds for [refs] (shows, for matching their episodes across servers). */
     suspend fun externalIds(refs: Collection<tv.halko.app.core.model.MediaRef>): Map<tv.halko.app.core.model.MediaRef, tv.halko.app.core.model.ExternalIds> =
-        if (refs.isEmpty()) emptyMap() else withContext(Dispatchers.IO) { db.externalIds(refs) }
+        if (refs.isEmpty()) emptyMap() else withContext(Dispatchers.IO) { tv.halko.app.data.diagnostics.StartTiming.timed({ "catalogue: show ids query" }) { db.externalIds(refs) } }
 
     /** Which titles one library holds. */
     suspend fun libraryRefs(source: tv.halko.app.core.model.SourceId, library: String): List<tv.halko.app.core.model.MediaRef> =
