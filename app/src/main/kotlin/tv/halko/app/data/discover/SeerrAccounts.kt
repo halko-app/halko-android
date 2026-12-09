@@ -71,6 +71,20 @@ class SeerrAccounts(internal val dataStore: DataStore<Preferences>, private val 
         }
     }
 
+    /**
+     * Deletes the sign-ins of profiles not in [keep]: those left by a removal whose clean-up didn't finish. The default
+     * profile's keys carry no scope and are never touched; nothing is deleted when [keep] is empty.
+     */
+    suspend fun keepOnly(keep: () -> Set<String>) {
+        dataStore.edit { p ->
+            val ids = keep()
+            if (ids.isEmpty()) return@edit
+            p.asMap().keys.map { it.name }
+                .filter { n -> (n.startsWith(BASE) || n.startsWith(ENDED)) && '@' in n && n.substringAfterLast('@') !in ids }
+                .forEach { p.remove(stringPreferencesKey(it)) }
+        }
+    }
+
     /** Deletes the profile's sign-in to one Seerr from this device (signing out). */
     suspend fun forget(seerrId: String, profileId: String) {
         dataStore.edit {

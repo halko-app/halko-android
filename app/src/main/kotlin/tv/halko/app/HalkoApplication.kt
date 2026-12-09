@@ -180,7 +180,7 @@ class AppContainer(val app: Application) {
                 { id -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.forget(id) } },
                 { id -> libraryPlaces.forget(id) },
                 { id -> seriesNotes.forget(id) },
-                { id -> seerrAccounts.forget(id) },
+                { id -> discover.endSeerrSessionsOf(id); seerrAccounts.forget(id) },
                 { id -> notices.forget(id) },
             ),
             keepOnly = listOf<suspend (() -> Set<String>) -> Unit>(
@@ -188,6 +188,7 @@ class AppContainer(val app: Application) {
                 { ids -> libraryPlaces.keepOnly(ids) },
                 { ids -> seriesNotes.keepOnly(ids) },
                 { ids -> notices.keepOnly(ids) },
+                { ids -> seerrAccounts.keepOnly(ids) },
             ),
             log = { what, e ->
                 runCatching { android.util.Log.w("Halko", "Failed $what: " + tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
