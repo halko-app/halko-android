@@ -36,10 +36,12 @@ fun DiscoverTitle.key() = "$type:$tmdbId"
  * (a show can have a request for each season), and the row only once however many times Discover loads.
  */
 fun withRequestsRow(rows: List<DiscoverRow>, requests: List<tv.halko.app.core.model.TitleRequest>): List<DiscoverRow> {
-    if (requests.isEmpty()) return rows
+    // Declined, cancelled and failed requests aren't on their way, and the card can't say why, so they stay off the row.
+    val onTheirWay = requests.filter { it.state.onItsWay }
+    if (onTheirWay.isEmpty()) return rows
     val row = DiscoverRow(
         "Your requests",
-        requests.map { r -> DiscoverTitle(r.tmdbId, r.type, r.title, r.year, null, r.poster, null, null) }.distinctBy { it.key() },
+        onTheirWay.map { r -> DiscoverTitle(r.tmdbId, r.type, r.title, r.year, null, r.poster, null, null) }.distinctBy { it.key() },
     )
     return listOf(row) + rows.filterNot { it.title == row.title }
 }

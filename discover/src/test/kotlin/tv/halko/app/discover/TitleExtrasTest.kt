@@ -53,6 +53,19 @@ class TitleExtrasTest {
         assertEquals(RequestStatus.REQUESTED, SeerrClient.parseStatus("""{"mediaInfo":{"status":1,"requests":[{}]}}"""))
         assertEquals(RequestStatus.NONE, SeerrClient.parseStatus("""{"id":1}"""))
     }
+
+    @Test
+    fun `a declined seerr request can be requested again`() {
+        // Seerr resets the title to unknown after a decline but keeps the declined request (status 3) in its list.
+        assertEquals(RequestStatus.NONE, SeerrClient.parseStatus("""{"mediaInfo":{"status":1,"requests":[{"status":3}]}}"""))
+        assertEquals(RequestStatus.REQUESTED, SeerrClient.parseStatus("""{"mediaInfo":{"status":1,"requests":[{"status":3},{"status":1}]}}"""))
+    }
+
+    @Test
+    fun `a blocklisted seerr title can't be requested, a deleted one can`() {
+        assertEquals(RequestStatus.UNAVAILABLE, SeerrClient.parseStatus("""{"mediaInfo":{"status":6}}"""))
+        assertEquals(RequestStatus.NONE, SeerrClient.parseStatus("""{"mediaInfo":{"status":7,"requests":[{"status":5}]}}"""))
+    }
 }
 
 class PersonTest {

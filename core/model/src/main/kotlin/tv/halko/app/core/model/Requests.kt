@@ -5,7 +5,15 @@
 package tv.halko.app.core.model
 
 /** Where a request for a title not on the server stands. */
-enum class RequestState { NONE, PENDING, APPROVED, PROCESSING, PARTLY_AVAILABLE, AVAILABLE, DECLINED }
+enum class RequestState {
+    NONE, PENDING, APPROVED, PROCESSING, PARTLY_AVAILABLE, AVAILABLE, DECLINED, CANCELLED, FAILED,
+
+    /** No request, and the server won't take one from this profile now: its request limit is used up. */
+    LIMIT_REACHED;
+
+    /** A request still on its way: asked for and not yet in full on the server. */
+    val onItsWay: Boolean get() = this == PENDING || this == APPROVED || this == PROCESSING || this == PARTLY_AVAILABLE
+}
 
 /** One of the profile's requests, as the server lists it. */
 data class TitleRequest(

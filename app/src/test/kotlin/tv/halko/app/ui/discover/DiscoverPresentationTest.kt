@@ -28,6 +28,14 @@ class DiscoverPresentationTest {
     }
 
     @Test
+    fun `no request button when the server won't take one`() {
+        assertEquals(DiscoverAction.REQUESTED, discoverAction(MediaType.MOVIE, null, RequestStatus.LIMIT_REACHED, canRequest = true))
+        assertEquals("Request limit reached", discoverStatus(null, RequestStatus.LIMIT_REACHED))
+        assertEquals(DiscoverAction.REQUESTED, discoverAction(MediaType.SHOW, null, RequestStatus.UNAVAILABLE, canRequest = true))
+        assertEquals("Can't be requested", discoverStatus(null, RequestStatus.UNAVAILABLE))
+    }
+
+    @Test
     fun `request needs Seerr`() {
         assertEquals(DiscoverAction.REQUEST, discoverAction(MediaType.MOVIE, null, RequestStatus.NONE, canRequest = true))
         assertEquals(DiscoverAction.NONE, discoverAction(MediaType.MOVIE, null, null, canRequest = false))

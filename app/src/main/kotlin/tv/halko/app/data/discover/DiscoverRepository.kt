@@ -575,10 +575,9 @@ class DiscoverRepository(
         return runCatching { SeerrClient(client, s.seerrUrl!!, s.seerrKey!!).status(type, tmdbId) }.getOrNull()
     }
 
-    /** The profile's requests on the server that takes them, still to arrive in full; empty with Seerr. */
+    /** The profile's requests on the server that takes them; empty with Seerr. */
     suspend fun myRequests(): List<tv.halko.app.core.model.TitleRequest> =
         requestServer.value?.let { tv.halko.app.data.attempt { it.myRequests() } }.orEmpty()
-            .filter { it.state != tv.halko.app.core.model.RequestState.AVAILABLE && it.state != tv.halko.app.core.model.RequestState.NONE }
 
     private fun statusOf(state: tv.halko.app.core.model.RequestState) = when (state) {
         tv.halko.app.core.model.RequestState.PENDING, tv.halko.app.core.model.RequestState.APPROVED ->
@@ -586,6 +585,7 @@ class DiscoverRepository(
         tv.halko.app.core.model.RequestState.PROCESSING -> tv.halko.app.discover.RequestStatus.DOWNLOADING
         tv.halko.app.core.model.RequestState.PARTLY_AVAILABLE -> tv.halko.app.discover.RequestStatus.PARTLY_AVAILABLE
         tv.halko.app.core.model.RequestState.AVAILABLE -> tv.halko.app.discover.RequestStatus.AVAILABLE
+        tv.halko.app.core.model.RequestState.LIMIT_REACHED -> tv.halko.app.discover.RequestStatus.LIMIT_REACHED
         else -> tv.halko.app.discover.RequestStatus.NONE
     }
 

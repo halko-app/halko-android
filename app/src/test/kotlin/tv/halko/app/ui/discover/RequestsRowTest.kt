@@ -32,6 +32,13 @@ class RequestsRowTest {
     }
 
     @Test
+    fun `only requests still on their way get a card`() {
+        val states = RequestState.entries.map { TitleRequest(MediaType.MOVIE, it.ordinal.toLong(), it.name, state = it) }
+        val row = withRequestsRow(listOf(trending), states).first()
+        assertEquals(listOf("PENDING", "APPROVED", "PROCESSING", "PARTLY_AVAILABLE"), row.items.map { it.title })
+    }
+
+    @Test
     fun `no requests leaves the rows alone`() {
         assertEquals(listOf(trending), withRequestsRow(listOf(trending), emptyList()))
     }

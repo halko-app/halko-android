@@ -16,8 +16,19 @@ class SiloRequestsTest {
         assertEquals(RequestState.PENDING, SiloSource.requestState("pending"))
         assertEquals(RequestState.PROCESSING, SiloSource.requestState("processing"))
         assertEquals(RequestState.PARTLY_AVAILABLE, SiloSource.requestState("partially_available"))
-        assertEquals(RequestState.DECLINED, SiloSource.requestState("cancelled"))
+        assertEquals(RequestState.DECLINED, SiloSource.requestState("declined"))
+        assertEquals(RequestState.CANCELLED, SiloSource.requestState("cancelled"))
+        assertEquals(RequestState.FAILED, SiloSource.requestState("failed"))
         assertEquals(RequestState.NONE, SiloSource.requestState(null))
+    }
+
+    @Test
+    fun titleStateFollowsTheDetail() {
+        fun detail(json: String) = SiloSource.titleState(SiloJson.decodeFromString(RequestMediaDetail.serializer(), json))
+        assertEquals(RequestState.AVAILABLE, detail("""{"availability":"available","request":{"requestable":false,"reason":"already_available"}}"""))
+        assertEquals(RequestState.PENDING, detail("""{"availability":"missing","request":{"state":"pending","requestable":false,"reason":"already_requested"}}"""))
+        assertEquals(RequestState.LIMIT_REACHED, detail("""{"availability":"missing","request":{"requestable":false,"reason":"quota_exceeded"}}"""))
+        assertEquals(RequestState.NONE, detail("""{"availability":"missing","request":{"requestable":true}}"""))
     }
 
     @Test

@@ -24,6 +24,14 @@ enum class RequestStatus(val label: String) {
     DOWNLOADING("Requested · downloading"),
     PARTLY_AVAILABLE("Partly available"),
     AVAILABLE("Available"),
+    /** The server won't take a request from this profile now: its request limit is used up. */
+    LIMIT_REACHED("Request limit reached"),
+    /** The server won't take a request for this title at all. */
+    UNAVAILABLE("Can't be requested"),
+    ;
+
+    /** There is nothing to ask for: it's already asked for, or the server won't take a request. */
+    val blocksRequest: Boolean get() = this == REQUESTED || this == DOWNLOADING || this == LIMIT_REACHED || this == UNAVAILABLE
 }
 
 /** Requests through Overseerr / Jellyseerr ("Seerr"), which forward to Radarr and Sonarr. */
@@ -78,18 +86,27 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
     }
 
     companion object {
-        /** Seerr's mediaInfo.status: 1 unknown, 2 pending, 3 processing, 4 partly available, 5 available. */
+        /**
+         * Seerr's mediaInfo.status: 1 unknown, 2 pending, 3 processing, 4 partly available, 5 available, 6 blocklisted,
+         * 7 deleted. After a decline Seerr sets it back to unknown but keeps the request, so only a request still pending
+         * (1) or approved (2) counts as one.
+         */
         fun parseStatus(body: String): RequestStatus {
             val info = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(body) }.getOrNull()
                 ?.let { it as? kotlinx.serialization.json.JsonObject }
                 ?.get("mediaInfo") as? kotlinx.serialization.json.JsonObject ?: return RequestStatus.NONE
             val code = (info["status"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
-            val requests = (info["requests"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+            val requests = (info["requests"] as? kotlinx.serialization.json.JsonArray).orEmpty().count { r ->
+                val status = ((r as? kotlinx.serialization.json.JsonObject)?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                status == null || status == 1 || status == 2
+            }
             return when (code) {
                 2 -> RequestStatus.REQUESTED
                 3 -> RequestStatus.DOWNLOADING
                 4 -> RequestStatus.PARTLY_AVAILABLE
                 5 -> RequestStatus.AVAILABLE
+                6 -> RequestStatus.UNAVAILABLE
+                7 -> RequestStatus.NONE
                 else -> if (requests > 0) RequestStatus.REQUESTED else RequestStatus.NONE
             }
         }
