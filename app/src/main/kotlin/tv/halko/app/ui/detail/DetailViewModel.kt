@@ -224,8 +224,8 @@ class DetailViewModel(
                     step { it.copy(offers = offers) }
                     // A server that lacks it can be asked for it (Seerr, or a server that takes requests).
                     val have = servers.map { it.ref.source }.toSet() + ref.source
-                    val places = attempt { requestPlacesLookup(item.type, tmdb, have) }.orEmpty()
-                    step { it.copy(requestPlaces = places) }
+                    // Its own step, so a slow Seerr never holds back the details below; a failed lookup keeps the last answer.
+                    launch { attempt { requestPlacesLookup(item.type, tmdb, have) }?.let { places -> step { it.copy(requestPlaces = places) } } }
                 }
             }
             var details = withTrailer(item, attempt { source.details(ref) } ?: previous?.details, previous?.details?.trailer)

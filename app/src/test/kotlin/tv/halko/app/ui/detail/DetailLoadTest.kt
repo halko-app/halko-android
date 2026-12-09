@@ -161,6 +161,7 @@ class DetailLoadTest {
     @Test
     fun `a title with no TMDB id asks nowhere`() = runTest(dispatcher) {
         var calls = 0
+        var scoreCalls = 0
         val vm = DetailViewModel(
             SourceRegistry().apply { register(Slow(MediaType.MOVIE)) }, ref("film"),
             requestPlacesLookup = { _, _, _ -> calls++; emptyList() },
@@ -169,5 +170,33 @@ class DetailLoadTest {
         settle()
         assertEquals(0, calls)
         assertEquals(emptyList<Any>(), vm.loaded().requestPlaces)
+    }
+
+    @Test
+    fun `a failed request lookup keeps the last answer, and a slow one holds nothing else back`() = runTest(dispatcher) {
+        val source = Slow(MediaType.MOVIE).apply { tmdb = 42L }
+        val attic = tv.halko.app.data.discover.RequestTarget.Seerr(
+            tv.halko.app.data.discover.SeerrServer("s1", "http://attic.local:5055"), "Attic", setOf(SourceId("attic")),
+        )
+        val place = tv.halko.app.data.discover.TargetState(attic, tv.halko.app.discover.RequestStatus.NONE)
+        var calls = 0
+        var scoreCalls = 0
+        val vm = DetailViewModel(
+            SourceRegistry().apply { register(source) }, ref("film"),
+            requestPlacesLookup = { _, _, _ ->
+                calls++
+                if (calls == 1) listOf(place) else { delay(60_000); error("Seerr is down") }
+            },
+            extraRatings = { scoreCalls++; emptyList() },
+        )
+        vm.load()
+        settle()
+        assertEquals(listOf(place), vm.loaded().requestPlaces)
+        vm.load()
+        advanceTimeBy(1_000)
+        // The second load asked for the scores while the lookup still waits.
+        assertEquals(2, scoreCalls)
+        settle()
+        assertEquals(listOf(place), vm.loaded().requestPlaces)
     }
 }

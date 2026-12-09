@@ -176,6 +176,8 @@ sealed interface DiscoverDetailState {
         val requests: List<tv.halko.app.data.discover.TargetState> = emptyList(),
         /** The lookup found nowhere this profile can request (a Seerr serving only another profile's server). */
         val nowhereToRequest: Boolean = false,
+        /** The lookup of where it can be requested failed (Seerr or the server couldn't be asked). */
+        val requestsFailed: Boolean = false,
         /** The viewer's streaming services that carry it, in their order; empty unless they chose them. */
         val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
         /** Every server that has it, for "Available on": logo and name, as on a library title page. */
@@ -222,6 +224,7 @@ class DiscoverDetailViewModel(
     // Whether the places to request are known yet, and a request asked for before they were.
     @Volatile private var requestsKnown = false
     @Volatile private var askPending = false
+    @Volatile private var askKey: String? = null
 
     init { load() }
 
@@ -239,6 +242,8 @@ class DiscoverDetailViewModel(
                 throw e
             } catch (e: Exception) {
                 // Assign before leaving: returning from inside the try expression skipped this before.
+                // A request asked for from another page isn't kept for a later "Try again".
+                askPending = false
                 _state.value = DiscoverDetailState.Failed("Couldn't load this title. Check your connection.")
                 return@launch
             }
@@ -248,7 +253,7 @@ class DiscoverDetailViewModel(
                 _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(inWatchlist = on) else s }
             }
             // The servers and the other scores arrive after the page is up, so neither holds it back.
-            ready.local?.let { ref ->
+            val serversJob = ready.local?.let { ref ->
                 launch {
                     val servers = runCatching { serversOf(ref) }.getOrNull().orEmpty()
                     _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(servers = servers) else s }
@@ -266,20 +271,30 @@ class DiscoverDetailViewModel(
             // Request state arrives after the page is up; Seerr may be slower than TMDB.
             val targets = runCatching { repository.requestTargets() }.getOrNull()
             val states = runCatching { repository.requestStates(type, tmdbId, targets.orEmpty()) }.getOrDefault(emptyList())
+            // Where it can be requested depends on which servers have it: never offer a place before they are known.
+            serversJob?.join()
             _state.update { s ->
-                if (s is DiscoverDetailState.Ready) s.copy(requests = states, status = requestSummary(states), nowhereToRequest = targets?.isEmpty() == true) else s
+                if (s is DiscoverDetailState.Ready) {
+                    s.copy(requests = states, status = requestSummary(states), nowhereToRequest = targets?.isEmpty() == true, requestsFailed = targets == null)
+                } else s
             }
             requestsKnown = true
             if (askPending) {
                 askPending = false
-                request()
+                ask(askKey)
             }
         }
     }
 
-    /** Opens the request (or the choice of where) once the places to request are known: Request pressed on another page. */
-    fun askWhenLoaded() {
-        if (requestsKnown) request() else askPending = true
+    /**
+     * Opens the request once the places to request are known: Request pressed on a library title page. [targetKey] is the
+     * place its button named; it is requested only if it is still open here, otherwise the viewer chooses.
+     */
+    fun askWhenLoaded(targetKey: String?) {
+        if (requestsKnown) ask(targetKey) else {
+            askKey = targetKey
+            askPending = true
+        }
     }
 
     private fun identity(detail: TitleDetail) =
@@ -301,17 +316,16 @@ class DiscoverDetailViewModel(
     }
 
     /** Requests it where it can be: straight away when there is one place, otherwise the viewer chooses ([choosing]). */
-    fun request() {
+    fun request() = ask(null)
+
+    private fun ask(targetKey: String?) {
         val ready = _state.value as? DiscoverDetailState.Ready ?: return
-        val places = ready.requestPlaces
-        val open = places.filter { it.status?.blocksRequest != true }
-        when {
-            places.size > 1 && open.isNotEmpty() -> _choosing.value = places
-            // On a server already: only where a server lacks it, and the button isn't offered when none does.
-            ready.local != null && open.isEmpty() -> _message.value = "It's on your servers already."
-            open.size == 1 -> requestOn(open.single().target)
+        when (val step = requestStep(ready.requestPlaces, onServers = ready.local != null, lookupFailed = ready.requestsFailed, wanted = targetKey)) {
+            is RequestStep.Choose -> _choosing.value = step.places
+            is RequestStep.On -> requestOn(step.target)
+            is RequestStep.Say -> _message.value = step.text
             // The targets weren't known when the page came up (Seerr was slow): find them now.
-            else -> act(null) {
+            RequestStep.LookUp -> act(null) {
                 val states = repository.requestStates(type, tmdbId, repository.requestTargets())
                 _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(requests = states, status = requestSummary(states)) else s }
                 val now = states.filter { it.status?.blocksRequest != true }
@@ -367,7 +381,7 @@ class DiscoverDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _seerrSignIn.value = prompt.copy(user = user, email = email, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
+                _seerrSignIn.value = prompt.copy(triedEmail = email, triedUser = user, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
             } finally {
                 _signingIn.value = false
             }
@@ -524,7 +538,7 @@ class DiscoverSettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _seerrSignIn.value = prompt.copy(user = user, email = email, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
+                _seerrSignIn.value = prompt.copy(triedEmail = email, triedUser = user, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
             } finally {
                 _signingIn.value = false
             }

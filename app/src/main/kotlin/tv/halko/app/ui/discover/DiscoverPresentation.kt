@@ -57,7 +57,57 @@ fun requestSummary(states: List<tv.halko.app.data.discover.TargetState>): Reques
  */
 fun requestPlaces(states: List<tv.halko.app.data.discover.TargetState>, haveIt: Set<SourceId>?): List<tv.halko.app.data.discover.TargetState> =
     if (haveIt == null) states
+    // A place serving two servers is left out once either has it: the household can watch it there already.
     else states.filter { s -> s.target.deliversTo.isNotEmpty() && s.target.deliversTo.none { it in haveIt } }
+
+/** The "any place" value of the Discover page's ask argument: the viewer chooses where. */
+const val REQUEST_ANY = "any"
+
+/** What a library title page's Request button asks the Discover page for: the one place it named, or the choice. */
+fun requestAskKey(places: List<tv.halko.app.data.discover.TargetState>): String =
+    places.singleOrNull()?.target?.key ?: REQUEST_ANY
+
+/** What pressing Request does on a title's page ([requestStep]). */
+sealed interface RequestStep {
+    /** Several places: the viewer chooses ("Request on which server?"). */
+    data class Choose(val places: List<tv.halko.app.data.discover.TargetState>) : RequestStep
+    /** One place, requested straight away. */
+    data class On(val target: tv.halko.app.data.discover.RequestTarget) : RequestStep
+    /** Nothing to request; this is said instead. */
+    data class Say(val text: String) : RequestStep
+    /** Where it can be requested isn't known yet: ask the servers now. */
+    data object LookUp : RequestStep
+}
+
+/**
+ * What Request does, given the [places] it can be requested ([requestPlaces]), whether a server has it already
+ * ([onServers]) and whether the lookup of places failed. [wanted] is the place a button named on another page: it is
+ * requested only while it is still open, and otherwise the viewer chooses, so a request never lands somewhere the button
+ * didn't say.
+ */
+fun requestStep(
+    places: List<tv.halko.app.data.discover.TargetState>,
+    onServers: Boolean,
+    lookupFailed: Boolean,
+    wanted: String? = null,
+): RequestStep {
+    val open = places.filter { it.status?.blocksRequest != true }
+    if (wanted != null) {
+        open.firstOrNull { it.target.key == wanted }?.let { return RequestStep.On(it.target) }
+        if (places.isNotEmpty()) return RequestStep.Choose(places)
+    }
+    return when {
+        places.size > 1 && open.isNotEmpty() -> RequestStep.Choose(places)
+        open.size == 1 -> RequestStep.On(open.single().target)
+        // Every place has it requested (or can't take it): say where it stands there.
+        onServers && places.isNotEmpty() -> places.first().let { p ->
+            RequestStep.Say("${p.status?.label ?: "It can't be requested"} on ${p.target.name}.")
+        }
+        onServers && lookupFailed -> RequestStep.Say("Can't check requests right now. Try again in a moment.")
+        onServers -> RequestStep.Say("It's on your servers already.")
+        else -> RequestStep.LookUp
+    }
+}
 
 /** The button that requests a title some servers already have: on the one server that lacks it, or on another. */
 fun requestMoreLabel(places: List<tv.halko.app.data.discover.TargetState>): String =

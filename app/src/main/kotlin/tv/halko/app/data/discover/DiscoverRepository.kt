@@ -797,7 +797,7 @@ class DiscoverRepository(
                 return SeerrClient(client, seerr.url).signInWithPlex(how.token).also { accounts.save(seerr.id, id, it) }
             } catch (e: ProviderException) {
                 // Seerr may still take an account made in Seerr itself.
-                if (prompt && logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message, seerrId = seerr.id, serves = serves))
+                if (logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message, seerrId = seerr.id, serves = serves))
                 throw e
             }
         }

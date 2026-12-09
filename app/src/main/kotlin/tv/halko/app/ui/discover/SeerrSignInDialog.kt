@@ -38,8 +38,17 @@ import tv.halko.app.ui.theme.TextButton
 @Composable
 fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: String, password: String, email: Boolean) -> Unit, onDismiss: () -> Unit) {
     // The viewer may switch to an account made in Seerr itself, when Seerr takes those too.
-    var email by remember(prompt) { mutableStateOf(prompt.email) }
-    var user by remember(prompt.user, email) { mutableStateOf(if (email == prompt.email) prompt.user else "") }
+    // After a failed try it comes back the way it was left; the switch keeps its meaning from the first prompt.
+    var email by remember(prompt) { mutableStateOf(prompt.triedEmail ?: prompt.email) }
+    var user by remember(prompt, email) {
+        mutableStateOf(
+            when (email) {
+                prompt.triedEmail -> prompt.triedUser.orEmpty()
+                prompt.email -> prompt.user
+                else -> ""
+            },
+        )
+    }
     var password by remember { mutableStateOf("") }
     val userFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
@@ -80,7 +89,7 @@ fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: Strin
                     keyboardActions = KeyboardActions(onDone = { send() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
-                prompt.error?.takeIf { email == prompt.email }?.let {
+                prompt.error?.takeIf { email == (prompt.triedEmail ?: prompt.email) }?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 }

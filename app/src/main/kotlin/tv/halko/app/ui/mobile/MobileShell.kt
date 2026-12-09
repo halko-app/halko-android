@@ -289,7 +289,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 arguments = listOf(
                     navArgument("type") { type = NavType.StringType },
                     navArgument("id") { type = NavType.LongType },
-                    navArgument("ask") { type = NavType.BoolType; defaultValue = false },
+                    navArgument("ask") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { entry ->
                 val type = runCatching { MediaType.valueOf(entry.arguments?.getString("type").orEmpty()) }.getOrDefault(MediaType.MOVIE)
@@ -297,9 +297,10 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 // Request pressed on a library title page: ask once, not again on coming back to this page.
                 var asked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
-                    if (entry.arguments?.getBoolean("ask") == true && !asked) {
+                    val ask = entry.arguments?.getString("ask")
+                    if (ask != null && !asked) {
                         asked = true
-                        vm.askWhenLoaded()
+                        vm.askWhenLoaded(ask.takeIf { it != tv.halko.app.ui.discover.REQUEST_ANY })
                     }
                 }
                 val state by vm.state.collectAsStateWithLifecycle()
@@ -1055,7 +1056,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onOpenPerson = { name -> nav.navigate(Routes.person(name)) },
                     onRequest = {
                         (state as? tv.halko.app.ui.detail.DetailState.Loaded)?.item?.let { item ->
-                            item.externalIds.tmdb?.let { nav.navigate(Routes.discoverTitle(item.type, it, ask = true)) }
+                            item.externalIds.tmdb?.let { nav.navigate(Routes.discoverTitle(item.type, it, ask = tv.halko.app.ui.discover.requestAskKey((state as tv.halko.app.ui.detail.DetailState.Loaded).requestPlaces))) }
                         }
                     },
                 )

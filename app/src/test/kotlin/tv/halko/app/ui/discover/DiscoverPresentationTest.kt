@@ -105,4 +105,39 @@ class DiscoverPresentationTest {
         assertEquals(emptyList<String>(), requestPlaces(states, haveIt = setOf(SourceId("Silo"), SourceId("Den"))).map { it.target.name })
         assertEquals("Request on another server", requestMoreLabel(states))
     }
+
+    @Test
+    fun `Request goes straight to the one open place, or asks which`() {
+        val den = tied("s1", "Den", RequestStatus.NONE)
+        val box = tied("s2", "Media box", RequestStatus.NONE)
+        assertEquals(RequestStep.On(den.target), requestStep(listOf(den), onServers = true, lookupFailed = false))
+        assertEquals(RequestStep.Choose(listOf(den, box)), requestStep(listOf(den, box), onServers = true, lookupFailed = false))
+    }
+
+    @Test
+    fun `a place a button named is requested only while it is still open there`() {
+        val den = tied("s1", "Den", RequestStatus.NONE)
+        val box = tied("s2", "Media box", RequestStatus.NONE)
+        assertEquals(RequestStep.On(box.target), requestStep(listOf(den, box), onServers = true, lookupFailed = false, wanted = box.target.key))
+        // The named place is gone or taken: never another one in its place; the viewer chooses.
+        val boxTaken = tied("s2", "Media box", RequestStatus.REQUESTED)
+        assertEquals(RequestStep.Choose(listOf(den, boxTaken)), requestStep(listOf(den, boxTaken), onServers = true, lookupFailed = false, wanted = box.target.key))
+        assertEquals(RequestStep.Choose(listOf(den)), requestStep(listOf(den), onServers = true, lookupFailed = false, wanted = REQUEST_ANY))
+    }
+
+    @Test
+    fun `with nothing open, a title on a server says why`() {
+        val taken = tied("s1", "Den", RequestStatus.REQUESTED)
+        assertEquals(RequestStep.Say("Requested on Den."), requestStep(listOf(taken), onServers = true, lookupFailed = false))
+        assertEquals(RequestStep.Say("Can't check requests right now. Try again in a moment."), requestStep(emptyList(), onServers = true, lookupFailed = true))
+        assertEquals(RequestStep.Say("It's on your servers already."), requestStep(emptyList(), onServers = true, lookupFailed = false))
+        assertEquals(RequestStep.LookUp, requestStep(emptyList(), onServers = false, lookupFailed = false))
+    }
+
+    @Test
+    fun `the library page asks for the one place its button names`() {
+        val den = tied("s1", "Den", RequestStatus.NONE)
+        assertEquals(den.target.key, requestAskKey(listOf(den)))
+        assertEquals(REQUEST_ANY, requestAskKey(listOf(den, tied("s2", "Media box", RequestStatus.NONE))))
+    }
 }
