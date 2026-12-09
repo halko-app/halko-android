@@ -25,10 +25,15 @@ class SeerrNoticesTest {
         var pageSize = 20
         val looked = mutableListOf<Long>()
         var titlesFail = false
+        /** Titles Seerr answers with an error or without a name. */
+        val broken = mutableSetOf<Long>()
+        override val signIn = "cookie-1"
         override suspend fun page(take: Int) = requests.sortedByDescending { it.id }.take(minOf(take, pageSize))
         override suspend fun byId(id: Long) = requests.firstOrNull { it.id == id }.also { looked += id }
         override suspend fun title(type: MediaType, tmdbId: Long): SeerrTitle? {
             if (titlesFail) throw IOException("no route")
+            if (tmdbId in broken) throw tv.halko.app.discover.SeerrNotFound()
+            if (tmdbId == 0L) return null
             return SeerrTitle("Title $tmdbId", "https://image.tmdb.org/t/p/w342/$tmdbId.jpg")
         }
     }
@@ -79,5 +84,30 @@ class SeerrNoticesTest {
         seerr.requests = listOf(movie(1, status = 5, media = 5))
         seerr.titlesFail = true
         SeerrNotices.check(watch, seerr, now + 1)
+    }
+
+    @Test
+    fun `a title Seerr can't name holds back only its own news, which is told once it can`() = runBlocking {
+        val seerr = FakeSeerr(listOf(movie(1, status = 2), movie(2, status = 1)))
+        val (watch, _) = SeerrNotices.check(null, seerr, now)
+        seerr.requests = listOf(movie(1, status = 5, media = 5), movie(2, status = 3))
+        seerr.broken += 601
+        val (held, told) = SeerrNotices.check(watch, seerr, now + 1)
+        assertEquals(listOf("request:2:request_declined"), told.map { it.id })
+        seerr.broken.clear()
+        val (_, later) = SeerrNotices.check(held, seerr, now + 2)
+        assertEquals(listOf("request:1:request_ready"), later.map { it.id })
+    }
+
+    @Test
+    fun `a new request whose name can't be read is told later too`() = runBlocking {
+        val seerr = FakeSeerr(listOf(movie(1, status = 1)))
+        val (watch, _) = SeerrNotices.check(null, seerr, now)
+        seerr.requests = listOf(movie(1, status = 1), movie(2, status = 5, media = 5))
+        seerr.broken += 602
+        val (held, told) = SeerrNotices.check(watch, seerr, now + 1)
+        assertTrue(told.isEmpty())
+        seerr.broken.clear()
+        assertEquals(listOf("request:2:request_ready"), SeerrNotices.check(held, seerr, now + 2).second.map { it.id })
     }
 }

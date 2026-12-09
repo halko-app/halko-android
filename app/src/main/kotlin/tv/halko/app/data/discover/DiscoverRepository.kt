@@ -645,8 +645,9 @@ class DiscoverRepository(
             try {
                 return block(SeerrClient(client, url, saved))
             } catch (e: tv.halko.app.discover.SeerrSignedOut) {
-                // Remembered as ended, so the profile is told if signing in again below needs it.
-                accounts.end(id)
+                // Remembered as ended, so the profile is told if signing in again below needs it. A sign-in made
+                // meanwhile (in Settings) stands.
+                if (!accounts.end(id, saved.cookie)) return block(SeerrClient(client, url, accounts.session(id) ?: throw e))
             }
         }
         val session = signInQuietly(url, accounts, id, prompt)
@@ -699,16 +700,20 @@ class DiscoverRepository(
         return object : tv.halko.app.data.notices.SeerrReader {
             override val server = url
             override val userId = session.userId
+            override val signIn = session.cookie
             override suspend fun page(take: Int) = seerr.myRequests(take)
             override suspend fun byId(id: Long) = seerr.requestById(id)
             override suspend fun title(type: MediaType, tmdbId: Long) = seerr.title(type, tmdbId)
         }
     }
 
-    /** Seerr refused profile [id]'s sign-in while reading its requests: remembered as ended, unless it can sign in again by itself. */
-    suspend fun seerrSignInRefused(id: String) {
+    /**
+     * Seerr refused profile [id]'s sign-in [signIn] while reading its requests: remembered as ended, unless it can sign in
+     * again by itself. A sign-in made since stands.
+     */
+    suspend fun seerrSignInRefused(id: String, signIn: String) {
         val accounts = seerrAccounts ?: return
-        accounts.end(id)
+        if (!accounts.end(id, signIn)) return
         val url = settings.value.seerrUrl ?: return
         if (id == profileId()) runCatching { signInQuietly(url, accounts, id, prompt = false) }
     }

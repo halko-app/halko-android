@@ -73,12 +73,20 @@ class SeerrAccounts(internal val dataStore: DataStore<Preferences>, private val 
         }
     }
 
-    /** Seerr no longer takes the profile's sign-in: it is deleted, and the profile is told until it signs in again. */
-    suspend fun end(profileId: String) {
+    /**
+     * Seerr no longer takes the profile's sign-in: it is deleted, and the profile is told until it signs in again. With
+     * [refused] (the refused sign-in's cookie), nothing changes if the profile has signed in again since. Returns whether
+     * it ended.
+     */
+    suspend fun end(profileId: String, refused: String? = null): Boolean {
+        var ended = false
         dataStore.edit {
+            if (refused != null && it[key(profileId)] != null && decode(it[key(profileId)])?.cookie != refused) return@edit
             it.remove(key(profileId))
             it[endedKey(profileId)] = "1"
+            ended = true
         }
+        return ended
     }
 
 

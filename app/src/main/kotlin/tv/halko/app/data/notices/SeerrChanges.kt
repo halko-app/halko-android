@@ -120,6 +120,15 @@ object SeerrChanges {
             .keys.sortedDescending().take(max)
     }
 
+    /**
+     * Puts [ids] back as they were in [before], so what they would have told is told at the next check. One not seen
+     * before goes back as pending, so it isn't taken for an older request seen for the first time.
+     */
+    fun untell(next: SeerrWatch, before: SeerrWatch?, ids: Set<Long>): SeerrWatch {
+        if (ids.isEmpty()) return next
+        return next.copy(seen = next.seen + ids.associateWith { before?.seen?.get(it) ?: SeerrSeen(SeerrStage.PENDING) })
+    }
+
     private fun bounded(w: SeerrWatch): SeerrWatch {
         if (w.seen.size <= MAX_SEEN) return w
         val drop = w.seen.entries.sortedWith(compareBy({ !it.value.stage.finished }, { it.key })).take(w.seen.size - MAX_SEEN).map { it.key }.toSet()

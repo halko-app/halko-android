@@ -106,4 +106,25 @@ class NoticeRowsTest {
         assertEquals(2, unknown.rows.size)
         assertFalse(unknown.rows.any { it.items.size > 1 })
     }
+
+    @Test
+    fun `Seerr's notices age out even when Seerr has nothing new`() {
+        val d = NoticeMerge.add(NoticeData(), NoticeMerge.SEERR, listOf(seerrReady(at = now)), now)
+        assertTrue(NoticeMerge.ageOut(d, now + NoticeMerge.MAX_AGE_MS + day).items.isEmpty())
+        assertEquals(1, NoticeMerge.ageOut(d, now + day).items.size)
+    }
+
+    @Test
+    fun `a removed Seerr notice stays removed across checks`() {
+        val d = NoticeMerge.add(NoticeData(), NoticeMerge.SEERR, listOf(seerrReady()), now)
+        val removed = NoticeMerge.keepOrigins(NoticeMerge.remove(d, d.items.single().key), setOf("den"))
+        assertTrue(NoticeMerge.add(removed, NoticeMerge.SEERR, listOf(seerrReady()), now + 1).items.isEmpty())
+    }
+
+    @Test
+    fun `a merged row is led by the server's notice when the words are the same`() {
+        val seerr = NoticeMerge.add(NoticeData(), NoticeMerge.SEERR, listOf(seerrReady(at = now - 60_000)), now)
+        val both = NoticeMerge.merge(seerr, "den", listOf(siloReady(kind = NoticeKind.REQUEST_READY, at = now)), now)
+        assertEquals("den", both.rows.single().origin)
+    }
 }

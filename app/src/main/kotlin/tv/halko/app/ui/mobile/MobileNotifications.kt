@@ -187,6 +187,9 @@ private fun NoticeLine(n: NoticeRow, server: SourceConfig?, now: Long, onOpen: (
                         Spacer(Modifier.width(4.dp))
                         Text(tv.halko.app.ui.sources.shownName(server) + " · ", style = style, color = secondary, maxLines = 1)
                     }
+                    if (server == null && n.origin == tv.halko.app.data.notices.NoticeMerge.SEERR) {
+                        Text("Seerr · ", style = style, color = secondary, maxLines = 1)
+                    }
                     Text(NoticeWords.whenText(n.notice.atEpochMs, now), style = style, color = secondary, maxLines = 1)
                 }
             }

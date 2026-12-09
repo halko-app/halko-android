@@ -41,7 +41,10 @@ data class NoticeData(
  * first to arrive setting the time. Reading or removing the row does it to each.
  */
 data class NoticeRow(val items: List<StoredNotice>) {
-    private val lead: StoredNotice = items.minBy { READY_KINDS.indexOf(it.notice.kind).let { i -> if (i < 0) READY_KINDS.size else i } }
+    // The words that say most; on a tie a server's notice, which names where the title is.
+    private val lead: StoredNotice = items.minWith(
+        compareBy({ READY_KINDS.indexOf(it.notice.kind).let { i -> if (i < 0) READY_KINDS.size else i } }, { it.origin == NoticeMerge.SEERR }),
+    )
 
     /** Where it came from, for its logo and name: the notice whose words are shown. */
     val origin: String get() = lead.origin
@@ -124,7 +127,7 @@ object NoticeMerge {
     fun keepOrigins(data: NoticeData, origins: Set<String>): NoticeData = data.copy(
         items = data.items.filter { it.origin in origins || it.origin == SEERR },
         unsent = data.unsent.filterKeys { it in origins },
-        removed = data.removed.filterKeys { it in origins },
+        removed = data.removed.filterKeys { it in origins || it == SEERR },
     )
 
     /** Marks these read here, to be told to their servers. */
@@ -147,6 +150,14 @@ object NoticeMerge {
         val added = notices.filter { it.id !in known }.distinctBy { it.id }.map { StoredNotice(origin, it, now) }
         if (added.isEmpty()) return data
         return data.copy(items = (data.items.filter { it.origin != origin } + prune(mine + added, now)).sortedByDescending { it.notice.atEpochMs })
+    }
+
+    /** Seerr's notices age out by the same rule as a server's, whether or not Seerr has told anything new. */
+    fun ageOut(data: NoticeData, now: Long): NoticeData {
+        val mine = data.items.filter { it.origin == SEERR }
+        val kept = prune(mine, now)
+        if (kept.size == mine.size) return data
+        return data.copy(items = (data.items.filter { it.origin != SEERR } + kept).sortedByDescending { it.notice.atEpochMs })
     }
 
     /** A row read in one place is read: its other notices are marked to match, and their servers told. */
