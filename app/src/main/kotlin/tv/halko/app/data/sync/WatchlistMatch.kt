@@ -11,12 +11,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /**
- * Finds each watchlist title on the servers, all titles and servers at once rather than one request after another (Home
- * waits for this at start-up). A title is taken from the first server in [servers] order that has it and returns it,
- * as before; the order of [titles] is kept. At most [parallel] requests run at a time, to stay gentle on the servers.
+ * Finds each watchlist title on the servers, several titles at once rather than one after another (Home waits for this
+ * at start-up). Each title asks the servers in [servers] order and stops at the first that has it and returns it, as
+ * before, so no server is asked more than it was; the order of [titles] is kept. At most [parallel] titles are matched at
+ * a time: each lookup reads the catalogue too, and Home's own lookups need a database connection meanwhile.
  */
 internal object WatchlistMatch {
-    const val PARALLEL = 8
+    const val PARALLEL = 4
 
     suspend fun <T, S, R, I> match(
         titles: List<T>,
@@ -28,15 +29,9 @@ internal object WatchlistMatch {
         val gate = Semaphore(parallel)
         titles.map { title ->
             async {
-                val refs = servers.map { server -> async { gate.withPermit { find(server, title) } } }
-                var item: I? = null
-                for ((i, ref) in refs.withIndex()) {
-                    val r = ref.await() ?: continue
-                    item = gate.withPermit { fetch(servers[i], r) }
-                    if (item != null) break
-                }
-                refs.forEach { it.cancel() }
-                item?.let { title to it }
+                gate.withPermit {
+                    servers.firstNotNullOfOrNull { server -> find(server, title)?.let { ref -> fetch(server, ref) } }
+                }?.let { title to it }
             }
         }.awaitAll().filterNotNull()
     }

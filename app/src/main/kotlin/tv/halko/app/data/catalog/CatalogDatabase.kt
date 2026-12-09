@@ -24,6 +24,7 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
         }
 
         fun sql(): CatalogSql {
+            // Debug builds time the first open only: timing every call would fill the log.
             val db = if (adapter == null) tv.halko.app.data.diagnostics.StartTiming.timed({ "catalogue: open" }) { open() } else open()
             adapter?.takeIf { it.db === db }?.let { return it }
             return AndroidCatalogSql(db).also { adapter = it }

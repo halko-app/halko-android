@@ -23,13 +23,24 @@ class WatchlistMatchTest {
         )
 
     @Test
-    fun titlesAreFoundOnTheServersAtOnceNotOneAfterAnother() = runTest {
-        val titles = listOf("A", "B", "C", "D", "E")
+    fun titlesAreMatchedAtOnceNotOneAfterAnother() = runTest {
+        val titles = listOf("A", "B", "C", "D")
         val servers = listOf("Den", "Media box", "Attic")
-        val found = run(titles, servers, mapOf("Attic" to titles.toSet()))
+        val found = run(titles, servers, mapOf("Attic" to titles.toSet()), parallel = 4)
         assertEquals(titles.map { it to "item Attic/$it" }, found)
-        // One after another this was 5 titles × (3 lookups + 1 fetch) × 200 ms = 4 s.
-        assertTrue("took ${currentTime} ms", currentTime <= 1_000)
+        // One after another this was 4 titles × (3 lookups + 1 fetch) × 200 ms = 3.2 s; each title on its own is 0.8 s.
+        assertEquals(800L, currentTime)
+    }
+
+    @Test
+    fun aServerIsNotAskedOnceAnEarlierOneHasTheTitle() = runTest {
+        val asked = mutableListOf<String>()
+        WatchlistMatch.match(
+            listOf("A", "B"), listOf("Den", "Media box"),
+            find = { s, t -> asked += "$s/$t"; if (s == "Den" || t == "B") "$s/$t" else null },
+            fetch = { _, ref: String -> "item $ref" },
+        )
+        assertEquals(listOf("Den/A", "Den/B"), asked.sorted())
     }
 
     @Test
@@ -51,15 +62,16 @@ class WatchlistMatchTest {
     }
 
     @Test
-    fun noMoreRequestsRunAtOnceThanAllowed() = runTest {
+    fun noMoreTitlesAreMatchedAtOnceThanAllowed() = runTest {
         var running = 0
         var most = 0
-        WatchlistMatch.match(
+        val found = WatchlistMatch.match(
             (1..20).toList(), listOf("Den", "Media box"),
-            find = { _, _ -> running++; most = maxOf(most, running); delay(100); running--; null as String? },
-            fetch = { _, _: String -> "x" },
+            find = { s, t -> running++; most = maxOf(most, running); delay(100); running--; if (s == "Media box") "$s/$t" else null },
+            fetch = { _, ref: String -> running++; most = maxOf(most, running); delay(100); running--; "item $ref" },
             parallel = 4,
         )
+        assertEquals(20, found.size)
         assertEquals(4, most)
     }
 }

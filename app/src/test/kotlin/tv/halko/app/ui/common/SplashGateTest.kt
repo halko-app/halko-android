@@ -28,7 +28,7 @@ class SplashGateTest {
 
     @Test
     fun aPhoneHoldsForTheMinimumLessTheFade() {
-        val minimum = SplashGate.MIN_SHOW_MS - 500
+        val minimum = SplashGate.MIN_SHOW_MS - SplashGate.FADE_OUT_MS
         assertTrue(SplashGate.holdsFirstFrame(television = false, ready = true, sinceCreatedMs = minimum - 1))
         assertFalse(SplashGate.holdsFirstFrame(television = false, ready = true, sinceCreatedMs = minimum))
     }
