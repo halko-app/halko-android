@@ -31,6 +31,20 @@ class NoticeMergeTest {
     }
 
     @Test
+    fun oneAlreadyOldWhenFirstSeenIsNeverNew() {
+        // The first read after an update brings in months of unread notices: only the recent ones are new.
+        val d = NoticeMerge.merge(NoticeData(), "den", listOf(notice("recent", at = now - day), notice("old", at = now - 30 * day)), now)
+        assertEquals(1, d.newCount)
+        assertEquals(0L, d.items.first { it.notice.id == "old" }.arrivedAt)
+    }
+
+    @Test
+    fun aServerWithItsInboxTurnedOffLosesWhatWasKept() {
+        val d = NoticeMerge.merge(NoticeData(), "den", listOf(notice("a")), now)
+        assertTrue(NoticeMerge.merge(d, "den", emptyList(), now).items.isEmpty())
+    }
+
+    @Test
     fun aNoticeKeepsWhenItFirstArrived() {
         val first = NoticeMerge.merge(NoticeData(), "den", listOf(notice("a")), now).copy(openedAt = now)
         val again = NoticeMerge.merge(first, "den", listOf(notice("b"), notice("a")), now + 60_000)

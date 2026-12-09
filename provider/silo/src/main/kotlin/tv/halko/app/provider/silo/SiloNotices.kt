@@ -7,9 +7,9 @@ package tv.halko.app.provider.silo
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
@@ -69,16 +69,22 @@ internal class SiloNotices(private val source: SourceId, private val http: SiloH
     companion object {
         /** Halko's notice for a delivery, or null for a kind Halko doesn't show or one with nothing to name. */
         internal fun notice(n: SiloNotification, source: SourceId): Notice? {
-            val flag = { key: String -> n.flags[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } }
-            val type = if (flag("media_type") == "movie") MediaType.MOVIE else MediaType.SHOW
-            val tmdbId = n.flags["tmdb_id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }
-                ?: flag("tmdb_id")?.toLongOrNull()?.takeIf { it > 0 }
+            // A fact of an unexpected shape (an object, a list) reads as missing, so one odd delivery can't stop the rest.
+            val primitive = { key: String -> n.flags[key] as? JsonPrimitive }
+            val flag = { key: String -> primitive(key)?.contentOrNull?.takeIf { it.isNotBlank() } }
+            // Films and shows have separate TMDB ids: without the type, the Discover page can't be told.
+            val type = when (flag("media_type")) {
+                null -> null
+                "movie" -> MediaType.MOVIE
+                else -> MediaType.SHOW
+            }
+            val tmdbId = primitive("tmdb_id")?.longOrNull?.takeIf { it > 0 } ?: flag("tmdb_id")?.toLongOrNull()?.takeIf { it > 0 }
             val onServer = n.seriesId?.takeIf { it.isNotBlank() }?.let { NoticeTarget.Item(MediaRef(source, it)) }
-            val discover = tmdbId?.let { NoticeTarget.Title(type, it) }
+            val discover = if (type != null && tmdbId != null) NoticeTarget.Title(type, tmdbId) else null
             val named = n.seriesTitle?.takeIf { it.isNotBlank() } ?: flag("title")
             val (kind, opens, detail) = when (n.type) {
                 "request.fulfilled" -> {
-                    val follower = n.flags["follower"]?.jsonPrimitive?.booleanOrNull == true
+                    val follower = primitive("follower")?.booleanOrNull == true
                     Triple(if (follower) NoticeKind.REQUEST_READY_TOLD else NoticeKind.REQUEST_READY, onServer ?: discover, null)
                 }
                 "request.approved" -> Triple(NoticeKind.REQUEST_APPROVED, discover, null)
@@ -112,7 +118,7 @@ internal class SiloNotices(private val source: SourceId, private val http: SiloH
         private fun poster(n: SiloNotification): String? {
             n.posterUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { return it }
             val path = n.posterPath?.takeIf { it.startsWith("/") && !it.startsWith("//") }
-                ?: n.flags["poster_path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("/") && !it.startsWith("//") }
+                ?: (n.flags["poster_path"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.startsWith("/") && !it.startsWith("//") }
             return path?.let { "https://image.tmdb.org/t/p/w342$it" }
         }
 

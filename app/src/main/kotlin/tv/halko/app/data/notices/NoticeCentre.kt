@@ -14,6 +14,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -44,7 +45,8 @@ class NoticeCentre(
 
     /** The active profile's notifications, as they change. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val data: Flow<NoticeData> = profile.flatMapLatest { id -> dataStore.data.map { decode(it[key(id)]) } }
+    val data: Flow<NoticeData> =
+        profile.flatMapLatest { id -> dataStore.data.map { it[key(id)] }.distinctUntilChanged().map(::decode) }
 
     private suspend fun read(profileId: String): NoticeData = decode(dataStore.data.first()[key(profileId)])
 
@@ -68,7 +70,9 @@ class NoticeCentre(
         sendReads(profileId, servers)
         val fetched = coroutineScope {
             servers.map { s ->
-                async { runCatchingCancellable { s.notices(NoticeMerge.MAX_ITEMS) }.getOrNull()?.let { s.id.value to it } }
+                // A server that answers without an inbox (turned off) has none: what was kept from it goes. One that
+                // doesn't answer keeps what it had.
+                async { runCatchingCancellable { s.notices(NoticeMerge.MAX_ITEMS) ?: emptyList() }.getOrNull()?.let { s.id.value to it } }
             }.awaitAll().filterNotNull()
         }
         val saved = savedServers(profileId)
@@ -109,6 +113,11 @@ class NoticeCentre(
     /** Deletes a removed profile's notifications. */
     suspend fun forget(profileId: String) {
         dataStore.edit { it.remove(key(profileId)) }
+    }
+
+    /** Deletes notifications of profiles not in [profileIds] (a removal whose clear-up failed). */
+    suspend fun keepOnly(profileIds: () -> Set<String>) {
+        dataStore.edit { p -> ProfileManager.strayKeys(p, listOf(KEY), profileIds()).forEach { p.remove(stringPreferencesKey(it)) } }
     }
 
     private suspend fun sendReads(profileId: String, servers: List<MediaSource>) {

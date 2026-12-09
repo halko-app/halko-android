@@ -439,14 +439,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             composable(Routes.NOTIFICATIONS) {
                 val notices = container.notices
                 val data by notices.data.collectAsStateWithLifecycle(initialValue = null)
-                var openedBefore by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
-                androidx.compose.runtime.LaunchedEffect(Unit) {
-                    openedBefore = notices.opened()
-                    container.appScope.launch { notices.check() }
-                }
+                val before = tv.halko.app.ui.common.rememberNoticesOpening(notices, container.appScope)
                 val configs by container.sourceManager.configs.collectAsStateWithLifecycle()
                 val d = data
-                val before = openedBefore
                 if (d != null && before != null) {
                     MobileNotificationsScreen(
                         items = d.items,

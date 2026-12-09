@@ -37,6 +37,8 @@ object NoticeMerge {
     /** At most this many are kept per server (as many as a check reads), and none older than [MAX_AGE_MS]; Silo keeps read ones 90 days too. */
     const val MAX_ITEMS = 100
     const val MAX_AGE_MS = 90L * 24 * 60 * 60_000
+    /** A notice older than this when Halko first sees it is never new. */
+    const val STALE_MS = 3L * 24 * 60 * 60_000
 
     /**
      * Takes in [origin]'s newest notices: they become its list here. One no longer among them has gone from the server
@@ -51,7 +53,10 @@ object NoticeMerge {
             val before = mine[f.id]
             // Silo can't mark a notice unread, so a read here is never undone by a list read before it was sent.
             val read = f.read || f.id in unsent || before?.notice?.read == true
-            StoredNotice(origin, f.copy(read = read), before?.arrivedAt ?: now)
+            // One already old when first seen (the first read after an update, a server added again) isn't new: it
+            // goes under Earlier, and doesn't light the dot.
+            val arrived = before?.arrivedAt ?: if (now - f.atEpochMs > STALE_MS) 0 else now
+            StoredNotice(origin, f.copy(read = read), arrived)
         }
         val others = data.items.filter { it.origin != origin }
         // Pruned per server by the same rule each time, so one dropped here is dropped again at the next read rather

@@ -402,13 +402,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 composable(Routes.NOTIFICATIONS) {
                     val notices = container.notices
                     val data by notices.data.collectAsStateWithLifecycle(initialValue = null)
-                    var openedBefore by remember { mutableStateOf<Long?>(null) }
-                    LaunchedEffect(Unit) {
-                        openedBefore = notices.opened()
-                        container.appScope.launch { notices.check() }
-                    }
+                    val before = tv.halko.app.ui.common.rememberNoticesOpening(notices, container.appScope)
                     val d = data
-                    val before = openedBefore
                     if (d == null || before == null) {
                         TvLoading(TvSkeleton.ROWS)
                     } else {
@@ -434,6 +429,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             },
                             onMarkRead = notices::markRead,
                             onRemove = notices::remove,
+                            onEmptied = { nav.popBackStack() },
                         )
                     }
                 }

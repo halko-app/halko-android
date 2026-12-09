@@ -7,6 +7,8 @@ package tv.halko.app.ui.tv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,9 +70,22 @@ fun TvNotificationsScreen(
     onInstallUpdate: (AvailableUpdate) -> Unit,
     onMarkRead: (Collection<StoredNotice>) -> Unit,
     onRemove: (StoredNotice) -> Unit,
+    /** The last one was removed while the page was open: nothing is left to hold focus, so the page goes back. */
+    onEmptied: () -> Unit = {},
 ) {
-    if (items.isEmpty() && update == null) {
-        TvPlaceholderScreen(NoticeWords.EMPTY_TITLE, NoticeWords.EMPTY_MESSAGE)
+    val empty = items.isEmpty() && update == null
+    var hadAny by remember { mutableStateOf(!empty) }
+    LaunchedEffect(empty) {
+        if (!empty) hadAny = true else if (hadAny) onEmptied()
+    }
+    if (empty) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = TvSafeHorizontal, vertical = TvSafeVertical)) {
+            TvPageTitle("Notifications")
+            Spacer(Modifier.height(24.dp))
+            Text(NoticeWords.EMPTY_TITLE, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            Text(NoticeWords.EMPTY_MESSAGE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         return
     }
     var menuFor by remember { mutableStateOf<StoredNotice?>(null) }

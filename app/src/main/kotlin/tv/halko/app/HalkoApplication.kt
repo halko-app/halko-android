@@ -75,9 +75,10 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             @Volatile private var started = 0
             override fun onActivityStarted(activity: android.app.Activity) {
+                // Set here on the main thread, as the stop below is, so the two can't cross.
+                if (started == 0) container.onScreen.value = true
                 if (started++ == 0) container.appScope.launch {
                     container.started.await()
-                    container.onScreen.value = started > 0
                     if (started > 0) container.catalog.onScreen() // still on screen once start-up finished
                 }
             }
@@ -186,6 +187,7 @@ class AppContainer(val app: Application) {
                 { ids -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.keepOnly(ids()) } },
                 { ids -> libraryPlaces.keepOnly(ids) },
                 { ids -> seriesNotes.keepOnly(ids) },
+                { ids -> notices.keepOnly(ids) },
             ),
             log = { what, e ->
                 runCatching { android.util.Log.w("Halko", "Failed $what: " + tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
@@ -281,7 +283,7 @@ class AppContainer(val app: Application) {
         )
     }
 
-    /** Whether one of Halko's screens is showing (after start-up). */
+    /** Whether one of Halko's screens is showing; set on the main thread. Checks wait for start-up ([started]) as well. */
     val onScreen = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     /** The start-up guard as the catalogue and Home see it. */

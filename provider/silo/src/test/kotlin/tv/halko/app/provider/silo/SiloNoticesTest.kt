@@ -119,6 +119,23 @@ class SiloNoticesTest {
     }
 
     @Test
+    fun aMalformedFlagIsSkipped() {
+        val n = one(
+            """{"id":"o","type":"request.approved","reason_flags":{"tmdb_id":{"movie":5},"title":["x"],"media_type":"movie","follower":[1]},
+            "series_title":"Heat","created_at":"2026-12-08T09:00:00Z"}""",
+        )!!
+        assertEquals("Heat", n.title)
+        assertNull(n.opens)
+    }
+
+    @Test
+    fun withoutAMediaTypeThereIsNoDiscoverPage() {
+        // Films and shows have separate TMDB ids: guessing could open another title.
+        val n = one("""{"id":"p","type":"request.approved","reason_flags":{"tmdb_id":550,"title":"A film"},"created_at":"2026-12-08T09:00:00Z"}""")!!
+        assertNull(n.opens)
+    }
+
+    @Test
     fun readsTheNewestAndMarksReadOneByOne() = runTest {
         val seen = mutableListOf<Request>()
         val body = """{"items":[
