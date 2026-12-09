@@ -87,6 +87,15 @@ class NoticeRowsTest {
     }
 
     @Test
+    fun `what is kept, Seerr's watch with it, reads back the same, and an older list still reads`() {
+        val watch = SeerrWatch("http://192.168.1.20:5055/", 7, 12, mapOf(12L to SeerrSeen(SeerrStage.READY, setOf(NoticeKind.REQUEST_READY))))
+        val d = NoticeMerge.add(NoticeData(seerr = watch), NoticeMerge.SEERR, listOf(seerrReady()), now)
+        val json = kotlinx.serialization.json.Json.encodeToString(NoticeData.serializer(), d)
+        assertEquals(d, NoticeCentre.decode(json))
+        assertEquals(5L, NoticeCentre.decode("""{"items":[],"openedAt":5}""").openedAt)
+    }
+
+    @Test
     fun `other news about the title, or the same news weeks apart, stays apart`() {
         val approved = Notice("request:1:request_approved", NoticeKind.REQUEST_APPROVED, "The Matrix", atEpochMs = now, about = matrix)
         val d = NoticeMerge.add(NoticeData(), NoticeMerge.SEERR, listOf(seerrReady(), approved), now)
