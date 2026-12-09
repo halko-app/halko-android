@@ -449,7 +449,7 @@ class SyncManager(
 
     /** Halko's watchlist, newest first, joined with the services' first when they are due. */
     private suspend fun watchlist(profileId: String): List<SyncIdentity> {
-        attempt { syncWatchlist() }
+        tv.halko.app.data.diagnostics.StartTiming.timed({ "watchlist: service" }) { attempt { syncWatchlist() } }
         return local.read(profileId).entries.map { it.identity }
     }
 
@@ -463,10 +463,12 @@ class SyncManager(
         watchlistCache?.takeIf { it.first == key && System.currentTimeMillis() - watchlistAt < WATCHLIST_TTL_MS }?.let { return it.second }
         val identities = watchlist(profileId)
         val candidates = sources.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
-        val found = identities.take(WATCHLIST_LIMIT).mapNotNull { identity ->
-            candidates.firstNotNullOfOrNull { src ->
-                attempt { src.findLocal(identity) }?.let { ref -> attempt { src.item(ref) } }
-            }?.let { identity to it }
+        val found = tv.halko.app.data.diagnostics.StartTiming.timed({ "watchlist: match ${identities.size.coerceAtMost(WATCHLIST_LIMIT)} titles on ${candidates.size} servers" }) {
+            WatchlistMatch.match(
+                identities.take(WATCHLIST_LIMIT), candidates,
+                find = { src, identity -> attempt { src.findLocal(identity) } },
+                fetch = { src, ref -> attempt { src.item(ref) } },
+            )
         }
         val items = leaveWatched(profileId, found)
         watchlistAt = System.currentTimeMillis()

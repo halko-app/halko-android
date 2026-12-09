@@ -24,7 +24,8 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
         }
 
         fun sql(): CatalogSql {
-            val db = open()
+            // Debug builds time the first open only: timing every call would fill the log.
+            val db = if (adapter == null) tv.halko.app.data.diagnostics.StartTiming.timed({ "catalogue: open" }) { open() } else open()
             adapter?.takeIf { it.db === db }?.let { return it }
             return AndroidCatalogSql(db).also { adapter = it }
         }
@@ -60,7 +61,7 @@ class CatalogDatabase private constructor(private val helper: Helper) : CatalogS
         override fun onOpen(db: SQLiteDatabase) {
             if (db.isReadOnly) return
             try {
-                CatalogSchema.opened(AndroidCatalogSql(db))
+                tv.halko.app.data.diagnostics.StartTiming.timed({ "catalogue: scratch table" }) { CatalogSchema.opened(AndroidCatalogSql(db)) }
             } catch (e: RuntimeException) {
                 android.util.Log.w("CatalogRead", "the scratch table could not be made", e)
             }

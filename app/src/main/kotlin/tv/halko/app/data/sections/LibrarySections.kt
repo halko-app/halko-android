@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.withPermit
 import tv.halko.app.data.SourceRegistry
 import tv.halko.app.data.attempt
 import tv.halko.app.data.catalog.CatalogManager
@@ -34,6 +35,7 @@ class LibrarySections(
     places: LibraryPlaces,
     scope: CoroutineScope,
 ) {
+    private val reads = kotlinx.coroutines.sync.Semaphore(PARALLEL_READS)
     private val lastKnown = java.util.concurrent.ConcurrentHashMap<tv.halko.app.core.model.SourceId, List<tv.halko.app.core.model.Library>>()
 
     /** Suggestions only change with the libraries and the catalogue, so they're worked out apart from the choices. */
@@ -47,8 +49,12 @@ class LibrarySections(
                     }.awaitAll().flatten()
                         .map { lib ->
                             async {
-                                val suggestion = LibraryPlacer.explain(lib.title, lib.hint, catalog.libraryContents(lib.ref.source, lib.ref.itemId))
-                                Triple(lib, suggestion, catalog.libraryCount(lib.ref.source, lib.ref.itemId))
+                                // A few libraries at a time: each reads its whole library, and all at once they held every
+                                // database connection while Home waited for a small lookup of its own.
+                                reads.withPermit {
+                                    val suggestion = LibraryPlacer.explain(lib.title, lib.hint, catalog.libraryContents(lib.ref.source, lib.ref.itemId))
+                                    Triple(lib, suggestion, catalog.libraryCount(lib.ref.source, lib.ref.itemId))
+                                }
                             }
                         }
                         .awaitAll()
@@ -82,6 +88,8 @@ class LibrarySections(
 
     companion object {
         private const val SETTLE_MS = 3_000L
+        /** How many libraries' contents are read at once for the suggestions. */
+        private const val PARALLEL_READS = 2
         private const val STOP_MS = 5_000L
         private const val KNOWN_WAIT_MS = 5_000L
 
