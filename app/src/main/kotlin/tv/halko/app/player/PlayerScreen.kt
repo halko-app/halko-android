@@ -177,7 +177,7 @@ fun PlayerScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     state.other?.let { Button(onClick = onOther) { Text("Play from $it") } }
                     state.alternative?.let { Button(onClick = onAlternative) { Text("Play from $it") } }
-                    Button(onClick = onRetry) { Text("Try again") }
+                    Button(onClick = onRetry) { Text(state.retry) }
                 }
             }
             PlayerUiState.Finished -> LaunchedEffect(Unit) { onExit() }

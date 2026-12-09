@@ -14,6 +14,17 @@ object PlaybackProblem {
     fun message(start: String, error: PlaybackException): String =
         message(start, error.errorCode, error.errorCodeName, httpStatus(error))
 
+    /**
+     * What to show when [server] ended this playback for good. After a long pause it is the server's own rule, not a
+     * fault, so it says so and offers to resume; nothing about signing in or failing.
+     */
+    fun ended(server: String, kind: tv.halko.app.provider.ServerRefusal.Kind): PlayerUiState.Failed =
+        if (kind == tv.halko.app.provider.ServerRefusal.Kind.PAUSED_TOO_LONG) {
+            PlayerUiState.Failed("$server stopped this after a long pause.", retry = "Resume")
+        } else {
+            PlayerUiState.Failed("$server ended this playback.", retry = "Start again")
+        }
+
     fun httpStatus(error: PlaybackException): Int? =
         (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
 
