@@ -173,25 +173,26 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Servers and libraries
 
 - 🧪 **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
-- ⏸ **Better library placement**: When Halko isn't sure which side menu section a library belongs in, it asks.
-- ⬜ **Silo profile choices written back to Silo**: Choices you change in Halko are saved to your Silo profile where they belong there.
-- ⬜ **A second address for each server**: Halko tries another address, such as one for outside the home, when the first doesn't answer.
+- ⬜ **Find your servers, and a second address for each**: Halko finds media servers on your home network when you add one, and tries another address, such as one for outside the home, when the first doesn't answer.
 
 #### Playback
 
 - 🔄 **Quality settings**: Pick a resolution or a bitrate limit, test your connection, and choose what happens when a stream buffers.
-- ⬜ **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box." It also says so when your server ends a play that stayed paused too long.
+- ⬜ **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box." It also says so when your server ends a play that stayed paused too long. It also says so when a Plex server won't allow playback away from home.
 - ⬜ **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
 - ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
+- ⬜ **Faster start-up and play**: Halko opens sooner, and Play starts sooner because a title page gets playback ready as it opens.
+- ⬜ **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
+- ✅ **Sensible watched points**: A title counts as watched only near its real end, and as started only after a real play.
 
 #### Tracking and Discover
 
-- 🔄 **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
+- ✅ **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
 - ⬜ **TMDB account**: Sign in to TMDB for your watchlist, ratings, favourites and lists.
 - ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
-- 🧪 **A Services section**: Streaming services get their own place, in the side menu on TV and in the bar at the bottom on phones, showing what you already have.
+- ✅ **A Services section**: Streaming services get their own place, in the side menu on TV and in the bar at the bottom on phones, showing what you already have.
 - 🔄 **A watchlist for what's coming**: Add films and shows before they're out. Halko keeps the list itself, in step with your tracking services, and shows what's ready, what's coming and when. Watched films leave your watchlist by themselves.
-- 🔄 **Cast pages with what's next**: See an actor's upcoming work and add it to your watchlist, and sort their credits by popularity, date, rating or box office.
+- ✅ **Cast pages with what's next**: See an actor's upcoming work and add it to your watchlist, and sort their credits by popularity, date, rating or box office.
 
 #### Look and feel
 
@@ -202,25 +203,27 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🧪 **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
 - ⬜ **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
-- 🔄 **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
-- 🔄 **Profile pictures**: Each profile gets its own picture and colour, so the right one is easy to pick. Change it any time.
-- 🔄 **Up next with a picture**: The next-episode card shows the episode's picture and summary, with a timer bar before it plays.
-- 🔄 **Hide spoilers**: Hide the pictures and summaries of episodes you haven't watched. Off unless you turn it on.
+- ✅ **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
+- ⬜ **Settings from the logo on TV**: On the TV, select the Halko logo for Settings and to switch profile. A gold dot on the logo means an update is ready, and the bottom of the side menu shows a short status line, such as "Den is offline", only when there is something to say.
+- ✅ **Profile pictures**: Each profile gets its own picture and colour, so the right one is easy to pick. Change it any time.
+- ✅ **Up next with a picture**: The next-episode card shows the episode's picture and summary, with a timer bar before it plays.
+- ✅ **Hide spoilers**: Hide the pictures and summaries of episodes you haven't watched. Off unless you turn it on.
 - 🔄 **Touch-first phone screens**: Phone screens that still behave like a remote are reworked for touch.
-- ⏸ **Phone sizing check**: Every phone screen checked for text, artwork and tap targets of the right size.
 
 #### Set-up and privacy
 
 - 🔄 **Warn before adding a server Halko already has**: Adding a server that is already in Halko says so first, and offers to sign in to it again instead.
 - ⬜ **What leaves this device**: One page in Settings listing every place Halko connects to, and why.
 - ⬜ **Type on your phone**: Search the TV from your phone's browser, with no app to install and nothing in the cloud.
+- ⬜ **Check my set-up**: One page that checks each server and playlist, and what your TV says it can play, with one plain thing to do for anything wrong. Open it from Settings or from any "couldn't play" message.
+- ⬜ **Updates from halko.tv too**: Halko can fetch releases and updates from halko.tv as well as GitHub, and checks that each update is signed by Halko before installing it.
 
 ### 0.9: live TV ⬜
 
 - ⬜ **Smoother channel browsing**: Quicker moves between categories and channels, the same in the player and the guide.
 - ⬜ **Preview in the guide**: See a picture of the channel while you browse the grid.
 - ⬜ **Programme actions from search**: From a search result: set a reminder, watch from catch-up, or open the channel.
-- ⬜ **More catch-up formats**: Start over and catch-up on more playlists.
+- ⬜ **More catch-up formats**: Start over, catch-up and seeking within catch-up on more playlists.
 - ⬜ **Guide suggested from an M3U playlist**: When a playlist points to its own guide, Halko checks that it works and offers to use it, so you don't have to find the address. It never switches it on without asking.
 - ⬜ **Stream limits respected**: A playlist that allows one stream at a time is handled cleanly, and Halko says so instead of failing.
 - ⬜ **Backup addresses and repeated channels**: A second address for each playlist, and the same channel from two playlists shown once, with the other copy tried if one fails.
@@ -232,6 +235,13 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Incognito**: Watch something without it touching your history or your tracking services.
 - ⬜ **Remember what didn't play**: Halko notes files that couldn't play directly on this device, to choose better next time.
 - ⬜ **Subtitles on skip-back**: Missed a line? Skip back and subtitles show just for the part you replay (off by default).
+- ⬜ **Choose a playlist's stream format**: Pick the stream format a playlist sends when the default doesn't play well.
+- ⬜ **Playlist account status**: See when a playlist's account runs out and how many streams it allows, with a warning a few days before it ends.
+- ⬜ **Channels that don't work, noticed**: A channel that keeps failing on different days is dimmed, with when it last worked, and you can hide such channels (with undo).
+- ⬜ **New tonight**: First showings marked "New" in the guide, where your guide marks them, and a list of new episodes tonight on your favourite channels.
+- ⬜ **What changed in your playlist**: After a refresh, Halko says what was added or removed, and favourites and reminders follow channels that were renamed or renumbered.
+- ⬜ **Wake a sleeping server**: If a server is asleep, Halko wakes it over your home network and plays when it answers. Off until you enter the server's hardware address.
+- ⬜ **One result per programme in search**: A programme on several versions of a channel (HD, SD, backup) shows once, with the channels listed.
 
 ### 0.10: servers and live TV together ⬜
 
@@ -242,6 +252,11 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Watch party**: Watch in step with friends in other homes, using your server's own watch party (Silo first, then Jellyfin).
 - ⬜ **Watched everywhere**: A title you finish on one server is marked watched on your other servers too.
 - ⬜ **Seek previews for every file**: Pictures while you scrub, even when your server hasn't made them.
+- ⬜ **Movie night**: Choose who's watching, and Halko shows the films on everyone's watchlist that you have and nobody has seen. Or let it pick one.
+- ⬜ **Finish the set**: A title page shows what's missing from a film series or a show, with a request or watchlist button for each.
+- ⬜ **Night mode and downmix**: Quieter loud scenes, and surround sound mixed down for TV speakers.
+- ⏸ **Better library placement**: When Halko isn't sure which side menu section a library belongs in, it asks.
+- ⬜ **Silo profile choices written back to Silo**: Choices you change in Halko are saved to your Silo profile where they belong there.
 
 ### 0.11: phone ⬜
 
@@ -252,11 +267,13 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Move your set-up between devices**: Carry settings and sign-ins from one device to another.
 - ⬜ **Picture-in-picture on phones**: Keep watching in a small window while you use another app.
 - ⬜ **Tablet and foldable layouts**: Screens laid out for tablets and unfolded phones.
+- ⏸ **Phone sizing check**: Every phone screen checked for text, artwork and tap targets of the right size.
+- ⬜ **HTTPS for set-up from a browser**: Encrypt the connection used to set Halko up from a browser. It is plain HTTP today.
+- ⬜ **A new browser set-up page**: The set-up page in your browser redesigned, to match the app.
 
 ### Before 1.0 ⬜
 
 - ⬜ Control a Halko TV from the phone, including sign-ins (see above)
-- ⬜ **HTTPS for set-up from a browser**: Encrypt the connection used to set Halko up from a browser. It is plain HTTP today.
 - ⬜ **Backup and restore**: Save your set-up and bring it back after a reset or on new hardware.
 - ⬜ **Parental controls and kids profiles**: Age limits and PIN-locked content for kids profiles.
 - ⬜ **Accessibility basics**: Screen reader labels and larger text.
