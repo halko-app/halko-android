@@ -167,6 +167,7 @@ fun playerViewModel(ref: MediaRef): PlayerViewModel {
             serverName = { id -> container.sourceManager.configs.value.firstOrNull { it.id == id }?.let { c -> tv.halko.app.ui.sources.shownName(c) } ?: id.value },
             seriesNotes = container.seriesNotes,
             showCopies = container.catalog::copiesOf,
+            reach = container.serverReach,
         )
     }
 }

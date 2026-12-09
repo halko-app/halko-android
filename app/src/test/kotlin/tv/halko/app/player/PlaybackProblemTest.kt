@@ -49,4 +49,14 @@ class PlaybackProblemTest {
             PlaybackProblem.message("The channel isn't playing", PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, "CODE", 404),
         )
     }
+
+    @Test
+    fun `a move to another server says why`() {
+        val offline = PlaybackProblem.because("Den", tv.halko.app.data.ServerReach.Why.OFFLINE)
+        assertEquals("Den is offline. Playing from Media box.", PlaybackProblem.movedTo(offline, "Media box"))
+        assertEquals("Den isn't answering.", PlaybackProblem.because("Den", tv.halko.app.data.ServerReach.Why.NOT_ANSWERING))
+        // Reached, but the copy wouldn't play: no blame on the server.
+        assertEquals("Couldn't play this from Den.", PlaybackProblem.because("Den", null))
+        assertEquals("Playing from Media box.", PlaybackProblem.movedTo(null, "Media box"))
+    }
 }

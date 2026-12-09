@@ -120,6 +120,8 @@ class PlayerViewModel(
     private val seriesNotes: tv.halko.app.data.series.SeriesNotes? = null,
     /** Every server's copy of a show, for an episode that won't play to be offered from another server. */
     private val showCopies: suspend (HalkoItem) -> List<HalkoItem> = { emptyList() },
+    /** Which servers can't be reached: told when this one answers or can't be reached. */
+    private val reach: tv.halko.app.data.ServerReach? = null,
 ) : ViewModel() {
 
     /** Other servers' copies to try if this one can't play (server priority); set by the title page. */
@@ -131,6 +133,8 @@ class PlayerViewModel(
     private val knownResumeMs: Long? = PlayFallbacks.takeResume(ref)
     /** The other server [fail] offered, waiting for the viewer's answer. */
     private var offered: FallbackStep.Ask? = null
+    /** Why [offered] was offered, for the notice if the viewer takes it. */
+    private var offeredBecause: String? = null
 
     // Series: an episode plays on the server and at the quality its show is being watched at.
     private var seriesChecked = false
@@ -309,6 +313,9 @@ class PlayerViewModel(
     private val _notice = MutableStateFlow<RemoteCommand.Message?>(null)
     /** A message the server sent to this playback, shown over the video for a while. */
     val notice: StateFlow<RemoteCommand.Message?> = _notice.asStateFlow()
+
+    /** The server this plays from, named for a slow start ("Waiting for Den…"). */
+    val serverShown: String get() = serverName(ref.source)
     private var remoteJob: Job? = null
     private var noticeJob: Job? = null
 
@@ -779,7 +786,9 @@ class PlayerViewModel(
         val position = player?.currentPosition ?: current.startPositionMs
         reconnectJob = viewModelScope.launch {
             while (true) {
-                val wait = backoff.next() ?: return@launch fail("The connection to the server was lost.")
+                val wait = backoff.next() ?: return@launch serverName(ref.source).let { name ->
+                    fail("The connection to $name was lost.", "Lost the connection to $name.")
+                }
                 showNotice(null, "Connection lost. Reconnecting…")
                 delay(wait)
                 if (session !== current) return@launch
@@ -841,19 +850,24 @@ class PlayerViewModel(
                     val reencode = videoDecoderFailed(error)
                     start(request.copy(containers = emptySet(), startPositionMs = position, copyVideo = request.copyVideo && !reencode))
                 } else {
-                    fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.")
+                    fail("${PlaybackProblem.message("Playback failed", error)} Converting is turned off under Settings › Playback › Quality.", because(error))
                 }
             }
         } else {
-            fail(PlaybackProblem.message("Playback failed", error))
+            fail(PlaybackProblem.message("Playback failed", error), because(error))
         }
     }
 
+    /** Why this server's copy didn't play, from the player's [error], for the notice on another server. */
+    private fun because(error: PlaybackException): String =
+        PlaybackProblem.because(serverName(ref.source), reach?.failed(ref.source, error) ?: tv.halko.app.data.ServerReach.why(error))
+
     /**
      * A trailer that won't play is passed over. Otherwise, when another server has the title: a fresh play moves there
-     * by itself, a resume asks first. Failing that, shows why.
+     * by itself, a resume asks first. Failing that, shows why. [because] starts the notice shown on the other server
+     * ("Den is offline."); without it the notice only says where playback moved.
      */
-    private fun fail(message: String) {
+    private fun fail(message: String, because: String? = null) {
         reloadSeek.cancel()
         val next = if (isTrailer) CinemaQueue.after(ref) else null
         if (next != null) {
@@ -866,15 +880,16 @@ class PlayerViewModel(
             episodeFallbacks = emptyList()
             viewModelScope.launch {
                 episodeFallbacks = attempt { episodeElsewhere(episode) }.orEmpty()
-                fail(message)
+                fail(message, because)
             }
             return
         }
         val position = currentPositionMs()
         val candidates = fallbacks.ifEmpty { episodeFallbacks.orEmpty() }
         when (val step = FallbackStep.next(candidates, resuming(), position ?: 0L, episode = episode != null)) {
-            is FallbackStep.Auto -> moveTo(step.next, step.rest, position)
+            is FallbackStep.Auto -> moveTo(step.next, step.rest, position, because)
             is FallbackStep.Ask -> {
+                offeredBecause = because
                 offered = step
                 _state.value = PlayerUiState.Failed(message, alternative = serverName(step.next.source))
             }
@@ -897,7 +912,7 @@ class PlayerViewModel(
         // An episode moved to another server by the viewer's choice moves its show there too.
         tv.halko.app.data.series.ChosenServer.mark(step.next)
         offered = null
-        moveTo(step.next, step.rest, currentPositionMs())
+        moveTo(step.next, step.rest, currentPositionMs(), offeredBecause)
     }
 
     /** The viewer chose the show's own server, in a lower quality, over this copy. */
@@ -1021,10 +1036,11 @@ class PlayerViewModel(
         }
     }
 
-    private fun moveTo(next: MediaRef, rest: List<MediaRef>, positionMs: Long?) {
+    /** Plays [next] in place of this copy; its notice says where playback moved and, given [because], why. */
+    private fun moveTo(next: MediaRef, rest: List<MediaRef>, positionMs: Long?, because: String? = null) {
         endSession()
         PlayFallbacks[next] = rest
-        PlayFallbacks.handOver(next, positionMs, "Playing from ${serverName(next.source)}", resuming = resuming())
+        PlayFallbacks.handOver(next, positionMs, PlaybackProblem.movedTo(because, serverName(next.source)), resuming = resuming())
         _playNext.value = next
     }
 
@@ -1236,13 +1252,19 @@ class PlayerViewModel(
                 openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it, playbackRequest.startPositionMs) })
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: ProviderException) {
-                fail(e.message ?: "Couldn't start playback.")
-                return@launch
             } catch (e: Exception) {
-                fail("Couldn't start playback. Check the server is online.")
+                val why = reach?.failed(ref.source, e) ?: tv.halko.app.data.ServerReach.why(e)
+                val because = PlaybackProblem.because(serverName(ref.source), why)
+                val message = when {
+                    why == tv.halko.app.data.ServerReach.Why.OFFLINE -> "$because Check it's switched on and on the same network."
+                    why != null -> "$because Try again in a moment."
+                    e is ProviderException -> e.message ?: "Couldn't start playback."
+                    else -> "Couldn't start playback. Check the server is online."
+                }
+                fail(message, because)
                 return@launch
             }
+            reach?.answered(ref.source)
             val title = try {
                 titleLookup?.await()
             } catch (e: CancellationException) {

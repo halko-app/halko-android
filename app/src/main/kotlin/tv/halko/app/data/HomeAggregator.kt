@@ -72,9 +72,9 @@ data class HomeContent(
 /**
  * Builds the consolidated home rows across every source. All sources are queried in
  * parallel; a source that fails is reported in [HomeContent.failedSources] rather
- * than failing the whole screen.
+ * than failing the whole screen, and [reach] is told which servers answered and which couldn't be reached.
  */
-class HomeAggregator {
+class HomeAggregator(private val reach: ServerReach? = null) {
 
     /** For each Continue watching card of the last load, the same title's entries on other servers, merged into it. */
     @Volatile
@@ -158,10 +158,12 @@ class HomeAggregator {
             async {
                 try {
                     val libraries = source.libraries().filter { "${it.ref.source.value}/${it.ref.itemId}" !in hidden }
+                    reach?.answered(source.id)
                     source.id to libraries.map { lib -> async { lib to runCatchingLists { source.recentlyAdded(lib) } } }.awaitAll()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    reach?.failed(source.id, e)
                     source.id to null
                 }
             }
@@ -199,10 +201,11 @@ class HomeAggregator {
             .map { source ->
                 async {
                     val items = try {
-                        fetch(source)
+                        fetch(source).also { reach?.answered(source.id) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        reach?.failed(source.id, e)
                         null
                     }
                     source.id to items

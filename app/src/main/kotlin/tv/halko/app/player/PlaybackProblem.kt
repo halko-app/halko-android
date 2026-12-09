@@ -14,6 +14,19 @@ object PlaybackProblem {
     fun message(start: String, error: PlaybackException): String =
         message(start, error.errorCode, error.errorCodeName, httpStatus(error))
 
+    /**
+     * Why [server]'s copy didn't play, as the first sentence of a notice ("Den is offline. Playing from Media box.") or
+     * a failure. [why] is null when the server was reached; then it doesn't say whose fault it was.
+     */
+    fun because(server: String, why: tv.halko.app.data.ServerReach.Why?): String = when (why) {
+        tv.halko.app.data.ServerReach.Why.OFFLINE -> "$server is offline."
+        tv.halko.app.data.ServerReach.Why.NOT_ANSWERING -> "$server isn't answering."
+        null -> "Couldn't play this from $server."
+    }
+
+    /** The notice when playback moves to [next] because of [because]. */
+    fun movedTo(because: String?, next: String): String = listOfNotNull(because, "Playing from $next.").joinToString(" ")
+
     fun httpStatus(error: PlaybackException): Int? =
         (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
 

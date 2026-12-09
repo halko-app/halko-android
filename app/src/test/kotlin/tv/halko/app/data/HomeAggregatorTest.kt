@@ -44,18 +44,20 @@ class HomeAggregatorTest {
         private val recent: Map<String, List<MediaItem>> = emptyMap(),
         private val home: List<Shelf> = emptyList(),
         private val forYou: List<Shelf> = emptyList(),
+        /** Every request fails with this: a server that can't be reached. */
+        private val unreachable: Exception? = null,
     ) : MediaSource {
         override suspend fun homeRows(): List<Shelf> = home
         override suspend fun forYouRows(): List<Shelf> = forYou
         override val id = SourceId(name)
         override val capabilities = setOf(MediaSource.Capability.ON_DECK, MediaSource.Capability.WATCHLIST)
-        override suspend fun libraries(): List<Library> = libs
+        override suspend fun libraries(): List<Library> = unreachable?.let { throw it } ?: libs
         override suspend fun recentlyAdded(library: Library, limit: Int): List<MediaItem> = recent[library.title].orEmpty()
         override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page<MediaItem>(emptyList())
         override suspend fun item(ref: MediaRef): MediaItem = error("unused")
         override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
-        override suspend fun onDeck(): List<MediaItem> = if (fail) error("offline") else deck
-        override suspend fun watchlist(): List<MediaItem> = if (fail) error("offline") else watch
+        override suspend fun onDeck(): List<MediaItem> = unreachable?.let { throw it } ?: if (fail) error("offline") else deck
+        override suspend fun watchlist(): List<MediaItem> = unreachable?.let { throw it } ?: if (fail) error("offline") else watch
         override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
     }
 
@@ -145,6 +147,20 @@ class HomeAggregatorTest {
 
         assertEquals(setOf(SourceId("down")), content.failedSources)
         assertEquals(listOf("x"), content.rows.single { it.kind == HomeRow.Kind.WATCHLIST }.items.map { it.ref.itemId })
+    }
+
+    @Test
+    fun onlyAServerThatCouldNotBeReachedIsMarkedOffline() = runTest {
+        val reach = ServerReach()
+        val ok = FakeSource("ok", watch = listOf(item("ok", "x")))
+        val refused = FakeSource("refused", unreachable = java.net.ConnectException("Connection refused"))
+        // It answered, with an error: it's there.
+        val broken = FakeSource("broken", fail = true)
+        reach.failed(SourceId("ok"), java.net.ConnectException())
+
+        HomeAggregator(reach).load(listOf(ok, refused, broken))
+
+        assertEquals(setOf(SourceId("refused")), reach.offline.value)
     }
 
     @Test
