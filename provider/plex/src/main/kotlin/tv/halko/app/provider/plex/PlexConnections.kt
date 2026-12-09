@@ -27,7 +27,10 @@ internal object PlexConnections {
 
     /**
      * Probes every candidate in parallel and returns the most preferred one that answered. It never waits for a less
-     * preferred probe once a better one has answered, and waits at most [GRACE_MS] for better ones once any has.
+     * preferred probe once a better one has answered. Once a direct HTTPS address has answered, better ones get
+     * [GRACE_MS] more, then the best direct HTTPS address that answered is used. A relay or plain HTTP address is never
+     * taken early: it is used only once every better address has failed, so a slow answer never trades HTTPS for HTTP
+     * or a direct address for a relay.
      */
     suspend fun pickReachable(
         connections: List<PlexConnection>,
@@ -39,25 +42,37 @@ internal object PlexConnections {
         val answers = Channel<Pair<Int, Boolean>>(ordered.size + 1)
         ordered.forEachIndexed { i, c -> launch { answers.send(i to probe(c)) } }
         val results = arrayOfNulls<Boolean>(ordered.size)
-        fun bestAnswered(): Int? = results.indexOfFirst { it == true }.takeIf { it >= 0 }
+        fun best(early: Boolean = false): Int? =
+            results.indices.firstOrNull { results[it] == true && (!early || takenEarly(ordered[it])) }
+        var picked: Int? = null
         var graceStarted = false
         var pending = ordered.size
-        while (pending > 0) {
+        while (pending > 0 && picked == null) {
             val (i, ok) = answers.receive()
-            if (i == GRACE_OVER) break
+            if (i == GRACE_OVER) {
+                // An answer that came in with the end of the wait still counts.
+                while (true) {
+                    val (j, late) = answers.tryReceive().getOrNull() ?: break
+                    if (j != GRACE_OVER) results[j] = late
+                }
+                picked = best(early = true)
+                break
+            }
             results[i] = ok
             pending--
             // The best address that answered, once every better one has failed: nothing left worth waiting for.
-            val best = bestAnswered()
-            if (best != null && (0 until best).all { results[it] == false }) break
-            if (ok && !graceStarted) {
+            best()?.takeIf { b -> (0 until b).all { results[it] == false } }?.let { picked = it }
+            if (picked == null && ok && takenEarly(ordered[i]) && !graceStarted) {
                 graceStarted = true
                 launch { delay(GRACE_MS); answers.send(GRACE_OVER to false) }
             }
         }
         coroutineContext.cancelChildren()
-        bestAnswered()?.let(ordered::get)
+        (picked ?: best())?.let(ordered::get)
     }
+
+    /** Whether an address may be used before every better one has failed: a direct HTTPS one. */
+    private fun takenEarly(c: PlexConnection): Boolean = !c.relay && c.protocol == "https"
 
     private const val GRACE_OVER = -1
 }

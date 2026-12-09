@@ -57,6 +57,45 @@ class PlexConnectionsTest {
     }
 
     @Test
+    fun plainHttpAnsweringFirstNeverTakesThePlaceOfASlowerHttpsAddress() = runTest {
+        val picked = PlexConnections.pickReachable(
+            listOf(localHttps, localHttp),
+            probe(Triple(localHttps, 2_000, true), Triple(localHttp, 50, true)),
+        )
+        assertEquals(localHttps, picked)
+        assertEquals(2_000L, currentTime)
+    }
+
+    @Test
+    fun plainHttpIsStillUsedOnceHttpsHasFailed() = runTest {
+        val picked = PlexConnections.pickReachable(
+            listOf(localHttps, localHttp),
+            probe(Triple(localHttps, 4_000, false), Triple(localHttp, 50, true)),
+        )
+        assertEquals(localHttp, picked)
+    }
+
+    @Test
+    fun aRelayNeverTakesThePlaceOfASlowerDirectAddress() = runTest {
+        val relay = PlexConnection("https", "198.51.100.7", 8443, "https://relay", relay = true)
+        val picked = PlexConnections.pickReachable(
+            listOf(localHttps, relay),
+            probe(Triple(localHttps, 3_000, true), Triple(relay, 100, true)),
+        )
+        assertEquals(localHttps, picked)
+        assertEquals(3_000L, currentTime)
+    }
+
+    @Test
+    fun aBetterAddressAnsweringAsTheGraceEndsStillWins() = runTest {
+        val picked = PlexConnections.pickReachable(
+            listOf(localHttps, remote),
+            probe(Triple(localHttps, 1_000 + PlexConnections.GRACE_MS, true), Triple(remote, 1_000, true)),
+        )
+        assertEquals(localHttps, picked)
+    }
+
+    @Test
     fun whenNothingAnswersNothingIsPicked() = runTest {
         assertNull(PlexConnections.pickReachable(listOf(localHttps, remote), probe(Triple(localHttps, 4_000, false), Triple(remote, 300, false))))
         assertTrue(currentTime <= 4_000)

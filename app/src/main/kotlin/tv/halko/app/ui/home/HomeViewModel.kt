@@ -185,20 +185,20 @@ class HomeViewModel(
         }
         viewModelScope.launch {
             // Home stays loading (under the launch screen) until it can tell an empty server list from no servers.
-            tv.halko.app.ui.common.SplashGate.timed("home: wait for start-up") { serversRead() }
+            tv.halko.app.data.diagnostics.StartTiming.timed({ "home: wait for start-up" }) { serversRead() }
             val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
             val allLists = combine(smartLists, onlineLists, hiddenLibraries) { smart, online, hidden -> Triple(smart, online, hidden) }
             combine(registry.sources, refreshes, layout, allLists, catalogue) { sources, _, layout, lists, _ ->
                 Triple(sources, layout, lists)
             }.collectLatest { (sources, layout, both) ->
                 val (lists, online, hidden) = both
-                val live = if (HomeRowType.ON_NOW in layout.shownRows) tv.halko.app.provider.runCatchingCancellable { tv.halko.app.ui.common.SplashGate.timed("home: on now") { onNow() } }.getOrDefault(emptyList()) else emptyList()
+                val live = if (HomeRowType.ON_NOW in layout.shownRows) tv.halko.app.provider.runCatchingCancellable { tv.halko.app.data.diagnostics.StartTiming.timed({ "home: on now" }) { onNow() } }.getOrDefault(emptyList()) else emptyList()
                 if (sources.isEmpty() && live.isEmpty()) {
                     _state.value = HomeUiState.NoSources
                     return@collectLatest
                 }
                 if (_state.value !is HomeUiState.Content) _state.value = HomeUiState.Loading
-                val content = tv.halko.app.ui.common.SplashGate.timed("home: server requests") { aggregator.load(
+                val content = tv.halko.app.data.diagnostics.StartTiming.timed({ "home: server requests" }) { aggregator.load(
                     sources,
                     // Keyed by the servers and the profile's sync settings, so a switch never picks up the last profile's match.
                     extraWatchlist = {

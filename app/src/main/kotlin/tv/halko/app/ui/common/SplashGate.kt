@@ -41,22 +41,6 @@ object SplashGate {
         android.util.Log.d("LaunchTiming", "$what at ${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()} ms")
     }
 
-    /**
-     * In a debug build, how long one start-up step took and when it ended, for measuring what holds Home back. Names a
-     * step and a server's type only, never a server's name or address. Release builds drop it ([BuildConfig.DEBUG] is
-     * a constant).
-     */
-    inline fun <T> timed(what: String, block: () -> T): T {
-        if (!tv.halko.app.BuildConfig.DEBUG) return block()
-        val from = System.nanoTime()
-        try {
-            return block()
-        } finally {
-            // Unit tests run without Android's log and clock: a mark that can't be written is skipped.
-            runCatching { mark("$what took ${(System.nanoTime() - from) / 1_000_000} ms, ended") }
-        }
-    }
-
     fun release() {
         if (!ready) mark("release")
         ready = true
