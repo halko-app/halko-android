@@ -46,11 +46,11 @@ import java.util.concurrent.ConcurrentHashMap
 data class DiscoverSettings(
     val tmdbKey: String? = null,
     val region: String = defaultRegion(),
+    /** The household's Seerr; each profile signs in to it as itself ([SeerrAccounts]). */
     val seerrUrl: String? = null,
-    val seerrKey: String? = null,
 ) {
     val configured: Boolean get() = !tmdbKey.isNullOrBlank()
-    val canRequest: Boolean get() = !seerrUrl.isNullOrBlank() && !seerrKey.isNullOrBlank()
+    val canRequest: Boolean get() = !seerrUrl.isNullOrBlank()
 
     companion object {
         fun defaultRegion(): String = resolveCountry(null, null, Locale.getDefault().country)
@@ -159,6 +159,12 @@ class DiscoverRepository(
     private val client: OkHttpClient,
     private val registry: SourceRegistry,
     scope: CoroutineScope,
+    /** Each profile's own Seerr sign-in; null leaves Seerr requests out. */
+    private val seerrAccounts: SeerrAccounts? = null,
+    /** The profile in use. */
+    private val profileId: () -> String = { tv.halko.app.data.ProfileManager.DEFAULT_ID },
+    /** The saved servers of the profile in use, for signing in to Seerr with their accounts. */
+    private val profileServers: suspend () -> List<tv.halko.app.provider.SourceConfig> = { emptyList() },
     /** The catalogue's answer to "which of these TMDB ids do the servers have" ([CatalogManager.owned]); null when it can't say. */
     private val owned: suspend (MediaType, Collection<Long>) -> Map<Long, MediaRef>? = { _, _ -> null },
 ) {
@@ -167,7 +173,6 @@ class DiscoverRepository(
             tmdbKey = p[TMDB_KEY]?.let(::decrypt),
             region = resolveCountry(p[CountrySetting.COUNTRY], p[CountrySetting.DISCOVER_REGION], Locale.getDefault().country),
             seerrUrl = p[SEERR_URL],
-            seerrKey = p[SEERR_KEY]?.let(::decrypt),
         )
     }.stateIn(scope, SharingStarted.Eagerly, DiscoverSettings())
 
@@ -251,6 +256,8 @@ class DiscoverRepository(
     }
 
     init {
+        // Requests once went in with Seerr's admin key; each profile now signs in as itself, so the key goes.
+        scope.launch { runCatching { dataStore.edit { it.remove(SEERR_KEY) } } }
         // The cached rows, services and pages belong to one country: a change in Settings › Country starts them afresh.
         scope.launch {
             settings.map { it.region }.distinctUntilChanged().collect {
@@ -286,12 +293,18 @@ class DiscoverRepository(
             throw ProviderException("Couldn't reach TMDB. Check your connection.", e)
         }
         val seerrUrl = new.seerrUrl?.trim()?.takeIf { it.isNotEmpty() }
-        val seerrKey = new.seerrKey?.trim()?.takeIf { it.isNotEmpty() }
-        if (seerrUrl != null && seerrKey != null) SeerrClient(client, seerrUrl, seerrKey).check()
+        if (seerrUrl != null) SeerrClient(client, seerrUrl).logins()
+        val seerrChanged = seerrUrl != settings.value.seerrUrl
         dataStore.edit { p ->
             p[TMDB_KEY] = CryptoBox.encrypt(key)
             if (seerrUrl != null) p[SEERR_URL] = seerrUrl else p.remove(SEERR_URL)
-            if (seerrKey != null) p[SEERR_KEY] = CryptoBox.encrypt(seerrKey) else p.remove(SEERR_KEY)
+            p.remove(SEERR_KEY)
+            // A sign-in belongs to the Seerr it was made on: cleared in the same write, so none reaches the new address.
+            if (seerrChanged) SeerrAccounts.clearAll(p)
+        }
+        if (seerrChanged) {
+            silentRefused.clear()
+            seerrLogins = null
         }
         fixedRows = null
         popularOn.clear()
@@ -560,9 +573,8 @@ class DiscoverRepository(
 
     suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?) {
         requestServer.value?.let { return it.request(type, tmdbId, title, year) }
-        val s = settings.value
-        if (!s.canRequest) throw ProviderException("Add your Seerr address and API key in Settings › Discover.")
-        SeerrClient(client, s.seerrUrl!!, s.seerrKey!!).request(type, tmdbId)
+        if (!settings.value.canRequest) throw ProviderException("Add your Seerr address in Settings › Discover.")
+        withSeerr(prompt = true) { it.request(type, tmdbId) }
     }
 
     /** The title's request status from the server or Seerr; null without either, or when it can't be reached. */
@@ -570,9 +582,94 @@ class DiscoverRepository(
         requestServer.value?.let { server ->
             return tv.halko.app.data.attempt { server.requestState(type, tmdbId) }?.let(::statusOf)
         }
-        val s = settings.value
-        if (!s.canRequest) return null
-        return runCatching { SeerrClient(client, s.seerrUrl!!, s.seerrKey!!).status(type, tmdbId) }.getOrNull()
+        if (!settings.value.canRequest) return null
+        return try {
+            withSeerr(prompt = false) { it.status(type, tmdbId) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** The active profile's Seerr sign-in, or null. */
+    val seerrAccount: kotlinx.coroutines.flow.Flow<tv.halko.app.discover.SeerrSession?> =
+        seerrAccounts?.active ?: kotlinx.coroutines.flow.flowOf(null)
+
+    /** Signs the active profile in to Seerr with what the sign-in dialog asked for. */
+    suspend fun signInToSeerr(user: String, password: String, email: Boolean) {
+        // The profile and the address are read once, before the network: a switch meanwhile can't take the sign-in.
+        val id = profileId()
+        val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
+        val accounts = seerrAccounts ?: return
+        if (user.isBlank() || password.isEmpty()) throw ProviderException(if (email) "Enter your email address and password." else "Enter your user name and password.")
+        val seerr = SeerrClient(client, url)
+        val session = if (email) seerr.signInWithEmail(user.trim(), password) else seerr.signInWithMediaServer(user.trim(), password)
+        if (settings.value.seerrUrl != url) throw ProviderException("The Seerr address changed. Try again.")
+        accounts.save(id, session)
+        silentRefused.remove(id)
+    }
+
+    /** Signs the active profile out of Seerr, on Seerr when it can be reached and on this device either way. */
+    suspend fun signOutOfSeerr() {
+        val accounts = seerrAccounts ?: return
+        val id = profileId()
+        val session = accounts.session(id)
+        accounts.forget(id)
+        silentRefused.add(id)
+        val url = settings.value.seerrUrl ?: return
+        if (session != null) runCatching { SeerrClient(client, url, session).signOut() }
+    }
+
+    // Profiles whose sign-in with their Plex token Seerr refused (or that signed out), so it isn't tried on every page.
+    private val silentRefused = ConcurrentHashMap.newKeySet<String>()
+
+    // How the Seerr at an address lets people sign in, asked once rather than on every title page.
+    @Volatile private var seerrLogins: Pair<String, tv.halko.app.discover.SeerrLogins>? = null
+
+    private suspend fun loginsAt(url: String): tv.halko.app.discover.SeerrLogins =
+        seerrLogins?.takeIf { it.first == url }?.second
+            ?: SeerrClient(client, url).logins().also { seerrLogins = url to it }
+
+    /**
+     * Runs [block] with the active profile signed in to Seerr. With no sign-in yet, a profile on a Plex Seerr signs in by
+     * itself; any other asks with [SeerrSignInNeeded] when [prompt], or fails quietly. A sign-in Seerr has ended is tried
+     * once more.
+     */
+    private suspend fun <T> withSeerr(prompt: Boolean, block: suspend (SeerrClient) -> T): T {
+        val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
+        val accounts = seerrAccounts ?: throw ProviderException("Seerr isn't available here.")
+        val id = profileId()
+        val saved = accounts.session(id)
+        if (saved != null) {
+            try {
+                return block(SeerrClient(client, url, saved))
+            } catch (e: tv.halko.app.discover.SeerrSignedOut) {
+                accounts.forget(id)
+            }
+        }
+        val session = signInQuietly(url, accounts, id, prompt)
+        return block(SeerrClient(client, url, session))
+    }
+
+    private suspend fun signInQuietly(url: String, accounts: SeerrAccounts, id: String, prompt: Boolean): tv.halko.app.discover.SeerrSession {
+        val logins = loginsAt(url)
+        val how = SeerrAccounts.signInFor(logins, profileServers())
+        if (how is SeerrSignIn.Plex && (prompt || id !in silentRefused)) {
+            try {
+                return SeerrClient(client, url).signInWithPlex(how.token).also { accounts.save(id, it); silentRefused.remove(id) }
+            } catch (e: ProviderException) {
+                silentRefused.add(id)
+                // Seerr may still take an account made in Seerr itself.
+                if (prompt && logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message))
+                throw e
+            }
+        }
+        return when (how) {
+            is SeerrSignIn.Password -> throw SeerrSignInNeeded(SeerrPrompt(how.user.orEmpty(), how.email))
+            is SeerrSignIn.Unavailable -> throw ProviderException(how.why)
+            is SeerrSignIn.Plex -> throw ProviderException("Seerr didn't let this Plex account in.")
+        }
     }
 
     /** The profile's requests on the server that takes them; empty with Seerr. */

@@ -222,17 +222,8 @@ internal class WebUiServer(
                     val b = body(s)
                     val cur = c.discover.settings.value
                     val newUrl = if (b.containsKey("seerrUrl")) b.optString("seerrUrl") else cur.seerrUrl
-                    // The saved key goes only to the address it was saved for: a new address needs its key again.
-                    if (keyNeededAgain(savedUrl = cur.seerrUrl, newUrl = newUrl, sentKey = b.optString("seerrKey"))) {
-                        throw HttpError(Response.Status.BAD_REQUEST, "Enter the API key again for the new address.")
-                    }
-                    c.discover.save(
-                        DiscoverSettings(
-                            tmdbKey = b.optString("tmdbKey") ?: cur.tmdbKey,
-                            seerrUrl = newUrl,
-                            seerrKey = b.optString("seerrKey") ?: cur.seerrKey,
-                        ),
-                    )
+                    // Each profile signs in to Seerr itself, in the app, the first time it requests.
+                    c.discover.save(DiscoverSettings(tmdbKey = b.optString("tmdbKey") ?: cur.tmdbKey, seerrUrl = newUrl))
                     ok(keys())
                 }
                 path == "/api/keys/mdblist" && method == Method.POST -> {
@@ -712,7 +703,6 @@ internal class WebUiServer(
             putJsonObject("discover") {
                 put("tmdbKey", mask(d.tmdbKey))
                 put("seerrUrl", d.seerrUrl)
-                put("seerrKey", mask(d.seerrKey))
                 put("tmdbHelp", help(IntegrationHelp.TMDB))
                 put("seerrHelp", help(IntegrationHelp.SEERR))
             }
@@ -1073,12 +1063,3 @@ private val SUBTITLE_COLOURS = tv.halko.app.player.SubtitleStyles.COLOURS.map { 
 private val SUBTITLE_BACKGROUNDS = tv.halko.app.player.SubtitleStyles.BACKGROUNDS.map { it.first }
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private val SUBTITLE_EDGES = tv.halko.app.player.SubtitleStyles.EDGES.map { it.first }
-
-/**
- * Whether saving the request service at [newUrl] needs its API key sent again: the address changed and no key came
- * with it. The saved key is never sent to an address it wasn't saved for.
- */
-internal fun keyNeededAgain(savedUrl: String?, newUrl: String?, sentKey: String?): Boolean {
-    fun same(a: String?) = a?.trim()?.trimEnd('/')?.lowercase()?.ifEmpty { null }
-    return sentKey.isNullOrBlank() && same(newUrl) != null && same(newUrl) != same(savedUrl)
-}

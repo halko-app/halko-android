@@ -298,6 +298,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onBack = { nav.popBackStack() },
                     onOpenPerson = { p -> nav.navigate(Routes.person(p.name, p.personId)) },
                 )
+                val seerrSignIn by vm.seerrSignIn.collectAsStateWithLifecycle()
+                val signingIn by vm.signingIn.collectAsStateWithLifecycle()
+                seerrSignIn?.let { prompt ->
+                    tv.halko.app.ui.discover.SeerrSignInDialog(prompt, signingIn, onSignIn = vm::signInToSeerr, onDismiss = vm::dismissSeerrSignIn)
+                }
             }
             composable(
                 route = Routes.PERSON,
@@ -343,6 +348,8 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     watchlistOptions = vm.watchlistOptions.collectAsStateWithLifecycle().value,
                     onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
                     onNotifyOnPhone = vm::setNotifyOnPhone,
+                    seerrAccount = vm.seerrAccount.collectAsStateWithLifecycle().value,
+                    onSignOutOfSeerr = vm::signOutOfSeerr,
                 )
             }
             composable(Routes.SERVICE_USES) {

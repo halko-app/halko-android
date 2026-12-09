@@ -196,6 +196,11 @@ class DiscoverDetailViewModel(
     /** Result of the last action (added to watchlist, requested, or why not). */
     val message: StateFlow<String?> = _message.asStateFlow()
     val canRequest: Boolean get() = repository.canRequest
+    private val _seerrSignIn = MutableStateFlow<tv.halko.app.data.discover.SeerrPrompt?>(null)
+    /** The Seerr sign-in to ask for before a request can go; null when none is needed. */
+    val seerrSignIn: StateFlow<tv.halko.app.data.discover.SeerrPrompt?> = _seerrSignIn.asStateFlow()
+    private val _signingIn = MutableStateFlow(false)
+    val signingIn: StateFlow<Boolean> = _signingIn.asStateFlow()
 
     private var job: kotlinx.coroutines.Job? = null
 
@@ -268,6 +273,30 @@ class DiscoverDetailViewModel(
         _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(status = tv.halko.app.discover.RequestStatus.REQUESTED) else s }
     }
 
+    /** Signs in to Seerr from the dialog, then makes the request it was asked for. */
+    fun signInToSeerr(user: String, password: String) {
+        val prompt = _seerrSignIn.value ?: return
+        if (_signingIn.value) return
+        _signingIn.value = true
+        viewModelScope.launch {
+            try {
+                repository.signInToSeerr(user, password, prompt.email)
+                _seerrSignIn.value = null
+                request()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _seerrSignIn.value = prompt.copy(user = user, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
+            } finally {
+                _signingIn.value = false
+            }
+        }
+    }
+
+    fun dismissSeerrSignIn() {
+        _seerrSignIn.value = null
+    }
+
     private fun act(success: String, block: suspend () -> Unit) {
         viewModelScope.launch {
             _message.value = try {
@@ -275,6 +304,9 @@ class DiscoverDetailViewModel(
                 success
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: tv.halko.app.data.discover.SeerrSignInNeeded) {
+                _seerrSignIn.value = e.prompt
+                null
             } catch (e: ProviderException) {
                 e.message
             } catch (e: Exception) {
@@ -293,6 +325,14 @@ class DiscoverSettingsViewModel(
     val watchlistOptions: StateFlow<tv.halko.app.data.watchlist.WatchlistOptions> =
         (watchlist?.options ?: kotlinx.coroutines.flow.flowOf(tv.halko.app.data.watchlist.WatchlistOptions()))
             .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), tv.halko.app.data.watchlist.WatchlistOptions())
+
+    /** The name the active profile is signed in to Seerr as, or null. */
+    val seerrAccount: StateFlow<String?> = repository.seerrAccount.map { it?.name }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), null)
+
+    fun signOutOfSeerr() {
+        viewModelScope.launch { runCatching { repository.signOutOfSeerr() } }
+    }
 
     fun toggleLeaveWhenWatched() {
         viewModelScope.launch { watchlist?.run { changeOptions(profileId) { it.copy(leaveWhenWatched = !it.leaveWhenWatched) } } }

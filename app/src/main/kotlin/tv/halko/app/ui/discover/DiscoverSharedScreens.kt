@@ -81,10 +81,13 @@ fun DiscoverSettingsScreen(
     onToggleLeaveWhenWatched: () -> Unit = {},
     /** Turns notifications on or off; null leaves the switch out (the TV). */
     onNotifyOnPhone: ((Boolean) -> Unit)? = null,
+    /** The name this profile is signed in to Seerr as, or null. */
+    seerrAccount: String? = null,
+    onSignOutOfSeerr: () -> Unit = {},
 ) {
     var tmdb by rememberSaveable { mutableStateOf("") }
     var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
-    var seerrKey by rememberSaveable { mutableStateOf("") }
+    var confirmSignOut by remember(seerrAccount) { mutableStateOf(false) }
     val first = remember { FocusRequester() }
 
     LazyColumn(Modifier.fillMaxSize().widthIn(max = 720.dp), contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -145,16 +148,22 @@ fun DiscoverSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        item {
-            OutlinedTextField(
-                value = seerrKey,
-                onValueChange = { seerrKey = it.trim() },
-                label = { Text(if (current.seerrKey != null) "Seerr API key (saved — leave blank to keep)" else "Seerr API key") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
-            )
+        if (current.canRequest) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${tv.halko.app.ui.tv.SEERR_ACCOUNT_TITLE}: ${seerrAccount ?: "not signed in"}")
+                        if (seerrAccount == null) {
+                            Text(tv.halko.app.ui.tv.SEERR_ACCOUNT_NONE + ".", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (seerrAccount != null) {
+                        TextButton(onClick = { if (confirmSignOut) onSignOutOfSeerr() else confirmSignOut = true }) {
+                            Text(if (confirmSignOut) "Tap again to sign out" else "Sign out")
+                        }
+                    }
+                }
+            }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -164,7 +173,6 @@ fun DiscoverSettingsScreen(
                             DiscoverSettings(
                                 tmdbKey = tmdb.ifEmpty { current.tmdbKey },
                                 seerrUrl = seerrUrl.ifBlank { null },
-                                seerrKey = seerrKey.ifEmpty { current.seerrKey }?.takeIf { seerrUrl.isNotBlank() },
                             ),
                         )
                     },

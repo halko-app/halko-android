@@ -174,6 +174,7 @@ class AppContainer(val app: Application) {
                 { id -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.forget(id) } },
                 { id -> libraryPlaces.forget(id) },
                 { id -> seriesNotes.forget(id) },
+                { id -> seerrAccounts.forget(id) },
             ),
             keepOnly = listOf<suspend (() -> Set<String>) -> Unit>(
                 { ids -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.keepOnly(ids()) } },
@@ -234,7 +235,18 @@ class AppContainer(val app: Application) {
     /** The viewer's country: age ratings, Discover's services and release dates follow it. */
     val country = tv.halko.app.data.settings.CountrySetting(app.settingsStore, appScope)
 
-    val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope) { type, ids -> catalog.owned(type, ids) }
+    /** Each profile's own Seerr sign-in. */
+    val seerrAccounts by lazy { tv.halko.app.data.discover.SeerrAccounts(app.settingsStore, profileManager.active) }
+
+    val discover = DiscoverRepository(
+        app.settingsStore,
+        httpClient,
+        sourceRegistry,
+        appScope,
+        seerrAccounts = seerrAccounts,
+        profileId = { profileManager.active.value },
+        profileServers = { sourceStoreFor(profileManager.active.value).load() },
+    ) { type, ids -> catalog.owned(type, ids) }
 
     /** Watchlist titles that came out or reached a server: a note in Halko, Watch Next cards on a TV, a notification on a phone if wanted. */
     val watchlistNotes by lazy {
