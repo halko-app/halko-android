@@ -184,7 +184,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         servers.filter { it.id in offline }.map { tv.halko.app.ui.sources.shownName(it) },
     )
     // While the line is up, the servers it names are asked again now and then, so it goes once they're back.
-    val anyOffline = offline.isNotEmpty()
+    // Only servers still in use count: a removed one, or another profile's, has nothing to ask.
+    val anyOffline = servers.any { it.id in offline }
     LaunchedEffect(anyOffline) {
         while (anyOffline) {
             kotlinx.coroutines.delay(tv.halko.app.data.ServerReach.RECHECK_EVERY_MS)

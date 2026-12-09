@@ -65,6 +65,6 @@ class PlaybackProblemTest {
         val paused = PlaybackProblem.ended("Den", tv.halko.app.provider.ServerRefusal.Kind.PAUSED_TOO_LONG)
         assertEquals(PlayerUiState.Failed("Den stopped this after a long pause.", retry = "Resume"), paused)
         val ended = PlaybackProblem.ended("Den", tv.halko.app.provider.ServerRefusal.Kind.SESSION_ENDED)
-        assertEquals(PlayerUiState.Failed("Den ended this playback.", retry = "Start again"), ended)
+        assertEquals(PlayerUiState.Failed("Den ended this playback."), ended)
     }
 }

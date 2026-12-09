@@ -1259,7 +1259,8 @@ class PlayerViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val why = tv.halko.app.data.ServerReach.why(e).also { reach?.note(ref.source, it) }
+                // Only a failure to reach the server is noted: an error raised before any request says nothing about it.
+                val why = tv.halko.app.data.ServerReach.why(e).also { w -> if (w != null) reach?.note(ref.source, w) }
                 val because = PlaybackProblem.because(serverName(ref.source), why)
                 val message = when {
                     why == tv.halko.app.data.ServerReach.Why.OFFLINE -> "$because Check it's switched on and on the same network."
