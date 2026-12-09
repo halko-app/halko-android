@@ -302,10 +302,7 @@ class DiscoverRepository(
             // A sign-in belongs to the Seerr it was made on: cleared in the same write, so none reaches the new address.
             if (seerrChanged) SeerrAccounts.clearAll(p)
         }
-        if (seerrChanged) {
-            silentRefused.clear()
-            seerrLogins = null
-        }
+        if (seerrChanged) seerrLogins = null
         fixedRows = null
         popularOn.clear()
         available = null
@@ -607,7 +604,6 @@ class DiscoverRepository(
         val session = if (email) seerr.signInWithEmail(user.trim(), password) else seerr.signInWithMediaServer(user.trim(), password)
         if (settings.value.seerrUrl != url) throw ProviderException("The Seerr address changed. Try again.")
         accounts.save(id, session)
-        silentRefused.remove(id)
     }
 
     /** Signs the active profile out of Seerr, on Seerr when it can be reached and on this device either way. */
@@ -616,13 +612,9 @@ class DiscoverRepository(
         val id = profileId()
         val session = accounts.session(id)
         accounts.forget(id)
-        silentRefused.add(id)
         val url = settings.value.seerrUrl ?: return
         if (session != null) runCatching { SeerrClient(client, url, session).signOut() }
     }
-
-    // Profiles whose sign-in with their Plex token Seerr refused (or that signed out), so it isn't tried on every page.
-    private val silentRefused = ConcurrentHashMap.newKeySet<String>()
 
     // How the Seerr at an address lets people sign in, asked once rather than on every title page.
     @Volatile private var seerrLogins: Pair<String, tv.halko.app.discover.SeerrLogins>? = null
@@ -632,9 +624,9 @@ class DiscoverRepository(
             ?: SeerrClient(client, url).logins().also { seerrLogins = url to it }
 
     /**
-     * Runs [block] with the active profile signed in to Seerr. With no sign-in yet, a profile on a Plex Seerr signs in by
-     * itself; any other asks with [SeerrSignInNeeded] when [prompt], or fails quietly. A sign-in Seerr has ended is tried
-     * once more.
+     * Runs [block] with the active profile signed in to Seerr. With no sign-in yet, and only when the viewer acted
+     * ([prompt]: Request, or Sign in), a profile on a Plex Seerr signs in by itself and any other is asked with
+     * [SeerrSignInNeeded]; otherwise it fails quietly, so a page opening never sends a Plex token anywhere.
      */
     private suspend fun <T> withSeerr(prompt: Boolean, block: suspend (SeerrClient) -> T): T {
         val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
@@ -655,13 +647,14 @@ class DiscoverRepository(
     }
 
     private suspend fun signInQuietly(url: String, accounts: SeerrAccounts, id: String, prompt: Boolean): tv.halko.app.discover.SeerrSession {
+        // Nothing is sent to sign in unless the viewer asked: the address may have been set from the web page.
+        if (!prompt) throw SeerrSignInNeeded(SeerrPrompt("", email = false))
         val logins = loginsAt(url)
         val how = SeerrAccounts.signInFor(logins, profileServers())
-        if (how is SeerrSignIn.Plex && (prompt || id !in silentRefused)) {
+        if (how is SeerrSignIn.Plex) {
             try {
-                return SeerrClient(client, url).signInWithPlex(how.token).also { accounts.save(id, it); silentRefused.remove(id) }
+                return SeerrClient(client, url).signInWithPlex(how.token).also { accounts.save(id, it) }
             } catch (e: ProviderException) {
-                silentRefused.add(id)
                 // Seerr may still take an account made in Seerr itself.
                 if (prompt && logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message))
                 throw e
@@ -708,14 +701,11 @@ class DiscoverRepository(
     }
 
     /**
-     * Seerr refused profile [id]'s sign-in [signIn] while reading its requests: remembered as ended, unless it can sign in
-     * again by itself. A sign-in made since stands.
+     * Seerr refused profile [id]'s sign-in [signIn] while reading its requests: remembered as ended, so the profile is
+     * told and signs in again when it chooses. A sign-in made since stands.
      */
     suspend fun seerrSignInRefused(id: String, signIn: String) {
-        val accounts = seerrAccounts ?: return
-        if (!accounts.end(id, signIn)) return
-        val url = settings.value.seerrUrl ?: return
-        if (id == profileId()) runCatching { signInQuietly(url, accounts, id, prompt = false) }
+        seerrAccounts?.end(id, signIn)
     }
 
     /** The profile's requests on the server that takes them; empty with Seerr. */
