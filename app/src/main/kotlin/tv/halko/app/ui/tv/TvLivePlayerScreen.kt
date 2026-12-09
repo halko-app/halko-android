@@ -121,6 +121,7 @@ fun TvLivePlayerScreen(
         }
     }
     LaunchedEffect(panel) { if (panel == null) runCatching { focus.requestFocus() } }
+    if (matchFrameRate) tv.halko.app.player.HoldDisplayMode(context)
     if (matchFrameRate && state is PlayerUiState.Ready) tv.halko.app.player.FrameRateMatcher(context, state.player)
     // Typed channel number; jumps after a short pause, like a TV remote.
     var typed by remember { mutableStateOf("") }

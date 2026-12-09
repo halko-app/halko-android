@@ -92,6 +92,7 @@ fun PlayerScreen(
     // A film or episode also holds back a stream that loads while Halko is out of sight, until it is back.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { media?.onForeground() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (media != null) media.onBackground() else onPause() }
+    if (isTelevision && matchFrameRate) HoldDisplayMode(context)
     if (isTelevision && matchFrameRate && state is PlayerUiState.Ready) FrameRateMatcher(context, state.player)
     val controlsFocus = remember { FocusRequester() }
     val playerPrefs by tv.halko.app.ui.appContainer().settings.player
@@ -380,9 +381,26 @@ private fun SkipAndUpNext(
 }
 
 /**
+ * Holds the display mode while this player screen is open ([DisplayModeHold]): the mode from before playback comes
+ * back only when no player screen follows this one. Open it for the whole screen, not only once the video is ready, so
+ * the next episode's screen takes the hold over before this one lets go.
+ */
+@Composable
+internal fun HoldDisplayMode(context: Context) {
+    val activity = remember(context) { context.findActivity() } ?: return
+    DisposableEffect(activity) {
+        val window = activity.window
+        DisplayModeHold.shared.open(window.attributes.preferredDisplayModeId)
+        onDispose {
+            DisplayModeHold.shared.close { mode -> window.attributes = window.attributes.apply { preferredDisplayModeId = mode } }
+        }
+    }
+}
+
+/**
  * Auto frame-rate: switches the display to a mode whose refresh rate matches the
- * video (23.976 → 23.976/47.95 Hz, 25 → 25/50 Hz…) at the current resolution, and
- * restores the original mode when the player closes.
+ * video (23.976 → 23.976/47.95 Hz, 25 → 25/50 Hz…) at the current resolution. Putting
+ * the earlier mode back is [HoldDisplayMode]'s job, so the mode carries over to the next episode.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -390,7 +408,6 @@ internal fun FrameRateMatcher(context: Context, player: androidx.media3.common.P
     val activity = remember(context) { context.findActivity() } ?: return
     DisposableEffect(player) {
         val window = activity.window
-        val original = window.attributes.preferredDisplayModeId
         fun apply(fps: Float) {
             @Suppress("DEPRECATION") // Activity.display needs API 30; minSdk is 28.
             val display = if (android.os.Build.VERSION.SDK_INT >= 30) activity.display else activity.windowManager.defaultDisplay
@@ -405,10 +422,7 @@ internal fun FrameRateMatcher(context: Context, player: androidx.media3.common.P
             }
         }
         player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            window.attributes = window.attributes.apply { preferredDisplayModeId = original }
-        }
+        onDispose { player.removeListener(listener) }
     }
 }
 

@@ -16,6 +16,7 @@ import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.PlayerState
 import tv.halko.app.provider.SeekPreviews
+import tv.halko.app.provider.SubtitlePreference
 import tv.halko.app.provider.SubtitleTrack
 import tv.halko.app.provider.passthroughAlternative
 import tv.halko.app.provider.runCatchingCancellable
@@ -25,6 +26,23 @@ import tv.halko.app.provider.runCatchingCancellable
  * markers, chapters, seek previews). Codec names arrive in ffmpeg / Plex naming and are widened to the servers'.
  */
 internal object JellyfinPlayback {
+    /**
+     * The user's subtitle settings as the player's rules. Smart is "only when needed": subtitles in the user's language
+     * when the audio isn't, nothing when it is. Only forced shows the audio language's forced track. Default leaves the
+     * choice to the file's own flags, so it gives no preference.
+     */
+    fun subtitlePreference(config: JfUserConfiguration?): SubtitlePreference? {
+        config ?: return null
+        val language = config.subtitleLanguage?.takeIf { it.isNotBlank() }
+        return when (config.subtitleMode?.lowercase()) {
+            "smart" -> SubtitlePreference(SubtitlePreference.Mode.AUTO, language)
+            "always" -> SubtitlePreference(SubtitlePreference.Mode.ALWAYS, language)
+            "onlyforced" -> SubtitlePreference(SubtitlePreference.Mode.OFF, language)
+            "none" -> SubtitlePreference(SubtitlePreference.Mode.OFF, language, showForced = false)
+            else -> null
+        }
+    }
+
 
     private const val DEFAULT_MAX_BPS = 120_000_000
 
@@ -354,6 +372,7 @@ internal class JellyfinPlaybackSession(
     private val playSessionId: String?,
     private val playMethod: String,
     private val http: JellyfinHttp,
+    override val subtitlePreference: SubtitlePreference? = null,
 ) : PlaybackSession {
 
     @Volatile private var started = false

@@ -14,6 +14,13 @@ import tv.halko.app.data.settings.PlayerSettings
 import tv.halko.app.data.settings.SettingsRepository
 import tv.halko.app.ui.live.SettingRow
 
+/** The servers that keep a subtitle choice for each profile, which Halko can follow. */
+val SUBTITLE_SERVERS: Set<String> = setOf(
+    tv.halko.app.provider.silo.SiloSourceFactory.KIND,
+    tv.halko.app.provider.jellyfin.JellyfinSourceFactory.JELLYFIN,
+    tv.halko.app.provider.jellyfin.JellyfinSourceFactory.EMBY,
+)
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerSettingsViewModel(private val repository: SettingsRepository) : ViewModel() {
     val settings: StateFlow<PlayerSettings> =
@@ -26,9 +33,9 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
     /**
      * Settings › Playback, in headed groups with what people change first: episodes and films, picture and sound,
      * subtitles, a link to live streams' own settings ([onLiveStreams], on the Live TV & guide page), and last the
-     * rarely changed choice of another app. [hasSilo] shows the subtitle rows that follow a Silo profile.
+     * rarely changed choice of another app. [hasSilo] shows the subtitle rows that follow a Silo profile; [hasSubtitleServer] (Silo, Jellyfin or Emby) the one that follows the server's subtitle choices.
      */
-    fun rows(s: PlayerSettings, hasSilo: Boolean = true, onLiveStreams: (() -> Unit)? = null): List<SettingRow> {
+    fun rows(s: PlayerSettings, hasSilo: Boolean = true, hasSubtitleServer: Boolean = hasSilo, onLiveStreams: (() -> Unit)? = null): List<SettingRow> {
         val episodes = "Episodes and films"
         val picture = "Picture and sound"
         val other = "Other apps"
@@ -55,7 +62,7 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
             SettingRow("Dolby and DTS audio passthrough", s.audioPassthrough.label, section = picture) {
                 update { it.copy(audioPassthrough = AudioPassthrough.entries[(it.audioPassthrough.ordinal + 1) % AudioPassthrough.entries.size]) }
             },
-            tv.halko.app.ui.live.settingsGroup("Subtitles", subtitleRows(s, hasSilo), value = SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize))
+            tv.halko.app.ui.live.settingsGroup("Subtitles", subtitleRows(s, hasSilo, hasSubtitleServer), value = SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize))
                 .copy(section = picture),
             onLiveStreams?.let {
                 SettingRow("Live TV streams", "Buffer, reconnect, aspect ratio", detail = "In Settings › Live TV & guide", section = picture, onClick = it)
@@ -106,7 +113,7 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         choices[(choices.indexOf(current).coerceAtLeast(0) + 1) % choices.size]
 
     /** Settings › Playback › Subtitles. */
-    private fun subtitleRows(s: PlayerSettings, hasSilo: Boolean): List<SettingRow> = listOfNotNull(
+    private fun subtitleRows(s: PlayerSettings, hasSilo: Boolean, hasSubtitleServer: Boolean): List<SettingRow> = listOfNotNull(
         SettingRow("Size", SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize)) {
             update { it.copy(subtitleSize = (it.subtitleSize + 1) % SubtitleStyles.SIZES.size) }
         },
@@ -126,10 +133,11 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         SettingRow("Styled subtitles (ASS / SSA)", if (s.subtitleAssAsAuthored) "As the file has them" else "In your style") {
             update { it.copy(subtitleAssAsAuthored = !it.subtitleAssAsAuthored) }
         },
-        // Only with a Silo server: its profile's choices and style.
-        SettingRow("Use your Silo profile's subtitle choices", if (s.subtitleChoiceFromServer) "On" else "Off") {
+        // With a Silo, Jellyfin or Emby server: the profile's subtitle choices, such as "only when needed".
+        SettingRow("Use your server profile's subtitle choices", if (s.subtitleChoiceFromServer) "On" else "Off") {
             update { it.copy(subtitleChoiceFromServer = !it.subtitleChoiceFromServer) }
-        }.takeIf { hasSilo },
+        }.takeIf { hasSubtitleServer },
+        // Only with a Silo server: its profile's style.
         SettingRow("Use your Silo profile's subtitle style", if (s.subtitleFromServer) "On" else "Off") {
             update { it.copy(subtitleFromServer = !it.subtitleFromServer) }
         }.takeIf { hasSilo },
