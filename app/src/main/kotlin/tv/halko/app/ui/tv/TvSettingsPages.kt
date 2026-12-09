@@ -53,6 +53,35 @@ private fun PageNote(text: String, modifier: Modifier = Modifier, error: Boolean
     )
 }
 
+/** The key of the update row: it stays the same in every state, so the row keeps focus while its words change. */
+internal const val UPDATE_ROW_KEY = "update"
+
+/**
+ * The first row of About & updates. Its title changes with the state ("Updates", then "Halko 0.8.0 beta 12"), and the
+ * list tells rows apart by key; a fixed key keeps the row, and the focus on it, when a check finds an update.
+ */
+internal fun updateRow(
+    state: UpdateState,
+    onCheck: () -> Unit,
+    onInstall: (AvailableUpdate) -> Unit,
+    onOpenPermission: () -> Unit,
+): SettingRow = when (state) {
+    UpdateState.Idle -> SettingRow("Updates", "Check now", key = UPDATE_ROW_KEY, onClick = onCheck)
+    UpdateState.Checking -> SettingRow("Updates", "Checking…", key = UPDATE_ROW_KEY)
+    UpdateState.UpToDate -> SettingRow("Updates", "Up to date · check again", key = UPDATE_ROW_KEY, onClick = onCheck)
+    is UpdateState.Available -> SettingRow(
+        "Halko ${state.update.version}" + if (state.update.prerelease) " (beta)" else "",
+        "Download and install",
+        key = UPDATE_ROW_KEY,
+    ) { onInstall(state.update) }
+    is UpdateState.Downloading ->
+        SettingRow("Updates", "Downloading ${(state.progress * 100).toInt().coerceIn(0, 100)}%", key = UPDATE_ROW_KEY)
+    is UpdateState.NeedsPermission ->
+        SettingRow("Allow Halko to install apps", "Open settings", key = UPDATE_ROW_KEY, onClick = onOpenPermission)
+    is UpdateState.Installing -> SettingRow("Updates", "Installing ${state.update.version}…", key = UPDATE_ROW_KEY)
+    is UpdateState.Failed -> SettingRow("Updates", "Try again", key = UPDATE_ROW_KEY, onClick = onCheck)
+}
+
 /** Settings › About & updates on TV. */
 @Composable
 fun TvAboutScreen(
@@ -67,19 +96,7 @@ fun TvAboutScreen(
     onToggleAutoCheck: () -> Unit,
     onNotices: () -> Unit,
 ) {
-    val update: SettingRow = when (state) {
-        UpdateState.Idle -> SettingRow("Updates", "Check now", onClick = onCheck)
-        UpdateState.Checking -> SettingRow("Updates", "Checking…")
-        UpdateState.UpToDate -> SettingRow("Updates", "Up to date · check again", onClick = onCheck)
-        is UpdateState.Available -> SettingRow(
-            "Halko ${state.update.version}" + if (state.update.prerelease) " (beta)" else "",
-            "Download and install",
-        ) { onInstall(state.update) }
-        is UpdateState.Downloading -> SettingRow("Updates", "Downloading ${(state.progress * 100).toInt().coerceIn(0, 100)}%")
-        is UpdateState.NeedsPermission -> SettingRow("Allow Halko to install apps", "Open settings", onClick = onOpenPermission)
-        is UpdateState.Installing -> SettingRow("Updates", "Installing ${state.update.version}…")
-        is UpdateState.Failed -> SettingRow("Updates", "Try again", onClick = onCheck)
-    }
+    val update = updateRow(state, onCheck, onInstall, onOpenPermission)
     val retry = (state as? UpdateState.NeedsPermission)?.let { listOf(SettingRow("Then", "Download and install again") { onInstall(it.update) }) }
     val crash = tv.halko.app.ui.about.rememberCrashReport()
     TvLiveSettingsScreen(
