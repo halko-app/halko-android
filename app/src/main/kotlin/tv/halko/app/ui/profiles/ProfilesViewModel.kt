@@ -7,6 +7,7 @@ package tv.halko.app.ui.profiles
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +40,11 @@ class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
         // The switch changes app-wide state in steps, so it runs app-wide: leaving this screen mustn't stop it half done.
         val switch = container.appScope.async { container.switchProfile(profile.id) }
         viewModelScope.launch {
-            if (switch.await()) onDone() else _error.value = "That profile was removed. Choose another."
+            when (switch.awaitOrNull(::logFailure)) {
+                true -> onDone()
+                false -> _error.value = "That profile was removed. Choose another."
+                null -> _error.value = "Couldn't switch to that profile. Try again."
+            }
         }
     }
 
@@ -72,10 +77,11 @@ class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
         // Signing out of its servers runs app-wide: leaving this screen mustn't stop it half done.
         val removal = container.appScope.async { container.profileRemoval.remove(profile.id, pin) }
         viewModelScope.launch {
-            when (removal.await()) {
+            when (removal.awaitOrNull(::logFailure)) {
                 tv.halko.app.data.ProfileRemoval.Outcome.REMOVED -> onDone()
                 tv.halko.app.data.ProfileRemoval.Outcome.WRONG_PIN -> _error.value = "That PIN isn't right."
                 tv.halko.app.data.ProfileRemoval.Outcome.NOT_ALLOWED -> _error.value = "The profile in use can't be removed."
+                null -> _error.value = "Couldn't remove that profile. Try again."
             }
         }
     }
@@ -83,6 +89,24 @@ class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
     fun clearError() {
         _error.value = null
     }
+
+    // Addresses and keys are taken out, as in a crash report.
+    private fun logFailure(e: Throwable) {
+        runCatching { android.util.Log.w("Halko", tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
+    }
+}
+
+/**
+ * Waits for work started in the app's scope; null when it failed, after [report]. The app scope's handler never sees a
+ * failure kept in a [Deferred], and rethrowing it here would crash the screen waiting for it. Cancellation still cancels.
+ */
+internal suspend fun <T> Deferred<T>.awaitOrNull(report: (Throwable) -> Unit): T? = try {
+    await()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    report(e)
+    null
 }
 
 sealed interface RemoteProfilesState {
