@@ -39,7 +39,7 @@ data class SeerrSession(val cookie: String, val userId: Long, val name: String)
 
 /** How a Seerr lets people sign in, from its public settings. */
 data class SeerrLogins(
-    /** The media server Seerr uses: [PLEX], [JELLYFIN] or [EMBY]. */
+    /** The media server Seerr uses: [PLEX], [JELLYFIN] or [EMBY]; anything else while Seerr isn't set up. */
     val mediaServer: Int = PLEX,
     /** Sign-in with the media server's own accounts. */
     val mediaServerLogin: Boolean = true,
@@ -124,14 +124,33 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
             return send(method, path, json, signingIn)
         } catch (e: Refused) {
             // With CSRF protection on, Seerr refuses a change that lacks its token: fetch one and try once more.
-            if (method == "GET" || csrf != null) throw e.reason
-            csrf = csrfTokens(send("GET", "api/v1/settings/public", null, signingIn = false).cookies) ?: throw e.reason
-            return try {
-                send(method, path, json, signingIn)
-            } catch (again: Refused) {
-                throw again.reason
+            if (method != "GET" && csrf == null) {
+                val tokens = csrfTokens(send("GET", "api/v1/settings/public", null, signingIn = false).cookies)
+                if (tokens != null) {
+                    csrf = tokens
+                    try {
+                        return send(method, path, json, signingIn)
+                    } catch (again: Refused) {
+                        throw refusal(again, signingIn)
+                    }
+                }
             }
+            throw refusal(e, signingIn)
         }
+    }
+
+    /** Seerr answers 403 both when the account may not do something and when its session has ended: ask which. */
+    private suspend fun refusal(e: Refused, signingIn: Boolean): ProviderException {
+        if (signingIn || session == null) return e.reason
+        val signedIn = try {
+            send("GET", "api/v1/auth/me", null, signingIn = false)
+            true
+        } catch (gone: SeerrSignedOut) {
+            false
+        } catch (gone: Refused) {
+            false
+        }
+        return if (signedIn) e.reason else SeerrSignedOut()
     }
 
     /** A 403, held back until a retry with a CSRF token has been tried. */
@@ -201,7 +220,7 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
             fun flag(name: String) = (o[name] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
             val type = (o["mediaServerType"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
             return SeerrLogins(
-                mediaServer = type?.takeIf { it in SeerrLogins.PLEX..SeerrLogins.EMBY } ?: SeerrLogins.PLEX,
+                mediaServer = type ?: SeerrLogins.PLEX,
                 mediaServerLogin = flag("mediaServerLogin") ?: true,
                 localLogin = flag("localLogin") ?: false,
             )

@@ -47,6 +47,13 @@ class SeerrSignInForTest {
     }
 
     @Test
+    fun `a Seerr not yet set up says so, whatever the profile has`() {
+        val fresh = SeerrLogins(mediaServer = 4, mediaServerLogin = true, localLogin = true)
+        val how = SeerrAccounts.signInFor(fresh, listOf(server("plex", "accountToken" to "account")))
+        assertEquals(SeerrSignIn.Unavailable("Seerr isn't set up yet. Finish its set-up, then try again."), how)
+    }
+
+    @Test
     fun `a Seerr with sign-in turned off says so`() {
         val off = SeerrLogins(SeerrLogins.JELLYFIN, mediaServerLogin = false, localLogin = false)
         assertEquals(SeerrSignIn.Unavailable("Signing in is turned off in Seerr."), SeerrAccounts.signInFor(off, emptyList()))

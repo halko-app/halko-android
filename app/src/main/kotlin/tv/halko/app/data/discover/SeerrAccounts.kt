@@ -64,12 +64,6 @@ class SeerrAccounts(private val dataStore: DataStore<Preferences>, private val a
         dataStore.edit { it.remove(key(profileId)) }
     }
 
-    /** Deletes every profile's sign-in: they belong to a Seerr no longer used. */
-    suspend fun forgetAll() {
-        dataStore.edit { p ->
-            p.asMap().keys.map { it.name }.filter { it == BASE || it.startsWith("$BASE@") }.forEach { p.remove(stringPreferencesKey(it)) }
-        }
-    }
 
     private fun decode(stored: String?): SeerrSession? {
         val o = stored?.let { runCatching { CryptoBox.decrypt(it) }.getOrNull() }
@@ -84,6 +78,11 @@ class SeerrAccounts(private val dataStore: DataStore<Preferences>, private val a
 
         private fun key(profileId: String) = stringPreferencesKey(BASE + ProfileManager.scope(profileId))
 
+        /** Deletes every profile's sign-in, inside the edit that changes the Seerr they were made on. */
+        fun clearAll(p: androidx.datastore.preferences.core.MutablePreferences) {
+            p.asMap().keys.map { it.name }.filter { it == BASE || it.startsWith("$BASE@") }.forEach { p.remove(stringPreferencesKey(it)) }
+        }
+
         private fun encode(s: SeerrSession) = buildJsonObject {
             put("cookie", s.cookie)
             put("id", s.userId.toString())
@@ -95,6 +94,9 @@ class SeerrAccounts(private val dataStore: DataStore<Preferences>, private val a
          * otherwise with a password, its Jellyfin or Emby user name filled in when it has that server.
          */
         fun signInFor(logins: SeerrLogins, servers: List<SourceConfig>): SeerrSignIn {
+            if (logins.mediaServer !in SeerrLogins.PLEX..SeerrLogins.EMBY) {
+                return SeerrSignIn.Unavailable("Seerr isn't set up yet. Finish its set-up, then try again.")
+            }
             if (logins.mediaServerLogin && logins.mediaServer == SeerrLogins.PLEX) {
                 val token = servers.filter { it.factoryKind == tv.halko.app.provider.plex.PlexSourceFactory.KIND }
                     .firstNotNullOfOrNull { c -> (c.values[PlexKeys.USER_TOKEN] ?: c.values[PlexKeys.ACCOUNT_TOKEN])?.takeIf { it.isNotBlank() } }

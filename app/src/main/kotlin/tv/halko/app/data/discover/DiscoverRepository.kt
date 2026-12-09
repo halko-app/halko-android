@@ -299,9 +299,13 @@ class DiscoverRepository(
             p[TMDB_KEY] = CryptoBox.encrypt(key)
             if (seerrUrl != null) p[SEERR_URL] = seerrUrl else p.remove(SEERR_URL)
             p.remove(SEERR_KEY)
+            // A sign-in belongs to the Seerr it was made on: cleared in the same write, so none reaches the new address.
+            if (seerrChanged) SeerrAccounts.clearAll(p)
         }
-        // A sign-in belongs to the Seerr it was made on.
-        if (seerrChanged) seerrAccounts?.forgetAll()
+        if (seerrChanged) {
+            silentRefused.clear()
+            seerrLogins = null
+        }
         fixedRows = null
         popularOn.clear()
         available = null
@@ -594,12 +598,16 @@ class DiscoverRepository(
 
     /** Signs the active profile in to Seerr with what the sign-in dialog asked for. */
     suspend fun signInToSeerr(user: String, password: String, email: Boolean) {
+        // The profile and the address are read once, before the network: a switch meanwhile can't take the sign-in.
+        val id = profileId()
         val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
         val accounts = seerrAccounts ?: return
         if (user.isBlank() || password.isEmpty()) throw ProviderException(if (email) "Enter your email address and password." else "Enter your user name and password.")
         val seerr = SeerrClient(client, url)
         val session = if (email) seerr.signInWithEmail(user.trim(), password) else seerr.signInWithMediaServer(user.trim(), password)
-        accounts.save(profileId(), session)
+        if (settings.value.seerrUrl != url) throw ProviderException("The Seerr address changed. Try again.")
+        accounts.save(id, session)
+        silentRefused.remove(id)
     }
 
     /** Signs the active profile out of Seerr, on Seerr when it can be reached and on this device either way. */
@@ -615,6 +623,13 @@ class DiscoverRepository(
 
     // Profiles whose sign-in with their Plex token Seerr refused (or that signed out), so it isn't tried on every page.
     private val silentRefused = ConcurrentHashMap.newKeySet<String>()
+
+    // How the Seerr at an address lets people sign in, asked once rather than on every title page.
+    @Volatile private var seerrLogins: Pair<String, tv.halko.app.discover.SeerrLogins>? = null
+
+    private suspend fun loginsAt(url: String): tv.halko.app.discover.SeerrLogins =
+        seerrLogins?.takeIf { it.first == url }?.second
+            ?: SeerrClient(client, url).logins().also { seerrLogins = url to it }
 
     /**
      * Runs [block] with the active profile signed in to Seerr. With no sign-in yet, a profile on a Plex Seerr signs in by
@@ -638,13 +653,15 @@ class DiscoverRepository(
     }
 
     private suspend fun signInQuietly(url: String, accounts: SeerrAccounts, id: String, prompt: Boolean): tv.halko.app.discover.SeerrSession {
-        val seerr = SeerrClient(client, url)
-        val how = SeerrAccounts.signInFor(seerr.logins(), profileServers())
+        val logins = loginsAt(url)
+        val how = SeerrAccounts.signInFor(logins, profileServers())
         if (how is SeerrSignIn.Plex && (prompt || id !in silentRefused)) {
             try {
-                return seerr.signInWithPlex(how.token).also { accounts.save(id, it); silentRefused.remove(id) }
+                return SeerrClient(client, url).signInWithPlex(how.token).also { accounts.save(id, it); silentRefused.remove(id) }
             } catch (e: ProviderException) {
                 silentRefused.add(id)
+                // Seerr may still take an account made in Seerr itself.
+                if (prompt && logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message))
                 throw e
             }
         }
