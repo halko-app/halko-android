@@ -33,8 +33,15 @@ class ProfileRemoval(
     private val keepOnly: List<suspend (profileIds: () -> Set<String>) -> Unit> = emptyList(),
     /** Where a failed step is reported. */
     private val log: (String, Throwable) -> Unit = { _, _ -> },
+    /** Raised whenever a [keepOnly] step is added, so a device swept before it is swept once more. */
+    private val sweep: Int = SWEEP,
 ) {
     enum class Outcome { REMOVED, WRONG_PIN, NOT_ALLOWED }
+
+    companion object {
+        /** The leftovers sweep in use: 2 added the Seerr sign-ins. */
+        const val SWEEP = 2
+    }
 
     suspend fun remove(id: String, pin: String?): Outcome {
         val profile = profiles.profile(id) ?: return Outcome.NOT_ALLOWED
@@ -62,7 +69,7 @@ class ProfileRemoval(
     }
 
     private suspend fun sweepLeftovers() {
-        if (keepOnly.isEmpty() || attempt("reading the leftovers note") { profiles.leftoversSwept() } != false) return
+        if (keepOnly.isEmpty() || attempt("reading the leftovers note") { profiles.leftoversSwept(sweep) } != false) return
         // Only on a profile list read from saved data: a guessed list would delete real profiles' data.
         if (profiles.settledIds().isNullOrEmpty()) return
         // Each step reads the list again at the moment it deletes, so a profile made meanwhile keeps its data; an
@@ -70,7 +77,7 @@ class ProfileRemoval(
         val current = { profiles.settledIds().orEmpty() }
         var allDone = true
         keepOnly.forEach { step -> if (attempt("clearing up removed profiles' leftovers") { step(current) } == null) allDone = false }
-        if (allDone) attempt("noting leftovers cleared up") { profiles.markLeftoversSwept() }
+        if (allDone) attempt("noting leftovers cleared up") { profiles.markLeftoversSwept(sweep) }
     }
 
     private suspend fun clearUp(id: String) {
