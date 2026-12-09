@@ -134,6 +134,8 @@ object Routes {
     const val DISCOVER_SERVICE = "discover-service/{id}"
     fun discoverService(id: Int) = "discover-service/$id"
     const val DISCOVER_SERVICES = "settings/discover/services"
+    /** The profile's notifications, from the logo (TV) or Settings (phone). */
+    const val NOTIFICATIONS = "notifications"
     /** The whole watchlist, from the end of Home's Watchlist row. */
     const val WATCHLIST = "watchlist"
     /** Where the viewer's services show: title pages and the Services page's rows, each switched apart. */

@@ -177,6 +177,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     TvLeaveGuard(enabled = back == ShellBack.ASK_TO_LEAVE)
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
+    val newNotices by remember { container.notices.data.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
+    val hasNotices by remember { container.notices.data.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
     val offline by appContainer().serverReach.offline.collectAsStateWithLifecycle()
     val servers by appContainer().sourceManager.configs.collectAsStateWithLifecycle()
     // Named as the server list names them; a server removed meanwhile drops out.
@@ -397,6 +399,40 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onManage = { nav.navigate(Routes.DISCOVER_SERVICES) },
                         onMoveService = vm::moveService,
                     )
+                }
+                composable(Routes.NOTIFICATIONS) {
+                    val notices = container.notices
+                    val data by notices.data.collectAsStateWithLifecycle(initialValue = null)
+                    val before = tv.halko.app.ui.common.rememberNoticesOpening(notices, container.appScope)
+                    val d = data
+                    if (d == null || before == null) {
+                        TvLoading(TvSkeleton.ROWS)
+                    } else {
+                        TvNotificationsScreen(
+                            items = d.items,
+                            openedBefore = before,
+                            update = (updateState as? tv.halko.app.data.update.UpdateState.Available)?.update
+                                ?: (updateState as? tv.halko.app.data.update.UpdateState.NeedsPermission)?.update,
+                            servers = servers.associateBy { it.id.value },
+                            now = remember { System.currentTimeMillis() },
+                            onOpen = { n ->
+                                notices.markRead(listOf(n))
+                                when (val to = n.notice.opens) {
+                                    is tv.halko.app.core.model.NoticeTarget.Item -> nav.navigate(Routes.item(to.ref))
+                                    is tv.halko.app.core.model.NoticeTarget.Title -> nav.navigate(Routes.discoverTitle(to.mediaType, to.tmdbId))
+                                    null -> Unit
+                                }
+                            },
+                            onInstallUpdate = { update ->
+                                container.updater.dismissPrompt()
+                                nav.navigate(Routes.ABOUT)
+                                container.updater.install(update)
+                            },
+                            onMarkRead = notices::markRead,
+                            onRemove = notices::remove,
+                            onEmptied = { nav.popBackStack() },
+                        )
+                    }
                 }
                 composable(Routes.WATCHLIST) {
                     val vm = tv.halko.app.ui.watchlistViewModel()
@@ -1349,6 +1385,9 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 onProfiles = { showProfiles = true },
                 onManageProfiles = { nav.navigate(Routes.PROFILES) },
                 serverStatus = serverStatus,
+                newNotices = newNotices,
+                hasNotices = hasNotices,
+                onNotifications = { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()

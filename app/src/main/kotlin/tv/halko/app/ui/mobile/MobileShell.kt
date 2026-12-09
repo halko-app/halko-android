@@ -5,6 +5,8 @@
 package tv.halko.app.ui.mobile
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import tv.halko.app.ui.common.LocalBottomBarInset
 import tv.halko.app.ui.theme.HalkoColors
@@ -99,6 +101,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     val hasPlaylists by appContainer().iptvManager.hasPlaylists.collectAsStateWithLifecycle()
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
     val updatePending = updateState.updatePending
+    val noticeData = appContainer().notices.data
+    val newNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
+    val hasNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
     // Services needs a TMDB key and at least one chosen service, as on the TV's side menu.
     val discoverSetup by appContainer().discover.settings.collectAsStateWithLifecycle()
     val savedServices by appContainer().discover.savedServices.collectAsStateWithLifecycle()
@@ -238,6 +243,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onSwitchProfile = if (profiles.size > 1) ({ nav.navigate(Routes.CHOOSE_PROFILE) }) else null,
                     profile = badgeProfile,
                     updatePending = updatePending,
+                    newNotices = newNotices,
                     state = state,
                     onOpenItem = { nav.navigate(Routes.item(it)) },
                     onAddSource = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
@@ -431,6 +437,35 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onMoveService = vm::moveService,
                 )
             }
+            composable(Routes.NOTIFICATIONS) {
+                val notices = container.notices
+                val data by notices.data.collectAsStateWithLifecycle(initialValue = null)
+                val before = tv.halko.app.ui.common.rememberNoticesOpening(notices, container.appScope)
+                val configs by container.sourceManager.configs.collectAsStateWithLifecycle()
+                val d = data
+                if (d != null && before != null) {
+                    MobileNotificationsScreen(
+                        items = d.items,
+                        openedBefore = before,
+                        update = (updateState as? tv.halko.app.data.update.UpdateState.Available)?.update
+                            ?: (updateState as? tv.halko.app.data.update.UpdateState.NeedsPermission)?.update,
+                        servers = configs.associateBy { it.id.value },
+                        now = androidx.compose.runtime.remember { System.currentTimeMillis() },
+                        onBack = { nav.popBackStack() },
+                        onOpen = { n ->
+                            notices.markRead(listOf(n))
+                            when (val to = n.notice.opens) {
+                                is tv.halko.app.core.model.NoticeTarget.Item -> nav.navigate(Routes.item(to.ref))
+                                is tv.halko.app.core.model.NoticeTarget.Title -> nav.navigate(Routes.discoverTitle(to.mediaType, to.tmdbId))
+                                null -> Unit
+                            }
+                        },
+                        onInstallUpdate = { nav.navigate(Routes.ABOUT) },
+                        onMarkRead = notices::markRead,
+                        onRemove = notices::remove,
+                    )
+                }
+            }
             composable(Routes.WATCHLIST) {
                 val vm = tv.halko.app.ui.watchlistViewModel()
                 val state by vm.state.collectAsStateWithLifecycle()
@@ -463,6 +498,8 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 MobileSettingsScreen(
                     onBack = { nav.popBackStack() },
                     updatePending = updatePending,
+                    onNotifications = ({ nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } }).takeIf { hasNotices },
+                    newNotices = newNotices,
                     onOpen = { section ->
                         when (section) {
                             SettingsSection.MEDIA_SOURCES -> nav.navigate(Routes.SOURCES)

@@ -30,6 +30,9 @@ XMLTV guides. It supports Android 9 and later.
 Most of `MediaSource` has a default that does nothing, so a server implements only what it supports. A
 `ProviderException` carries a message written for the user.
 
+A server that keeps an inbox for the profile (Silo) gives its newest notices through `MediaSource.notices` and takes
+reads back through `markNoticesRead`. Each notice is put in Halko's own words; a kind Halko doesn't show is left out.
+
 Syncing watch history means finding a tracked title on each server (`MediaSource.findLocal`). Plex, Jellyfin, Emby
 and Silo find films and shows in Halko's library copy through `HostContext.findInCatalog`; a title that hasn't been
 copied yet is left until it has.
@@ -51,6 +54,7 @@ Paths are under `app/src/main/kotlin/`, in the app's package.
 | Playlists and guide | `data/iptv/` |
 | Watch history, and sync with tracking services | `data/history/`, `data/sync/` |
 | Each profile's own watchlist: its rules, release dates, titles coming out or reaching a server (matched through the catalogue's id index) and watched titles leaving | `data/watchlist/` |
+| Each profile's notifications: its servers' inboxes kept on the device, reads sent back to the server, and what is new since the list was last opened | `data/notices/` |
 | Player | `player/` |
 | Television and phone interfaces | `ui/tv/`, `ui/mobile/`, with shared parts in the other `ui/` folders |
 | Launcher integration: Watch Next, search results, artwork | `tv/` |
@@ -81,7 +85,8 @@ The television and phone interfaces are separate shells over shared view models.
   Home users, and for the account that signed in as a short one-way hash of its token). A library read as another
   user than the one the server is used as now isn't shown until it is read again; its screen pages from the server
   meanwhile.
-- DataStore for settings.
+- DataStore for settings, and for each profile's watchlist and notifications (one value per profile; the
+  notifications keep each server's newest 100, none older than 90 days).
 - Saved sources, which hold server tokens and passwords, and the keys for tracking services are encrypted with an
   AES-GCM key kept in the Android Keystore (`data/CryptoBox.kt`).
 

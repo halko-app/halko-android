@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -67,6 +68,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.halko.app.core.model.Profile
+import tv.halko.app.ui.common.LogoBadges
+import tv.halko.app.ui.common.LogoMarks
 import tv.halko.app.data.update.AvailableUpdate
 import tv.halko.app.data.update.UpdateState
 import tv.halko.app.ui.navigation.TopLevel
@@ -93,8 +96,9 @@ val RailContentStart = RailCollapsedWidth + RailGap - RailContentOverlap
  * Collapsed: icons only. Focused: expands over the content with labels.
  * Focus entering the rail always lands on the current section (on the logo while Settings is open).
  *
- * The logo is the account button: OK opens a small menu beside it (switch profile, Settings, and an update when one
- * is waiting); holding OK opens Who's watching. A gold dot on the logo says an update is waiting. Lines at the bottom
+ * The logo is the account button: OK opens a small menu beside it (switch profile, Settings, Notifications, and an
+ * update when one is waiting); holding OK opens Who's watching. A bell on the logo says something is waiting (a new
+ * notification, an update); the menu says what. Lines at the bottom
  * appear only when there is something to say: a server that can't be reached, an update downloading or installing.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -119,6 +123,11 @@ fun TvNavRail(
     onManageProfiles: () -> Unit = {},
     /** "Den is offline", at the bottom; null when every server answers. */
     serverStatus: String? = null,
+    /** Unread notifications that came since the list was last opened. */
+    newNotices: Int = 0,
+    /** The profile has notifications: the logo menu offers them. */
+    hasNotices: Boolean = false,
+    onNotifications: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var railFocused by remember { mutableStateOf(false) }
@@ -162,13 +171,15 @@ fun TvNavRail(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Box {
-            // Only an update waiting to be installed marks the logo; one downloading shows in the status line instead.
+            // An update waiting to be installed marks the logo, as does a new notification; an update downloading shows in
+            // the status line instead.
             val ready = (update as? UpdateState.Available)?.update ?: (update as? UpdateState.NeedsPermission)?.update
             LogoButton(
                 expanded = expanded,
                 profile = profile.takeIf { profileCount > 1 },
                 profileName = profile?.name,
                 updatePending = ready != null,
+                newNotices = newNotices,
                 current = selected == TopLevel.SETTINGS,
                 open = menuOpen,
                 onOpen = { menuOpen = true },
@@ -191,6 +202,8 @@ fun TvNavRail(
                     },
                     onProfiles = { if (profileCount > 1) onProfiles?.invoke() else onManageProfiles() },
                     onSettings = { onSelect(TopLevel.SETTINGS) },
+                    newNotices = newNotices,
+                    onNotifications = onNotifications.takeIf { hasNotices },
                     onInstall = { ready?.let(onInstallUpdate) },
                 )
             }
@@ -285,8 +298,9 @@ private fun StatusLine(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 }
 
 /**
- * The Halko logo, the account button. Closed, the tile carries the profile's picture (bottom right) and, when an
- * update waits, a gold dot (top right) edged in the tile's own near-black. Open, the profile's name sits beside it.
+ * The Halko logo, the account button. Closed, the tile carries the profile's picture (bottom right) and, when anything
+ * is waiting (new notifications, an update), one bell (top right, [LogoBadges]). Open, the profile's name sits beside
+ * it, over the most pressing thing.
  */
 @Composable
 private fun LogoButton(
@@ -294,6 +308,7 @@ private fun LogoButton(
     profile: Profile?,
     profileName: String?,
     updatePending: Boolean,
+    newNotices: Int,
     /** Settings is the page on screen: the logo shows as the current section. */
     current: Boolean,
     /** The menu is open: the logo keeps the current look, so only the menu's row looks focused. */
@@ -305,7 +320,7 @@ private fun LogoButton(
     val colors = MaterialTheme.colorScheme
     val light = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
     val marked = current || open
-    val second = if (updatePending) "Update available" else "Profile and settings"
+    val second = tv.halko.app.ui.common.NoticeWords.railLine(updatePending, newNotices)
     Surface(
         onClick = onOpen,
         onLongClick = onHold,
@@ -344,17 +359,7 @@ private fun LogoButton(
                             .padding(1.dp),
                     ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 14.dp) }
                 }
-                if (updatePending) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 3.dp, y = (-3).dp)
-                            .size(8.dp)
-                            .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
-                            .padding(1.5.dp)
-                            .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
-                    )
-                }
+                LogoBadges(LogoMarks(notices = newNotices > 0, update = updatePending), size = 14.dp, outset = 4.dp)
             }
             if (expanded) {
                 Spacer(Modifier.width(12.dp))
@@ -369,7 +374,8 @@ private fun LogoButton(
 
 /**
  * The logo's menu, beside the open rail and level with the logo: a heading (picture, name, installed version), then
- * the profile entry, Settings (where focus starts) and, when one waits, the update. Back or Left closes it.
+ * the profile entry, Settings (where focus starts), then a row for each kind of thing waiting, only while it exists:
+ * Notifications (when there are any) and the update. Back or Left closes it.
  */
 @Composable
 private fun LogoMenu(
@@ -381,6 +387,9 @@ private fun LogoMenu(
     onClose: (back: Boolean) -> Unit,
     onProfiles: () -> Unit,
     onSettings: () -> Unit,
+    newNotices: Int,
+    /** Null when there are none: the row shows only while there is something to open. */
+    onNotifications: (() -> Unit)?,
     onInstall: () -> Unit,
 ) {
     val palette = tv.halko.app.ui.theme.LocalHalkoPalette.current
@@ -434,6 +443,9 @@ private fun LogoMenu(
                 MenuRow(Icons.Rounded.SwitchAccount, label, null) { onClose(false); onProfiles() }
             }
             MenuRow(Icons.Rounded.Settings, "Settings", null, Modifier.focusRequester(settingsFocus)) { onClose(false); onSettings() }
+            onNotifications?.let { open ->
+                MenuRow(Icons.Rounded.Notifications, "Notifications", tv.halko.app.ui.common.NoticeWords.newCount(newNotices)) { onClose(false); open() }
+            }
             update?.let {
                 MenuRow(Icons.Rounded.SystemUpdate, "Install update", "Halko " + it.version, gold = true) { onClose(false); onInstall() }
             }

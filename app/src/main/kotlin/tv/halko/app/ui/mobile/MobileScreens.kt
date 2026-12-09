@@ -4,6 +4,8 @@
 
 package tv.halko.app.ui.mobile
 
+import tv.halko.app.ui.common.LogoBadges
+import tv.halko.app.ui.common.LogoMarks
 import androidx.compose.foundation.layout.requiredSize
 import tv.halko.app.ui.common.TitleName
 import tv.halko.app.ui.common.PosterOverlayLayer
@@ -85,10 +87,12 @@ fun MobileHomeScreen(
     /** The active profile, whose icon sits on the logo when there are several profiles. */
     profile: tv.halko.app.core.model.Profile? = null,
     updatePending: Boolean = false,
+    /** Unread notifications that came since the list was last opened: they mark the logo too. */
+    newNotices: Int = 0,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            HalkoMark(onOpenSettings, onSwitchProfile, profile, updatePending)
+            HalkoMark(onOpenSettings, onSwitchProfile, profile, updatePending, newNotices)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             androidx.compose.material3.IconButton(onClick = onSearch) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
@@ -100,12 +104,17 @@ fun MobileHomeScreen(
 
 /**
  * The app's icon at the top of Home, and the way into Settings: a tap opens Settings, press and hold switches profile
- * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon and the update dot.
+ * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon (bottom right) and, when anything
+ * is waiting (new notifications, an update), one bell (top right, [tv.halko.app.ui.common.LogoBadges]); Settings says what.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, profile: tv.halko.app.core.model.Profile?, updatePending: Boolean) {
-    val label = if (updatePending) "Settings, update available" else "Settings"
+private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, profile: tv.halko.app.core.model.Profile?, updatePending: Boolean, newNotices: Int) {
+    val label = when {
+        updatePending -> "Settings, update available"
+        newNotices > 0 -> "Settings, " + tv.halko.app.ui.common.NoticeWords.railLine(false, newNotices)
+        else -> "Settings"
+    }
     Box(
         Modifier
             .size(48.dp)
@@ -139,17 +148,8 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
                     .padding(1.5.dp),
             ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 18.dp) }
         }
-        if (updatePending) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .size(10.dp)
-                    // Edged in the logo tile's near-black, so the gold reads on every theme's page.
-                    .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
-                    .padding(1.5.dp)
-                    .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
-            )
-        }
+        // In the 48 dp box's corner, so it stands 4 dp out from the 40 dp tile's.
+        LogoBadges(LogoMarks(notices = newNotices > 0, update = updatePending), size = 16.dp, outset = 0.dp)
     }
 }
 
@@ -461,7 +461,14 @@ private fun MobileWelcome(onAddSource: () -> Unit) {
 }
 
 @Composable
-fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boolean = false, onBack: (() -> Unit)? = null) {
+fun MobileSettingsScreen(
+    onOpen: (SettingsSection) -> Unit,
+    updatePending: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    /** Notifications, the first row, saying how many are new; null (when there are none) leaves the row out. */
+    onNotifications: (() -> Unit)? = null,
+    newNotices: Int = 0,
+) {
     // Opened from the logo on Home, as a page of its own: the bar hides and a back arrow leads back.
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
@@ -474,6 +481,19 @@ fun MobileSettingsScreen(onOpen: (SettingsSection) -> Unit, updatePending: Boole
                     Spacer(Modifier.width(12.dp))
                 }
                 Text("Settings", style = MaterialTheme.typography.headlineSmall)
+            }
+        }
+        if (onNotifications != null) {
+            item {
+                ListItem(
+                    headlineContent = { Text("Notifications") },
+                    supportingContent = { Text("Requests, new episodes and updates") },
+                    trailingContent = tv.halko.app.ui.common.NoticeWords.newCount(newNotices)?.let { count ->
+                        { Text(count, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                    },
+                    modifier = Modifier.clickable(onClick = onNotifications),
+                )
+                HorizontalDivider()
             }
         }
         items(SettingsSection.entries) { section ->
