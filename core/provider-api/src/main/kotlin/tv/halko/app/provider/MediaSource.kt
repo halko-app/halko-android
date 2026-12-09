@@ -115,6 +115,16 @@ interface MediaSource {
     suspend fun myRequests(): List<tv.halko.app.core.model.TitleRequest> = emptyList()
 
     /**
+     * The profile's newest notices from the server's own inbox, newest first, at most [limit], each with the server's
+     * read mark; null when the server keeps no inbox for it, or has it turned off. Kinds Halko doesn't show are left
+     * out (they stay unread on the server).
+     */
+    suspend fun notices(limit: Int): List<tv.halko.app.core.model.Notice>? = null
+
+    /** Marks these notices ([tv.halko.app.core.model.Notice.id]) read on the server. */
+    suspend fun markNoticesRead(ids: List<String>) {}
+
+    /**
      * Takes a title off Continue Watching until it's played again. True when the server was asked to take it off;
      * false when there was nothing there to take off, so the caller can say so rather than pass in silence.
      */

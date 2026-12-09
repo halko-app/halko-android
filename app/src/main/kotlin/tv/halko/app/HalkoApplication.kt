@@ -77,11 +77,15 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             override fun onActivityStarted(activity: android.app.Activity) {
                 if (started++ == 0) container.appScope.launch {
                     container.started.await()
+                    container.onScreen.value = started > 0
                     if (started > 0) container.catalog.onScreen() // still on screen once start-up finished
                 }
             }
             override fun onActivityStopped(activity: android.app.Activity) {
-                if (--started == 0) container.catalog.offScreen()
+                if (--started == 0) {
+                    container.catalog.offScreen()
+                    container.onScreen.value = false
+                }
             }
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = startGuard.begin()
             override fun onActivityResumed(activity: android.app.Activity) = container.updater.onForeground()
@@ -101,6 +105,7 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             timing.timed({ "start: web set-up" }) { container.webUi.start() }
             container.started.complete(Unit)
             container.watchlistNotesStart()
+            container.noticesStart()
             // A profile removed while a clear-up step failed is finished now.
             container.profileRemoval.finishUnfinished()
             // Running a while without closing counts as a good start, whatever Home was doing.
@@ -175,6 +180,7 @@ class AppContainer(val app: Application) {
                 { id -> libraryPlaces.forget(id) },
                 { id -> seriesNotes.forget(id) },
                 { id -> seerrAccounts.forget(id) },
+                { id -> notices.forget(id) },
             ),
             keepOnly = listOf<suspend (() -> Set<String>) -> Unit>(
                 { ids -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.keepOnly(ids()) } },
@@ -263,6 +269,20 @@ class AppContainer(val app: Application) {
             copies = { entries -> catalog.copiesWith(entries.map { it.type to it.ids }) },
         )
     }
+
+    /** Each profile's notifications, from its servers' own inboxes. */
+    val notices by lazy {
+        tv.halko.app.data.notices.NoticeCentre(
+            app.settingsStore,
+            profileManager.active,
+            sources = { sourceRegistry.sources.value },
+            savedServers = { id -> runCatching { sourceStoreFor(id).load().map { it.id.value }.toSet() }.getOrNull() },
+            scope = appScope,
+        )
+    }
+
+    /** Whether one of Halko's screens is showing (after start-up). */
+    val onScreen = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     /** The start-up guard as the catalogue and Home see it. */
     val heapSafety = (app as HalkoApplication).startGuard.let { guard ->
@@ -398,7 +418,28 @@ class AppContainer(val app: Application) {
             }
         }
     }
+
+    /**
+     * Checks the servers' inboxes while Halko is on screen: a little after it comes to the front or the profile changes
+     * (once the profile's servers are back), then every [NOTICE_EVERY_MS].
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun noticesStart() {
+        appScope.launch {
+            kotlinx.coroutines.flow.combine(profileManager.active, onScreen) { _, on -> on }.collectLatest { on ->
+                if (!on) return@collectLatest
+                kotlinx.coroutines.delay(NOTICE_DELAY_MS)
+                while (true) {
+                    runCatching { notices.check() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    kotlinx.coroutines.delay(NOTICE_EVERY_MS)
+                }
+            }
+        }
+    }
 }
+
+private const val NOTICE_DELAY_MS = 5_000L
+private const val NOTICE_EVERY_MS = 15 * 60_000L
 
 /** TMDB lookups for watchlist dates in one check; the rest wait for the next. */
 private const val WATCHLIST_NOTE_LOOKUPS = 20

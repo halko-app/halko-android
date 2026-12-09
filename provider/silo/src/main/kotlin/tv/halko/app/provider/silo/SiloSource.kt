@@ -241,6 +241,12 @@ class SiloSource internal constructor(
             )
         }
 
+    private val inbox = SiloNotices(id, http)
+
+    override suspend fun notices(limit: Int): List<tv.halko.app.core.model.Notice>? = inbox.newest(limit)
+
+    override suspend fun markNoticesRead(ids: List<String>) = inbox.markRead(ids)
+
     override suspend fun calendar(start: String, end: String, zone: String): List<CalendarEntry> =
         http.get("/api/v2/calendar", mapOf("start" to start, "end" to end, "timezone" to zone), SiloCalendar.serializer())
             .events.flatMap { day -> day.items.map { mapper.calendarEntry(it, day.date) } }
