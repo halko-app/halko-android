@@ -87,11 +87,14 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         }
     }
 
-    /** The active profile's saved library suggestions ([SavedSuggestions]' text), if any. */
-    suspend fun suggestionsText(): String? = dataStore.data.first()[key(SUGGESTED, profile.value)]
+    /** The profile in use now. */
+    fun activeProfile(): String = profile.value
 
-    suspend fun saveSuggestionsText(raw: String) {
-        val k = key(SUGGESTED, profile.value)
+    /** [profileId]'s saved library suggestions ([SavedSuggestions]' text), if any. */
+    suspend fun suggestionsText(profileId: String = profile.value): String? = dataStore.data.first()[key(SUGGESTED, profileId)]
+
+    suspend fun saveSuggestionsText(raw: String, profileId: String = profile.value) {
+        val k = key(SUGGESTED, profileId)
         dataStore.edit { p -> if (p[k] != raw) p[k] = raw }
     }
 

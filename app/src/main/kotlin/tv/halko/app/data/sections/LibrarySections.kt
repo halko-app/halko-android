@@ -37,8 +37,11 @@ class LibrarySections(
     /** The suggestions as last worked out, used at start-up until they have been worked out again. */
     private val saved: SavedSuggestions? = null,
 ) {
-    /** Whether the suggestions have been worked out once: until then, the saved copy is offered first. */
-    private val worked = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** The profiles whose suggestions have been worked out this run: until then, a profile's saved copy is offered first. */
+    private val worked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** What was last saved for each profile, without the title counts: a change of counts alone isn't saved. */
+    private val savedShape = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private val reads = kotlinx.coroutines.sync.Semaphore(PARALLEL_READS)
     private val lastKnown = java.util.concurrent.ConcurrentHashMap<tv.halko.app.core.model.SourceId, List<tv.halko.app.core.model.Library>>()
@@ -49,9 +52,10 @@ class LibrarySections(
             .transformLatest { sources ->
                 // The saved copy first (marked as such), for the servers in use, and the libraries a server that doesn't
                 // answer had last time.
-                if (saved != null && !worked.get() && sources.isNotEmpty()) {
+                val profile = places.activeProfile()
+                if (saved != null && profile !in worked && sources.isNotEmpty()) {
                     val ids = sources.map { it.id }.toSet()
-                    val copy = tv.halko.app.provider.runCatchingCancellable { saved.read() }.getOrNull().orEmpty().filter { it.first.ref.source in ids }
+                    val copy = tv.halko.app.provider.runCatchingCancellable { saved.read(profile) }.getOrNull().orEmpty().filter { it.first.ref.source in ids }
                     copy.groupBy { it.first.ref.source }.forEach { (id, libs) -> lastKnown.putIfAbsent(id, libs.map { it.first }) }
                     if (copy.isNotEmpty()) emit(copy to true)
                 }
@@ -72,9 +76,12 @@ class LibrarySections(
                         }
                         .awaitAll()
                 } }
-                worked.set(true)
+                worked += profile
                 emit(fresh to false)
-                tv.halko.app.provider.runCatchingCancellable { saved?.write(fresh) }
+                val shape = SavedSuggestions.encode(fresh.map { (lib, s, _) -> Triple(lib, s, 0) })
+                if (saved != null && savedShape.put(profile, shape) != shape) {
+                    tv.halko.app.provider.runCatchingCancellable { saved.write(profile, fresh) }
+                }
             }
 
     /** The libraries with their places, and whether they come from the saved copy. */
@@ -98,7 +105,18 @@ class LibrarySections(
     /** The libraries with their places as they are now, read from what Home keeps up to date ([forHome]). */
     fun placedNow(): List<PlacedLibrary>? = placed.value?.libraries
 
-    val libraries: StateFlow<List<PlacedLibrary>?> = placed.map { it?.libraries }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), null)
+    /**
+     * The libraries with their places once worked out this run: null while only the saved copy is known, since a library
+     * new since then would be missing from what is left out (smart lists, trailers, the web set-up).
+     */
+    val libraries: StateFlow<List<PlacedLibrary>?> = placed.map { p -> p?.takeUnless { it.fromSaved }?.libraries }
+        .stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), null)
+
+    /**
+     * The libraries with their places, the saved copy included: for what a section holds, where a library new since the
+     * copy is only missing for a moment, never shown in the wrong place.
+     */
+    private val placedSoFar: Flow<List<PlacedLibrary>?> = placed.map { it?.libraries }
 
     /**
      * For Home: the libraries outside Movies and TV Shows, and, while the places come from the saved copy, the libraries
@@ -109,10 +127,10 @@ class LibrarySections(
     }
 
     /** The new side menu sections to show, in rail order. */
-    val visible: Flow<List<RailSection>> = combine(libraries, places.sections) { libs, modes -> visibleSections(libs.orEmpty(), modes) }
+    val visible: Flow<List<RailSection>> = combine(placedSoFar, places.sections) { libs, modes -> visibleSections(libs.orEmpty(), modes) }
 
     /** Libraries in [scope], in server priority order. */
-    fun librariesIn(scope: LibraryScope): Flow<List<PlacedLibrary>?> = libraries.map { libs -> libs?.filter(scope::includes) }
+    fun librariesIn(scope: LibraryScope): Flow<List<PlacedLibrary>?> = placedSoFar.map { libs -> libs?.filter(scope::includes) }
 
     /** [outsideMain] as soon as the places are known, waiting a few seconds; null when they aren't known by then. */
     suspend fun outsideMainNow(): Set<String>? =

@@ -19,10 +19,14 @@ import tv.halko.app.core.model.SourceId
 class SavedSuggestions(private val places: LibraryPlaces) {
 
     /** What was saved for the active profile, or null when nothing was (or it can't be read). */
-    suspend fun read(): List<Triple<Library, Suggestion, Int>>? =
-        places.suggestionsText()?.let { raw -> try { decode(raw) } catch (e: kotlinx.serialization.SerializationException) { null } catch (e: IllegalArgumentException) { null } }
+    suspend fun read(profileId: String = places.activeProfile()): List<Triple<Library, Suggestion, Int>>? =
+        places.suggestionsText(profileId)?.let { raw -> try { decode(raw) } catch (e: kotlinx.serialization.SerializationException) { null } catch (e: IllegalArgumentException) { null } }
 
-    suspend fun write(libraries: List<Triple<Library, Suggestion, Int>>) = places.saveSuggestionsText(encode(libraries))
+    suspend fun write(libraries: List<Triple<Library, Suggestion, Int>>) = write(places.activeProfile(), libraries)
+
+    /** Saves under [profileId], the profile the suggestions were worked out for, even if another is in use by now. */
+    suspend fun write(profileId: String, libraries: List<Triple<Library, Suggestion, Int>>) =
+        places.saveSuggestionsText(encode(libraries), profileId)
 
     @Serializable
     private data class Saved(

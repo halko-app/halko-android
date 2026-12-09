@@ -63,6 +63,20 @@ class SavedSuggestionsTest {
     }
 
     @Test
+    fun `suggestions worked out for one profile are saved under it after a switch`() {
+        val file = File(folder.root, "settings.preferences_pb")
+        val profile = MutableStateFlow("default")
+        val (kid, other) = started(file, profile) { saved, _ ->
+            // Worked out for "kid", saved after the switch to "default".
+            saved.write("kid", libraries)
+            saved.read("kid") to saved.read()
+        }
+
+        assertEquals(libraries, kid)
+        assertNull(other)
+    }
+
+    @Test
     fun `a removed profile's saved copy goes with it`() {
         val file = File(folder.root, "settings.preferences_pb")
         val profile = MutableStateFlow("kid")

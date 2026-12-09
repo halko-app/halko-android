@@ -70,10 +70,10 @@ fun homeViewModel(): HomeViewModel {
                     .filter { it.resolved != tv.halko.app.data.sections.Placement.Main }
                     .map { it.library.ref.source to it.library.ref.itemId }
                 val notYetPlaced = if (unplaced.isEmpty()) emptyList()
-                    else container.catalog.libraries().filter { (source, id) -> "${source.value}/$id" in unplaced }
+                    else container.catalog.libraries().orEmpty().filter { (source, id) -> "${source.value}/$id" in unplaced }
                 (outside + notYetPlaced).flatMap { (source, id) -> container.catalog.libraryRefs(source, id) }.toHashSet()
             },
-            catalogLibraries = { container.catalog.libraries().mapTo(HashSet()) { (source, id) -> "${source.value}/$id" } },
+            catalogLibraries = { container.catalog.libraries()?.mapTo(HashSet()) { (source, id) -> "${source.value}/$id" } },
             onNow = {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val iptv = container.iptvManager

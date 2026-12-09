@@ -99,7 +99,7 @@ internal object PlexConnections {
                 quick.onAwait { ok -> if (ok) last else full.await() }
                 full.onAwait { it }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: Throwable) {
             quick.cancel()
             full.cancel()
             throw e

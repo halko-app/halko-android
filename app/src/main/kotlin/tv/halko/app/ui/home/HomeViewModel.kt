@@ -106,8 +106,8 @@ class HomeViewModel(
      * place isn't known yet: never featured.
      */
     private val excludedTitles: suspend (Set<String>) -> Set<MediaRef> = { emptySet() },
-    /** Every library the catalogue has read ("server/library"). */
-    private val catalogLibraries: suspend () -> Set<String> = { emptySet() },
+    /** Every library the catalogue has read ("server/library"); null when it can't be read. */
+    private val catalogLibraries: suspend () -> Set<String>? = { emptySet() },
     /** Favourite and recent live channels with what's on now; empty without IPTV. */
     private val onNow: suspend () -> List<OnNowCard> = { emptyList() },
     /** Loads the first pictures into the cache, so Home is drawn finished when the launch screen goes. */
@@ -133,6 +133,9 @@ class HomeViewModel(
 
     /** Puts the rows together again from what the servers last sent, without asking them (Coming soon arrived). */
     private val redraws = MutableStateFlow(0)
+
+    /** The answers a new fetch was last asked for after a skipped library came back: asked once for each. */
+    @Volatile private var refetchedFor: tv.halko.app.data.HomeAggregator.Fetched? = null
 
     /** The libraries outside Movies and TV Shows, once known: the next fetch doesn't ask them for Recently added. */
     @Volatile private var knownHidden: Set<String>? = null
@@ -257,11 +260,16 @@ class HomeViewModel(
                 val known = placesNow.known
                 // While the places come from the saved copy, a catalogued library it doesn't have is new since then: its
                 // titles are kept off Home like those outside Movies and TV Shows until its place is known.
-                val unplaced = if (placesNow.outside != null && known != null) guarded { catalogLibraries() }.orEmpty() - known else emptySet()
-                val hidden = placesNow.outside?.plus(unplaced)
+                // Can't tell which are new (the catalogue can't be read): wait, as when the places aren't known.
+                val catalogued = if (placesNow.outside != null && known != null) guarded { catalogLibraries() } else emptySet()
+                val unplaced = catalogued?.minus(known.orEmpty()).orEmpty()
+                val hidden = if (catalogued == null) null else placesNow.outside?.plus(unplaced)
                 knownHidden = hidden
                 // A library left out of the last fetch is back in Movies or TV Shows: ask the servers for its titles.
-                if (hidden != null && fetch.fetched.skipped.any { it !in hidden }) refresh()
+                if (hidden != null && fetch.fetched !== refetchedFor && fetch.fetched.skipped.any { it !in hidden }) {
+                    refetchedFor = fetch.fetched
+                    refresh()
+                }
                 val content = aggregator.assemble(fetch.fetched, hidden, known)
                     .withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
                 val light = safety.light()
