@@ -229,6 +229,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Backup addresses and repeated channels**: A second address for each playlist, and the same channel from two playlists shown once, with the other copy tried if one fails.
 - ⬜ **Follow in the guide**: Follow a team, a show or any words, and get a Following row with what's on now and next, and reminders.
 - ⬜ **Play your copy**: When a film or episode on a channel is also on your server, play your copy instead, from where the channel is up to, and carry on with the next episode.
+- ⬜ **Play from your streaming services first**: An option for titles that are also on a streaming service you have: Play opens the title there, and your own servers' copies stay as the other choices. Off by default, so your servers come first.
 - ⬜ **Last channel on Home**: The channel you last watched as its own Live card, kept apart from films and episodes. Off unless you turn it on.
 - ⬜ **It has arrived**: A title you requested shows at the front of Home when it lands on your server.
 - ⬜ **Audio language per channel**: A channel with two languages remembers the one you chose.
