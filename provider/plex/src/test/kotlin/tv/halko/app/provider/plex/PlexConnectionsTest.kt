@@ -26,6 +26,93 @@ class PlexConnectionsTest {
     }
 
     @Test
+    fun theAddressThatAnsweredLastTimeIsUsedAsSoonAsItAnswers() = runTest {
+        val better = mutableListOf<PlexConnection>()
+        val picked = PlexConnections.pickRemembered(
+            listOf(localHttps, remote),
+            remembered = remote.uri,
+            scope = this,
+            probe = probe(Triple(localHttps, 4_000, false), Triple(remote, 300, true)),
+            better = { better += it },
+        )
+        assertEquals(remote, picked)
+        // Not 300 ms plus the grace: the remembered address isn't kept waiting for a preferred one.
+        assertEquals(300L, currentTime)
+        testScheduler.advanceUntilIdle()
+        assertEquals(emptyList<PlexConnection>(), better)
+    }
+
+    @Test
+    fun aPreferredAddressThatAnswersLaterIsOfferedForTheRequestsAfter() = runTest {
+        val better = mutableListOf<PlexConnection>()
+        val picked = PlexConnections.pickRemembered(
+            listOf(localHttps, remote),
+            remembered = remote.uri,
+            scope = this,
+            probe = probe(Triple(localHttps, 1_000, true), Triple(remote, 300, true)),
+            better = { better += it },
+        )
+        assertEquals(remote, picked)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(localHttps), better)
+    }
+
+    @Test
+    fun aRememberedAddressThatNoLongerAnswersFallsBackToTheFullChoice() = runTest {
+        val picked = PlexConnections.pickRemembered(
+            listOf(localHttps, remote),
+            remembered = localHttps.uri,
+            scope = this,
+            probe = probe(Triple(localHttps, 4_000, false), Triple(remote, 1_200, true)),
+            better = {},
+        )
+        assertEquals(remote, picked)
+        assertEquals(1_200L + PlexConnections.GRACE_MS, currentTime)
+    }
+
+    @Test
+    fun aRememberedAddressTheServerNoLongerOffersIsIgnored() = runTest {
+        val picked = PlexConnections.pickRemembered(
+            listOf(localHttps, remote),
+            remembered = "https://gone",
+            scope = this,
+            probe = probe(Triple(localHttps, 100, true), Triple(remote, 50, true)),
+            better = {},
+        )
+        assertEquals(localHttps, picked)
+    }
+
+    @Test
+    fun aRememberedPlainHttpAddressIsNeverTakenBeforeABetterOneFails() = runTest {
+        val picked = PlexConnections.pickRemembered(
+            listOf(localHttps, localHttp, remote),
+            remembered = localHttp.uri,
+            scope = this,
+            probe = probe(Triple(localHttps, 4_000, false), Triple(localHttp, 50, true), Triple(remote, 1_200, true)),
+            better = {},
+        )
+        // On another network a stranger's device can answer at a private address: an HTTPS address still comes first,
+        // as it does without a remembered one.
+        assertEquals(remote, picked)
+        assertEquals(1_200L + PlexConnections.GRACE_MS, currentTime)
+    }
+
+    @Test
+    fun theRememberedAddressIsAskedOnce() = runTest {
+        val asked = mutableListOf<PlexConnection>()
+        val answers = probe(Triple(localHttps, 1_000, true), Triple(remote, 300, true))
+        PlexConnections.pickRemembered(
+            listOf(localHttps, remote),
+            remembered = remote.uri,
+            scope = this,
+            probe = { c -> asked += c; answers(c) },
+            better = {},
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, asked.count { it == remote })
+    }
+
+    @Test
     fun aPreferredAddressThatNeverAnswersDoesNotHoldBackOneThatDid() = runTest {
         val picked = PlexConnections.pickReachable(
             listOf(localHttps, remote),
