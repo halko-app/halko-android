@@ -70,9 +70,15 @@ object ComingSoon {
         return if (full.length <= MAX_CAPTION) full else listOfNotNull(whenLabel, number).joinToString(" · ")
     }
 
-    /** A show's episodes share a card; a film, or an episode with no show named, has its own. */
+    /**
+     * A show's episodes share a card, and so does a film that two servers list: by its TMDB or IMDb id, else by title
+     * and year. An episode with no show named has its own.
+     */
     private fun showKey(e: CalendarEntry): String {
         val i = e.item
+        if (i.type == MediaType.MOVIE) {
+            return "film:" + (i.externalIds.tmdb?.let { "tmdb$it" } ?: i.externalIds.imdb ?: "${i.title.lowercase()}|${i.year}")
+        }
         val show = i.showTitle?.takeIf { i.type == MediaType.EPISODE && it.isNotBlank() } ?: return key(i.ref)
         return "show:" + show.lowercase()
     }

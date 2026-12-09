@@ -127,7 +127,8 @@ class HomeViewModel(
         val online: List<HomeRow>,
         val featured: List<MediaItem>,
         val trending: HomeRow?,
-        val comingSoon: HomeRow?,
+        /** The calendar entries behind Coming soon, so each redraw filters them against the clock as it is then. */
+        val comingSoon: List<tv.halko.app.core.model.CalendarEntry>?,
     )
 
     @Volatile private var lastPass: Pass? = null
@@ -178,7 +179,7 @@ class HomeViewModel(
                 val pass = lastPass ?: return@collect
                 if (_state.value !is HomeUiState.Content) return@collect
                 val pending = (_state.value as? HomeUiState.Content)?.featuredPending == true
-                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending, pass.comingSoon)
+                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending, soonRow(pass.comingSoon))
                     .takeUnless { it.isEmpty }?.let { _state.value = it.copy(featuredPending = pending && changed.featured) }
             }
         }
@@ -233,7 +234,7 @@ class HomeViewModel(
                 val featuredTitles = excluded?.takeIf { layout.featured }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
                 val trendingShown = if (wantsTrending) trendingRow(hot, discover = guarded { discoverReady() } == true) else null
                 val soon = if (light || HomeRowType.COMING_SOON !in layout.shownRows) null else guarded { comingSoon(sources) }
-                _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown, soon)
+                _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown, soonRow(soon))
                     .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = hidden != null))
                 lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, soon)
                 // Home got through the reads that closed the app before: this start counts as good.
@@ -246,19 +247,29 @@ class HomeViewModel(
 
     /**
      * Coming soon from the servers' calendars. Each server asks its own calendar (and Plex shows go to TMDB), which can
-     * take a while, so Home waits a few seconds, shows the rest, and loads again when the row arrives. The answer is
-     * kept for [COMING_SOON_KEEP_MS] while the servers and the day stay the same. The servers are part of the key as
-     * objects, not by id: a profile switch builds new ones (another user on the same server), and that reads again.
+     * take a while, so Home waits a few seconds, shows the rest, and loads again when the entries arrive. The entries
+     * are kept for [COMING_SOON_KEEP_MS] while the servers and the day stay the same; the row is made from them at each
+     * redraw ([soonRow]), so an episode that has aired since drops out. The servers are part of the key as objects, not
+     * by id: a profile switch builds new ones (another user on the same server), and that reads again.
      */
-    private val comingSoonStep = SlowStep<HomeRow?>(viewModelScope, WATCHLIST_WAIT_MS, null) { refreshes.update { it + 1 } }
+    private val comingSoonStep = SlowStep<List<tv.halko.app.core.model.CalendarEntry>?>(viewModelScope, WATCHLIST_WAIT_MS, null) {
+        refreshes.update { it + 1 }
+    }
 
-    private suspend fun comingSoon(sources: List<Any>): HomeRow? {
+    private suspend fun comingSoon(sources: List<Any>): List<tv.halko.app.core.model.CalendarEntry>? {
+        val now = clock()
+        val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return comingSoonStep.get(Triple(sources, today, now / COMING_SOON_KEEP_MS)) {
+            calendar(today, today.plusDays(ComingSoon.DAYS))
+        }
+    }
+
+    /** Coming soon as of now, from the entries read. */
+    private fun soonRow(entries: List<tv.halko.app.core.model.CalendarEntry>?): HomeRow? {
+        entries ?: return null
         val now = clock()
         val zone = java.time.ZoneId.systemDefault()
-        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        return comingSoonStep.get(Triple(sources, today, now / COMING_SOON_KEEP_MS)) {
-            ComingSoon.row(calendar(today, today.plusDays(ComingSoon.DAYS)), today, now, zone)
-        }
+        return ComingSoon.row(entries, java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), now, zone)
     }
 
     /** Runs a step that reads the catalogue; a failure leaves it out, and running out of memory is noted for the next start. */

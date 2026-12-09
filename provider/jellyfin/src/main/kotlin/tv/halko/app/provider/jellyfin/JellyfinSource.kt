@@ -555,12 +555,26 @@ class JellyfinSource internal constructor(
         )
     }
 
-    @Volatile private var configuration: JfUserConfiguration? = null
+    private class ReadConfiguration(val atMs: Long, val value: JfUserConfiguration)
 
-    /** The user's subtitle settings, read once and kept; null when the server won't say. */
-    private suspend fun userConfiguration(): JfUserConfiguration? = configuration ?: runCatchingCancellable {
-        decode(JfUserSettings.serializer(), http.get("Users/$userId")).configuration
-    }.getOrNull()?.also { configuration = it }
+    @Volatile private var configuration: ReadConfiguration? = null
+
+    /**
+     * The user's subtitle settings, read again after a few minutes so a change on the server is picked up without
+     * restarting Halko. The read is short: playback doesn't wait long on it. When the server won't say, the last answer
+     * is used, or none.
+     */
+    private suspend fun userConfiguration(): JfUserConfiguration? {
+        val now = System.currentTimeMillis()
+        configuration?.takeIf { now - it.atMs < CONFIGURATION_KEEP_MS }?.let { return it.value }
+        val read = runCatchingCancellable {
+            kotlinx.coroutines.withTimeoutOrNull(CONFIGURATION_WAIT_MS) {
+                decode(JfUserSettings.serializer(), http.get("Users/$userId")).configuration
+            }
+        }.getOrNull()
+        read?.let { configuration = ReadConfiguration(now, it) }
+        return read ?: configuration?.value
+    }
 
     /** Media URLs carry the token too: subtitle and image loaders don't always send the player's headers. */
     private fun withToken(url: okhttp3.HttpUrl): okhttp3.HttpUrl {
@@ -582,6 +596,9 @@ class JellyfinSource internal constructor(
     private companion object {
         const val PAGE_SIZE = 60
         const val SHELF_SIZE = 30
+        /** How long the user's subtitle settings are kept, and the longest playback waits to read them. */
+        const val CONFIGURATION_KEEP_MS = 5 * 60_000L
+        const val CONFIGURATION_WAIT_MS = 3_000L
         /** How long a show's episode numbers are kept for sync lookups; an episode added since is found after this. */
         const val EPISODE_NUMBERS_KEPT_MS = 10 * 60_000L
         /** The fewest unwatched films a recommendation row needs to be shown. */

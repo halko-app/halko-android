@@ -225,9 +225,11 @@ data class HomeLayout(
             val rows = (parsed + missing.filter { it.type !in JOIN_UNDER_WATCHING }).toMutableList()
             // In the default order: Coming soon, then Trending now, under what you were watching.
             val watching = setOf(HomeRowType.CONTINUE_WATCHING, HomeRowType.WATCHLIST, HomeRowType.ON_NOW)
+            val joined = mutableSetOf<HomeRowType>()
             JOIN_UNDER_WATCHING.forEach { type ->
                 missing.firstOrNull { it.type == type }?.let { row ->
-                    rows.add(rows.indexOfLast { it.type in watching || (it.type in JOIN_UNDER_WATCHING && it in missing) } + 1, row)
+                    rows.add(rows.indexOfLast { it.type in watching || it.type in joined } + 1, row)
+                    joined += type
                 }
             }
             return rows

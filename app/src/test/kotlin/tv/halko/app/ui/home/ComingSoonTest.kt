@@ -89,4 +89,28 @@ class ComingSoonTest {
         assertEquals("Tomorrow · S2E11", row.captions[tomorrowFinale.item.ref])
         assertEquals("Today · S3E10 · Finale", row.captions[todayFinale.item.ref])
     }
+
+    @Test
+    fun `the same film from two servers is one card`() {
+        fun filmOn(server: String, title: String, day: LocalDate) = CalendarEntry(
+            MediaItem(
+                MediaRef(SourceId(server), "x"), MediaType.MOVIE, title, year = 2026,
+                externalIds = tv.halko.app.core.model.ExternalIds(tmdb = 77),
+            ),
+            day.toString(),
+        )
+        val row = ComingSoon.row(
+            listOf(filmOn("den", "The Film", today.plusDays(3)), filmOn("loft", "Film, The", today.plusDays(4))),
+            today, noon, zone,
+        )!!
+        assertEquals(1, row.items.size)
+    }
+
+    @Test
+    fun `an episode that has aired since the row was read drops out when it is made again`() {
+        val tonight = episode("t", "Atlas", 1, 1, today, at = noon + 8 * 3_600_000)
+        val entries = listOf(tonight, film("f", today.plusDays(2)))
+        assertEquals(listOf("t", "f"), ComingSoon.row(entries, today, noon, zone)!!.items.map { it.ref.itemId })
+        assertEquals(listOf("f"), ComingSoon.row(entries, today, noon + 9 * 3_600_000, zone)!!.items.map { it.ref.itemId })
+    }
 }

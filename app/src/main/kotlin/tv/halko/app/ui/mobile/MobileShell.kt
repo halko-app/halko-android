@@ -548,11 +548,16 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             composable(Routes.PLAYER_SETTINGS) {
                 val vm = playerSettingsViewModel()
                 val settings by vm.settings.collectAsStateWithLifecycle()
-                MobileLiveSettingsScreen(rows = vm.rows(
-                    settings,
-                    hasSilo = container.sourceManager.configs.collectAsStateWithLifecycle().value.any { it.factoryKind == SiloSourceFactory.KIND },
-                    hasSubtitleServer = container.sourceManager.configs.collectAsStateWithLifecycle().value.any { it.factoryKind in tv.halko.app.player.SUBTITLE_SERVERS },
-                ) { nav.navigate(Routes.LIVE_SETTINGS) }, onBack = { nav.popBackStack() }, title = "Playback")
+                val kinds = container.sourceManager.configs.collectAsStateWithLifecycle().value.map { it.factoryKind }
+                MobileLiveSettingsScreen(
+                    rows = vm.rows(
+                        settings,
+                        hasSilo = SiloSourceFactory.KIND in kinds,
+                        hasSubtitleServer = kinds.any { it in tv.halko.app.player.SUBTITLE_SERVERS },
+                    ) { nav.navigate(Routes.LIVE_SETTINGS) },
+                    onBack = { nav.popBackStack() },
+                    title = "Playback",
+                )
             }
             composable(
                 Routes.APPEARANCE_OPEN,
