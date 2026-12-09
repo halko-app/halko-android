@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.discover
 
+import androidx.compose.animation.animateContentSize
 import tv.halko.app.isTelevision
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -453,7 +454,8 @@ fun MobileDiscoverDetailScreen(
                             }
                         }
                         // Wraps on a narrow screen: a row that scrolls sideways hides its last buttons with nothing to say so.
-                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // The request button comes once Seerr has answered: the row grows smoothly, so what is below slides rather than jumps.
+                        androidx.compose.foundation.layout.FlowRow(Modifier.animateContentSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val local = state.local
                             when (action) {
                                 DiscoverAction.PLAY -> {
