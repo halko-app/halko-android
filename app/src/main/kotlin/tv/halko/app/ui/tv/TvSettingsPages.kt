@@ -227,6 +227,26 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
 const val SEERR_ACCOUNT_TITLE = "Your Seerr account"
 const val SEERR_ACCOUNT_NONE = "This profile signs in the first time it requests"
 
+/** Settings' Seerr servers, in the same words on the TV and the phone. */
+const val SEERR_SECTION = "Requests through Overseerr or Jellyseerr"
+const val SEERR_ADD_TITLE = "Add a Seerr server"
+const val SEERR_ADD_FIRST = "Optional: Overseerr or Jellyseerr, to request titles you don't have"
+const val SEERR_ADD_MORE = "One for each server, if your household runs more than one"
+const val SEERR_SERVES_TITLE = "Server it serves"
+const val SEERR_SERVES_DETAIL = "Requests for this server go through this Seerr"
+const val SEERR_SERVES_ANY = "Any server"
+const val SEERR_SERVES_ANY_DETAIL = "Requests for any title go through this Seerr"
+const val SEERR_SERVES_CHOOSE = "Choose a server"
+const val SEERR_REMOVE_TITLE = "Remove this Seerr"
+const val SEERR_REMOVE_DETAIL = "Every profile on this device is signed out of it"
+
+/** A Seerr row's second line: who this profile is signed in as, in the same words on the TV and the phone. */
+fun seerrAccountLine(entry: tv.halko.app.ui.discover.SeerrEntry): String = when {
+    entry.account != null -> "Signed in as ${entry.account}"
+    entry.ended -> "Your sign-in has ended"
+    else -> "Not signed in"
+}
+
 /** The watchlist's "leave when watched" setting, in the same words on the TV, the phone and the web page. */
 const val WATCHED_LEAVE_TITLE = "Watched titles leave the watchlist"
 const val WATCHED_LEAVE_DETAIL = "A film once watched; a show once it has ended and every episode is watched. Halko's own watchlist only"
@@ -245,17 +265,19 @@ fun TvDiscoverSettingsScreen(
     onToggleHideMissingApps: () -> Unit = {},
     leaveWhenWatched: Boolean = true,
     onToggleLeaveWhenWatched: () -> Unit = {},
-    /** The name this profile is signed in to Seerr as, or null. */
-    seerrAccount: String? = null,
-    onSignOutOfSeerr: () -> Unit = {},
-    /** Seerr ended the profile's sign-in. */
-    seerrEnded: Boolean = false,
-    /** Why signing in couldn't start; null when it could. */
-    seerrError: String? = null,
-    onSignInToSeerr: () -> Unit = {},
+    /** The household's Seerr servers, with this profile's sign-in to each. */
+    seerrs: List<tv.halko.app.ui.discover.SeerrEntry> = emptyList(),
+    onAddSeerr: (String) -> Unit = {},
+    onTieSeerr: (id: String, server: String?) -> Unit = { _, _ -> },
+    onRemoveSeerr: (String) -> Unit = {},
+    onSignOutOfSeerr: (String) -> Unit = {},
+    /** Why signing in to a Seerr couldn't start, with that Seerr's id; null when it could. */
+    seerrError: Pair<String, String>? = null,
+    onSignInToSeerr: (String) -> Unit = {},
 ) {
-    // Signing out asks for a second press.
-    var confirmSignOut by androidx.compose.runtime.remember(seerrAccount) { androidx.compose.runtime.mutableStateOf(false) }
+    // Signing out and removing ask for a second press: "out:<id>" or "remove:<id>".
+    // A change of sign-in or of the list disarms it, so a later single press never acts.
+    var confirm by androidx.compose.runtime.remember(seerrs.map { it.seerr.id to it.account }) { androidx.compose.runtime.mutableStateOf<String?>(null) }
     TvLiveSettingsScreen(
         title = "Discover & requests",
         rows = listOfNotNull(
@@ -287,37 +309,68 @@ fun TvDiscoverSettingsScreen(
                 detail = WATCHED_LEAVE_DETAIL,
                 onClick = onToggleLeaveWhenWatched,
             ),
+        ) + seerrs.mapIndexed { i, entry ->
+            val id = entry.seerr.id
             SettingRow(
-                "Overseerr or Jellyseerr address",
-                current.seerrUrl ?: "Not set",
+                entry.title,
+                entry.address,
+                section = if (i == 0) SEERR_SECTION else null,
                 sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
-                edit = TextEdit(current.seerrUrl.orEmpty(), "For example http://192.168.1.20:5055. Leave empty to turn requests off.") { url ->
-                    onSave(current.copy(seerrUrl = url.trim().ifBlank { null }))
-                },
-            ),
-            SettingRow(
-                SEERR_ACCOUNT_TITLE,
-                when {
-                    seerrAccount == null && seerrEnded -> "Your sign-in has ended"
-                    seerrAccount == null -> "Not signed in"
-                    confirmSignOut -> "Press again to sign out"
-                    else -> seerrAccount
-                },
-                detail = when {
-                    seerrAccount != null -> "This profile's requests go in under this account. OK signs out"
-                    seerrError != null -> seerrError
-                    seerrEnded -> "Sign in again to request, and to hear how your requests are going. OK signs in"
-                    else -> "$SEERR_ACCOUNT_NONE. OK signs in now"
-                },
-                sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
-                onClick = {
-                    if (seerrAccount != null) {
-                        if (confirmSignOut) onSignOutOfSeerr() else confirmSignOut = true
-                    } else {
-                        onSignInToSeerr()
-                    }
-                },
-            ).takeIf { current.canRequest },
+                key = "seerr:$id",
+                detail = seerrAccountLine(entry),
+                children = listOfNotNull(
+                    SettingRow(
+                        SEERR_SERVES_TITLE,
+                        entry.serves ?: if (entry.choices.isEmpty()) SEERR_SERVES_ANY else SEERR_SERVES_CHOOSE,
+                        detail = SEERR_SERVES_DETAIL,
+                        key = "serves",
+                        children = entry.choices.map { c ->
+                            SettingRow(c.name, if (c.key == entry.seerr.server) "In use" else "", detail = c.url?.substringAfter("://")?.trimEnd('/'), key = c.key, back = true) {
+                                onTieSeerr(id, c.key)
+                            }
+                        } + SettingRow(SEERR_SERVES_ANY, if (entry.seerr.server == null) "In use" else "", detail = SEERR_SERVES_ANY_DETAIL, key = "none", back = true) {
+                            onTieSeerr(id, null)
+                        },
+                    ).takeIf { entry.choices.isNotEmpty() },
+                    SettingRow(
+                        SEERR_ACCOUNT_TITLE,
+                        when {
+                            entry.account == null && entry.ended -> "Your sign-in has ended"
+                            entry.account == null -> "Not signed in"
+                            confirm == "out:$id" -> "Press again to sign out"
+                            else -> entry.account
+                        },
+                        detail = when {
+                            entry.account != null -> "This profile's requests go in under this account. OK signs out"
+                            seerrError?.first == id -> seerrError.second
+                            entry.ended -> "Sign in again to request, and to hear how your requests are going. OK signs in"
+                            else -> "$SEERR_ACCOUNT_NONE. OK signs in now"
+                        },
+                        key = "account",
+                    ) {
+                        if (entry.account != null) {
+                            if (confirm == "out:$id") { confirm = null; onSignOutOfSeerr(id) } else confirm = "out:$id"
+                        } else {
+                            onSignInToSeerr(id)
+                        }
+                    },
+                    SettingRow(
+                        if (confirm == "remove:$id") "Press again to remove" else SEERR_REMOVE_TITLE,
+                        "",
+                        detail = SEERR_REMOVE_DETAIL,
+                        key = "remove",
+                    ) {
+                        if (confirm == "remove:$id") { confirm = null; onRemoveSeerr(id) } else confirm = "remove:$id"
+                    },
+                ),
+            )
+        } + SettingRow(
+            SEERR_ADD_TITLE,
+            "",
+            section = if (seerrs.isEmpty()) SEERR_SECTION else null,
+            detail = if (seerrs.isEmpty()) SEERR_ADD_FIRST else SEERR_ADD_MORE,
+            sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
+            edit = TextEdit("", "For example http://192.168.1.20:5055") { url -> if (url.isNotBlank()) onAddSeerr(url.trim()) },
         ),
         header = {
             PageNote(

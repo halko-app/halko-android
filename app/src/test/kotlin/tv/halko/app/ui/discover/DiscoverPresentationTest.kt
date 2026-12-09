@@ -41,4 +41,37 @@ class DiscoverPresentationTest {
         assertEquals(DiscoverAction.NONE, discoverAction(MediaType.MOVIE, null, null, canRequest = false))
         assertEquals("Not on your server", discoverStatus(null, null))
     }
+
+    private fun seerr(id: String, name: String, status: RequestStatus?) = tv.halko.app.data.discover.TargetState(
+        tv.halko.app.data.discover.RequestTarget.Seerr(tv.halko.app.data.discover.SeerrServer(id, "http://192.168.1.20:5055"), name),
+        status,
+    )
+
+    @Test
+    fun `one place to request reads as that place`() {
+        assertEquals(RequestStatus.DOWNLOADING, requestSummary(listOf(seerr("s1", "Den", RequestStatus.DOWNLOADING))))
+        assertEquals(null, requestSummary(listOf(seerr("s1", "Den", null))))
+        assertEquals(null, requestSummary(emptyList()))
+    }
+
+    @Test
+    fun `asked for on one server and not the other still offers Request`() {
+        val states = listOf(seerr("s1", "Den", RequestStatus.REQUESTED), seerr("s2", "Media box", RequestStatus.NONE))
+        assertEquals(RequestStatus.NONE, requestSummary(states))
+        assertEquals(DiscoverAction.REQUEST, discoverAction(MediaType.MOVIE, null, requestSummary(states), canRequest = true))
+    }
+
+    @Test
+    fun `asked for everywhere reads as the furthest along`() {
+        val states = listOf(seerr("s1", "Den", RequestStatus.REQUESTED), seerr("s2", "Media box", RequestStatus.DOWNLOADING))
+        assertEquals(RequestStatus.DOWNLOADING, requestSummary(states))
+        assertEquals(DiscoverAction.REQUESTED, discoverAction(MediaType.MOVIE, null, requestSummary(states), canRequest = true))
+    }
+
+    @Test
+    fun `each choice says where the title stands there`() {
+        assertEquals("Den", requestChoiceLabel(seerr("s1", "Den", RequestStatus.NONE)))
+        assertEquals("Den · Requested", requestChoiceLabel(seerr("s1", "Den", RequestStatus.REQUESTED)))
+        assertEquals("Den · can't be reached", requestChoiceLabel(seerr("s1", "Den", null)))
+    }
 }

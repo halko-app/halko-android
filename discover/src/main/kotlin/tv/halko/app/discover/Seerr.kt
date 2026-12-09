@@ -45,6 +45,8 @@ data class SeerrLogins(
     val mediaServerLogin: Boolean = true,
     /** Sign-in with accounts made in Seerr itself (an email address and a password). */
     val localLogin: Boolean = false,
+    /** The address Seerr's admin gave for its Jellyfin or Emby server, when they gave one. */
+    val externalHost: String? = null,
 ) {
     companion object {
         const val PLEX = 1
@@ -266,6 +268,8 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
                 mediaServer = type ?: SeerrLogins.PLEX,
                 mediaServerLogin = flag("mediaServerLogin") ?: true,
                 localLogin = flag("localLogin") ?: false,
+                externalHost = (o["jellyfinExternalHost"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
 

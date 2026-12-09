@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
@@ -169,8 +170,12 @@ sealed interface DiscoverDetailState {
     data class Ready(
         val detail: TitleDetail,
         val local: MediaRef?,
-        /** From Seerr, when it's set up; null without it. */
+        /** Where it stands for requests, over every target ([requestSummary]); null when there's nowhere to request. */
         val status: tv.halko.app.discover.RequestStatus? = null,
+        /** Where it stands at each server it can be requested on. */
+        val requests: List<tv.halko.app.data.discover.TargetState> = emptyList(),
+        /** The lookup found nowhere this profile can request (a Seerr serving only another profile's server). */
+        val nowhereToRequest: Boolean = false,
         /** The viewer's streaming services that carry it, in their order; empty unless they chose them. */
         val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
         /** Every server that has it, for "Available on": logo and name, as on a library title page. */
@@ -195,12 +200,18 @@ class DiscoverDetailViewModel(
     private val _message = MutableStateFlow<String?>(null)
     /** Result of the last action (added to watchlist, requested, or why not). */
     val message: StateFlow<String?> = _message.asStateFlow()
-    val canRequest: Boolean get() = repository.canRequest
+    /** Whether the page offers Request: somewhere takes requests, unless the lookup found none of them is this profile's. */
+    val canRequest: Boolean get() = repository.canRequest && (_state.value as? DiscoverDetailState.Ready)?.nowhereToRequest != true
     private val _seerrSignIn = MutableStateFlow<tv.halko.app.data.discover.SeerrPrompt?>(null)
     /** The Seerr sign-in to ask for before a request can go; null when none is needed. */
     val seerrSignIn: StateFlow<tv.halko.app.data.discover.SeerrPrompt?> = _seerrSignIn.asStateFlow()
     private val _signingIn = MutableStateFlow(false)
     val signingIn: StateFlow<Boolean> = _signingIn.asStateFlow()
+    private val _choosing = MutableStateFlow<List<tv.halko.app.data.discover.TargetState>?>(null)
+    /** The servers to choose from when it can be requested on more than one; null while not choosing. */
+    val choosing: StateFlow<List<tv.halko.app.data.discover.TargetState>?> = _choosing.asStateFlow()
+    // The target a request waits on while the viewer signs in to its Seerr.
+    private var pending: tv.halko.app.data.discover.RequestTarget? = null
 
     private var job: kotlinx.coroutines.Job? = null
 
@@ -244,8 +255,11 @@ class DiscoverDetailViewModel(
                 }
             }
             // Request state arrives after the page is up; Seerr may be slower than TMDB.
-            val status = repository.requestStatus(type, tmdbId)
-            _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(status = status) else s }
+            val targets = runCatching { repository.requestTargets() }.getOrNull()
+            val states = runCatching { repository.requestStates(type, tmdbId, targets.orEmpty()) }.getOrDefault(emptyList())
+            _state.update { s ->
+                if (s is DiscoverDetailState.Ready) s.copy(requests = states, status = requestSummary(states), nowhereToRequest = targets?.isEmpty() == true) else s
+            }
         }
     }
 
@@ -267,10 +281,54 @@ class DiscoverDetailViewModel(
         }
     }
 
-    fun request() = act("Requested. It will appear on your server once it's downloaded.") {
-        val title = (_state.value as? DiscoverDetailState.Ready)?.detail?.title ?: return@act
-        repository.request(type, tmdbId, title.title, title.year)
-        _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(status = tv.halko.app.discover.RequestStatus.REQUESTED) else s }
+    /** Requests it where it can be: straight away when there is one place, otherwise the viewer chooses ([choosing]). */
+    fun request() {
+        val ready = _state.value as? DiscoverDetailState.Ready ?: return
+        val open = ready.requests.filter { it.status?.blocksRequest != true }
+        when {
+            ready.requests.size > 1 && open.isNotEmpty() -> _choosing.value = ready.requests
+            open.size == 1 -> requestOn(open.single().target)
+            // The targets weren't known when the page came up (Seerr was slow): find them now.
+            else -> act(null) {
+                val states = repository.requestStates(type, tmdbId, repository.requestTargets())
+                _state.update { s -> if (s is DiscoverDetailState.Ready) s.copy(requests = states, status = requestSummary(states)) else s }
+                val now = states.filter { it.status?.blocksRequest != true }
+                when {
+                    states.size > 1 && now.isNotEmpty() -> _choosing.value = states
+                    now.size == 1 -> requestOn(now.single().target)
+                    states.isEmpty() -> throw ProviderException("There's nowhere to request this. Add a Seerr server in Settings › Discover.")
+                    else -> throw ProviderException(states.first().status?.label ?: "It can't be requested now.")
+                }
+            }
+        }
+    }
+
+    /** Requests it on one server, the one chosen. */
+    fun requestOn(target: tv.halko.app.data.discover.RequestTarget) {
+        _choosing.value = null
+        val already = (_state.value as? DiscoverDetailState.Ready)?.requests?.firstOrNull { it.target.key == target.key }?.status
+        if (already?.blocksRequest == true) {
+            _message.value = "${already.label} on ${target.name}."
+            return
+        }
+        pending = target
+        // With one place to request, the server needn't be named.
+        val several = (_state.value as? DiscoverDetailState.Ready)?.requests.orEmpty().size > 1
+        act(if (several) "Requested on ${target.name}. It will appear there once it's downloaded." else "Requested. It will appear on your server once it's downloaded.") {
+            val title = (_state.value as? DiscoverDetailState.Ready)?.detail?.title ?: return@act
+            repository.request(type, tmdbId, title.title, title.year, target)
+            pending = null
+            _state.update { s ->
+                if (s !is DiscoverDetailState.Ready) return@update s
+                val states = s.requests.map { if (it.target.key == target.key) it.copy(status = tv.halko.app.discover.RequestStatus.REQUESTED) else it }
+                    .ifEmpty { listOf(tv.halko.app.data.discover.TargetState(target, tv.halko.app.discover.RequestStatus.REQUESTED)) }
+                s.copy(requests = states, status = requestSummary(states))
+            }
+        }
+    }
+
+    fun dismissChoosing() {
+        _choosing.value = null
     }
 
     /** Signs in to Seerr from the dialog, then makes the request it was asked for. */
@@ -280,9 +338,9 @@ class DiscoverDetailViewModel(
         _signingIn.value = true
         viewModelScope.launch {
             try {
-                repository.signInToSeerr(user, password, prompt.email)
+                repository.signInToSeerr(prompt.seerrId, user, password, prompt.email)
                 _seerrSignIn.value = null
-                request()
+                pending?.let(::requestOn) ?: request()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -297,7 +355,7 @@ class DiscoverDetailViewModel(
         _seerrSignIn.value = null
     }
 
-    private fun act(success: String, block: suspend () -> Unit) {
+    private fun act(success: String?, block: suspend () -> Unit) {
         viewModelScope.launch {
             _message.value = try {
                 block()
@@ -316,6 +374,25 @@ class DiscoverDetailViewModel(
     }
 }
 
+/** One Seerr as Settings shows it. */
+data class SeerrEntry(
+    val seerr: tv.halko.app.data.discover.SeerrServer,
+    /** The name of the server it serves; null while it serves none. */
+    val serves: String?,
+    /** The household's servers it can be tied to. */
+    val choices: List<tv.halko.app.data.discover.TieChoice>,
+    /** Who this profile is signed in to it as; null when it isn't. */
+    val account: String?,
+    /** Seerr ended this profile's sign-in, and it hasn't signed in again. */
+    val ended: Boolean,
+) {
+    /** "Seerr for Den", or the bare name while it serves no one server. */
+    val title: String get() = serves?.let { "Seerr for $it" } ?: "Seerr"
+
+    /** The address without its scheme, as people say it. */
+    val address: String get() = seerr.url.substringAfter("://").trimEnd('/')
+}
+
 class DiscoverSettingsViewModel(
     private val repository: DiscoverRepository,
     /** The active profile's watchlist, for its settings; null leaves them out. */
@@ -326,39 +403,87 @@ class DiscoverSettingsViewModel(
         (watchlist?.options ?: kotlinx.coroutines.flow.flowOf(tv.halko.app.data.watchlist.WatchlistOptions()))
             .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), tv.halko.app.data.watchlist.WatchlistOptions())
 
-    /** The name the active profile is signed in to Seerr as, or null. */
-    val seerrAccount: StateFlow<String?> = repository.seerrAccount.map { it?.name }
-        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), null)
+    /** The household's Seerr servers as Settings shows them, with this profile's sign-in to each. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val seerrs: StateFlow<List<SeerrEntry>> = kotlinx.coroutines.flow.combine(
+        repository.settings.map { it.seerrs }.distinctUntilChanged(),
+        repository.seerrAccount,
+        repository.seerrSignInsEnded,
+    ) { list, accounts, ended -> Triple(list, accounts, ended.map { it.id }.toSet()) }
+        .mapLatest { (list, accounts, ended) ->
+            list.map { seerr ->
+                val choices = runCatching { repository.tieChoices(seerr) }.getOrDefault(emptyList())
+                SeerrEntry(seerr, choices.firstOrNull { it.key == seerr.server }?.name, choices, accounts[seerr.id]?.name, seerr.id in ended)
+            }
+        }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun signOutOfSeerr() {
-        viewModelScope.launch { runCatching { repository.signOutOfSeerr() } }
+    init {
+        // One kept from before, or added while Seerr was down, learns its kind (and its server) when Settings opens. Apart
+        // from the list, so a Seerr that is down doesn't hold the page back.
+        viewModelScope.launch { runCatching { repository.settleSeerrs() } }
     }
 
-    /** Seerr ended the profile's sign-in, and it hasn't signed in again. */
-    val seerrEnded: StateFlow<Boolean> = repository.seerrSignInEnded
-        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), false)
+    /** Checks the address and adds the Seerr; tied by itself when the household has one server it can serve. */
+    fun addSeerr(url: String) {
+        if (url.isBlank() || _saving.value) return
+        _saving.value = true
+        _status.value = null
+        viewModelScope.launch {
+            _status.value = try {
+                val added = repository.addSeerr(url)
+                val serves = added.server?.let { key -> repository.tieChoices(added).firstOrNull { it.key == key }?.name }
+                when {
+                    serves != null -> "Added. It serves $serves."
+                    added.kind != null && repository.tieChoices(added).isNotEmpty() -> "Added. Choose the server it serves."
+                    else -> "Added."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProviderException) {
+                e.message
+            } catch (e: Exception) {
+                "Couldn't reach Seerr. Check the address."
+            } finally {
+                _saving.value = false
+            }
+        }
+    }
+
+    /** Ties a Seerr to the server with [key], or to none. */
+    fun tieSeerr(id: String, key: String?) {
+        viewModelScope.launch { runCatching { repository.tieSeerr(id, key) } }
+    }
+
+    fun removeSeerr(id: String) {
+        viewModelScope.launch { runCatching { repository.removeSeerr(id) } }
+    }
+
+    fun signOutOfSeerr(id: String) {
+        viewModelScope.launch { runCatching { repository.signOutOfSeerr(id) } }
+    }
 
     private val _seerrSignIn = MutableStateFlow<tv.halko.app.data.discover.SeerrPrompt?>(null)
     /** What the sign-in dialog asks; null while it isn't open. */
     val seerrSignIn: StateFlow<tv.halko.app.data.discover.SeerrPrompt?> = _seerrSignIn.asStateFlow()
     private val _signingIn = MutableStateFlow(false)
     val signingIn: StateFlow<Boolean> = _signingIn.asStateFlow()
-    private val _seerrError = MutableStateFlow<String?>(null)
-    /** Why signing in couldn't start (Seerr refused this profile's Plex account, say); null when it could. */
-    val seerrError: StateFlow<String?> = _seerrError.asStateFlow()
+    private val _seerrError = MutableStateFlow<Pair<String, String>?>(null)
+    /** Why signing in to a Seerr couldn't start (Seerr refused this profile's Plex account, say), with that Seerr's id. */
+    val seerrError: StateFlow<Pair<String, String>?> = _seerrError.asStateFlow()
 
-    /** Signs in: by itself where the profile's server allows, otherwise the dialog opens. */
-    fun startSeerrSignIn() {
+    /** Signs in to the Seerr [id]: by itself where the profile's server allows, otherwise the dialog opens. */
+    fun startSeerrSignIn(id: String) {
         if (_signingIn.value) return
         _signingIn.value = true
         _seerrError.value = null
         viewModelScope.launch {
             try {
-                _seerrSignIn.value = repository.startSeerrSignIn()
+                _seerrSignIn.value = repository.startSeerrSignIn(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _seerrError.value = (e as? ProviderException)?.message ?: "That didn't work. Try again."
+                _seerrError.value = id to ((e as? ProviderException)?.message ?: "That didn't work. Try again.")
             } finally {
                 _signingIn.value = false
             }
@@ -371,7 +496,7 @@ class DiscoverSettingsViewModel(
         _signingIn.value = true
         viewModelScope.launch {
             try {
-                repository.signInToSeerr(user, password, prompt.email)
+                repository.signInToSeerr(prompt.seerrId, user, password, prompt.email)
                 _seerrSignIn.value = null
             } catch (e: CancellationException) {
                 throw e

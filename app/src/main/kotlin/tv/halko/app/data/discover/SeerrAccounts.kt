@@ -38,38 +38,54 @@ sealed interface SeerrSignIn {
     data class Unavailable(val why: String) : SeerrSignIn
 }
 
-/** What the sign-in dialog asks for. */
-data class SeerrPrompt(val user: String, val email: Boolean, val error: String? = null)
+/** What the sign-in dialog asks for, and which Seerr ([seerrId]) it signs in to; [serves] names the server it serves. */
+data class SeerrPrompt(val user: String, val email: Boolean, val error: String? = null, val seerrId: String = "", val serves: String? = null)
 
 /** Asked of the viewer before a Seerr request can go: sign in first. */
 class SeerrSignInNeeded(val prompt: SeerrPrompt) : ProviderException("Sign in to Seerr to request.")
 
 /**
- * Each profile's own Seerr sign-in, kept encrypted on this device. Nothing here can act for another profile, and nothing
- * acts as Seerr's admin.
+ * Each profile's own sign-in to each Seerr, kept encrypted on this device. Nothing here can act for another profile, and
+ * nothing acts as Seerr's admin.
  */
 class SeerrAccounts(internal val dataStore: DataStore<Preferences>, private val activeProfile: Flow<String>) {
 
-    /** The active profile's Seerr sign-in, or null. */
-    val active: Flow<SeerrSession?> = combine(dataStore.data, activeProfile) { p, id -> decode(p[key(id)]) }
+    /** The active profile's sign-ins, by Seerr. */
+    val active: Flow<Map<String, SeerrSession>> = combine(dataStore.data, activeProfile) { p, id ->
+        val scope = ProfileManager.scope(id)
+        p.asMap().keys.mapNotNull { k -> seerrOf(k.name, BASE, scope)?.let { seerr -> decode(p[stringPreferencesKey(k.name)])?.let { seerr to it } } }.toMap()
+    }
 
-    /** Whether Seerr ended the active profile's sign-in and it hasn't signed in again: requests and their news have stopped. */
-    val ended: Flow<Boolean> = combine(dataStore.data, activeProfile) { p, id -> p[endedKey(id)] != null }
+    /** The Seerr servers that ended the active profile's sign-in, which it hasn't signed in to again: requests and their news have stopped there. */
+    val ended: Flow<Set<String>> = combine(dataStore.data, activeProfile) { p, id ->
+        val scope = ProfileManager.scope(id)
+        p.asMap().keys.mapNotNull { k -> seerrOf(k.name, ENDED, scope) }.toSet()
+    }
 
-    suspend fun session(profileId: String): SeerrSession? = decode(dataStore.data.first()[key(profileId)])
+    suspend fun session(seerrId: String, profileId: String): SeerrSession? = decode(dataStore.data.first()[key(seerrId, profileId)])
 
-    suspend fun save(profileId: String, session: SeerrSession) {
+    suspend fun save(seerrId: String, profileId: String, session: SeerrSession) {
         dataStore.edit {
-            it[key(profileId)] = CryptoBox.encrypt(encode(session))
-            it.remove(endedKey(profileId))
+            it[key(seerrId, profileId)] = CryptoBox.encrypt(encode(session))
+            it.remove(endedKey(seerrId, profileId))
         }
     }
 
-    /** Deletes the profile's sign-in from this device (profile removal, or signing out). */
-    suspend fun forget(profileId: String) {
+    /** Deletes the profile's sign-in to one Seerr from this device (signing out). */
+    suspend fun forget(seerrId: String, profileId: String) {
         dataStore.edit {
-            it.remove(key(profileId))
-            it.remove(endedKey(profileId))
+            it.remove(key(seerrId, profileId))
+            it.remove(endedKey(seerrId, profileId))
+        }
+    }
+
+    /** Deletes the profile's sign-ins to every Seerr (the profile is removed). */
+    suspend fun forget(profileId: String) {
+        val scope = ProfileManager.scope(profileId)
+        dataStore.edit { p ->
+            p.asMap().keys.map { it.name }
+                .filter { n -> seerrOf(n, BASE, scope) != null || seerrOf(n, ENDED, scope) != null }
+                .forEach { p.remove(stringPreferencesKey(it)) }
         }
     }
 
@@ -78,17 +94,17 @@ class SeerrAccounts(internal val dataStore: DataStore<Preferences>, private val 
      * [refused] (the refused sign-in's cookie), nothing changes if the profile has signed in again since. Returns whether
      * it ended.
      */
-    suspend fun end(profileId: String, refused: String? = null): Boolean {
+    suspend fun end(seerrId: String, profileId: String, refused: String? = null): Boolean {
         var ended = false
         dataStore.edit {
-            if (refused != null && it[key(profileId)] != null && decode(it[key(profileId)])?.cookie != refused) return@edit
-            it.remove(key(profileId))
-            it[endedKey(profileId)] = "1"
+            val k = key(seerrId, profileId)
+            if (refused != null && it[k] != null && decode(it[k])?.cookie != refused) return@edit
+            it.remove(k)
+            it[endedKey(seerrId, profileId)] = "1"
             ended = true
         }
         return ended
     }
-
 
     private fun decode(stored: String?): SeerrSession? {
         val o = stored?.let { runCatching { CryptoBox.decrypt(it) }.getOrNull() }
@@ -102,14 +118,40 @@ class SeerrAccounts(internal val dataStore: DataStore<Preferences>, private val 
         private const val BASE = "discover_seerr_session"
         private const val ENDED = "discover_seerr_ended"
 
-        private fun key(profileId: String) = stringPreferencesKey(BASE + ProfileManager.scope(profileId))
-        private fun endedKey(profileId: String) = stringPreferencesKey(ENDED + ProfileManager.scope(profileId))
+        // "discover_seerr_session.<seerr>@<profile>"; the default profile has no "@" part.
+        private fun key(seerrId: String, profileId: String) = stringPreferencesKey("$BASE.$seerrId" + ProfileManager.scope(profileId))
+        private fun endedKey(seerrId: String, profileId: String) = stringPreferencesKey("$ENDED.$seerrId" + ProfileManager.scope(profileId))
 
-        /** Deletes every profile's sign-in, inside the edit that changes the Seerr they were made on. */
-        fun clearAll(p: androidx.datastore.preferences.core.MutablePreferences) {
+        /** The Seerr a stored key [name] is for, when it is a [base] key of the profile with [scope]; null otherwise. */
+        private fun seerrOf(name: String, base: String, scope: String): String? {
+            if (!name.startsWith("$base.")) return null
+            val rest = name.removePrefix("$base.")
+            val seerr = rest.substringBefore('@')
+            val keyScope = if ('@' in rest) "@" + rest.substringAfter('@') else ""
+            return seerr.takeIf { keyScope == scope && it.isNotEmpty() }
+        }
+
+        /** Deletes every profile's sign-in to one Seerr, inside the edit that removes it. */
+        fun clearAll(p: androidx.datastore.preferences.core.MutablePreferences, seerrId: String) {
+            p.asMap().keys.map { it.name }
+                .filter { n -> listOf(BASE, ENDED).any { n == "$it.$seerrId" || n.startsWith("$it.$seerrId@") } }
+                .forEach { p.remove(stringPreferencesKey(it)) }
+        }
+
+        /**
+         * Moves the sign-ins kept from when the household had one Seerr to [seerrId], the entry it becomes, inside the
+         * edit that makes that entry.
+         */
+        fun adoptOld(p: androidx.datastore.preferences.core.MutablePreferences, seerrId: String) {
             p.asMap().keys.map { it.name }
                 .filter { n -> listOf(BASE, ENDED).any { n == it || n.startsWith("$it@") } }
-                .forEach { p.remove(stringPreferencesKey(it)) }
+                .forEach { n ->
+                    val base = n.substringBefore('@')
+                    val moved = stringPreferencesKey("$base.$seerrId" + n.removePrefix(base))
+                    val k = stringPreferencesKey(n)
+                    p[k]?.let { p[moved] = it }
+                    p.remove(k)
+                }
         }
 
         private fun encode(s: SeerrSession) = buildJsonObject {
@@ -119,10 +161,12 @@ class SeerrAccounts(internal val dataStore: DataStore<Preferences>, private val 
         }.toString()
 
         /**
-         * How a profile with [servers] signs in to a Seerr that allows [logins]: with its Plex token when Seerr uses Plex,
-         * otherwise with a password, its Jellyfin or Emby user name filled in when it has that server.
+         * How a profile with [all] its servers signs in to a Seerr that allows [logins]: with its Plex token when Seerr uses
+         * Plex, otherwise with a password, its Jellyfin or Emby user name filled in when it has that server. A Seerr tied to
+         * one server ([tie]) signs in with the profile's account on that server.
          */
-        fun signInFor(logins: SeerrLogins, servers: List<SourceConfig>): SeerrSignIn {
+        fun signInFor(logins: SeerrLogins, all: List<SourceConfig>, tie: String? = null): SeerrSignIn {
+            val servers = if (tie == null) all else all.filter { SeerrTies.keyOf(it) == tie }
             if (logins.mediaServer !in SeerrLogins.PLEX..SeerrLogins.EMBY) {
                 return SeerrSignIn.Unavailable("Seerr isn't set up yet. Finish its set-up, then try again.")
             }

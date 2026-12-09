@@ -34,6 +34,33 @@ fun discoverAction(type: MediaType, local: MediaRef?, status: RequestStatus?, ca
     else -> DiscoverAction.NONE
 }
 
+/**
+ * One status for a title that can be requested in several places: while it can still be requested somewhere, the
+ * best news from those places (so the page offers Request); otherwise the furthest along of the rest.
+ */
+fun requestSummary(states: List<tv.halko.app.data.discover.TargetState>): RequestStatus? {
+    if (states.size == 1) return states.single().status
+    val open = states.filter { it.status?.blocksRequest != true }
+    val order = if (open.isNotEmpty()) {
+        listOf(RequestStatus.AVAILABLE, RequestStatus.PARTLY_AVAILABLE, RequestStatus.NONE)
+    } else {
+        listOf(RequestStatus.DOWNLOADING, RequestStatus.REQUESTED, RequestStatus.LIMIT_REACHED, RequestStatus.UNAVAILABLE)
+    }
+    val pool = (open.ifEmpty { states }).mapNotNull { it.status }
+    return order.firstOrNull { it in pool } ?: pool.firstOrNull()
+}
+
+/** The heading of the choice of where to request a title, on the TV and the phone. */
+const val REQUEST_ON_WHICH = "Request on which server?"
+
+/** How one place to request a title reads in the "Request on which server?" choice: its name, and where it stands there. */
+fun requestChoiceLabel(state: tv.halko.app.data.discover.TargetState): String =
+    state.target.name + when (val s = state.status) {
+        null -> " · can't be reached"
+        RequestStatus.NONE -> ""
+        else -> " · ${s.label}"
+    }
+
 /** The status line under the title: where this title stands for you. */
 fun discoverStatus(local: MediaRef?, status: RequestStatus?): String = when {
     local != null -> "On your server"

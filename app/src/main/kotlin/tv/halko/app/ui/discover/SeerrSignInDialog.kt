@@ -43,7 +43,7 @@ fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: Strin
     val send = { if (!busy) onSignIn(user, password) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sign in to Seerr") },
+        title = { Text(prompt.serves?.let { "Sign in to Seerr for $it" } ?: "Sign in to Seerr") },
         text = {
             Column {
                 Text(

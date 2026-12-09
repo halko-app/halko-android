@@ -1018,13 +1018,38 @@ function renderKeys(k) {
   const d = k.discover;
   const form = h('form', null,
     secretField('TMDB API key (v3 key or read access token)', 'tmdbKey', d.tmdbKey, 'From themoviedb.org › Settings › API'),
-    h('div', { class: 'field' }, h('label', { text: 'Overseerr / Jellyseerr address (optional)' }), h('input', { type: 'url', name: 'seerrUrl', value: d.seerrUrl || '', placeholder: 'http://192.168.1.20:5055' })),
     h('button', { class: 'btn primary', type: 'submit', text: 'Save' }));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const body = { seerrUrl: form.seerrUrl.value.trim() };
-    if (form.tmdbKey.value.trim()) body.tmdbKey = form.tmdbKey.value.trim();
-    act(form.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/keys/discover', body)), 'Discover settings saved');
+    const key = form.tmdbKey.value.trim();
+    if (!key) return;
+    act(form.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/keys/discover', { tmdbKey: key })), 'Discover settings saved');
+  });
+  // Each Seerr: the server it serves (chosen here), and taking it away. Profiles sign in to it in the app.
+  const seerrs = (d.seerrs || []).map((s) => {
+    const rows = [h('div', { class: 'muted small', text: s.address })];
+    if (s.choices.length) {
+      const known = !s.server || s.choices.some((c) => c.key === s.server);
+      const pick = h('select', null,
+        ...(known ? [] : [h('option', { value: s.server, text: 'A server no longer added', selected: true })]),
+        ...s.choices.map((c) => h('option', { value: c.key, text: c.name, selected: c.key === s.server })),
+        h('option', { value: '', text: 'Any server', selected: !s.server }));
+      pick.addEventListener('change', () => act(null, async () => renderKeys(await api('POST', `/api/seerr/${encodeURIComponent(s.id)}`, { server: pick.value || null })), 'Saved'));
+      rows.push(h('div', { class: 'field' }, h('label', { text: 'Server it serves' }), pick));
+    }
+    rows.push(confirmButton('Remove', (btn) => act(btn, async () => renderKeys(await api('DELETE', `/api/seerr/${encodeURIComponent(s.id)}`)), 'Seerr removed')));
+    return h('div', { class: 'setting' }, h('h3', { text: s.serves ? `Seerr for ${s.serves}` : 'Seerr' }), ...rows);
+  });
+  const add = h('form', null,
+    h('div', { class: 'field' },
+      h('label', { text: seerrs.length ? 'Add another Overseerr / Jellyseerr (one for each server, if your household runs more than one)' : 'Overseerr / Jellyseerr address (optional)' }),
+      h('input', { type: 'url', name: 'seerrUrl', placeholder: 'http://192.168.1.20:5055' })),
+    h('button', { class: 'btn', type: 'submit', text: 'Add' }));
+  add.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = add.seerrUrl.value.trim();
+    if (!url) return;
+    act(add.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/seerr', { url })), 'Seerr added');
   });
   const leave = h('input', { type: 'checkbox', checked: !!(k.watchlist && k.watchlist.leaveWhenWatched) });
   leave.addEventListener('change', () => act(null, async () => renderKeys(await api('POST', '/api/watchlist', { leaveWhenWatched: leave.checked })), 'Saved'));
@@ -1033,6 +1058,8 @@ function renderKeys(k) {
     helpBox(d.tmdbHelp, !d.tmdbKey),
     helpBox({ ...d.seerrHelp, steps: d.seerrHelp.steps }, false),
     form,
+    ...seerrs,
+    add,
     settingRow('Watched titles leave the watchlist', 'A film once watched; a show once it has ended and every episode is watched. Halko\u2019s own watchlist only.', h('label', { class: 'switch' }, leave, h('span'))));
 }
 

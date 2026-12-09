@@ -492,6 +492,15 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     seerrSignIn?.let { prompt ->
                         tv.halko.app.ui.discover.SeerrSignInDialog(prompt, signingIn, onSignIn = vm::signInToSeerr, onDismiss = vm::dismissSeerrSignIn)
                     }
+                    vm.choosing.collectAsStateWithLifecycle().value?.let { states ->
+                        TvChoiceDialog(
+                            tv.halko.app.ui.discover.REQUEST_ON_WHICH,
+                            states.map { tv.halko.app.ui.discover.requestChoiceLabel(it) to false },
+                            onPick = { i -> vm.requestOn(states[i].target) },
+                            onDismiss = vm::dismissChoosing,
+                            focused = states.indexOfFirst { it.status?.blocksRequest != true }.coerceAtLeast(0),
+                        )
+                    }
                 }
                 composable(
                     route = Routes.PERSON,
@@ -540,9 +549,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onToggleHideMissingApps = vm::toggleHideMissingApps,
                         leaveWhenWatched = vm.watchlistOptions.collectAsStateWithLifecycle().value.leaveWhenWatched,
                         onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
-                        seerrAccount = vm.seerrAccount.collectAsStateWithLifecycle().value,
+                        seerrs = vm.seerrs.collectAsStateWithLifecycle().value,
+                        onAddSeerr = vm::addSeerr,
+                        onTieSeerr = vm::tieSeerr,
+                        onRemoveSeerr = vm::removeSeerr,
                         onSignOutOfSeerr = vm::signOutOfSeerr,
-                        seerrEnded = vm.seerrEnded.collectAsStateWithLifecycle().value,
                         seerrError = vm.seerrError.collectAsStateWithLifecycle().value,
                         onSignInToSeerr = vm::startSeerrSignIn,
                     )
