@@ -105,7 +105,7 @@ fun PlayerScreen(
         contentAlignment = Alignment.Center,
     ) {
         when (state) {
-            PlayerUiState.Loading -> CircularProgressIndicator()
+            PlayerUiState.Loading -> Loading(media?.serverShown)
             is PlayerUiState.Ready -> {
                 AndroidView(
                     factory = { ctx ->
@@ -177,7 +177,7 @@ fun PlayerScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     state.other?.let { Button(onClick = onOther) { Text("Play from $it") } }
                     state.alternative?.let { Button(onClick = onAlternative) { Text("Play from $it") } }
-                    Button(onClick = onRetry) { Text("Try again") }
+                    Button(onClick = onRetry) { Text(state.retry) }
                 }
             }
             PlayerUiState.Finished -> LaunchedEffect(Unit) { onExit() }
@@ -221,6 +221,35 @@ fun PlayerScreen(
         }
     }
 }
+
+/**
+ * The spinner while playback starts. A start that takes longer than usual names the server being waited for, so a
+ * server that is off or busy isn't a silent spinner.
+ */
+@Composable
+private fun Loading(server: String?) {
+    var slow by remember(server) { androidx.compose.runtime.mutableStateOf(false) }
+    if (server != null) {
+        androidx.compose.runtime.LaunchedEffect(server) {
+            kotlinx.coroutines.delay(SLOW_START_MS)
+            slow = true
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator()
+        if (slow && server != null) {
+            Text(
+                "Waiting for $server…",
+                color = Color.White.copy(alpha = 0.85f),
+                style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+    }
+}
+
+/** A live server answers in well under this; past it, the loading screen says what it's waiting for. */
+private const val SLOW_START_MS = 3_000L
 
 /** A message the server sent to this playback, at the top of the screen. */
 @Composable

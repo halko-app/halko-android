@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -93,8 +94,8 @@ val RailContentStart = RailCollapsedWidth + RailGap - RailContentOverlap
  * Focus entering the rail always lands on the current section (on the logo while Settings is open).
  *
  * The logo is the account button: OK opens a small menu beside it (switch profile, Settings, and an update when one
- * is waiting); holding OK opens Who's watching. A gold dot on the logo says an update is waiting, and a line at the
- * bottom appears only while an update downloads or installs.
+ * is waiting); holding OK opens Who's watching. A gold dot on the logo says an update is waiting. Lines at the bottom
+ * appear only when there is something to say: a server that can't be reached, an update downloading or installing.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -116,6 +117,8 @@ fun TvNavRail(
     onProfiles: (() -> Unit)? = null,
     /** With one profile, the menu's "Profiles" opens Settings › Profiles instead. */
     onManageProfiles: () -> Unit = {},
+    /** "Den is offline", at the bottom; null when every server answers. */
+    serverStatus: String? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var railFocused by remember { mutableStateOf(false) }
@@ -197,6 +200,7 @@ fun TvNavRail(
             RailItem(item, item == selected, expanded, focusRequester, onSelect)
         }
         Spacer(Modifier.weight(1f))
+        serverStatus?.let { StatusLine(Icons.Rounded.CloudOff, it, expanded) }
         UpdateStatus(update, expanded)
     }
 }
@@ -248,6 +252,12 @@ private fun UpdateStatus(update: UpdateState, expanded: Boolean) {
         is UpdateState.Installing -> "Installing update"
         else -> return
     }
+    StatusLine(Icons.Rounded.SystemUpdate, text, expanded)
+}
+
+/** A line at the bottom of the rail that says something without asking anything: not focusable, read out whole. */
+@Composable
+private fun StatusLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, expanded: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -256,10 +266,16 @@ private fun UpdateStatus(update: UpdateState, expanded: Boolean) {
             .semantics(mergeDescendants = true) { contentDescription = text },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(RailIconSize))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(RailIconSize))
         if (expanded) {
             Spacer(Modifier.width(12.dp))
-            Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                text,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
     }
 }

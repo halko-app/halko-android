@@ -177,6 +177,21 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     TvLeaveGuard(enabled = back == ShellBack.ASK_TO_LEAVE)
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
+    val offline by appContainer().serverReach.offline.collectAsStateWithLifecycle()
+    val servers by appContainer().sourceManager.configs.collectAsStateWithLifecycle()
+    // Named as the server list names them; a server removed meanwhile drops out.
+    val serverStatus = tv.halko.app.data.ServerReach.statusLine(
+        servers.filter { it.id in offline }.map { tv.halko.app.ui.sources.shownName(it) },
+    )
+    // While the line is up, the servers it names are asked again now and then, so it goes once they're back.
+    // Only servers still in use count: a removed one, or another profile's, has nothing to ask.
+    val anyOffline = servers.any { it.id in offline }
+    LaunchedEffect(anyOffline) {
+        while (anyOffline) {
+            kotlinx.coroutines.delay(tv.halko.app.data.ServerReach.RECHECK_EVERY_MS)
+            container.serverReach.recheck(container.sourceRegistry.sources.value)
+        }
+    }
 
     val contentStart by animateDpAsState(if (showRail) RailContentStart else 0.dp, label = "contentStart")
 
@@ -1318,6 +1333,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 profileCount = profileList.size,
                 onProfiles = { showProfiles = true },
                 onManageProfiles = { nav.navigate(Routes.PROFILES) },
+                serverStatus = serverStatus,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()

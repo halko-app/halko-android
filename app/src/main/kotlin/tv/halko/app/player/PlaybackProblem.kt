@@ -14,6 +14,30 @@ object PlaybackProblem {
     fun message(start: String, error: PlaybackException): String =
         message(start, error.errorCode, error.errorCodeName, httpStatus(error))
 
+    /**
+     * Why [server]'s copy didn't play, as the first sentence of a notice ("Den is offline. Playing from Media box.") or
+     * a failure. [why] is null when the server was reached; then it doesn't say whose fault it was.
+     */
+    fun because(server: String, why: tv.halko.app.data.ServerReach.Why?): String = when (why) {
+        tv.halko.app.data.ServerReach.Why.OFFLINE -> "$server is offline."
+        tv.halko.app.data.ServerReach.Why.NOT_ANSWERING -> "$server isn't answering."
+        null -> "Couldn't play this from $server."
+    }
+
+    /** The notice when playback moves to [next] because of [because]. */
+    fun movedTo(because: String?, next: String): String = listOfNotNull(because, "Playing from $next.").joinToString(" ")
+
+    /**
+     * What to show when [server] ended this playback for good. After a long pause it is the server's own rule, not a
+     * fault, so it says so and offers to resume; nothing about signing in or failing.
+     */
+    fun ended(server: String, kind: tv.halko.app.provider.ServerRefusal.Kind): PlayerUiState.Failed =
+        if (kind == tv.halko.app.provider.ServerRefusal.Kind.PAUSED_TOO_LONG) {
+            PlayerUiState.Failed("$server stopped this after a long pause.", retry = "Resume")
+        } else {
+            PlayerUiState.Failed("$server ended this playback.")
+        }
+
     fun httpStatus(error: PlaybackException): Int? =
         (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
 

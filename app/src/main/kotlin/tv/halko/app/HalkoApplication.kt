@@ -189,7 +189,9 @@ class AppContainer(val app: Application) {
     @Volatile var iptvUserAgent: String = tv.halko.app.provider.iptv.IptvUserAgents.DEFAULT
 
     val sourceRegistry = SourceRegistry()
-    val homeAggregator = HomeAggregator()
+    /** Which servers can't be reached just now, for the side menu's status line and the player's notices. */
+    val serverReach = tv.halko.app.data.ServerReach()
+    val homeAggregator = HomeAggregator(serverReach)
 
     val sourceManager = SourceManager(
         context = app,
