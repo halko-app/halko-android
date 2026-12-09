@@ -62,7 +62,7 @@ object IntegrationHelp {
     val SEERR = SetupHelp(
         steps = listOf(
             "The address you open Overseerr or Jellyseerr at, with its port: such as http://192.168.1.20:5055.",
-            "In Overseerr or Jellyseerr, open Settings › General and copy the API Key.",
+            "Each profile signs in with its own Plex, Jellyfin or Emby account the first time it requests, so requests go in under its own name. A Plex profile signs in by itself.",
             "Optional: without it, Discover still works; you just can't request titles from Halko.",
         ),
     )

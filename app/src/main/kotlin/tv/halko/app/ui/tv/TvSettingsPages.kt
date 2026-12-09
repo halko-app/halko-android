@@ -223,6 +223,10 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
     )
 }
 
+/** The profile's Seerr account row, in the same words on the TV and the phone. */
+const val SEERR_ACCOUNT_TITLE = "Your Seerr account"
+const val SEERR_ACCOUNT_NONE = "This profile signs in the first time it requests"
+
 /** The watchlist's "leave when watched" setting, in the same words on the TV, the phone and the web page. */
 const val WATCHED_LEAVE_TITLE = "Watched titles leave the watchlist"
 const val WATCHED_LEAVE_DETAIL = "A film once watched; a show once it has ended and every episode is watched. Halko's own watchlist only"
@@ -241,7 +245,12 @@ fun TvDiscoverSettingsScreen(
     onToggleHideMissingApps: () -> Unit = {},
     leaveWhenWatched: Boolean = true,
     onToggleLeaveWhenWatched: () -> Unit = {},
+    /** The name this profile is signed in to Seerr as, or null. */
+    seerrAccount: String? = null,
+    onSignOutOfSeerr: () -> Unit = {},
 ) {
+    // Signing out asks for a second press.
+    var confirmSignOut by androidx.compose.runtime.remember(seerrAccount) { androidx.compose.runtime.mutableStateOf(false) }
     TvLiveSettingsScreen(
         title = "Discover & requests",
         rows = listOfNotNull(
@@ -278,18 +287,24 @@ fun TvDiscoverSettingsScreen(
                 current.seerrUrl ?: "Not set",
                 sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
                 edit = TextEdit(current.seerrUrl.orEmpty(), "For example http://192.168.1.20:5055. Leave empty to turn requests off.") { url ->
-                    val u = url.trim().ifBlank { null }
-                    onSave(current.copy(seerrUrl = u, seerrKey = current.seerrKey?.takeIf { u != null }))
+                    onSave(current.copy(seerrUrl = url.trim().ifBlank { null }))
                 },
             ),
             SettingRow(
-                "Overseerr or Jellyseerr API key",
-                if (current.seerrKey != null) "Saved" else "Not set",
-                sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
-                edit = TextEdit("", "From Settings › General in Overseerr or Jellyseerr.", secret = true) { key ->
-                    if (key.isNotBlank()) onSave(current.copy(seerrKey = key.trim()))
+                SEERR_ACCOUNT_TITLE,
+                when {
+                    seerrAccount == null -> "Not signed in"
+                    confirmSignOut -> "Press again to sign out"
+                    else -> seerrAccount
                 },
-            ),
+                detail = if (seerrAccount == null) SEERR_ACCOUNT_NONE else "This profile's requests go in under this account. OK signs out",
+                sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
+                onClick = {
+                    if (seerrAccount != null) {
+                        if (confirmSignOut) onSignOutOfSeerr() else confirmSignOut = true
+                    }
+                },
+            ).takeIf { current.canRequest },
         ),
         header = {
             PageNote(

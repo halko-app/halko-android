@@ -448,6 +448,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onOpenPerson = { p -> nav.navigate(Routes.person(p.name, p.personId)) },
                         onRetry = vm::load,
                     )
+                    val seerrSignIn by vm.seerrSignIn.collectAsStateWithLifecycle()
+                    val signingIn by vm.signingIn.collectAsStateWithLifecycle()
+                    seerrSignIn?.let { prompt ->
+                        tv.halko.app.ui.discover.SeerrSignInDialog(prompt, signingIn, onSignIn = vm::signInToSeerr, onDismiss = vm::dismissSeerrSignIn)
+                    }
                 }
                 composable(
                     route = Routes.PERSON,
@@ -496,6 +501,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onToggleHideMissingApps = vm::toggleHideMissingApps,
                         leaveWhenWatched = vm.watchlistOptions.collectAsStateWithLifecycle().value.leaveWhenWatched,
                         onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
+                        seerrAccount = vm.seerrAccount.collectAsStateWithLifecycle().value,
+                        onSignOutOfSeerr = vm::signOutOfSeerr,
                     )
                 }
                 composable(Routes.SERVICE_USES) {
