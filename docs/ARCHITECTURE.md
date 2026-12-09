@@ -87,8 +87,9 @@ The television and phone interfaces are separate shells over shared view models.
   meanwhile.
 - DataStore for settings, and for each profile's watchlist and notifications (one value per profile; the
   notifications keep each server's newest 100, none older than 90 days).
-- Saved sources, which hold server tokens and passwords, and the keys for tracking services are encrypted with an
-  AES-GCM key kept in the Android Keystore (`data/CryptoBox.kt`).
+- Saved sources (server sign-in tokens, and a playlist's password where its addresses need one), the keys for tracking
+  services and each profile's Seerr sign-ins are encrypted with an AES-GCM key kept in the Android Keystore
+  (`data/CryptoBox.kt`). No media server password is kept.
 
 ## Profiles
 

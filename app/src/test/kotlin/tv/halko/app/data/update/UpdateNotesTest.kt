@@ -84,4 +84,12 @@ class UpdateNotesTest {
 
         assertEquals("New\nThe new menu See https://example.com/help.", UpdateNotes.plain(body))
     }
+
+    @Test
+    fun `very long notes are cut to the limit, before and after cleaning`() {
+        val long = "## Fixes\n" + "- A fix.\n".repeat(100_000)
+        val short = UpdateNotes.plainShort(long)
+        assertEquals(true, short.length <= UpdateSources.MAX_NOTES_CHARS)
+        assertEquals(UpdateNotes.plain(long).take(UpdateSources.MAX_NOTES_CHARS), short)
+    }
 }
