@@ -469,10 +469,19 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     arguments = listOf(
                         navArgument("type") { type = NavType.StringType },
                         navArgument("id") { type = NavType.LongType },
+                        navArgument("ask") { type = NavType.BoolType; defaultValue = false },
                     ),
                 ) { entry ->
                     val type = runCatching { MediaType.valueOf(entry.arguments?.getString("type").orEmpty()) }.getOrDefault(MediaType.MOVIE)
                     val vm = discoverDetailViewModel(type, entry.arguments?.getLong("id") ?: 0L)
+                    // Request pressed on a library title page: ask once, not again on coming back to this page.
+                    var asked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        if (entry.arguments?.getBoolean("ask") == true && !asked) {
+                            asked = true
+                            vm.askWhenLoaded()
+                        }
+                    }
                     val state by vm.state.collectAsStateWithLifecycle()
                     val message by vm.message.collectAsStateWithLifecycle()
                     TvDiscoverDetailScreen(
@@ -1251,6 +1260,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                                 detailScope.launch {
                                     runCatching { mediaActions.setFavourite(item, !now) }.onFailure { favourite = now }
                                 }
+                            }
+                        },
+                        onRequest = {
+                            (state as? tv.halko.app.ui.detail.DetailState.Loaded)?.item?.let { item ->
+                                item.externalIds.tmdb?.let { nav.navigate(Routes.discoverTitle(item.type, it, ask = true)) }
                             }
                         },
                     )

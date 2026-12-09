@@ -219,10 +219,15 @@ class DiscoverDetailViewModel(
 
     private var job: kotlinx.coroutines.Job? = null
 
+    // Whether the places to request are known yet, and a request asked for before they were.
+    @Volatile private var requestsKnown = false
+    @Volatile private var askPending = false
+
     init { load() }
 
     fun load() {
         job?.cancel()
+        requestsKnown = false
         _state.value = DiscoverDetailState.Loading
         job = viewModelScope.launch {
             _state.value = try {
@@ -264,7 +269,17 @@ class DiscoverDetailViewModel(
             _state.update { s ->
                 if (s is DiscoverDetailState.Ready) s.copy(requests = states, status = requestSummary(states), nowhereToRequest = targets?.isEmpty() == true) else s
             }
+            requestsKnown = true
+            if (askPending) {
+                askPending = false
+                request()
+            }
         }
+    }
+
+    /** Opens the request (or the choice of where) once the places to request are known: Request pressed on another page. */
+    fun askWhenLoaded() {
+        if (requestsKnown) request() else askPending = true
     }
 
     private fun identity(detail: TitleDetail) =

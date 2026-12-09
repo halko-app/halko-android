@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.mobile
 
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.setValue
@@ -288,10 +289,19 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 arguments = listOf(
                     navArgument("type") { type = NavType.StringType },
                     navArgument("id") { type = NavType.LongType },
+                    navArgument("ask") { type = NavType.BoolType; defaultValue = false },
                 ),
             ) { entry ->
                 val type = runCatching { MediaType.valueOf(entry.arguments?.getString("type").orEmpty()) }.getOrDefault(MediaType.MOVIE)
                 val vm = discoverDetailViewModel(type, entry.arguments?.getLong("id") ?: 0L)
+                // Request pressed on a library title page: ask once, not again on coming back to this page.
+                var asked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (entry.arguments?.getBoolean("ask") == true && !asked) {
+                        asked = true
+                        vm.askWhenLoaded()
+                    }
+                }
                 val state by vm.state.collectAsStateWithLifecycle()
                 val message by vm.message.collectAsStateWithLifecycle()
                 MobileDiscoverDetailScreen(
@@ -1043,6 +1053,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onPlayFromStart = vm::playFromStart,
                     onSelectSeason = vm::selectSeason,
                     onOpenPerson = { name -> nav.navigate(Routes.person(name)) },
+                    onRequest = {
+                        (state as? tv.halko.app.ui.detail.DetailState.Loaded)?.item?.let { item ->
+                            item.externalIds.tmdb?.let { nav.navigate(Routes.discoverTitle(item.type, it, ask = true)) }
+                        }
+                    },
                 )
             }
             composable(

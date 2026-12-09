@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.mobile
 
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.Theaters
 import tv.halko.app.ui.common.PosterOverlayLayer
@@ -377,6 +378,8 @@ fun MobileDetailScreen(
     onPlayFromStart: () -> Unit = {},
     onSelectSeason: (MediaRef) -> Unit = {},
     onOpenPerson: (String) -> Unit = {},
+    /** Opens the title in Discover to request it on a server that lacks it; shown only when there's somewhere to ask. */
+    onRequest: () -> Unit = {},
 ) {
     when (state) {
         DetailState.Loading -> Box(Modifier.fillMaxSize())
@@ -391,6 +394,7 @@ fun MobileDetailScreen(
         }
         is DetailState.Loaded -> MobileDetailContent(
             state, onBack, onPlay, onOpenItem, onToggleWatched, playOptions, onPlayOptions, onPlayFromStart, onSelectSeason, onOpenPerson,
+            onRequest,
         )
     }
 }
@@ -407,6 +411,7 @@ private fun MobileDetailContent(
     onPlayFromStart: () -> Unit,
     onSelectSeason: (MediaRef) -> Unit,
     onOpenPerson: (String) -> Unit,
+    onRequest: () -> Unit,
 ) {
     val media = state.item
     val children = state.children
@@ -507,6 +512,13 @@ private fun MobileDetailContent(
                             Icon(Icons.Rounded.Theaters, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Trailer")
+                        }
+                    }
+                    state.requestPlaces.takeIf { p -> p.any { it.status?.blocksRequest != true } }?.let { places ->
+                        OutlinedButton(onClick = onRequest) {
+                            Icon(androidx.compose.material.icons.Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tv.halko.app.ui.discover.requestMoreLabel(places))
                         }
                     }
                 }
