@@ -6,6 +6,7 @@ package tv.halko.app.data.discover
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,13 +14,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** A Seerr sign-in that Seerr ended is remembered per profile until the profile signs in again or out. */
+/** A Seerr sign-in that Seerr ended is remembered per Seerr and per profile until the profile signs in again or out. */
 class SeerrEndedTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -35,26 +36,67 @@ class SeerrEndedTest {
     }
 
     @Test
-    fun `an ended sign-in shows for its own profile only`() = withAccounts { accounts, active ->
-        assertFalse(accounts.ended.first())
-        accounts.end("den")
-        assertTrue(accounts.ended.first())
+    fun `an ended sign-in shows for its own Seerr and profile only`() = withAccounts { accounts, active ->
+        assertEquals(emptySet<String>(), accounts.ended.first())
+        accounts.end("s1", "den")
+        assertEquals(setOf("s1"), accounts.ended.first())
         active.value = "kids"
-        assertFalse(accounts.ended.first())
+        assertEquals(emptySet<String>(), accounts.ended.first())
     }
 
     @Test
-    fun `signing out, or the profile going, clears it`() = withAccounts { accounts, _ ->
-        accounts.end("den")
+    fun `the default profile's are its own`() = withAccounts { accounts, active ->
+        accounts.end("s1", tv.halko.app.data.ProfileManager.DEFAULT_ID)
+        assertEquals(emptySet<String>(), accounts.ended.first())
+        active.value = tv.halko.app.data.ProfileManager.DEFAULT_ID
+        assertEquals(setOf("s1"), accounts.ended.first())
+    }
+
+    @Test
+    fun `signing out of one Seerr leaves the other`() = withAccounts { accounts, _ ->
+        accounts.end("s1", "den")
+        accounts.end("s2", "den")
+        accounts.forget("s1", "den")
+        assertEquals(setOf("s2"), accounts.ended.first())
+    }
+
+    @Test
+    fun `the profile going clears every Seerr's`() = withAccounts { accounts, active ->
+        accounts.end("s1", "den")
+        accounts.end("s2", "den")
+        accounts.end("s1", "kids")
         accounts.forget("den")
-        assertFalse(accounts.ended.first())
+        assertEquals(emptySet<String>(), accounts.ended.first())
+        active.value = "kids"
+        assertEquals(setOf("s1"), accounts.ended.first())
     }
 
     @Test
-    fun `a new Seerr address clears every profile's`() = withAccounts { accounts, _ ->
-        accounts.end("den")
-        accounts.dataStore.edit { SeerrAccounts.clearAll(it) }
-        assertFalse(accounts.ended.first())
+    fun `removing a Seerr clears every profile's sign-in to it, and only to it`() = withAccounts { accounts, active ->
+        accounts.end("s1", "den")
+        accounts.end("s2", "den")
+        accounts.end("s1", "kids")
+        accounts.dataStore.edit { SeerrAccounts.clearAll(it, "s1") }
+        assertEquals(setOf("s2"), accounts.ended.first())
+        active.value = "kids"
+        assertEquals(emptySet<String>(), accounts.ended.first())
+    }
+
+    @Test
+    fun `sign-ins from when there was one Seerr move to it`() = withAccounts { accounts, active ->
+        val old = stringPreferencesKey("discover_seerr_session@den")
+        val oldDefault = stringPreferencesKey("discover_seerr_ended")
+        accounts.dataStore.edit {
+            it[old] = "sealed"
+            it[oldDefault] = "1"
+            SeerrAccounts.adoptOld(it, "s1")
+        }
+        val p = accounts.dataStore.data.first()
+        assertNull(p[old])
+        assertNull(p[oldDefault])
+        assertEquals("sealed", p[stringPreferencesKey("discover_seerr_session.s1@den")])
+        active.value = tv.halko.app.data.ProfileManager.DEFAULT_ID
+        assertEquals(setOf("s1"), accounts.ended.first())
     }
 
     @Test
@@ -62,17 +104,17 @@ class SeerrEndedTest {
         val store = accounts.dataStore
         fun k(name: String) = androidx.datastore.preferences.core.stringPreferencesKey(name)
         store.edit {
-            it[k("discover_seerr_session")] = "default's"
-            it[k("discover_seerr_session@den")] = "den's"
-            it[k("discover_seerr_session@gone")] = "gone's"
-            it[k("discover_seerr_ended@gone")] = "1"
+            it[k("discover_seerr_session.s1")] = "default's"
+            it[k("discover_seerr_session.s1@den")] = "den's"
+            it[k("discover_seerr_session.s1@gone")] = "gone's"
+            it[k("discover_seerr_ended.s2@gone")] = "1"
             it[k("discover_seerr_servers")] = "[]"
         }
         accounts.keepOnly { setOf("default", "den") }
         val left = store.data.first().asMap().keys.map { it.name }.toSet()
-        assertTrue(left.toString(), left == setOf("discover_seerr_session", "discover_seerr_session@den", "discover_seerr_servers"))
+        org.junit.Assert.assertTrue(left.toString(), left == setOf("discover_seerr_session.s1", "discover_seerr_session.s1@den", "discover_seerr_servers"))
         // An empty list means the profiles aren't known yet: nothing is deleted.
         accounts.keepOnly { emptySet() }
-        assertTrue(store.data.first().asMap().size == 3)
+        org.junit.Assert.assertTrue(store.data.first().asMap().size == 3)
     }
 }

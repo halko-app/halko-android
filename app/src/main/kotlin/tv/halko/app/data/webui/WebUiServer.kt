@@ -221,9 +221,31 @@ internal class WebUiServer(
                 path == "/api/keys/discover" && method == Method.POST -> {
                     val b = body(s)
                     val cur = c.discover.settings.value
-                    val newUrl = if (b.containsKey("seerrUrl")) b.optString("seerrUrl") else cur.seerrUrl
-                    // Each profile signs in to Seerr itself, in the app, the first time it requests.
-                    c.discover.save(DiscoverSettings(tmdbKey = b.optString("tmdbKey") ?: cur.tmdbKey, seerrUrl = newUrl))
+                    c.discover.save(cur.copy(tmdbKey = b.optString("tmdbKey") ?: cur.tmdbKey))
+                    // A Seerr address sent the old way (older pages and scripts) is added, once.
+                    b.optString("seerrUrl")?.let { url ->
+                        val normal = tv.halko.app.discover.SeerrClient.normalize(url)
+                        if (c.discover.settings.value.seerrs.none { tv.halko.app.discover.SeerrClient.normalize(it.url) == normal }) c.discover.addSeerr(url)
+                    }
+                    ok(keys())
+                }
+                // Seerr servers: added, tied to a server, removed. Each profile signs in to them itself, in the app.
+                path == "/api/seerr" && method == Method.POST -> {
+                    c.discover.addSeerr(body(s).string("url"))
+                    ok(keys())
+                }
+                parts.size == 2 && parts[0] == "seerr" && method == Method.POST -> {
+                    val id = parts[1]
+                    if (c.discover.settings.value.seerrs.none { it.id == id }) throw HttpError(Response.Status.NOT_FOUND, "No such Seerr.")
+                    val server = body(s).optString("server")?.takeIf { it.isNotBlank() }
+                    if (server != null && c.discover.tieChoices(c.discover.settings.value.seerrs.first { it.id == id }).none { it.key == server }) {
+                        throw HttpError(Response.Status.BAD_REQUEST, "That server can't be served by this Seerr.")
+                    }
+                    c.discover.tieSeerr(id, server)
+                    ok(keys())
+                }
+                parts.size == 2 && parts[0] == "seerr" && method == Method.DELETE -> {
+                    c.discover.removeSeerr(parts[1])
                     ok(keys())
                 }
                 path == "/api/keys/mdblist" && method == Method.POST -> {
@@ -702,7 +724,20 @@ internal class WebUiServer(
         return buildJsonObject {
             putJsonObject("discover") {
                 put("tmdbKey", mask(d.tmdbKey))
-                put("seerrUrl", d.seerrUrl)
+                putJsonArray("seerrs") {
+                    for (seerr in d.seerrs) {
+                        val choices = runCatching { c.discover.tieChoices(seerr) }.getOrDefault(emptyList())
+                        add(buildJsonObject {
+                            put("id", seerr.id)
+                            put("address", seerr.url.substringAfter("://").trimEnd('/'))
+                            put("server", seerr.server)
+                            put("serves", choices.firstOrNull { it.key == seerr.server }?.name)
+                            putJsonArray("choices") {
+                                choices.forEach { ch -> add(buildJsonObject { put("key", ch.key); put("name", ch.name) }) }
+                            }
+                        })
+                    }
+                }
                 put("tmdbHelp", help(IntegrationHelp.TMDB))
                 put("seerrHelp", help(IntegrationHelp.SEERR))
             }

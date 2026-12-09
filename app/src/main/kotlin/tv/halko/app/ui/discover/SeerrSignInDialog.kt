@@ -31,23 +31,36 @@ import tv.halko.app.data.discover.SeerrPrompt
 import tv.halko.app.ui.theme.TextButton
 
 /**
- * Asks for the profile's own Seerr sign-in the first time it requests (TV and phone). The password goes to Seerr once and
- * isn't kept; Halko keeps only the session Seerr gives back.
+ * Asks for the profile's own Seerr sign-in the first time it requests (TV and phone): with its account on the server the
+ * Seerr serves ("Sign in with Den"), the user name filled in, or with an account made in Seerr itself. The password goes to
+ * Seerr once and is never kept; Halko keeps only the session Seerr gives back.
  */
 @Composable
-fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: String, password: String) -> Unit, onDismiss: () -> Unit) {
-    var user by remember(prompt.user) { mutableStateOf(prompt.user) }
+fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: String, password: String, email: Boolean) -> Unit, onDismiss: () -> Unit) {
+    // The viewer may switch to an account made in Seerr itself, when Seerr takes those too.
+    // After a failed try it comes back the way it was left; the switch keeps its meaning from the first prompt.
+    var email by remember(prompt) { mutableStateOf(prompt.triedEmail ?: prompt.email) }
+    var user by remember(prompt, email) {
+        mutableStateOf(
+            when (email) {
+                prompt.triedEmail -> prompt.triedUser.orEmpty()
+                prompt.email -> prompt.user
+                else -> ""
+            },
+        )
+    }
     var password by remember { mutableStateOf("") }
     val userFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
-    val send = { if (!busy) onSignIn(user, password) }
+    val send = { if (!busy) onSignIn(user, password, email) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sign in to Seerr") },
+        title = { Text(seerrSignInTitle(prompt.serves, email)) },
         text = {
             Column {
                 Text(
-                    "Your requests go in under your own Seerr account. Halko keeps the sign-in, not the password.",
+                    if (!email && prompt.serves != null) "Use your ${prompt.serves} user name and password. Your requests go in under your own name. Halko sends the password to Seerr once and never keeps it."
+                    else "Your requests go in under your own Seerr account. Halko sends the password to Seerr once and never keeps it.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -55,11 +68,11 @@ fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: Strin
                 OutlinedTextField(
                     value = user,
                     onValueChange = { user = it },
-                    label = { Text(if (prompt.email) "Email address" else "User name") },
+                    label = { Text(if (email) "Email address" else prompt.serves?.let { "$it user name" } ?: "User name") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         imeAction = ImeAction.Next,
-                        keyboardType = if (prompt.email) KeyboardType.Email else KeyboardType.Text,
+                        keyboardType = if (email) KeyboardType.Email else KeyboardType.Text,
                         autoCorrectEnabled = false,
                     ),
                     keyboardActions = KeyboardActions(onNext = { runCatching { passwordFocus.requestFocus() } }),
@@ -76,9 +89,15 @@ fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: Strin
                     keyboardActions = KeyboardActions(onDone = { send() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
-                prompt.error?.let {
+                prompt.error?.takeIf { email == (prompt.triedEmail ?: prompt.email) }?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+                if (prompt.emailToo) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = { email = !email; password = "" }) {
+                        Text(if (email) seerrSignInTitle(prompt.serves, false) + " instead" else "Use a Seerr account instead")
+                    }
                 }
             }
         },
@@ -86,5 +105,9 @@ fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: Strin
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
     // The name is filled in from the profile's server when it can be, so the password is what's left to type.
-    LaunchedEffect(Unit) { runCatching { (if (prompt.user.isBlank()) userFocus else passwordFocus).requestFocus() } }
+    LaunchedEffect(email) { runCatching { (if (user.isBlank()) userFocus else passwordFocus).requestFocus() } }
 }
+
+/** "Sign in with Den" for the server's own account, else "Sign in to Seerr", the same on the dialog and in Settings. */
+fun seerrSignInTitle(serves: String?, email: Boolean): String =
+    if (!email && serves != null) "Sign in with $serves" else "Sign in to Seerr"

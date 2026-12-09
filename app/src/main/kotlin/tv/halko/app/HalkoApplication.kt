@@ -266,6 +266,7 @@ class AppContainer(val app: Application) {
         seerrAccounts = seerrAccounts,
         profileId = { profileManager.active.value },
         profileServers = { sourceStoreFor(profileManager.active.value).load() },
+        householdServers = { profileManager.profiles.value.flatMap { p -> runCatching { sourceStoreFor(p.id).load() }.getOrDefault(emptyList()) } },
     ) { type, ids -> catalog.owned(type, ids) }
 
     /** Watchlist titles that came out or reached a server: a note in Halko, Watch Next cards on a TV, a notification on a phone if wanted. */
@@ -292,8 +293,8 @@ class AppContainer(val app: Application) {
             sources = { sourceRegistry.sources.value },
             savedServers = { id -> runCatching { sourceStoreFor(id).load().map { it.id.value }.toSet() }.getOrNull() },
             scope = appScope,
-            seerr = { id -> discover.seerrReader(id) },
-            seerrRefused = { id, signIn -> discover.seerrSignInRefused(id, signIn) },
+            seerr = { id -> discover.seerrReaders(id) },
+            seerrRefused = { id, seerrId, signIn -> discover.seerrSignInRefused(id, seerrId, signIn) },
         )
     }
 

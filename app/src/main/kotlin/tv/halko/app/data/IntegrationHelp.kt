@@ -63,6 +63,7 @@ object IntegrationHelp {
         steps = listOf(
             "The address you open Overseerr or Jellyseerr at, with its port: such as http://192.168.1.20:5055.",
             "Each profile signs in with its own Plex, Jellyfin or Emby account the first time it requests, so requests go in under its own name. A Plex profile signs in by itself.",
+            "A household with a Seerr for each of its servers can add them all. Halko ties each one to the server it serves, or asks which, and sends each request through the Seerr for the server it's asked on.",
             "Optional: without it, Discover still works; you just can't request titles from Halko.",
         ),
     )

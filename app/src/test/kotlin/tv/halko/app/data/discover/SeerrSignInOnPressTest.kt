@@ -59,13 +59,13 @@ class SeerrSignInOnPressTest {
             store, client, SourceRegistry(), scope,
             seerrAccounts = SeerrAccounts(store, flowOf("")),
             profileServers = { listOf(plex) },
-        ).also { repo -> runBlocking { repo.settings.first { it.seerrUrl != null } } }
+        ).also { repo -> runBlocking { repo.settings.first { it.seerrs.isNotEmpty() } } }
     }
 
     @Test
     fun `opening a title page sends nothing to sign in`() = runBlocking {
         val repo = repository()
-        repo.requestStatus(MediaType.MOVIE, 603)
+        repo.requestStates(MediaType.MOVIE, 603, repo.requestTargets())
         assertTrue("asked: $asked", asked.none { it.contains("/auth/") })
     }
 

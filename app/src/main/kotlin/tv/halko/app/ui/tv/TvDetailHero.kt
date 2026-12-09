@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.tv
 
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.foundation.background
@@ -104,6 +105,9 @@ internal fun TvDetailHero(
     onRate: (() -> Unit)? = null,
     /** Shows and seasons: play every episode in random order. */
     onShuffle: (() -> Unit)? = null,
+    /** "Request on <server>" for a server that lacks the title; null hides the button. */
+    requestLabel: String? = null,
+    onRequest: () -> Unit = {},
     /** This server, shown alone before the services when no other server has the title. */
     here: ServerCopy? = null,
     /** The viewer's streaming services that carry it, after the servers in "Available on". */
@@ -261,6 +265,9 @@ internal fun TvDetailHero(
                     }
                     details?.trailer?.let { trailer ->
                         TvActionButton(Icons.Rounded.Theaters, "Trailer", { onTrailer(trailer) })
+                    }
+                    requestLabel?.let { label ->
+                        TvActionButton(androidx.compose.material.icons.Icons.Rounded.Download, label, onRequest)
                     }
                 }
                 if (playable) {

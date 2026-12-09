@@ -33,6 +33,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
@@ -46,11 +47,11 @@ import java.util.concurrent.ConcurrentHashMap
 data class DiscoverSettings(
     val tmdbKey: String? = null,
     val region: String = defaultRegion(),
-    /** The household's Seerr; each profile signs in to it as itself ([SeerrAccounts]). */
-    val seerrUrl: String? = null,
+    /** The household's Seerr servers, each tied to the media server it serves; each profile signs in to them as itself ([SeerrAccounts]). */
+    val seerrs: List<SeerrServer> = emptyList(),
 ) {
     val configured: Boolean get() = !tmdbKey.isNullOrBlank()
-    val canRequest: Boolean get() = !seerrUrl.isNullOrBlank()
+    val canRequest: Boolean get() = seerrs.isNotEmpty()
 
     companion object {
         fun defaultRegion(): String = resolveCountry(null, null, Locale.getDefault().country)
@@ -58,6 +59,33 @@ data class DiscoverSettings(
 }
 
 data class DiscoverRow(val title: String, val items: List<DiscoverTitle>)
+
+/** Somewhere the active profile can request a title, named by the server the title would arrive on. */
+sealed interface RequestTarget {
+    /** Stays the same across lookups, for telling targets apart. */
+    val key: String
+    val name: String
+    /** The profile's servers a request here arrives on; empty when that isn't known (a Seerr tied to none). */
+    val deliversTo: Set<tv.halko.app.core.model.SourceId>
+
+    /** A server that takes requests itself (Silo). */
+    data class Server(val source: MediaSource, override val name: String) : RequestTarget {
+        override val key: String get() = "server:${source.id.value}"
+        override val deliversTo: Set<tv.halko.app.core.model.SourceId> get() = setOf(source.id)
+    }
+
+    /** A Seerr, named by the server it is tied to (or its address when it is tied to none). */
+    data class Seerr(
+        val seerr: SeerrServer,
+        override val name: String,
+        override val deliversTo: Set<tv.halko.app.core.model.SourceId> = emptySet(),
+    ) : RequestTarget {
+        override val key: String get() = "seerr:${seerr.id}"
+    }
+}
+
+/** Where a title stands at one request target; [status] is null when that target can't be reached. */
+data class TargetState(val target: RequestTarget, val status: tv.halko.app.discover.RequestStatus?)
 
 /** Discover's main page: the streaming services to browse, then the rows. */
 data class DiscoverHome(val services: List<StreamingService>, val rows: List<DiscoverRow>)
@@ -165,6 +193,8 @@ class DiscoverRepository(
     private val profileId: () -> String = { tv.halko.app.data.ProfileManager.DEFAULT_ID },
     /** The saved servers of the profile in use, for signing in to Seerr with their accounts. */
     private val profileServers: suspend () -> List<tv.halko.app.provider.SourceConfig> = { emptyList() },
+    /** Every profile's saved servers, for the servers a Seerr can be tied to. */
+    private val householdServers: suspend () -> List<tv.halko.app.provider.SourceConfig> = { profileServers() },
     /** The catalogue's answer to "which of these TMDB ids do the servers have" ([CatalogManager.owned]); null when it can't say. */
     private val owned: suspend (MediaType, Collection<Long>) -> Map<Long, MediaRef>? = { _, _ -> null },
 ) {
@@ -172,7 +202,7 @@ class DiscoverRepository(
         DiscoverSettings(
             tmdbKey = p[TMDB_KEY]?.let(::decrypt),
             region = resolveCountry(p[CountrySetting.COUNTRY], p[CountrySetting.DISCOVER_REGION], Locale.getDefault().country),
-            seerrUrl = p[SEERR_URL],
+            seerrs = SeerrTies.decode(p[SEERR_SERVERS]),
         )
     }.stateIn(scope, SharingStarted.Eagerly, DiscoverSettings())
 
@@ -256,8 +286,6 @@ class DiscoverRepository(
     }
 
     init {
-        // Requests once went in with Seerr's admin key; each profile now signs in as itself, so the key goes.
-        scope.launch { runCatching { dataStore.edit { it.remove(SEERR_KEY) } } }
         // The cached rows, services and pages belong to one country: a change in Settings › Country starts them afresh.
         scope.launch {
             settings.map { it.region }.distinctUntilChanged().collect {
@@ -279,7 +307,7 @@ class DiscoverRepository(
     /** A show's last aired and next episode from TMDB; empty without a TMDB key. */
     suspend fun airings(tmdbId: Long): List<tv.halko.app.discover.TmdbAiring> = tmdb()?.airings(tmdbId).orEmpty()
 
-    /** Validates the TMDB key (and Seerr, when given) before saving. */
+    /** Validates the TMDB key before saving. Seerr servers are added and removed on their own ([addSeerr]). */
     suspend fun save(new: DiscoverSettings) {
         val key = new.tmdbKey?.trim().orEmpty()
         if (key.isEmpty()) throw ProviderException("Paste your TMDB API key or read access token.")
@@ -292,17 +320,7 @@ class DiscoverRepository(
         } catch (e: Exception) {
             throw ProviderException("Couldn't reach TMDB. Check your connection.", e)
         }
-        val seerrUrl = new.seerrUrl?.trim()?.takeIf { it.isNotEmpty() }
-        if (seerrUrl != null) SeerrClient(client, seerrUrl).logins()
-        val seerrChanged = seerrUrl != settings.value.seerrUrl
-        dataStore.edit { p ->
-            p[TMDB_KEY] = CryptoBox.encrypt(key)
-            if (seerrUrl != null) p[SEERR_URL] = seerrUrl else p.remove(SEERR_URL)
-            p.remove(SEERR_KEY)
-            // A sign-in belongs to the Seerr it was made on: cleared in the same write, so none reaches the new address.
-            if (seerrChanged) SeerrAccounts.clearAll(p)
-        }
-        if (seerrChanged) seerrLogins = null
+        dataStore.edit { p -> p[TMDB_KEY] = CryptoBox.encrypt(key) }
         fixedRows = null
         popularOn.clear()
         available = null
@@ -559,168 +577,296 @@ class DiscoverRepository(
             .awaitAll().filterNotNull().toMap(found)
     }
 
-    /** A server that takes requests itself (Silo with requests set up), found again whenever the servers change. */
+    /** The servers that take requests themselves (Silo with requests set up), found again whenever the servers change. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val requestServer: StateFlow<tv.halko.app.provider.MediaSource?> = registry.sources
-        .mapLatest { list -> list.firstOrNull { tv.halko.app.data.attempt { it.canRequest() } == true } }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    private val requestServers: StateFlow<List<tv.halko.app.provider.MediaSource>> = registry.sources
+        .mapLatest { list -> list.filter { tv.halko.app.data.attempt { it.canRequest() } == true } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Requests go to a server that takes them (Silo), otherwise to Seerr when it's set up. */
-    val canRequest: Boolean get() = requestServer.value != null || settings.value.canRequest
+    /** Whether there is anywhere to request through: a server that takes requests, or a Seerr. */
+    val canRequest: Boolean get() = requestServers.value.isNotEmpty() || settings.value.canRequest
 
-    suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?) {
-        requestServer.value?.let { return it.request(type, tmdbId, title, year) }
-        if (!settings.value.canRequest) throw ProviderException("Add your Seerr address in Settings › Discover.")
-        withSeerr(prompt = true) { it.request(type, tmdbId) }
-    }
-
-    /** The title's request status from the server or Seerr; null without either, or when it can't be reached. */
-    suspend fun requestStatus(type: MediaType, tmdbId: Long): tv.halko.app.discover.RequestStatus? {
-        requestServer.value?.let { server ->
-            return tv.halko.app.data.attempt { server.requestState(type, tmdbId) }?.let(::statusOf)
-        }
-        if (!settings.value.canRequest) return null
-        return try {
-            withSeerr(prompt = false) { it.status(type, tmdbId) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
+    /**
+     * Where the active profile can request a title: each of its servers that takes requests, then each Seerr tied to one
+     * of its servers (or to none), named by the server it serves.
+     */
+    suspend fun requestTargets(): List<RequestTarget> {
+        val servers = profileServers()
+        val seerrs = SeerrTies.forProfile(settings.value.seerrs, servers)
+        return requestServers.value.map { source ->
+            RequestTarget.Server(source, servers.firstOrNull { it.id == source.id }?.displayName ?: "your server")
+        } + seerrs.map { seerr ->
+            val mine = seerr.server?.let { key -> servers.filter { SeerrTies.keyOf(it) == key } }.orEmpty()
+            RequestTarget.Seerr(
+                seerr,
+                mine.firstOrNull()?.displayName ?: SeerrClient.normalize(seerr.url)?.host ?: seerr.url,
+                mine.map { it.id }.toSet(),
+            )
         }
     }
 
-    /** The active profile's Seerr sign-in, or null. */
-    val seerrAccount: kotlinx.coroutines.flow.Flow<tv.halko.app.discover.SeerrSession?> =
-        seerrAccounts?.active ?: kotlinx.coroutines.flow.flowOf(null)
+    suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?, target: RequestTarget) {
+        when (target) {
+            is RequestTarget.Server -> target.source.request(type, tmdbId, title, year)
+            is RequestTarget.Seerr -> withSeerr(current(target.seerr), prompt = true) { it.request(type, tmdbId) }
+        }
+    }
 
-    /** Signs the active profile in to Seerr with what the sign-in dialog asked for. */
-    suspend fun signInToSeerr(user: String, password: String, email: Boolean) {
+    /** Where the title stands at each target; a target that can't be reached says null. */
+    suspend fun requestStates(type: MediaType, tmdbId: Long, targets: List<RequestTarget>): List<TargetState> = coroutineScope {
+        targets.map { target -> async { TargetState(target, requestStatus(type, tmdbId, target)) } }.awaitAll()
+    }
+
+    private suspend fun requestStatus(type: MediaType, tmdbId: Long, target: RequestTarget): tv.halko.app.discover.RequestStatus? =
+        when (target) {
+            is RequestTarget.Server -> tv.halko.app.data.attempt { target.source.requestState(type, tmdbId) }?.let(::statusOf)
+            is RequestTarget.Seerr -> try {
+                withSeerr(current(target.seerr), prompt = false) { it.status(type, tmdbId) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: SeerrSignInNeeded) {
+                // Not signed in yet: nothing is known, and Request (which signs in first) is open.
+                tv.halko.app.discover.RequestStatus.NONE
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+    /** The Seerr as saved now: a target found before a change (a new tie, removed) mustn't act on the old one. */
+    private fun current(seerr: SeerrServer): SeerrServer =
+        settings.value.seerrs.firstOrNull { it.id == seerr.id } ?: throw ProviderException("That Seerr was removed. Try again.")
+
+    // ---- The household's Seerr servers ----
+
+    /**
+     * Adds a Seerr after checking its address. It is tied by itself to the one server of its kind it can serve, or the one
+     * at the address its admin gave; otherwise it waits for the viewer to choose ([tieSeerr]).
+     */
+    suspend fun addSeerr(url: String): SeerrServer {
+        val address = url.trim()
+        val normal = SeerrClient.normalize(address) ?: throw ProviderException("Enter the Seerr address, e.g. http://192.168.1.20:5055.")
+        if (settings.value.seerrs.any { SeerrClient.normalize(it.url) == normal }) throw ProviderException("That Seerr is already added.")
+        val logins = SeerrClient(client, address).logins()
+        val choices = SeerrTies.choices(logins.mediaServer, householdServers())
+        var added: SeerrServer? = null
+        dataStore.edit { p ->
+            val list = SeerrTies.decode(p[SEERR_SERVERS])
+            if (list.any { SeerrClient.normalize(it.url) == normal }) throw ProviderException("That Seerr is already added.")
+            val tie = SeerrTies.autoTie(logins, choices, list.mapNotNull { it.server }.toSet())
+            val entry = SeerrServer(SeerrTies.newId(list.map { it.id }), address, kindOf(logins), tie)
+            p[SEERR_SERVERS] = SeerrTies.encode(list + entry)
+            added = entry
+        }
+        seerrLogins[address] = logins
+        return added!!
+    }
+
+    /** Ties a Seerr to the server [server] ([SeerrTies.keyOf]), or to none. */
+    suspend fun tieSeerr(id: String, server: String?) {
+        dataStore.edit { p ->
+            p[SEERR_SERVERS] = SeerrTies.encode(SeerrTies.decode(p[SEERR_SERVERS]).map { if (it.id == id) it.copy(server = server) else it })
+        }
+    }
+
+    /** Takes a Seerr away, with every profile's sign-in to it on this device; the active profile's is ended on Seerr too. */
+    suspend fun removeSeerr(id: String) {
+        val seerr = settings.value.seerrs.firstOrNull { it.id == id } ?: return
+        val session = seerrAccounts?.session(id, profileId())
+        dataStore.edit { p ->
+            p[SEERR_SERVERS] = SeerrTies.encode(SeerrTies.decode(p[SEERR_SERVERS]).filter { it.id != id })
+            SeerrAccounts.clearAll(p, id)
+        }
+        // Its admin may change its kind of server before it is added again at the same address.
+        seerrLogins.remove(seerr.url)
+        if (session != null) runCatching { SeerrClient(client, seerr.url, session).signOut() }
+    }
+
+    /** The household's servers [seerr] can be tied to: those of the kind it serves (any, until Seerr has said). */
+    suspend fun tieChoices(seerr: SeerrServer): List<TieChoice> = SeerrTies.choices(seerr.kind, householdServers())
+
+    /**
+     * Asks each Seerr whose kind of server isn't known yet (one kept from before, or Seerr was down), and ties it when
+     * the household has one server it can serve. One that can't be reached is asked again next time.
+     */
+    suspend fun settleSeerrs() {
+        val unsettled = settings.value.seerrs.filter { it.kind == null }
+        if (unsettled.isEmpty()) return
+        // Before the profiles' servers are read (early in start-up) there is nothing to tie to: wait for the next time.
+        val servers = householdServers().ifEmpty { return }
+        for (seerr in unsettled) {
+            val logins = try {
+                loginsAt(seerr.url)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            val kind = kindOf(logins) ?: continue
+            dataStore.edit { p ->
+                val list = SeerrTies.decode(p[SEERR_SERVERS])
+                val taken = list.mapNotNull { it.server }.toSet()
+                p[SEERR_SERVERS] = SeerrTies.encode(list.map {
+                    if (it.id != seerr.id || it.kind != null) it
+                    else it.copy(kind = kind, server = it.server ?: SeerrTies.autoTie(logins, SeerrTies.choices(kind, servers), taken))
+                })
+            }
+        }
+    }
+
+    private fun kindOf(logins: tv.halko.app.discover.SeerrLogins): Int? =
+        logins.mediaServer.takeIf { it in tv.halko.app.discover.SeerrLogins.PLEX..tv.halko.app.discover.SeerrLogins.EMBY }
+
+    // ---- Each profile's sign-in to each Seerr ----
+
+    /** The active profile's Seerr sign-ins, by Seerr. */
+    val seerrAccount: kotlinx.coroutines.flow.Flow<Map<String, tv.halko.app.discover.SeerrSession>> =
+        seerrAccounts?.active ?: kotlinx.coroutines.flow.flowOf(emptyMap())
+
+    /** Signs the active profile in to the Seerr [seerrId] with what the sign-in dialog asked for. */
+    suspend fun signInToSeerr(seerrId: String, user: String, password: String, email: Boolean) {
         // The profile and the address are read once, before the network: a switch meanwhile can't take the sign-in.
         val id = profileId()
-        val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
+        val seerr = settings.value.seerrs.firstOrNull { it.id == seerrId } ?: throw ProviderException("That Seerr was removed.")
         val accounts = seerrAccounts ?: return
         if (user.isBlank() || password.isEmpty()) throw ProviderException(if (email) "Enter your email address and password." else "Enter your user name and password.")
-        val seerr = SeerrClient(client, url)
-        val session = if (email) seerr.signInWithEmail(user.trim(), password) else seerr.signInWithMediaServer(user.trim(), password)
-        if (settings.value.seerrUrl != url) throw ProviderException("The Seerr address changed. Try again.")
-        accounts.save(id, session)
+        val client = SeerrClient(client, seerr.url)
+        val session = if (email) client.signInWithEmail(user.trim(), password) else client.signInWithMediaServer(user.trim(), password)
+        if (settings.value.seerrs.none { it.id == seerrId && it.url == seerr.url }) throw ProviderException("That Seerr changed. Try again.")
+        accounts.save(seerrId, id, session)
     }
 
-    /** Signs the active profile out of Seerr, on Seerr when it can be reached and on this device either way. */
-    suspend fun signOutOfSeerr() {
+    /** Signs the active profile out of one Seerr, on Seerr when it can be reached and on this device either way. */
+    suspend fun signOutOfSeerr(seerrId: String) {
         val accounts = seerrAccounts ?: return
         val id = profileId()
-        val session = accounts.session(id)
-        accounts.forget(id)
-        val url = settings.value.seerrUrl ?: return
-        if (session != null) runCatching { SeerrClient(client, url, session).signOut() }
+        val session = accounts.session(seerrId, id)
+        accounts.forget(seerrId, id)
+        val seerr = settings.value.seerrs.firstOrNull { it.id == seerrId } ?: return
+        if (session != null) runCatching { SeerrClient(client, seerr.url, session).signOut() }
     }
 
     /**
-     * Ends profile [profileId]'s sign-in on Seerr itself, when it can be reached, before the profile is removed; the copy on
-     * this device is deleted by the removal.
+     * Ends profile [profileId]'s sign-in on each Seerr itself, when it can be reached, before the profile is removed; the
+     * copies on this device are deleted by the removal.
      */
     suspend fun endSeerrSessionsOf(profileId: String) {
-        val session = seerrAccounts?.session(profileId) ?: return
-        val url = settings.value.seerrUrl ?: return
-        runCatching { SeerrClient(client, url, session).signOut() }
+        val accounts = seerrAccounts ?: return
+        for (seerr in settings.value.seerrs) {
+            val session = accounts.session(seerr.id, profileId) ?: continue
+            runCatching { SeerrClient(client, seerr.url, session).signOut() }
+        }
     }
 
-    // How the Seerr at an address lets people sign in, asked once rather than on every title page.
-    @Volatile private var seerrLogins: Pair<String, tv.halko.app.discover.SeerrLogins>? = null
+    // How the Seerr at each address lets people sign in, asked once rather than on every title page.
+    private val seerrLogins = ConcurrentHashMap<String, tv.halko.app.discover.SeerrLogins>()
 
     private suspend fun loginsAt(url: String): tv.halko.app.discover.SeerrLogins =
-        seerrLogins?.takeIf { it.first == url }?.second
-            ?: SeerrClient(client, url).logins().also { seerrLogins = url to it }
+        seerrLogins[url] ?: SeerrClient(client, url).logins().also { seerrLogins[url] = it }
 
     /**
-     * Runs [block] with the active profile signed in to Seerr. With no sign-in yet, and only when the viewer acted
+     * Runs [block] with the active profile signed in to [seerr]. With no sign-in yet, and only when the viewer acted
      * ([prompt]: Request, or Sign in), a profile on a Plex Seerr signs in by itself and any other is asked with
      * [SeerrSignInNeeded]; otherwise it fails quietly, so a page opening never sends a Plex token anywhere.
      */
-    private suspend fun <T> withSeerr(prompt: Boolean, block: suspend (SeerrClient) -> T): T {
-        val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
+    private suspend fun <T> withSeerr(seerr: SeerrServer, prompt: Boolean, block: suspend (SeerrClient) -> T): T {
         val accounts = seerrAccounts ?: throw ProviderException("Seerr isn't available here.")
         val id = profileId()
-        val saved = accounts.session(id)
+        val saved = accounts.session(seerr.id, id)
         if (saved != null) {
             try {
-                return block(SeerrClient(client, url, saved))
+                return block(SeerrClient(client, seerr.url, saved))
             } catch (e: tv.halko.app.discover.SeerrSignedOut) {
                 // Remembered as ended, so the profile is told if signing in again below needs it. A sign-in made
                 // meanwhile (in Settings) stands.
-                if (!accounts.end(id, saved.cookie)) return block(SeerrClient(client, url, accounts.session(id) ?: throw e))
+                if (!accounts.end(seerr.id, id, saved.cookie)) return block(SeerrClient(client, seerr.url, accounts.session(seerr.id, id) ?: throw e))
             }
         }
-        val session = signInQuietly(url, accounts, id, prompt)
-        return block(SeerrClient(client, url, session))
+        val session = signInQuietly(seerr, accounts, id, prompt)
+        return block(SeerrClient(client, seerr.url, session))
     }
 
-    private suspend fun signInQuietly(url: String, accounts: SeerrAccounts, id: String, prompt: Boolean): tv.halko.app.discover.SeerrSession {
+    private suspend fun signInQuietly(seerr: SeerrServer, accounts: SeerrAccounts, id: String, prompt: Boolean): tv.halko.app.discover.SeerrSession {
         // Nothing is sent to sign in unless the viewer asked: the address may have been set from the web page.
-        if (!prompt) throw SeerrSignInNeeded(SeerrPrompt("", email = false))
-        val logins = loginsAt(url)
-        val how = SeerrAccounts.signInFor(logins, profileServers())
+        if (!prompt) throw SeerrSignInNeeded(SeerrPrompt("", email = false, seerrId = seerr.id))
+        val logins = loginsAt(seerr.url)
+        val servers = profileServers()
+        val how = SeerrAccounts.signInFor(logins, servers, seerr.server)
+        val serves = seerr.server?.let { key -> servers.firstOrNull { SeerrTies.keyOf(it) == key }?.displayName }
         if (how is SeerrSignIn.Plex) {
             try {
-                return SeerrClient(client, url).signInWithPlex(how.token).also { accounts.save(id, it) }
+                return SeerrClient(client, seerr.url).signInWithPlex(how.token).also { accounts.save(seerr.id, id, it) }
             } catch (e: ProviderException) {
                 // Seerr may still take an account made in Seerr itself.
-                if (prompt && logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message))
+                if (logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message, seerrId = seerr.id, serves = serves))
                 throw e
             }
         }
         return when (how) {
-            is SeerrSignIn.Password -> throw SeerrSignInNeeded(SeerrPrompt(how.user.orEmpty(), how.email))
+            is SeerrSignIn.Password -> throw SeerrSignInNeeded(
+                SeerrPrompt(how.user.orEmpty(), how.email, seerrId = seerr.id, serves = serves, emailToo = logins.localLogin && !how.email),
+            )
             is SeerrSignIn.Unavailable -> throw ProviderException(how.why)
             is SeerrSignIn.Plex -> throw ProviderException("Seerr didn't let this Plex account in.")
         }
     }
 
-    /** Whether Seerr ended the active profile's sign-in and it hasn't signed in again. */
-    val seerrSignInEnded: kotlinx.coroutines.flow.Flow<Boolean> = seerrAccounts?.ended ?: kotlinx.coroutines.flow.flowOf(false)
+    /** The Seerr servers that ended the active profile's sign-in, which it hasn't signed in to again. */
+    val seerrSignInsEnded: kotlinx.coroutines.flow.Flow<List<SeerrServer>> =
+        (seerrAccounts?.ended ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+            .let { ended -> kotlinx.coroutines.flow.combine(ended, settings) { ids, s -> s.seerrs.filter { it.id in ids } } }
+
+    /** Whether any Seerr ended the active profile's sign-in and it hasn't signed in again. */
+    val seerrSignInEnded: kotlinx.coroutines.flow.Flow<Boolean> = seerrSignInsEnded.map { it.isNotEmpty() }
 
     /**
-     * Signs the active profile in to Seerr from Settings or a notification: by itself where it can (Plex), otherwise
-     * returns what the sign-in dialog should ask.
+     * Signs the active profile in to a Seerr from Settings or a notification: [seerrId], or else the first whose sign-in
+     * ended, or else the first it requests through. By itself where it can (Plex); otherwise returns what the sign-in
+     * dialog should ask.
      */
-    suspend fun startSeerrSignIn(): SeerrPrompt? {
-        val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
+    suspend fun startSeerrSignIn(seerrId: String? = null): SeerrPrompt? {
         val accounts = seerrAccounts ?: return null
+        val all = settings.value.seerrs
+        val seerr = seerrId?.let { want -> all.firstOrNull { it.id == want } }
+            ?: seerrSignInsEnded.first().firstOrNull()
+            ?: SeerrTies.forProfile(all, profileServers()).firstOrNull()
+            ?: throw ProviderException("Add a Seerr server in Settings › Discover.")
         return try {
-            signInQuietly(url, accounts, profileId(), prompt = true)
+            signInQuietly(seerr, accounts, profileId(), prompt = true)
             null
         } catch (e: SeerrSignInNeeded) {
             e.prompt
         }
     }
 
-    /** How the notifications read [profileId]'s Seerr requests; null without a Seerr or a sign-in to it. */
-    suspend fun seerrReader(profileId: String): tv.halko.app.data.notices.SeerrReader? {
-        val url = settings.value.seerrUrl ?: return null
-        val session = seerrAccounts?.session(profileId) ?: return null
-        val seerr = SeerrClient(client, url, session)
-        return object : tv.halko.app.data.notices.SeerrReader {
-            override val server = url
-            override val userId = session.userId
-            override val signIn = session.cookie
-            override suspend fun page(take: Int) = seerr.myRequests(take)
-            override suspend fun byId(id: Long) = seerr.requestById(id)
-            override suspend fun title(type: MediaType, tmdbId: Long) = seerr.title(type, tmdbId)
+    /** How the notifications read [profileId]'s requests on each Seerr it is signed in to. */
+    suspend fun seerrReaders(profileId: String): List<tv.halko.app.data.notices.SeerrReader> {
+        val accounts = seerrAccounts ?: return emptyList()
+        return settings.value.seerrs.mapNotNull { s ->
+            val session = accounts.session(s.id, profileId) ?: return@mapNotNull null
+            val seerr = SeerrClient(client, s.url, session)
+            object : tv.halko.app.data.notices.SeerrReader {
+                override val seerrId = s.id
+                override val server = s.url
+                override val userId = session.userId
+                override val signIn = session.cookie
+                override suspend fun page(take: Int) = seerr.myRequests(take)
+                override suspend fun byId(id: Long) = seerr.requestById(id)
+                override suspend fun title(type: MediaType, tmdbId: Long) = seerr.title(type, tmdbId)
+            }
         }
     }
 
     /**
-     * Seerr refused profile [id]'s sign-in [signIn] while reading its requests: remembered as ended, so the profile is
-     * told and signs in again when it chooses. A sign-in made since stands.
+     * The Seerr [seerrId] refused profile [id]'s sign-in [signIn] while reading its requests: remembered as ended, so the
+     * profile is told and signs in again when it chooses. A sign-in made since stands.
      */
-    suspend fun seerrSignInRefused(id: String, signIn: String) {
-        seerrAccounts?.end(id, signIn)
+    suspend fun seerrSignInRefused(id: String, seerrId: String, signIn: String) {
+        seerrAccounts?.end(seerrId, id, signIn)
     }
 
-    /** The profile's requests on the server that takes them; empty with Seerr. */
+    /** The profile's requests on the servers that take them; empty with Seerr. */
     suspend fun myRequests(): List<tv.halko.app.core.model.TitleRequest> =
-        requestServer.value?.let { tv.halko.app.data.attempt { it.myRequests() } }.orEmpty()
+        requestServers.value.flatMap { tv.halko.app.data.attempt { it.myRequests() }.orEmpty() }
 
     private fun statusOf(state: tv.halko.app.core.model.RequestState) = when (state) {
         tv.halko.app.core.model.RequestState.PENDING, tv.halko.app.core.model.RequestState.APPROVED ->
@@ -730,6 +876,27 @@ class DiscoverRepository(
         tv.halko.app.core.model.RequestState.AVAILABLE -> tv.halko.app.discover.RequestStatus.AVAILABLE
         tv.halko.app.core.model.RequestState.LIMIT_REACHED -> tv.halko.app.discover.RequestStatus.LIMIT_REACHED
         else -> tv.halko.app.discover.RequestStatus.NONE
+    }
+
+    // Last in the class, so everything it reaches (the Seerr caches above) is set before it can run.
+    init {
+        scope.launch {
+            // Requests once went in with Seerr's admin key; each profile now signs in as itself, so the key goes. The one
+            // Seerr address of before becomes the first of the list, keeping every profile's sign-in to it.
+            runCatching {
+                dataStore.edit { p ->
+                    p.remove(SEERR_KEY)
+                    val old = p[SEERR_URL] ?: return@edit
+                    val list = SeerrTies.decode(p[SEERR_SERVERS])
+                    val entry = list.firstOrNull { it.url == old } ?: SeerrServer(SeerrTies.newId(list.map { it.id }), old).also {
+                        p[SEERR_SERVERS] = SeerrTies.encode(list + it)
+                    }
+                    SeerrAccounts.adoptOld(p, entry.id)
+                    p.remove(SEERR_URL)
+                }
+            }
+            runCatching { settleSeerrs() }
+        }
     }
 
     private fun decrypt(value: String): String? = runCatching { CryptoBox.decrypt(value) }.getOrNull()
@@ -753,7 +920,9 @@ class DiscoverRepository(
 
     private companion object {
         val TMDB_KEY = stringPreferencesKey("discover_tmdb_key")
+        /** The one Seerr address of before there could be several; moved into [SEERR_SERVERS]. */
         val SEERR_URL = stringPreferencesKey("discover_seerr_url")
+        val SEERR_SERVERS = stringPreferencesKey("discover_seerr_servers")
         val SEERR_KEY = stringPreferencesKey("discover_seerr_key")
         const val CACHE_MS = 60 * 60_000L
         val SERVICES = stringPreferencesKey("discover_services")

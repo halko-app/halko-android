@@ -61,6 +61,7 @@ import tv.halko.app.ui.discover.DiscoverDetailState
 import tv.halko.app.ui.discover.DiscoverState
 import tv.halko.app.ui.discover.key
 import tv.halko.app.ui.discover.DiscoverAction
+import tv.halko.app.ui.discover.requestMoreLabel
 import tv.halko.app.ui.discover.asPosterItem
 import tv.halko.app.ui.discover.crewLine
 import tv.halko.app.ui.discover.discoverAction
@@ -463,6 +464,12 @@ private fun TvDiscoverDetail(
                                         Text("Watch on your server")
                                     }
                                     DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                                }
+                                // On some servers already: it can still be asked for on one that lacks it.
+                                if (local != null && canRequest) {
+                                    state.requestPlaces.takeIf { p -> p.any { it.status?.blocksRequest != true } }?.let { places ->
+                                        TvActionButton(Icons.Rounded.Download, requestMoreLabel(places), onRequest)
+                                    }
                                 }
                                 watchOn?.let { option ->
                                     // Logos off: the service's own colour at rest; focus looks as on every other button.
