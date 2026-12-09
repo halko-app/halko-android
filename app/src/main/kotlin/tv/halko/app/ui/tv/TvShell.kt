@@ -178,6 +178,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
     val newNotices by remember { container.notices.data.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
+    val hasNotices by remember { container.notices.data.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
     val offline by appContainer().serverReach.offline.collectAsStateWithLifecycle()
     val servers by appContainer().sourceManager.configs.collectAsStateWithLifecycle()
     // Named as the server list names them; a server removed meanwhile drops out.
@@ -1385,6 +1386,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 onManageProfiles = { nav.navigate(Routes.PROFILES) },
                 serverStatus = serverStatus,
                 newNotices = newNotices,
+                hasNotices = hasNotices,
                 onNotifications = { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 modifier = Modifier
                     .align(Alignment.CenterStart)

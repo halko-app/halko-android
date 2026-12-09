@@ -104,8 +104,8 @@ fun MobileHomeScreen(
 
 /**
  * The app's icon at the top of Home, and the way into Settings: a tap opens Settings, press and hold switches profile
- * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon (bottom right) and a badge in a
- * corner for each thing waiting ([tv.halko.app.ui.common.LogoBadges]: a bell for new notifications, an update).
+ * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon (bottom right) and, when anything
+ * is waiting (new notifications, an update), one bell (top right, [tv.halko.app.ui.common.LogoBadges]); Settings says what.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -148,7 +148,7 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
                     .padding(1.5.dp),
             ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 18.dp) }
         }
-        // In the 48 dp box's corners, so each stands 4 dp out from the 40 dp tile's.
+        // In the 48 dp box's corner, so it stands 4 dp out from the 40 dp tile's.
         LogoBadges(LogoMarks(notices = newNotices > 0, update = updatePending), size = 16.dp, outset = 0.dp)
     }
 }
@@ -465,7 +465,7 @@ fun MobileSettingsScreen(
     onOpen: (SettingsSection) -> Unit,
     updatePending: Boolean = false,
     onBack: (() -> Unit)? = null,
-    /** Notifications, the first row, saying how many are new; null leaves the row out. */
+    /** Notifications, the first row, saying how many are new; null (when there are none) leaves the row out. */
     onNotifications: (() -> Unit)? = null,
     newNotices: Int = 0,
 ) {

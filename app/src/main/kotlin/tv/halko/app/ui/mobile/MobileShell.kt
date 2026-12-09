@@ -103,6 +103,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     val updatePending = updateState.updatePending
     val noticeData = appContainer().notices.data
     val newNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
+    val hasNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
     // Services needs a TMDB key and at least one chosen service, as on the TV's side menu.
     val discoverSetup by appContainer().discover.settings.collectAsStateWithLifecycle()
     val savedServices by appContainer().discover.savedServices.collectAsStateWithLifecycle()
@@ -497,7 +498,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 MobileSettingsScreen(
                     onBack = { nav.popBackStack() },
                     updatePending = updatePending,
-                    onNotifications = { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
+                    onNotifications = ({ nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } }).takeIf { hasNotices },
                     newNotices = newNotices,
                     onOpen = { section ->
                         when (section) {

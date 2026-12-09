@@ -97,8 +97,8 @@ val RailContentStart = RailCollapsedWidth + RailGap - RailContentOverlap
  * Focus entering the rail always lands on the current section (on the logo while Settings is open).
  *
  * The logo is the account button: OK opens a small menu beside it (switch profile, Settings, Notifications, and an
- * update when one is waiting); holding OK opens Who's watching. Badges on the logo's corners say an update is waiting
- * or a notification is new. Lines at the bottom
+ * update when one is waiting); holding OK opens Who's watching. A bell on the logo says something is waiting (a new
+ * notification, an update); the menu says what. Lines at the bottom
  * appear only when there is something to say: a server that can't be reached, an update downloading or installing.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -125,6 +125,8 @@ fun TvNavRail(
     serverStatus: String? = null,
     /** Unread notifications that came since the list was last opened. */
     newNotices: Int = 0,
+    /** The profile has notifications: the logo menu offers them. */
+    hasNotices: Boolean = false,
     onNotifications: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -201,7 +203,7 @@ fun TvNavRail(
                     onProfiles = { if (profileCount > 1) onProfiles?.invoke() else onManageProfiles() },
                     onSettings = { onSelect(TopLevel.SETTINGS) },
                     newNotices = newNotices,
-                    onNotifications = onNotifications,
+                    onNotifications = onNotifications.takeIf { hasNotices },
                     onInstall = { ready?.let(onInstallUpdate) },
                 )
             }
@@ -296,9 +298,9 @@ private fun StatusLine(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 }
 
 /**
- * The Halko logo, the account button. Closed, the tile carries the profile's picture (bottom right) and a badge in a
- * corner for each thing waiting ([LogoBadges]: a bell top right for new notifications, an update bottom left). Open,
- * the profile's name sits beside it, over the most pressing thing.
+ * The Halko logo, the account button. Closed, the tile carries the profile's picture (bottom right) and, when anything
+ * is waiting (new notifications, an update), one bell (top right, [LogoBadges]). Open, the profile's name sits beside
+ * it, over the most pressing thing.
  */
 @Composable
 private fun LogoButton(
@@ -372,8 +374,8 @@ private fun LogoButton(
 
 /**
  * The logo's menu, beside the open rail and level with the logo: a heading (picture, name, installed version), then
- * the profile entry, Settings (where focus starts), Notifications (always, so the list can be found when it's empty)
- * and, when one waits, the update. Back or Left closes it.
+ * the profile entry, Settings (where focus starts), then a row for each kind of thing waiting, only while it exists:
+ * Notifications (when there are any) and the update. Back or Left closes it.
  */
 @Composable
 private fun LogoMenu(
@@ -386,7 +388,8 @@ private fun LogoMenu(
     onProfiles: () -> Unit,
     onSettings: () -> Unit,
     newNotices: Int,
-    onNotifications: () -> Unit,
+    /** Null when there are none: the row shows only while there is something to open. */
+    onNotifications: (() -> Unit)?,
     onInstall: () -> Unit,
 ) {
     val palette = tv.halko.app.ui.theme.LocalHalkoPalette.current
@@ -440,7 +443,9 @@ private fun LogoMenu(
                 MenuRow(Icons.Rounded.SwitchAccount, label, null) { onClose(false); onProfiles() }
             }
             MenuRow(Icons.Rounded.Settings, "Settings", null, Modifier.focusRequester(settingsFocus)) { onClose(false); onSettings() }
-            MenuRow(Icons.Rounded.Notifications, "Notifications", tv.halko.app.ui.common.NoticeWords.newCount(newNotices)) { onClose(false); onNotifications() }
+            onNotifications?.let { open ->
+                MenuRow(Icons.Rounded.Notifications, "Notifications", tv.halko.app.ui.common.NoticeWords.newCount(newNotices)) { onClose(false); open() }
+            }
             update?.let {
                 MenuRow(Icons.Rounded.SystemUpdate, "Install update", "Halko " + it.version, gold = true) { onClose(false); onInstall() }
             }
