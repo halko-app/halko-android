@@ -5,6 +5,8 @@
 package tv.halko.app.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +69,20 @@ class ProfileLeftoversTest {
         removal(profiles, swept).finishUnfinished()
 
         assertEquals(listOf(setOf(ProfileManager.DEFAULT_ID, kid)), swept)
+    }
+
+    @Test
+    fun `a sweep finished before a step was added runs once more`() = run { store ->
+        // As an earlier version left it: the sweep done, with fewer steps than now.
+        store.edit { it[booleanPreferencesKey("profiles_leftovers_swept")] = true }
+        ProfileManager(store).apply { load() }
+        val profiles = ProfileManager(store).apply { load() }
+        val swept = ArrayList<Set<String>>()
+
+        removal(profiles, swept).finishUnfinished()
+        removal(profiles, swept).finishUnfinished()
+
+        assertEquals(listOf(setOf(ProfileManager.DEFAULT_ID)), swept)
     }
 
     @Test
