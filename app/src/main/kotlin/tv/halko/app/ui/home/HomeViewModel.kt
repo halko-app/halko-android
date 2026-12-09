@@ -70,6 +70,15 @@ sealed interface HomeUiState {
     }
 }
 
+/**
+ * Libraries ("server/library") outside Movies and TV Shows (in a section, or hidden) in [outside]: their titles stay off
+ * Home (no recently added row, never the featured title, nothing in smart or online-list rows); null while still unknown,
+ * when those rows wait. While the places come from a saved copy, [known] holds the libraries it has: one new since then
+ * has no recently-added row (so it can't be featured) until its place is known. Null when every library's place is known.
+ * Both in one value, so Home never sees one updated without the other.
+ */
+data class LibraryPlacesForHome(val outside: Set<String>?, val known: Set<String>? = null)
+
 @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val registry: SourceRegistry,
@@ -86,18 +95,19 @@ class HomeViewModel(
     /** The online lists switched on, and the rows they make from the catalogue, leaving out the libraries given. */
     private val onlineLists: Flow<List<tv.halko.app.data.lists.OnlineList>> = flowOf(emptyList()),
     private val onlineRows: suspend (List<tv.halko.app.data.lists.OnlineList>, Set<String>) -> List<HomeRow> = { _, _ -> emptyList() },
-    /**
-     * Libraries ("server/library") outside Movies and TV Shows (in a section, or hidden): their titles stay off Home
-     * (no recently added row, never the featured title, nothing in smart or online-list rows). Null while still
-     * unknown, when those rows wait.
-     */
-    private val hiddenLibraries: Flow<Set<String>?> = flowOf(emptySet()),
+    /** Where the libraries are, as far as Home needs to know: see [LibraryPlacesForHome]. */
+    private val libraryPlaces: Flow<LibraryPlacesForHome> = flowOf(LibraryPlacesForHome(emptySet())),
     /** Whether Discover is set up, so Trending now can lead to it. */
     private val discoverReady: suspend () -> Boolean = { false },
     /** Titles on the servers that are trending worldwide, most widely first, leaving out copies in the given set. */
     private val trending: suspend (Set<MediaRef>) -> List<MediaItem> = { emptyList() },
-    /** Every catalogued title in a library outside Movies and TV Shows: never featured. */
-    private val excludedTitles: suspend () -> Set<MediaRef> = { emptySet() },
+    /**
+     * Every catalogued title in a library outside Movies and TV Shows, and in the given libraries ("server/library"), whose
+     * place isn't known yet: never featured.
+     */
+    private val excludedTitles: suspend (Set<String>) -> Set<MediaRef> = { emptySet() },
+    /** Every library the catalogue has read ("server/library"). */
+    private val catalogLibraries: suspend () -> Set<String> = { emptySet() },
     /** Favourite and recent live channels with what's on now; empty without IPTV. */
     private val onNow: suspend () -> List<OnNowCard> = { emptyList() },
     /** Loads the first pictures into the cache, so Home is drawn finished when the launch screen goes. */
@@ -143,6 +153,8 @@ class HomeViewModel(
         val online: List<HomeRow>,
         val featured: List<MediaItem>,
         val trending: HomeRow?,
+        /** What the servers had sent, so a redraw from the same answers keeps the featured titles. */
+        val fetched: tv.halko.app.data.HomeAggregator.Fetched?,
         /** The calendar entries behind Coming soon, so each redraw filters them against the clock as it is then. */
         val comingSoon: List<tv.halko.app.core.model.CalendarEntry>?,
     )
@@ -203,7 +215,7 @@ class HomeViewModel(
             // Home stays loading (under the launch screen) until it can tell an empty server list from no servers.
             tv.halko.app.data.diagnostics.StartTiming.timed({ "home: wait for start-up" }) { serversRead() }
             val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
-            val allLists = combine(smartLists, onlineLists, hiddenLibraries) { smart, online, hidden -> Triple(smart, online, hidden) }
+            val allLists = combine(smartLists, onlineLists, libraryPlaces) { smart, online, places -> Triple(smart, online, places) }
             // Two stages: the servers are asked only when the servers, the rows chosen or a refresh change. The libraries
             // outside Movies and TV Shows, the lists and the catalogue only change how the rows are put together, so
             // they redraw from what the servers already sent.
@@ -241,11 +253,16 @@ class HomeViewModel(
                     return@collectLatest
                 }
                 val (sources, layout, live) = Triple(fetch.sources, fetch.layout, fetch.live)
-                val (lists, online, hidden) = both
+                val (lists, online, placesNow) = both
+                val known = placesNow.known
+                // While the places come from the saved copy, a catalogued library it doesn't have is new since then: its
+                // titles are kept off Home like those outside Movies and TV Shows until its place is known.
+                val unplaced = if (placesNow.outside != null && known != null) guarded { catalogLibraries() }.orEmpty() - known else emptySet()
+                val hidden = placesNow.outside?.plus(unplaced)
                 knownHidden = hidden
                 // A library left out of the last fetch is back in Movies or TV Shows: ask the servers for its titles.
                 if (hidden != null && fetch.fetched.skipped.any { it !in hidden }) refresh()
-                val content = aggregator.assemble(fetch.fetched, hidden)
+                val content = aggregator.assemble(fetch.fetched, hidden, known)
                     .withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
@@ -262,16 +279,21 @@ class HomeViewModel(
                 // The featured titles and Trending now draw on the same charts, read from the device. Nothing until the
                 // libraries outside Movies and TV Shows are known, so none of their titles slips through meanwhile.
                 val wantsTrending = HomeRowType.TRENDING in layout.shownRows
-                val excluded = if (light || hidden == null || !(layout.featured || wantsTrending)) null else guarded { excludedTitles() }
+                val excluded = if (light || hidden == null || !(layout.featured || wantsTrending)) null else guarded { excludedTitles(unplaced) }
                 val hot = excluded?.let { guarded { trending(it) } }.orEmpty()
                 // New titles feed the featured title: it waits for Recently added, so it isn't chosen twice.
                 val featuredReady = hidden != null && !fetch.fetched.recentPending
-                val featuredTitles = excluded?.takeIf { layout.featured && featuredReady }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
+                // A redraw from the same answers (the places or lists changed) keeps the featured titles while none of them
+                // has been moved out of Movies and TV Shows, so the one on screen doesn't change under the viewer.
+                val kept = lastPass?.takeIf { it.fetched === fetch.fetched }?.featured?.takeIf { titles ->
+                    titles.isNotEmpty() && excluded != null && titles.none { it.ref in excluded }
+                }
+                val featuredTitles = kept ?: excluded?.takeIf { layout.featured && featuredReady }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
                 val trendingShown = if (wantsTrending) trendingRow(hot, discover = guarded { discoverReady() } == true) else null
                 val soon = if (light || HomeRowType.COMING_SOON !in layout.shownRows) null else guarded { comingSoon(sources) }
                 _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown, soonRow(soon))
                     .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = featuredReady))
-                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, soon)
+                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, fetched = fetch.fetched, comingSoon = soon)
                 // Home got through the reads that closed the app before: this start counts as good (not until Recently added is in).
                 if (!fetch.fetched.recentPending) safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()

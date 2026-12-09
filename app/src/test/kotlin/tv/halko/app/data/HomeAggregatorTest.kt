@@ -334,6 +334,24 @@ class HomeAggregatorTest {
     }
 
     @Test
+    fun `a library new since the saved places has no recently added row until its place is known`() = runTest {
+        val films = Library(MediaRef(SourceId("plex"), "1"), "Movies", MediaType.MOVIE)
+        val added = Library(MediaRef(SourceId("plex"), "3"), "Late night", MediaType.MOVIE)
+        val plex = FakeSource(
+            "plex",
+            libs = listOf(films, added),
+            recent = mapOf("Movies" to listOf(item("plex", "m")), "Late night" to listOf(item("plex", "n"))),
+        )
+        val aggregator = HomeAggregator()
+        val fetched = aggregator.fetch(listOf(plex))
+        fun recentTitles(known: Set<String>?) = aggregator.assemble(fetched, emptySet(), known).rows
+            .filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }.map { it.title }
+
+        assertEquals(listOf("Recently added in Movies"), recentTitles(setOf("plex/1")))
+        assertEquals(listOf("Recently added in Movies", "Recently added in Late night"), recentTitles(null))
+    }
+
+    @Test
     fun `nothing is handed over early when recently added is not asked for`() = runTest {
         val plex = FakeSource("plex", deck = listOf(item("plex", "d")))
         val early = mutableListOf<HomeAggregator.Fetched>()

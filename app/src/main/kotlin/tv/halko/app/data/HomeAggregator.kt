@@ -194,15 +194,16 @@ class HomeAggregator(private val reach: ServerReach? = null) {
 
     /**
      * Home's rows from [fetched], with no recently-added row for the libraries in [hiddenLibraries] ("server/library").
-     * Null while those aren't known yet: then there are no recently-added rows at all.
+     * Null while those aren't known yet: then there are no recently-added rows at all. With [known], only those libraries
+     * have a recently-added row: the places came from a saved copy, and a library new since then isn't placed yet.
      */
-    fun assemble(fetched: Fetched, hiddenLibraries: Set<String>?): HomeContent {
+    fun assemble(fetched: Fetched, hiddenLibraries: Set<String>?, known: Set<String>? = null): HomeContent {
         val own = listOf(
             HomeRow(HomeRow.Kind.CONTINUE_WATCHING, fetched.deck.map { it.first() }),
             HomeRow(HomeRow.Kind.WATCHLIST, dedupe(interleave(fetched.watchlist))),
             HomeRow(HomeRow.Kind.FAVOURITES, dedupe(interleave(fetched.favourites))),
             HomeRow(HomeRow.Kind.RECOMMENDED, dedupe(interleave(fetched.recommended))),
-        ).filter { it.items.isNotEmpty() } + hiddenLibraries?.let { recentRows(fetched.recent, it) }.orEmpty()
+        ).filter { it.items.isNotEmpty() } + hiddenLibraries?.let { recentRows(fetched.recent, it, known) }.orEmpty()
         return HomeContent(
             // Home is a list keyed by row id, so a server that sends two rows with one id gives one row.
             rows = (withScoresFromOtherRows(own) + withoutRepeats(
@@ -240,9 +241,9 @@ class HomeAggregator(private val reach: ServerReach? = null) {
     }
 
     /** "Recently added in Movies", "… in TV Shows": one row per library name, merged across servers, leaving out [hidden]. */
-    private fun recentRows(recent: List<Pair<tv.halko.app.core.model.Library, List<MediaItem>>>, hidden: Set<String>): List<HomeRow> {
+    private fun recentRows(recent: List<Pair<tv.halko.app.core.model.Library, List<MediaItem>>>, hidden: Set<String>, known: Set<String>?): List<HomeRow> {
         val groups = LinkedHashMap<String, Pair<String, MutableList<List<MediaItem>>>>()
-        recent.filter { (lib, _) -> "${lib.ref.source.value}/${lib.ref.itemId}" !in hidden }.forEach { (lib, items) ->
+        recent.filter { (lib, _) -> "${lib.ref.source.value}/${lib.ref.itemId}".let { it !in hidden && (known == null || it in known) } }.forEach { (lib, items) ->
             val key = "${lib.type}:${lib.title.trim().lowercase()}"
             groups.getOrPut(key) { lib.title.trim() to mutableListOf() }.second += items
         }
