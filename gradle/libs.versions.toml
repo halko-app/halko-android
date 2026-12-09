@@ -2,7 +2,7 @@
 agp = "9.5.3"
 kotlin = "2.4.21"
 coroutines = "1.11.0"
-serialization = "1.12.0"
+serialization = "1.13.0"
 coreKtx = "1.19.1"
 coreSplashscreen = "1.0.1"
 activityCompose = "1.12.4"
