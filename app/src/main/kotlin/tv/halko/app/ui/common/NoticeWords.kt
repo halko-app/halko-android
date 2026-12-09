@@ -16,6 +16,7 @@ import java.util.Locale
 object NoticeWords {
     fun title(n: Notice): String = when (n.kind) {
         NoticeKind.REQUEST_READY, NoticeKind.REQUEST_READY_TOLD, NoticeKind.WATCHLIST_READY -> "${n.title} is ready to watch"
+        NoticeKind.REQUEST_PARTLY_READY -> "Some of ${n.title} is ready to watch"
         NoticeKind.REQUEST_APPROVED -> "${n.title} was approved"
         NoticeKind.REQUEST_DECLINED -> "${n.title} was declined"
         NoticeKind.NEW_EPISODE -> "A new episode of ${n.title}"
@@ -23,7 +24,7 @@ object NoticeWords {
 
     /** What the second line starts with, before the server and the time; null when there's nothing to add. */
     fun why(n: Notice): String? = when (n.kind) {
-        NoticeKind.REQUEST_READY, NoticeKind.REQUEST_APPROVED -> "Your request"
+        NoticeKind.REQUEST_READY, NoticeKind.REQUEST_PARTLY_READY, NoticeKind.REQUEST_APPROVED -> "Your request"
         NoticeKind.REQUEST_READY_TOLD -> "You asked to be told"
         NoticeKind.WATCHLIST_READY -> "From your watchlist"
         NoticeKind.REQUEST_DECLINED -> n.detail?.let { "“$it”" } ?: "Your request"
