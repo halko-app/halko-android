@@ -304,7 +304,7 @@ internal fun TvDiscoverCard(
                 // Same score badge as library posters (Settings › Appearance).
                 PosterOverlayLayer(title.asPosterItem())
                 if (owned) {
-                    tv.halko.app.ui.common.PosterTick("On your server", modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    tv.halko.app.ui.common.PosterOnServer(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
                 }
             }
         }
