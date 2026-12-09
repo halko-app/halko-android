@@ -65,7 +65,7 @@ class LibraryPlacesForgetTest {
             active.value = "default"
             places.setPlace("den/1", Placement.Hidden)
 
-            places.keepOnly(setOf("default", "kid"))
+            places.keepOnly { setOf("default", "kid") }
 
             assertEquals(mapOf("den/1" to Placement.Hidden), places.places.first())
             active.value = "kid"

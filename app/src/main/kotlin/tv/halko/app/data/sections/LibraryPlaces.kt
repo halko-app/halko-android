@@ -118,9 +118,9 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         dataStore.edit { p -> PROFILE_KEYS.forEach { p.remove(key(it, profileId)) } }
     }
 
-    /** Deletes the side menu choices of every profile not in [profileIds]. */
-    suspend fun keepOnly(profileIds: Set<String>) {
-        dataStore.edit { p -> ProfileManager.strayKeys(p, PROFILE_KEYS, profileIds).forEach { p.remove(stringPreferencesKey(it)) } }
+    /** Deletes the side menu choices of every profile not in [profileIds], read at the moment of deleting. */
+    suspend fun keepOnly(profileIds: () -> Set<String>) {
+        dataStore.edit { p -> ProfileManager.strayKeys(p, PROFILE_KEYS, profileIds()).forEach { p.remove(stringPreferencesKey(it)) } }
     }
 
     private suspend fun editMap(name: String, change: (Map<String, String>) -> Map<String, String>) {

@@ -30,7 +30,7 @@ class ProfileRemoval(
      * Steps that delete what profiles not in the given set kept, for stores that removal didn't always clear. Run once,
      * by [finishUnfinished], for profiles removed before it did.
      */
-    private val keepOnly: List<suspend (profileIds: Set<String>) -> Unit> = emptyList(),
+    private val keepOnly: List<suspend (profileIds: () -> Set<String>) -> Unit> = emptyList(),
     /** Where a failed step is reported. */
     private val log: (String, Throwable) -> Unit = { _, _ -> },
 ) {
@@ -64,9 +64,12 @@ class ProfileRemoval(
     private suspend fun sweepLeftovers() {
         if (keepOnly.isEmpty() || attempt("reading the leftovers note") { profiles.leftoversSwept() } != false) return
         // Only on a profile list read from saved data: a guessed list would delete real profiles' data.
-        val ids = profiles.settledIds()?.takeIf { it.isNotEmpty() } ?: return
+        if (profiles.settledIds().isNullOrEmpty()) return
+        // Each step reads the list again at the moment it deletes, so a profile made meanwhile keeps its data; an
+        // empty list deletes nothing.
+        val current = { profiles.settledIds().orEmpty() }
         var allDone = true
-        keepOnly.forEach { step -> if (attempt("clearing up removed profiles' leftovers") { step(ids) } == null) allDone = false }
+        keepOnly.forEach { step -> if (attempt("clearing up removed profiles' leftovers") { step(current) } == null) allDone = false }
         if (allDone) attempt("noting leftovers cleared up") { profiles.markLeftoversSwept() }
     }
 

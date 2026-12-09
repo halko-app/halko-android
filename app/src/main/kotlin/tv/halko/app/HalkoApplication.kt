@@ -174,8 +174,8 @@ class AppContainer(val app: Application) {
                 { id -> libraryPlaces.forget(id) },
                 { id -> seriesNotes.forget(id) },
             ),
-            keepOnly = listOf<suspend (Set<String>) -> Unit>(
-                { ids -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.keepOnly(ids) } },
+            keepOnly = listOf<suspend (() -> Set<String>) -> Unit>(
+                { ids -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.keepOnly(ids()) } },
                 { ids -> libraryPlaces.keepOnly(ids) },
                 { ids -> seriesNotes.keepOnly(ids) },
             ),

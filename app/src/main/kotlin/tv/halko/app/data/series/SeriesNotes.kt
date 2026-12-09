@@ -48,9 +48,9 @@ class SeriesNotes(private val dataStore: DataStore<Preferences>, private val pro
         dataStore.edit { it.remove(keyFor(profileId)) }
     }
 
-    /** Deletes the series notes of every profile not in [profileIds]. */
-    suspend fun keepOnly(profileIds: Set<String>) {
-        dataStore.edit { p -> ProfileManager.strayKeys(p, listOf(NOTES), profileIds).forEach { p.remove(stringPreferencesKey(it)) } }
+    /** Deletes the series notes of every profile not in [profileIds], read at the moment of deleting. */
+    suspend fun keepOnly(profileIds: () -> Set<String>) {
+        dataStore.edit { p -> ProfileManager.strayKeys(p, listOf(NOTES), profileIds()).forEach { p.remove(stringPreferencesKey(it)) } }
     }
 
     private suspend fun all(): List<SeriesNote> = decode(dataStore.data.first()[key()])
