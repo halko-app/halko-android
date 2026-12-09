@@ -223,7 +223,7 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
                         response.code == 404 && !signingIn -> throw SeerrNotFound()
                         response.code == 409 -> throw ProviderException("This has already been requested.")
                         signingIn && response.code == 500 -> throw ProviderException("That way of signing in is turned off in Seerr.")
-                        response.code in 300..399 -> throw ProviderException("Seerr sent Halko to another address. Check the Seerr address in Settings › Discover.")
+                        response.code in 300..399 -> throw ProviderException("Seerr sent Halko to another address. Check the Seerr address in Settings › Discover & requests.")
                         else -> throw ProviderException("Seerr returned an error (HTTP ${response.code}).")
                     }
                 }

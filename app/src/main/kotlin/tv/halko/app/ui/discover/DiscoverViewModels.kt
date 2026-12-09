@@ -50,7 +50,7 @@ fun withRequestsRow(rows: List<DiscoverRow>, requests: List<tv.halko.app.core.mo
 /** What to say when TMDB couldn't be asked: only a rejected key (HTTP 401) is blamed on the key. */
 internal fun discoverFailureMessage(e: Throwable, page: String = "Discover"): String {
     val rejected = generateSequence(e) { it.cause }.any { it is TmdbHttpException && it.code == 401 }
-    return if (rejected) "TMDB rejected your key. Check your TMDB key in Settings › Discover."
+    return if (rejected) "TMDB rejected your key. Check your TMDB key in Settings › Discover & requests."
     else "Couldn't load $page. Check your connection and try again."
 }
 
@@ -321,7 +321,7 @@ class DiscoverDetailViewModel(
                 when {
                     states.size > 1 && now.isNotEmpty() -> _choosing.value = states
                     now.size == 1 -> requestOn(now.single().target)
-                    states.isEmpty() -> throw ProviderException("There's nowhere to request this. Add a Seerr server in Settings › Discover.")
+                    states.isEmpty() -> throw ProviderException("There's nowhere to request this. Add a Seerr server in Settings › Discover & requests.")
                     else -> throw ProviderException(states.first().status?.label ?: "It can't be requested now.")
                 }
             }
