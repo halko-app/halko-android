@@ -55,7 +55,7 @@ Paths are under `app/src/main/kotlin/`, in the app's package.
 | Television and phone interfaces | `ui/tv/`, `ui/mobile/`, with shared parts in the other `ui/` folders |
 | Launcher integration: Watch Next, search results, artwork | `tv/` |
 | Setting up from a browser | `data/webui/`, with its pages in `app/src/main/assets/webui/` |
-| In-app updates from releases | `data/update/` |
+| In-app updates: asks halko.tv's release list and GitHub's releases every time, takes the newer offer, and installs only a file that is Halko, the version offered and signed by the installed app's own key (`UpdateSources`) | `data/update/` |
 | Licences and credits shown in the app | `ui/about/Notices.kt` |
 | Settings and their storage | `data/settings/`, with the screens in `ui/settings/` |
 | Colour themes and shared interface parts | `ui/theme/` |
