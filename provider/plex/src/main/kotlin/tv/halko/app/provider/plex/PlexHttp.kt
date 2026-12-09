@@ -49,8 +49,11 @@ internal class PlexHttp(
     fun webSocket(url: HttpUrl, token: String?, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
         client.newWebSocket(Request.Builder().url(url).headers(identityHeaders(token)).build(), listener)
 
-    suspend fun get(url: HttpUrl, token: String?): String =
-        execute(client, Request.Builder().url(url).headers(identityHeaders(token)).get().build())
+    /** A GET; [limitMs] above 0 bounds the whole call, for one that is waited on before anything can show. */
+    suspend fun get(url: HttpUrl, token: String?, limitMs: Long = 0): String = execute(
+        if (limitMs > 0) client.newBuilder().callTimeout(limitMs, TimeUnit.MILLISECONDS).build() else client,
+        Request.Builder().url(url).headers(identityHeaders(token)).get().build(),
+    )
 
     suspend fun put(url: HttpUrl, token: String?): String =
         execute(client, Request.Builder().url(url).headers(identityHeaders(token)).put(ByteArray(0).toRequestBody()).build())

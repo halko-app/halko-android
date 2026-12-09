@@ -288,13 +288,15 @@ internal fun TvDiscoverCard(
     modifier: Modifier = Modifier,
     /** For focus memory: unique on the screen, so a title in two rows comes back to the right one. */
     focusKey: String = "d:${title.type}:${title.tmdbId}",
+    /** Hold OK, when the screen has its own menu for the title (the watchlist page); otherwise the off-server menu. */
+    onHold: (() -> Unit)? = null,
 ) {
     val menu = LocalOffServerMenu.current?.takeIf { it.enabled && !owned }
     Column(modifier.width(LocalPosterWidth.current)) {
         TvCard(
             onClick = onClick,
             // Hold OK (or Menu): "Watch on" with the viewer's services, and the title page.
-            onLongClick = menu?.let { m -> { m.open(title) } },
+            onLongClick = onHold ?: menu?.let { m -> { m.open(title) } },
             modifier = Modifier.rememberFocus(focusKey).fillMaxWidth().aspectRatio(2f / 3f),
         ) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) {

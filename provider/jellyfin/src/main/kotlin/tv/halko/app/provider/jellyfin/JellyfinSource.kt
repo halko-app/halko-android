@@ -464,12 +464,13 @@ class JellyfinSource internal constructor(
         val chosen = request.versionIndex?.let { item.mediaSources.getOrNull(it) } ?: item.mediaSources.firstOrNull()
         val startMs = request.startPositionMs ?: ((item.userData?.positionTicks ?: 0) / TICKS_PER_MS)
         val sdrOnly = JellyfinPlayback.embySdrOnly(http.flavour, request, chosen)
-        var info = playbackInfo(ref.itemId, request, startMs, chosen?.id, sdrOnly)
+        val audioIndex = JellyfinPlayback.audioStreamIndex(chosen, request)
+        var info = playbackInfo(ref.itemId, request, startMs, chosen?.id, sdrOnly, audioIndex)
         // No quality chosen and the server must re-encode the picture: ask again with a cap, or it encodes at
         // the source's bitrate (a 4K Dolby Vision file becomes a ~120 Mbps 4K encode that a NAS can't keep up with).
         val picked = info.mediaSources.firstOrNull { it.id == chosen?.id } ?: info.mediaSources.firstOrNull()
         if (request.maxBitrateKbps == null && picked != null && JellyfinPlayback.reencodesVideo(picked)) {
-            info = playbackInfo(ref.itemId, request.copy(maxBitrateKbps = JellyfinPlayback.TRANSCODE_KBPS), startMs, chosen?.id, sdrOnly)
+            info = playbackInfo(ref.itemId, request.copy(maxBitrateKbps = JellyfinPlayback.TRANSCODE_KBPS), startMs, chosen?.id, sdrOnly, audioIndex)
         }
         return session(item, info, chosen, startMs)
     }
@@ -480,6 +481,7 @@ class JellyfinSource internal constructor(
         startMs: Long,
         mediaSourceId: String?,
         sdrOnly: Boolean,
+        audioStreamIndex: Int? = null,
     ): JfPlaybackInfo {
         val (path, params) = routes.playbackInfo(itemId)
         return decode(
@@ -491,8 +493,9 @@ class JellyfinSource internal constructor(
                     "MediaSourceId" to mediaSourceId,
                     "MaxStreamingBitrate" to request.maxBitrateKbps?.let { it * 1000 },
                     "AutoOpenLiveStream" to true,
+                    "AudioStreamIndex" to audioStreamIndex,
                 ),
-                JellyfinPlayback.playbackInfoBody(request, http.flavour, userId, startMs * TICKS_PER_MS, mediaSourceId, sdrOnly).toString(),
+                JellyfinPlayback.playbackInfoBody(request, http.flavour, userId, startMs * TICKS_PER_MS, mediaSourceId, sdrOnly, audioStreamIndex).toString(),
             ),
         )
     }

@@ -338,6 +338,11 @@ internal class WebUiServer(
                     }
                     ok(keys())
                 }
+                path == "/api/watchlist" && method == Method.POST -> {
+                    val leave = body(s)["leaveWhenWatched"]?.jsonPrimitive?.booleanOrNull
+                    if (leave != null) c.syncManager.local.changeOptions(c.profileManager.active.value) { it.copy(leaveWhenWatched = leave) }
+                    ok(keys())
+                }
                 path == "/api/sync/now" && method == Method.POST -> {
                     c.syncManager.syncNow()
                     ok(keys())
@@ -363,6 +368,7 @@ internal class WebUiServer(
                                 subtitleBackground = p.index("subtitleBackground", SUBTITLE_BACKGROUNDS.size) ?: it.subtitleBackground,
                                 subtitleEdge = p.index("subtitleEdge", SUBTITLE_EDGES.size) ?: it.subtitleEdge,
                                 subtitleFileStyles = p.bool("subtitleFileStyles") ?: it.subtitleFileStyles,
+                                subtitleAssAsAuthored = p.bool("subtitleAssAsAuthored") ?: it.subtitleAssAsAuthored,
                                 subtitleFromServer = p.bool("subtitleFromServer") ?: it.subtitleFromServer,
                                 subtitleChoiceFromServer = p.bool("subtitleChoiceFromServer") ?: it.subtitleChoiceFromServer,
                             )
@@ -699,7 +705,7 @@ internal class WebUiServer(
         }
     }
 
-    private fun keys(): JsonObject {
+    private suspend fun keys(): JsonObject {
         val d = c.discover.settings.value
         val s = c.syncManager.settings.value
         return buildJsonObject {
@@ -709,6 +715,10 @@ internal class WebUiServer(
                 put("seerrKey", mask(d.seerrKey))
                 put("tmdbHelp", help(IntegrationHelp.TMDB))
                 put("seerrHelp", help(IntegrationHelp.SEERR))
+            }
+            // The active profile's watchlist settings that make sense from a browser (notifications are the phone's own).
+            putJsonObject("watchlist") {
+                put("leaveWhenWatched", c.syncManager.local.readOptions(c.profileManager.active.value).leaveWhenWatched)
             }
             putJsonObject("sync") {
                 put("connected", s.connected)
@@ -782,6 +792,7 @@ internal class WebUiServer(
                 put("subtitleBackground", p.subtitleBackground)
                 put("subtitleEdge", p.subtitleEdge)
                 put("subtitleFileStyles", p.subtitleFileStyles)
+                put("subtitleAssAsAuthored", p.subtitleAssAsAuthored)
                 put("subtitleFromServer", p.subtitleFromServer)
                 put("subtitleChoiceFromServer", p.subtitleChoiceFromServer)
             }

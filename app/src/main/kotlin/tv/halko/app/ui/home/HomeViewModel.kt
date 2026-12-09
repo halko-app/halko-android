@@ -208,7 +208,7 @@ class HomeViewModel(
                     serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                     hiddenLibraries = hidden.orEmpty(),
                     showIds = showIds,
-                ).withWatchlistEnd(saved = syncManager?.local?.read()?.entries?.isNotEmpty() == true)
+                ).withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
                 // empty Home waits, so it isn't taken for having nothing.)

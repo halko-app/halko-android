@@ -23,6 +23,10 @@ import android.os.Looper
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegTextRenderer
+import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.video.VideoRendererEventListener
+import tv.halko.app.provider.PlaybackRequest
 
 /** Whether Dolby and DTS audio is sent as-is to the TV or receiver (passthrough) or decoded on this device. */
 enum class AudioPassthrough(val label: String) {
@@ -95,6 +99,35 @@ object AudioOutput {
         AudioPassthrough.AUTO -> PASSTHROUGH.filter { supports(it.first) }.map { it.second }.toSet()
     }
 
+    /**
+     * Server codec names decoded here only at a loss: in [AudioPassthrough.AUTO], an output that takes Dolby Digital
+     * as it is but not TrueHD (a soundbar on ARC, typically) would get TrueHD decoded to PCM and folded down to two
+     * channels. Better a Dolby track from the file, or the server's conversion to one. DTS-HD needs nothing: Media3
+     * sends its DTS core to an output that takes DTS alone.
+     */
+    internal fun avoidedCodecs(mode: AudioPassthrough, supports: (Int) -> Boolean): Set<String> {
+        if (mode != AudioPassthrough.AUTO || supports(C.ENCODING_DOLBY_TRUEHD)) return emptySet()
+        return if (supports(C.ENCODING_E_AC3) || supports(C.ENCODING_AC3)) setOf("truehd") else emptySet()
+    }
+
+    /** [request] with its passthrough and avoided formats for the connected output and the user's setting. */
+    fun forOutput(request: PlaybackRequest, context: Context, mode: AudioPassthrough): PlaybackRequest {
+        @Suppress("DEPRECATION") // As in passthroughCodecs.
+        val caps by lazy { runCatching { AudioCapabilities.getCapabilities(context) }.getOrNull() }
+        return forOutput(request, mode) { encoding -> caps?.supportsEncoding(encoding) == true }
+    }
+
+    /** As above, with [supports] answering for the output; safe to apply again for another setting. */
+    internal fun forOutput(request: PlaybackRequest, mode: AudioPassthrough, supports: (Int) -> Boolean): PlaybackRequest {
+        // A request that forbids converting would fail instead: there, decoding here still beats no sound.
+        val avoided = if (request.allowTranscode) avoidedCodecs(mode, supports) else emptySet()
+        return request.copy(
+            audioCodecs = request.audioCodecs + request.audioAvoided - avoided,
+            audioPassthrough = passthroughCodecs(mode, supports),
+            audioAvoided = avoided,
+        )
+    }
+
     /** For Settings › About & updates: whether the extra decoders loaded on this device, and which build this is. */
     fun summary(): String {
         val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
@@ -114,6 +147,9 @@ object AudioOutput {
 /**
  * Media3's default renderers plus the FFmpeg audio decoder as a fallback, with audio passthrough following the
  * user's setting. Used by both the media player and the live TV player.
+ *
+ * With [styledSubtitles], libass draws ASS / SSA tracks as authored (see [StyledSubtitles]; the player's media
+ * sources must come from [StyledSubtitles.mediaSourceFactory] too).
  */
 @UnstableApi
 class HalkoRenderersFactory(
@@ -121,7 +157,11 @@ class HalkoRenderersFactory(
     private val passthrough: AudioPassthrough,
     /** Audio and subtitle delays the viewer can change while playing; none when null. */
     private val offsets: SyncOffsets? = null,
+    private val styledSubtitles: Boolean = false,
 ) : DefaultRenderersFactory(context) {
+
+    /** The libass renderer as the player holds it (wrapped for the delays), once built. */
+    private var assRenderer: Renderer? = null
 
     init {
         setEnableDecoderFallback(true)
@@ -136,10 +176,61 @@ class HalkoRenderersFactory(
         return offsets?.let { DelayedAudioSink(sink, it) } ?: sink
     }
 
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: ArrayList<Renderer>,
+    ) {
+        val built = ArrayList<Renderer>()
+        super.buildVideoRenderers(
+            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener,
+            allowedVideoJoiningTimeMs, built,
+        )
+        // Media3's video renderer, swapped for one that plays Dolby Vision profile 7 as HEVC where it has to.
+        out += built.map {
+            if (it !is androidx.media3.exoplayer.video.MediaCodecVideoRenderer) it
+            else BaseLayerVideoRenderer.build(
+                context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener,
+                allowedVideoJoiningTimeMs,
+            )
+        }
+    }
+
     override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
         val built = ArrayList<Renderer>()
+        // First, so it takes the ASS / SSA tracks left unparsed for it; it declines every other format.
+        val ass = if (styledSubtitles) FfmpegTextRenderer(context, output, outputLooper).also { built += it } else null
         super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, built)
-        out += if (offsets == null) built else built.map { DelayedTextRenderer(it, offsets) }
+        val wrapped = if (offsets == null) built else built.map { DelayedTextRenderer(it, offsets) }
+        assRenderer = ass?.let { wrapped[built.indexOf(it)] }
+        out += wrapped
+    }
+
+    override fun createRenderers(
+        eventHandler: Handler,
+        videoRendererEventListener: VideoRendererEventListener,
+        audioRendererEventListener: AudioRendererEventListener,
+        textRendererOutput: TextOutput,
+        metadataRendererOutput: MetadataOutput,
+    ): Array<Renderer> {
+        val renderers = super.createRenderers(
+            eventHandler, videoRendererEventListener, audioRendererEventListener, textRendererOutput, metadataRendererOutput,
+        )
+        val ass = assRenderer ?: return renderers
+        // Libass draws at the picture's size on screen (up to 1080p); only the video renderer is told that size.
+        return renderers.map { renderer ->
+            if (renderer.trackType != C.TRACK_TYPE_VIDEO) renderer else object : ForwardingRenderer(renderer) {
+                override fun handleMessage(messageType: Int, message: Any?) {
+                    super.handleMessage(messageType, message)
+                    if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT_RESOLUTION) ass.handleMessage(messageType, message)
+                }
+            }
+        }.toTypedArray()
     }
 
     private fun baseAudioSink(

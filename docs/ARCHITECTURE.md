@@ -50,6 +50,7 @@ Paths are under `app/src/main/kotlin/`, in the app's package.
 | Side menu sections: where each library goes | `data/sections/` |
 | Playlists and guide | `data/iptv/` |
 | Watch history, and sync with tracking services | `data/history/`, `data/sync/` |
+| Each profile's own watchlist: its rules, release dates, titles coming out or reaching a server (matched through the catalogue's id index) and watched titles leaving | `data/watchlist/` |
 | Player | `player/` |
 | Television and phone interfaces | `ui/tv/`, `ui/mobile/`, with shared parts in the other `ui/` folders |
 | Launcher integration: Watch Next, search results, artwork | `tv/` |
@@ -92,7 +93,7 @@ profile.
 
 ## Playback
 
-Media3 ExoPlayer, with FFmpeg audio decoders. A server stream can start part-way into a file, so the screen talks
+Media3 ExoPlayer, with FFmpeg audio decoders and libass for ASS / SSA subtitles (`player/StyledSubtitles.kt`). A server stream can start part-way into a file, so the screen talks
 to `player/TimelinePlayer.kt`, which keeps positions on the title's own timeline. Use its `exoPlayer()` only for
 details specific to ExoPlayer.
 

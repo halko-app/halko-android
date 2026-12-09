@@ -5,11 +5,13 @@
 package tv.halko.app.provider.plex
 
 import okhttp3.HttpUrl
+import tv.halko.app.provider.AudioStreamInfo
 import tv.halko.app.provider.PlaybackMarker
 import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.PlayerState
 import tv.halko.app.provider.SubtitleTrack
+import tv.halko.app.provider.passthroughAlternative
 
 /**
  * Direct play vs transcode decision and URL building. Codec and container names
@@ -23,12 +25,26 @@ internal object PlexPlayback {
         val audio = media.audioCodec?.lowercase()
         val containerOk = container.split(',').any { it in request.containers }
         val videoOk = video == null || video in request.videoCodecs
-        val audioOk = audio == null || audio in request.audioCodecs || audio in request.audioPassthrough
+        val audioOk = audio == null || audio in request.audioCodecs || audio in request.audioPassthrough ||
+            playsAlternativeAudio(media, request)
         val maxKbps = request.maxBitrateKbps
         val bitrate = media.bitrate
         val bitrateOk = maxKbps == null || bitrate == null || bitrate <= maxKbps
         return request.allowDirectPlay && request.copyVideo && containerOk && videoOk && audioOk && bitrateOk && fitsHeight(media, request.maxHeight) &&
             screenShows(media, request) && decodes(media, request)
+    }
+
+    /**
+     * True when the default audio is in a format the output can't take ([PlaybackRequest.audioAvoided]) but the file
+     * has a same-language track it takes as it is: the player switches to that track, so the file can still be played.
+     */
+    fun playsAlternativeAudio(media: PlexMedia, request: PlaybackRequest): Boolean {
+        if (request.audioAvoided.isEmpty()) return false
+        val audio = media.parts.firstOrNull()?.streams.orEmpty().filter { it.streamType == 2 }
+        val chosen = audio.indexOfFirst { it.selected }.takeIf { it >= 0 }
+            ?: audio.indexOfFirst { it.codec.equals(media.audioCodec, ignoreCase = true) }.takeIf { it >= 0 }
+            ?: return false
+        return request.passthroughAlternative(audio.map { AudioStreamInfo(it.codec, it.languageCode) }, chosen) != null
     }
 
     /** False when the picture is 10-bit in a codec this device decodes only at 8 bits: it must be converted, not copied. */

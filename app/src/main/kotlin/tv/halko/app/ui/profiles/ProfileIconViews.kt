@@ -8,9 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Anchor
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.Castle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CrueltyFree
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Diamond
@@ -75,6 +76,8 @@ import tv.halko.app.core.model.Profile
 import tv.halko.app.data.profiles.ProfileColours
 import tv.halko.app.data.profiles.ProfileIcon
 import tv.halko.app.data.profiles.ProfilePicture
+import tv.halko.app.ui.theme.focusRing
+import tv.halko.app.ui.tv.TvSafeVertical
 
 /** The dark ink every picture and letter is drawn in, on the light profile colours. */
 private val Ink = Color(0xFF0E1116)
@@ -130,36 +133,49 @@ fun IconCircle(icon: ProfileIcon?, name: String, size: Dp, modifier: Modifier = 
 
 /**
  * Choosing a profile's icon: the icon as it will look, a line of colours, then the pictures in lines. Works by touch
- * and with a remote (every choice is focusable, with the focus ring the app uses).
+ * and with a remote (every choice is focusable, with the focus ring the app uses; the chosen ones carry a tick).
  */
 @Composable
 fun ProfileIconPicker(icon: ProfileIcon, name: String, onChange: (ProfileIcon) -> Unit, firstFocus: FocusRequester? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         IconCircle(icon, name, 72.dp)
         Spacer(Modifier.height(16.dp))
-        // Lines narrow enough for a phone held upright.
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfileColours.indices.chunked(COLOURS_PER_LINE).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    line.forEach { c ->
-                        PickCell(
-                            selected = icon.colour == c,
-                            label = "Colour ${c + 1}",
-                            onClick = { onChange(icon.copy(colour = c)) },
-                            modifier = if (c == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
-                        ) { Box(Modifier.size(28.dp).background(colourOf(c), CircleShape)) }
+        // As many whole 48 dp cells in a line as the dialog's width holds (a phone held upright takes four), so every
+        // choice can be reached; a TV keeps its usual lines.
+        BoxWithConstraints {
+            val colourColumns = pickerColumns(maxWidth.value, COLOURS_PER_LINE)
+            val pictureColumns = pickerColumns(maxWidth.value, PICTURES_PER_LINE)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(verticalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                    ProfileColours.indices.chunked(colourColumns).forEach { line ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                            line.forEach { c ->
+                                PickCell(
+                                    selected = icon.colour == c,
+                                    label = "Colour ${c + 1}",
+                                    onClick = { onChange(icon.copy(colour = c)) },
+                                    modifier = Modifier.size(PICK_CELL_DP.dp)
+                                        .then(if (c == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier),
+                                ) { Box(Modifier.size(28.dp).background(colourOf(c), CircleShape)) }
+                            }
+                        }
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfilePicture.entries.chunked(PICTURES_PER_LINE).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    line.forEach { p ->
-                        PickCell(selected = icon.picture == p, label = p.label, onClick = { onChange(icon.copy(picture = p)) }) {
-                            Box(Modifier.size(36.dp).background(colourOf(icon.colour), CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(p.vector(), contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                    pictureLines(pictureColumns).forEach { line ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(PICK_GAP_DP.dp)) {
+                            line.forEach { p ->
+                                PickCell(
+                                    selected = icon.picture == p,
+                                    label = p.label,
+                                    onClick = { onChange(icon.copy(picture = p)) },
+                                    modifier = Modifier.size(PICK_CELL_DP.dp),
+                                ) {
+                                    Box(Modifier.size(36.dp).background(colourOf(icon.colour), CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(p.vector(), contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -169,30 +185,64 @@ fun ProfileIconPicker(icon: ProfileIcon, name: String, onChange: (ProfileIcon) -
     }
 }
 
+/** A choice's touch target, and the gap between choices, in dp. */
+internal const val PICK_CELL_DP = 48
+internal const val PICK_GAP_DP = 8
+
+/** How many [PICK_CELL_DP] cells fit in a line [availableDp] wide, at least one and at most [most]. */
+internal fun pickerColumns(availableDp: Float, most: Int): Int =
+    ((availableDp + PICK_GAP_DP) / (PICK_CELL_DP + PICK_GAP_DP)).toInt().coerceIn(1, most)
+
+/** The pictures in lines of [columns]. */
+internal fun pictureLines(columns: Int): List<List<ProfilePicture>> = ProfilePicture.entries.chunked(columns)
+
 private const val PICTURES_PER_LINE = 6
 private const val COLOURS_PER_LINE = 5
 
-/** One choice in the picker: a ring when chosen, the app's focus colour when focused. */
+/**
+ * One choice in the picker. Chosen and focused look different, so both can be read at once: the chosen one carries a
+ * tick in the accent colour, and the focused one gets the app's focus ring and lift.
+ */
 @Composable
-private fun PickCell(selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val ring = when {
-        focused -> tv.halko.app.ui.theme.HalkoColors.Focus
-        selected -> MaterialTheme.colorScheme.onSurface
-        else -> Color.Transparent
-    }
+private fun PickCell(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** False when the content draws its own tick, where the cell's corner would fall on text. */
+    showTick: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier
-            .border(2.dp, ring, RoundedCornerShape(50))
+            .focusRing(RoundedCornerShape(50), lift = 1.1f)
             .padding(4.dp)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            // No second focus or press layer: it is a square, and its corners showed outside the ring and the round choice.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = label
                 this.selected = selected
             },
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        content()
+        if (selected && showTick) ChosenTick(Modifier.align(Alignment.BottomEnd))
+    }
+}
+
+/** The tick on a chosen colour, picture or profile. */
+@Composable
+private fun ChosenTick(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(16.dp)
+            .background(MaterialTheme.colorScheme.surface, CircleShape)
+            .padding(1.dp)
+            .background(tv.halko.app.ui.theme.HalkoColors.Primary, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.Check, contentDescription = null, tint = tv.halko.app.ui.theme.HalkoColors.OnPrimary, modifier = Modifier.size(12.dp))
+    }
 }
 
 /** Changing an existing profile's icon, from Settings › Profiles. */
@@ -237,9 +287,10 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
+                // Kept inside the screen's safe area, clear of the top and bottom edges.
+                .padding(vertical = TvSafeVertical)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-                // Taller than a TV screen (540 dp) or a phone on its side: it scrolls, and focus brings each choice and
-                // the buttons into view.
+                // Taller than a TV screen (540 dp): it scrolls, and focus brings each choice and the buttons into view.
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -253,9 +304,14 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
                         label = p.name,
                         onClick = { chosenId = p.id },
                         modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                        showTick = false,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp)) {
-                            ProfileAvatar(p, 36.dp)
+                            // The tick sits on the picture's corner, not on the end of the name below it.
+                            Box {
+                                ProfileAvatar(p, 36.dp)
+                                if (p.id == profile.id) ChosenTick(Modifier.align(Alignment.BottomEnd))
+                            }
                             Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }
@@ -265,8 +321,9 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
             ProfileIconPicker(icon, profile.name, { icon = it })
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onDismiss) { Text("Done") }
-                Button(onClick = { onSave(profile, icon) }) { Text("Save ${profile.name}'s icon") }
+                // The TV's own buttons: focus fills them, so it can be seen from the sofa.
+                androidx.tv.material3.OutlinedButton(onClick = onDismiss) { androidx.tv.material3.Text("Done") }
+                androidx.tv.material3.Button(onClick = { onSave(profile, icon) }) { androidx.tv.material3.Text("Save ${profile.name}'s icon") }
             }
         }
     }

@@ -91,10 +91,10 @@ class PlexSource internal constructor(
     private suspend fun probe(c: PlexConnection): Boolean =
         http.ping("${c.uri.trimEnd('/')}/identity".toHttpUrl(), token)
 
-    /** GET a JSON [path] on the server and decode its MediaContainer. */
-    private suspend fun fetch(path: String, params: Map<String, String> = emptyMap()): Pair<PlexMapper, PlexContainer> {
+    /** GET a JSON [path] on the server and decode its MediaContainer; [limitMs] as in [PlexHttp.get]. */
+    private suspend fun fetch(path: String, params: Map<String, String> = emptyMap(), limitMs: Long = 0): Pair<PlexMapper, PlexContainer> {
         val base = base()
-        val body = send(base, path, params)
+        val body = send(base, path, params, limitMs)
         return PlexMapper(id, base, token, sizes) to PlexJson.decodeReply(PlexEnvelope.serializer(), body, config.displayName).container
     }
 
@@ -104,12 +104,12 @@ class PlexSource internal constructor(
     }
 
     /** On a network failure the connection is re-resolved on the next call. */
-    private suspend fun send(base: HttpUrl, path: String, params: Map<String, String>): String {
+    private suspend fun send(base: HttpUrl, path: String, params: Map<String, String>, limitMs: Long = 0): String {
         val url = base.resolve(RequestPaths.checked(path))!!.newBuilder().apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
         }.build()
         return try {
-            authorised { http.get(url, it) }
+            authorised { http.get(url, it, limitMs) }
         } catch (e: PlexHttpException) {
             throw e
         } catch (e: ProviderException) {
@@ -383,7 +383,13 @@ class PlexSource internal constructor(
 
     override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession {
         val base = base()
-        val (mapper, c) = fetch("/library/metadata/${ref.itemId}", mapOf("includeMarkers" to "1", "includeChapters" to "1"))
+        // A quick lookup on a live server: one that takes longer than this has stopped answering, and the viewer is told
+        // so rather than left on the loading screen. The stream itself (a conversion starting) has the player's own limits.
+        val (mapper, c) = fetch(
+            "/library/metadata/${ref.itemId}",
+            mapOf("includeMarkers" to "1", "includeChapters" to "1"),
+            limitMs = START_LIMIT_MS,
+        )
         val meta = c.metadata.firstOrNull() ?: throw IOException("Item ${ref.itemId} not found")
         val mediaIndex = request.versionIndex?.takeIf { it in meta.media.indices } ?: 0
         val media = meta.media.getOrNull(mediaIndex) ?: throw IOException("\"${meta.title}\" has no playable media")
@@ -447,6 +453,8 @@ class PlexSource internal constructor(
         val SHELF_TYPES = setOf("movie", "show", "episode", "season", "mixed")
         val SEARCH_TYPES = setOf("movie", "show", "episode")
         val ConnectionList = ListSerializer(PlexConnection.serializer())
+        /** The most a start waits for the title's details from the server. */
+        const val START_LIMIT_MS = 12_000L
     }
 }
 

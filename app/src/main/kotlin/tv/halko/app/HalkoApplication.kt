@@ -33,6 +33,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -95,6 +99,7 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             container.updater.start()
             container.webUi.start()
             container.started.complete(Unit)
+            container.watchlistNotesStart()
             // A profile removed while a clear-up step failed is finished now.
             container.profileRemoval.finishUnfinished()
             // Running a while without closing counts as a good start, whatever Home was doing.
@@ -127,8 +132,10 @@ class AppContainer(val app: Application) {
     /** Completes once profiles, servers, playlists and sync have started (see [HalkoApplication.onCreate]). */
     val started = kotlinx.coroutines.CompletableDeferred<Unit>()
 
+    // A server that doesn't take the connection within 5 s isn't there (a live one answers in well under a second, even
+    // over a slow link); one that is there but slow to answer keeps 30 s.
     val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
@@ -143,6 +150,8 @@ class AppContainer(val app: Application) {
 
     /** Switches the whole app to another Halko profile. */
     suspend fun switchProfile(profileId: String) {
+        // Old servers out first: while the switch is under way there are no servers rather than the wrong ones.
+        sourceManager.withdraw()
         profileManager.activate(profileId)
         sourceManager.switchStore(sourceStoreFor(profileId))
         iptvManager.profileChanged()
@@ -213,6 +222,22 @@ class AppContainer(val app: Application) {
 
     val discover = DiscoverRepository(app.settingsStore, httpClient, sourceRegistry, appScope) { type, ids -> catalog.owned(type, ids) }
 
+    /** Watchlist titles that came out or reached a server: a note in Halko, Watch Next cards on a TV, a notification on a phone if wanted. */
+    val watchlistNotes by lazy {
+        val dates = tv.halko.app.data.watchlist.WatchlistDates(discover)
+        val notifications = tv.halko.app.data.watchlist.OutNotifications(app)
+        tv.halko.app.data.watchlist.WatchlistNotes(
+            syncManager.local,
+            refreshDates = { profileId, now, today -> dates.refresh(syncManager.local, profileId, now, today, WATCHLIST_NOTE_LOOKUPS) },
+            television = app.isTelevision(),
+            publishCards = watchNext::publishWatchlist,
+            publishedCards = watchNext::watchlistSignature,
+            rememberCards = watchNext::rememberWatchlistSignature,
+            notify = notifications::post,
+            copies = { entries -> catalog.copiesWith(entries.map { it.type to it.ids }) },
+        )
+    }
+
     /** The start-up guard as the catalogue and Home see it. */
     val heapSafety = (app as HalkoApplication).startGuard.let { guard ->
         tv.halko.app.data.catalog.HeapSafety(
@@ -268,7 +293,7 @@ class AppContainer(val app: Application) {
         hydrate = { catalog.hydrate(it) },
         mdbKey = { syncManager.settings.value.apiKey },
         traktClientId = { syncManager.settings.value.trackers[tv.halko.app.data.sync.Tracker.TRAKT]?.clientId },
-        traktToken = { syncManager.trackers.tokenSource(tv.halko.app.data.sync.Tracker.TRAKT) },
+        traktToken = { syncManager.trackers.tokenSource(tv.halko.app.data.sync.Tracker.TRAKT, profileManager.active.value) },
         tmdb = discover::tmdbClient,
         http = httpClient,
         scope = appScope,
@@ -320,7 +345,41 @@ class AppContainer(val app: Application) {
 
     /** A query from "Search for … on Halko", waiting for the Search screen to take it. */
     val pendingSearch = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /**
+     * Checks for watchlist titles that came out or reached a server a little after start-up and after each profile
+     * switch, then every few hours while Halko runs, and once the titles settle after a library read or a sync (not more
+     * than every few minutes). The background job checks too ([tv.halko.app.data.background.BackgroundUpdateJob]).
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
+    fun watchlistNotesStart() {
+        appScope.launch {
+            kotlinx.coroutines.flow.merge(
+                catalog.revision.drop(1).map { },
+                syncManager.syncing.drop(1).filter { !it }.map { },
+            ).debounce(WATCHLIST_NOTE_SETTLE_MS).collect {
+                runCatching { watchlistNotes.check() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            }
+        }
+        appScope.launch {
+            profileManager.active.collectLatest {
+                watchlistNotes.profileChanged()
+                kotlinx.coroutines.delay(WATCHLIST_NOTE_DELAY_MS)
+                while (true) {
+                    runCatching { watchlistNotes.check() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    kotlinx.coroutines.delay(WATCHLIST_NOTE_EVERY_MS)
+                }
+            }
+        }
+    }
 }
+
+/** TMDB lookups for watchlist dates in one check; the rest wait for the next. */
+private const val WATCHLIST_NOTE_LOOKUPS = 20
+private const val WATCHLIST_NOTE_DELAY_MS = 20_000L
+private const val WATCHLIST_NOTE_EVERY_MS = 6 * 60 * 60_000L
+/** Quiet time after a library read or sync before looking for watchlist titles that reached a server. */
+private const val WATCHLIST_NOTE_SETTLE_MS = 2 * 60_000L
 
 /**
  * Waits for [AppContainer.started], so a screen or a link doesn't take the empty server list of the first moments for

@@ -71,6 +71,9 @@ class SourceManager(
         }
     }
 
+    /** Takes every server out of use, ahead of a profile switch, so nothing can reach the old profile's servers. */
+    suspend fun withdraw() = lock.withLock { _configs.value.forEach { registry.unregister(it.id) } }
+
     /** Swaps in another profile's servers: everything registered is replaced. */
     suspend fun switchStore(newStore: SourceStore) = lock.withLock {
         _configs.value.forEach { registry.unregister(it.id) }

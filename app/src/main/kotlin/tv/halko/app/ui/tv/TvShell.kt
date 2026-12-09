@@ -177,7 +177,6 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     TvLeaveGuard(enabled = back == ShellBack.ASK_TO_LEAVE)
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
-    val updateReady = updateState.updatePending
 
     val contentStart by animateDpAsState(if (showRail) RailContentStart else 0.dp, label = "contentStart")
 
@@ -201,6 +200,16 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
         val appearanceVm = tv.halko.app.ui.appearanceSettingsViewModel()
         var toast by remember { mutableStateOf<String?>(null) }
+        // A watchlist title came out or reached a server: said quietly on a main screen (never over the player or a title page), once.
+        val watchlistNotes = appContainer().watchlistNotes
+        val outNote by watchlistNotes.note.collectAsStateWithLifecycle()
+        LaunchedEffect(outNote, toast == null, showRail) {
+            val note = outNote ?: return@LaunchedEffect
+            if (toast != null || !showRail) return@LaunchedEffect
+            // Marked first: setting the toast restarts this effect, which would cancel the write.
+            watchlistNotes.shown(note)
+            toast = note.text
+        }
         val mediaActions = appContainer().mediaActions
         val themeMusic = appContainer().themeMusic
         // Theme tunes never carry on outside the app.
@@ -381,6 +390,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         state = state,
                         onOpenLocal = { nav.navigate(Routes.item(it)) },
                         onOpenTitle = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
+                        onRemove = vm::remove,
                     )
                 }
                 composable(
@@ -469,6 +479,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onCountry = { nav.navigate(Routes.COUNTRY_SETTINGS) },
                         hideMissingApps = vm.hideMissingApps.collectAsStateWithLifecycle().value,
                         onToggleHideMissingApps = vm::toggleHideMissingApps,
+                        leaveWhenWatched = vm.watchlistOptions.collectAsStateWithLifecycle().value.leaveWhenWatched,
+                        onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
                     )
                 }
                 composable(Routes.SERVICE_USES) {
@@ -1295,10 +1307,17 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 },
                 focusRequester = railFocus,
                 onFocusChanged = { railFocused = it },
-                updateAvailable = updateReady,
-                onUpdate = { nav.navigate(Routes.ABOUT) },
-                profileName = profileList.firstOrNull { it.id == activeProfile }?.name,
+                update = updateState,
+                onInstallUpdate = { update ->
+                    updater.dismissPrompt()
+                    nav.navigate(Routes.ABOUT)
+                    updater.install(update)
+                },
+                installedVersion = updater.installedVersion,
+                profile = profileList.firstOrNull { it.id == activeProfile },
+                profileCount = profileList.size,
                 onProfiles = { showProfiles = true },
+                onManageProfiles = { nav.navigate(Routes.PROFILES) },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()

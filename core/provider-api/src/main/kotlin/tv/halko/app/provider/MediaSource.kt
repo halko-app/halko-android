@@ -225,7 +225,48 @@ data class PlaybackRequest(
     val allowTranscode: Boolean = true,
     /** The HDR formats in detail, for servers that plan HDR from them; null when the display couldn't be asked. */
     val hdr: HdrSupport? = null,
+    /**
+     * The player draws ASS / SSA subtitles as authored (positions, fonts, karaoke), with fonts attached to a file it
+     * reads as it is; false when it shows only their text.
+     */
+    val assStyling: Boolean = false,
+    /**
+     * Sound formats this device decodes but would rather not be sent, because the TV or receiver takes Dolby Digital
+     * as it is but not these: decoding them here loses the surround channels. They are left out of [audioCodecs]. A
+     * file whose chosen track is in one of them plays a same-language track the output takes instead, when it has one
+     * ([passthroughAlternative]); otherwise the server converts the sound.
+     */
+    val audioAvoided: Set<String> = emptySet(),
+    /**
+     * The viewer picked the audio track by hand: it is never swapped for another, so a server plans for the file's sound
+     * as it is (converting it if needed) rather than for a [passthroughAlternative].
+     */
+    val audioPicked: Boolean = false,
 )
+
+/** One of a file's audio tracks as a server lists it: its codec (server naming) and language. */
+data class AudioStreamInfo(val codec: String?, val language: String?)
+
+/**
+ * When the track at [chosen] in [tracks] is in a format in [PlaybackRequest.audioAvoided], the index of a track in the
+ * same language that the TV or receiver takes as it is (Dolby Digital Plus before Dolby Digital before DTS); else null.
+ * Always null when the viewer picked the track by hand ([PlaybackRequest.audioPicked]).
+ */
+fun PlaybackRequest.passthroughAlternative(tracks: List<AudioStreamInfo>, chosen: Int): Int? {
+    if (audioPicked) return null
+    val current = tracks.getOrNull(chosen) ?: return null
+    if (current.codec?.lowercase() !in audioAvoided) return null
+    val language = current.language?.lowercase()
+    return tracks.indices
+        .filter { i ->
+            val codec = tracks[i].codec?.lowercase()
+            i != chosen && codec != null && codec in audioPassthrough && codec !in audioAvoided &&
+                tracks[i].language?.lowercase() == language
+        }
+        .minByOrNull { i -> PASSTHROUGH_ORDER.indexOf(tracks[i].codec?.lowercase()).let { if (it < 0) PASSTHROUGH_ORDER.size else it } }
+}
+
+private val PASSTHROUGH_ORDER = listOf("eac3", "ac3", "dca", "dts")
 
 /**
  * HDR formats, each one either supported or not. [dolbyVision] maps each Dolby Vision profile number to the highest

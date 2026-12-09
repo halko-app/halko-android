@@ -717,6 +717,26 @@ class CatalogManager(
         }
     }
 
+    /**
+     * The server copies of films and shows with any of these external ids ([wanted]), in the servers' priority order,
+     * through the id indexes: the work follows the list, not the libraries. Only libraries this profile can see count
+     * (Off ones and those read as another of the server's users are left out). Null in light mode or when the catalogue
+     * can't be read, so a caller can tell "none" from "can't say".
+     */
+    suspend fun copiesWith(wanted: List<Pair<MediaType, tv.halko.app.core.model.ExternalIds>>): List<MediaItem>? {
+        if (safety.light()) return null
+        val wantedHere = wanted.filter { (type, ids) -> (type == MediaType.MOVIE || type == MediaType.SHOW) && !ids.isEmpty }
+        if (wantedHere.isEmpty()) return emptyList()
+        val priority = registry.sources.value.map { it.id }
+        val rank = priority.withIndex().associate { (i, id) -> id to i }
+        return read("watchlist copies", null) {
+            val hidden = hidden()
+            wantedHere.groupBy({ it.first }, { it.second }).flatMap { (type, ids) ->
+                db.byExternalIds(type, ids.mapNotNull { it.imdb }, ids.mapNotNull { it.tmdb }, ids.mapNotNull { it.tvdb }, priority, hidden)
+            }.sortedBy { rank[it.ref.source] ?: Int.MAX_VALUE }
+        }
+    }
+
     /** Every server copy of [item] (including itself when catalogued), for the details page's server picker. */
     suspend fun copiesOf(item: MediaItem): List<MediaItem> = read("copies", emptyList()) {
         val ids = registry.sources.value.map { it.id }

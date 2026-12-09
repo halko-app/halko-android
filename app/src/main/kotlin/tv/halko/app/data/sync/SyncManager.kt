@@ -157,7 +157,7 @@ class SyncManager(
             get() = listOf(apiKey, account, policy, scrobble, overrides, lastSync, lastResult, echoes, services, interval, lookback)
     }
 
-    private fun keys(profileId: String = profile.value) = Keys(ProfileManager.scope(profileId))
+    private fun keys(profileId: String) = Keys(ProfileManager.scope(profileId))
 
     /** The Trakt and Simkl sign-ins. */
     val trackers: TrackerAccounts = TrackerAccounts(dataStore, profile, client, scope) { sync() }
@@ -212,12 +212,13 @@ class SyncManager(
         val id: String get() = tracker?.id ?: SyncServiceIds.MDBLIST
     }
 
-    private suspend fun linked(s: SyncSettings = settings.value, profileId: String = profile.value): List<Linked> =
+    private suspend fun linked(s: SyncSettings = settings.value, profileId: String): List<Linked> =
         listOfNotNull(s.apiKey?.let { Linked("MDBList", service(it), null) }) +
             Tracker.entries.mapNotNull { t -> trackers.service(t, profileId)?.let { Linked(t.label, it, t) } }
 
     /** Validates the key with MDBList and saves it. Throws [ProviderException] with a readable message. */
     suspend fun connect(apiKey: String) {
+        val profileId = profile.value
         val key = apiKey.trim()
         if (key.isEmpty()) throw ProviderException("Paste your MDBList API key.")
         val account = try {
@@ -227,7 +228,7 @@ class SyncManager(
         } catch (e: Exception) {
             throw ProviderException("Couldn't reach MDBList. Check your connection.", e)
         }
-        val k = keys()
+        val k = keys(profileId)
         val sealed = CryptoBox.encrypt(key)
         dataStore.edit {
             it[k.apiKey] = sealed
@@ -240,7 +241,7 @@ class SyncManager(
 
     suspend fun disconnect() {
         forgetWatchlists()
-        val k = keys()
+        val k = keys(profile.value)
         dataStore.edit { p ->
             p.remove(k.apiKey)
             p.remove(k.account)
@@ -251,7 +252,7 @@ class SyncManager(
 
     suspend fun update(change: (SyncSettings) -> SyncSettings) {
         val next = change(settings.value)
-        val k = keys()
+        val k = keys(profile.value)
         dataStore.edit {
             it[k.policy] = next.policy.name
             it[k.scrobble] = next.scrobble
@@ -447,9 +448,9 @@ class SyncManager(
     }
 
     /** Halko's watchlist, newest first, joined with the services' first when they are due. */
-    private suspend fun watchlist(): List<SyncIdentity> {
+    private suspend fun watchlist(profileId: String): List<SyncIdentity> {
         attempt { syncWatchlist() }
-        return local.read().entries.map { it.identity }
+        return local.read(profileId).entries.map { it.identity }
     }
 
     /**
@@ -457,15 +458,17 @@ class SyncManager(
      * Cached for 30 minutes to stay well inside the services' limits.
      */
     suspend fun watchlistItems(sources: List<MediaSource>): List<MediaItem> {
-        val key = cacheKey() + "|" + local.read().entries.size
+        val profileId = profile.value
+        val key = cacheKey() + "|" + local.read(profileId).entries.size
         watchlistCache?.takeIf { it.first == key && System.currentTimeMillis() - watchlistAt < WATCHLIST_TTL_MS }?.let { return it.second }
-        val identities = watchlist()
+        val identities = watchlist(profileId)
         val candidates = sources.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
-        val items = identities.take(WATCHLIST_LIMIT).mapNotNull { identity ->
+        val found = identities.take(WATCHLIST_LIMIT).mapNotNull { identity ->
             candidates.firstNotNullOfOrNull { src ->
                 attempt { src.findLocal(identity) }?.let { ref -> attempt { src.item(ref) } }
-            }
+            }?.let { identity to it }
         }
+        val items = leaveWatched(profileId, found)
         watchlistAt = System.currentTimeMillis()
         watchlistCache = key to items
         return items
@@ -501,6 +504,32 @@ class SyncManager(
         forgetWatchlists()
     }
 
+    /**
+     * Takes titles a server shows watched off [profileId]'s own list when its setting is on
+     * ([tv.halko.app.data.watchlist.WatchlistLeave]), and returns the server copies of those left.
+     */
+    private suspend fun leaveWatched(profileId: String, found: List<Pair<SyncIdentity, MediaItem>>): List<MediaItem> {
+        if (found.isEmpty() || !local.readOptions(profileId).leaveWhenWatched) return found.map { it.second }
+        // The titles and their watched state were read for whichever profile was active then: after a switch they may
+        // be another profile's, so nothing leaves (the next read does it).
+        if (profile.value != profileId) return found.map { it.second }
+        val after = local.change(profileId) { tv.halko.app.data.watchlist.WatchlistLeave.sweep(it, found, System.currentTimeMillis()) }
+        return found.filter { (identity, _) -> after.contains(identity.type, identity.ids) }.map { it.second }
+    }
+
+    /**
+     * The viewer marked [item] watched in Halko: it leaves the active profile's own list when the setting is on and it
+     * counts as watched for good (a film; a show that has ended). The services aren't told. [profileId]: the profile
+     * that marked it, taken before the servers were asked, so a switch meanwhile doesn't change another profile's list.
+     */
+    suspend fun markedWatched(identity: SyncIdentity, item: MediaItem, profileId: String) {
+        if (!local.readOptions(profileId).leaveWhenWatched) return
+        val entry = local.read(profileId).find(identity.type, identity.ids) ?: return
+        if (!tv.halko.app.data.watchlist.WatchlistLeave.leaves(entry, item, marked = true)) return
+        local.change(profileId) { tv.halko.app.data.watchlist.WatchlistLeave.leave(it, identity, System.currentTimeMillis()) }
+        forgetWatchlists()
+    }
+
     /** Takes a title off Halko's watchlist and, now or at the next sync, off each connected service's. */
     suspend fun removeFromWatchlist(identity: SyncIdentity) {
         val profileId = profile.value
@@ -530,16 +559,17 @@ class SyncManager(
 
     /** Whether a connected watchlist has this title. */
     suspend fun watchlistContains(identity: SyncIdentity): Boolean =
-        local.read().contains(identity.type, identity.ids)
+        local.read(profile.value).contains(identity.type, identity.ids)
 
     /** Sends live "now playing" to the connected services. Fire-and-forget; failures never affect playback. */
     fun scrobble(ref: MediaRef, action: ScrobbleEvent.Action, progressPercent: Float) {
         val s = settings.value
         if (!s.connected) return
+        val profileId = profile.value
         val config = configs.value.firstOrNull { it.id == ref.source } ?: return
         val source = registry[ref.source] ?: return
         scope.launch {
-            val links = linked(s).filter { s.includes(config, it.id) && s.options(it.id).scrobble != false }
+            val links = linked(s, profileId).filter { s.includes(config, it.id) && s.options(it.id).scrobble != false }
             if (links.isEmpty()) return@launch
             val identity = identities[ref] ?: attempt { source.syncIdentity(ref) }?.also { identities[ref] = it } ?: return@launch
             links.forEach { link -> launch { attempt { link.service.scrobble(ScrobbleEvent(action, identity, progressPercent)) } } }

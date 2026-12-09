@@ -25,12 +25,18 @@ data class WatchlistEntry(
     val addedAt: Long,
     /** "2027-05-14"; null until looked up, or when TMDB has no date. */
     val released: String? = null,
-    /** When [released] was last looked up (epoch ms); 0 never. */
+    /** When TMDB was last asked about this title (epoch ms), whatever it answered; 0 never. */
     val checkedAt: Long = 0,
     /** The services whose last good reply held this title. */
     val seenOn: Set<String> = emptySet(),
     /** Services still owed this title (an add that hasn't reached them yet). */
     val pending: Set<String> = emptySet(),
+    /** The viewer has been told it came out ([WatchlistOut]). */
+    val outNoted: Boolean = false,
+    /** A server's copy was seen not yet watched, so watching it later takes it off ([WatchlistLeave]). */
+    val seenUnwatched: Boolean = false,
+    /** The viewer has been told it reached one of their servers ([WatchlistArrived]). */
+    val arrivedNoted: Boolean = false,
 ) {
     val ids: ExternalIds get() = ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
     val identity: SyncIdentity get() = SyncIdentity(type, ids)
@@ -38,7 +44,10 @@ data class WatchlistEntry(
     fun sameAs(type: MediaType, ids: ExternalIds): Boolean = this.type == type && this.ids.matches(ids)
 }
 
-/** A title taken off the list, kept a while so an older copy coming back from a service doesn't bring it back. */
+/**
+ * A title taken off the list. It is kept until the title is added again, in Halko or on a service that was seen without
+ * it, so an older copy on a service never brings it back; only the newest [WatchlistMerge.REMOVALS_CAP] are kept.
+ */
 @Serializable
 data class WatchlistRemoval(
     val type: MediaType,
@@ -48,13 +57,15 @@ data class WatchlistRemoval(
     val removedAt: Long,
     /** Services still owed the removal. */
     val owed: Set<String> = emptySet(),
+    /** Services seen without the title since it was removed: if one lists it again, it was added there again. */
+    val goneFrom: Set<String> = emptySet(),
 ) {
     val ids: ExternalIds get() = ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
 
     fun sameAs(type: MediaType, ids: ExternalIds): Boolean = this.type == type && this.ids.matches(ids)
 }
 
-/** A profile's whole watchlist: the titles, newest first, and recent removals. */
+/** A profile's whole watchlist: the titles, newest first, and the removals, oldest first. */
 @Serializable
 data class WatchlistData(
     val entries: List<WatchlistEntry> = emptyList(),
@@ -72,7 +83,9 @@ data class WatchlistData(
  */
 object WatchlistMerge {
     const val CAP = 500
-    const val REMOVALS_KEPT_MS = 90L * 24 * 60 * 60 * 1000
+
+    /** Removals kept; past this the oldest is forgotten, and a service still holding it could bring it back. */
+    const val REMOVALS_CAP = 2000
 
     /** A reply this many titles short of what was there, and empty, is taken as a failure, not as everything removed. */
     const val EMPTY_REPLY_DOUBT = 5
@@ -102,7 +115,7 @@ object WatchlistMerge {
         val removal = WatchlistRemoval(type, gone.tmdb, gone.imdb, gone.tvdb, removedAt = now, owed = services)
         return data.copy(
             entries = data.entries - gone,
-            removals = data.removals.filterNot { it.sameAs(type, ids) } + removal,
+            removals = (data.removals.filterNot { it.sameAs(type, ids) } + removal).takeLast(REMOVALS_CAP),
         )
     }
 
@@ -135,19 +148,20 @@ object WatchlistMerge {
             }
         }
         val removed = data.entries.filter { e -> entries.none { it === e || it.sameAs(e.type, e.ids) } }
+        // A removed title listed again by a service that was seen without it was added there again: it comes back.
+        val addedAgain = data.removals.filter { r -> service in r.goneFrom && listed.any { r.sameAs(it.type, it.ids) } }
+        val holding = data.removals - addedAgain.toSet()
         val newcomers = listed.filter { id ->
             entries.none { it.sameAs(id.type, id.ids) } &&
-                data.removals.none { it.sameAs(id.type, id.ids) } &&
+                holding.none { it.sameAs(id.type, id.ids) } &&
                 removed.none { it.sameAs(id.type, id.ids) }
         }.map { id ->
             WatchlistEntry(type = id.type, tmdb = id.ids.tmdb, imdb = id.ids.imdb, tvdb = id.ids.tvdb, addedAt = now, seenOn = setOf(service))
         }
         entries = (entries + newcomers).take(CAP)
-        // A removal the service still lists stays owed; one it no longer lists is done.
-        val removals = data.removals.mapNotNull { r ->
-            val stillThere = listed.any { r.sameAs(it.type, it.ids) }
-            val owed = if (stillThere) r.owed else r.owed - service
-            r.copy(owed = owed).takeIf { now - r.removedAt < REMOVALS_KEPT_MS }
+        // A removal the service still lists stays owed; one it no longer lists is done there.
+        val removals = holding.map { r ->
+            if (listed.any { r.sameAs(it.type, it.ids) }) r else r.copy(owed = r.owed - service, goneFrom = r.goneFrom + service)
         }
         return WatchlistData(entries, removals)
     }

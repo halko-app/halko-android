@@ -1028,11 +1028,14 @@ function renderKeys(k) {
     if (form.seerrKey.value.trim()) body.seerrKey = form.seerrKey.value.trim();
     act(form.querySelector('button[type=submit]'), async () => renderKeys(await api('POST', '/api/keys/discover', body)), 'Discover settings saved');
   });
+  const leave = h('input', { type: 'checkbox', checked: !!(k.watchlist && k.watchlist.leaveWhenWatched) });
+  leave.addEventListener('change', () => act(null, async () => renderKeys(await api('POST', '/api/watchlist', { leaveWhenWatched: leave.checked })), 'Saved'));
   $('#discover').replaceChildren(
     h('div', { class: 'card-head' }, h('h2', { text: 'Discover & requests' }), h('span', { class: 'muted small', text: 'TMDB for Discover and Services; Overseerr / Jellyseerr for requests' })),
     helpBox(d.tmdbHelp, !d.tmdbKey),
     helpBox({ ...d.seerrHelp, steps: d.seerrHelp.steps }, false),
-    form);
+    form,
+    settingRow('Watched titles leave the watchlist', 'A film once watched; a show once it has ended and every episode is watched. Halko\u2019s own watchlist only.', h('label', { class: 'switch' }, leave, h('span'))));
 }
 
 // ---------- settings ----------
@@ -1188,6 +1191,7 @@ function renderSettings(st) {
     toggleRow('player', ['subtitleChoiceFromServer', 'Use your Silo profile’s subtitle choices', 'When playing from Silo, subtitles turn on and off by your profile’s language and mode. What you pick on this TV comes first.'], st.player.subtitleChoiceFromServer ?? true),
     toggleRow('player', ['subtitleFromServer', 'Use your Silo profile’s subtitle style', 'When playing from Silo, subtitles look the way your Silo profile (or its setting for this TV) has them.'], st.player.subtitleFromServer ?? true),
     toggleRow('player', ['subtitleFileStyles', 'Use the file’s own styles', 'Colours, positions and fonts from styled subtitle files instead of the above.'], st.player.subtitleFileStyles),
+    toggleRow('player', ['subtitleAssAsAuthored', 'Styled subtitles (ASS / SSA) as the file has them', 'Fonts, positions, signs and karaoke as made. Your size, colour and edge don’t apply to them; turn this off to show their text in your style.'], st.player.subtitleAssAsAuthored ?? true),
     h('h2', { text: 'Other apps' }),
     choiceRow('player', ['externalMedia', 'Play films and shows in', 'Halko’s own player, or another video app such as VLC or MX Player. Another app picks up where you left off and tells Halko where you stopped.'],
       ['Halko', 'Another app'], st.player.externalMedia ?? 0),

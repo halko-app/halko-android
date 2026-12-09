@@ -17,6 +17,8 @@ import tv.halko.app.provider.RequestPaths
 /**
  * Links into Halko, from Watch Next cards, launcher search and voice:
  * - halko://item/<source>/<id>: a title's page;
+ * - halko://title/<MOVIE|SHOW>/<tmdb id>: a title's page by its TMDB id (Watch Next's watchlist cards, notifications);
+ * - halko://watchlist: the watchlist page (a notification for several titles);
  * - halko://channel/<playlist>/<id>: tune in;
  * - halko://voice/search?q=…: the Search screen with the words filled in;
  * - halko://voice/play?q=…: play the best match (see [tv.halko.app.data.search.voiceTarget]);
@@ -39,6 +41,9 @@ object DeepLinks {
                 "item" -> if (segments.size >= 2 && RequestPaths.isSafeId(segments[1])) {
                     nav.navigate(Routes.item(MediaRef(SourceId(segments[0]), segments[1])))
                 }
+                // Only a film or show and a number: anything else is ignored.
+                "title" -> titleTarget(segments)?.let { (type, id) -> nav.navigate(Routes.discoverTitle(type, id)) }
+                "watchlist" -> nav.navigate(Routes.WATCHLIST)
                 "channel" -> if (segments.size >= 2) nav.navigate(Routes.live(segments[0], segments[1]))
                 // Debug builds only: release builds never start playback from another app's link.
                 "play" -> if (tv.halko.app.BuildConfig.DEBUG && segments.size >= 2 && RequestPaths.isSafeId(segments[1])) {
@@ -65,6 +70,18 @@ object DeepLinks {
                 }
             }
         }
+    }
+
+    /** A title link's type and TMDB id, or null when it isn't a film or show with a plain number. */
+    internal fun titleTarget(segments: List<String>): Pair<tv.halko.app.core.model.MediaType, Long>? {
+        if (segments.size != 2) return null
+        val type = when (segments[0]) {
+            "MOVIE" -> tv.halko.app.core.model.MediaType.MOVIE
+            "SHOW" -> tv.halko.app.core.model.MediaType.SHOW
+            else -> return null
+        }
+        val id = segments[1].takeIf { it.length in 1..12 && it.all(Char::isDigit) }?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        return type to id
     }
 
     private fun search(q: String, nav: NavController, container: AppContainer) {

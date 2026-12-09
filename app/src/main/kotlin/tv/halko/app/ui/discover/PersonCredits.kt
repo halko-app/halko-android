@@ -82,6 +82,6 @@ object PersonCredits {
     fun dueLabel(released: String?): String? {
         released ?: return null
         val date = runCatching { java.time.LocalDate.parse(released) }.getOrNull() ?: return released.take(4).let { "Due $it" }
-        return "Due " + date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.UK))
+        return "Due " + tv.halko.app.ui.common.DateWords.date(date)
     }
 }

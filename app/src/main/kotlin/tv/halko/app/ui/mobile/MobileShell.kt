@@ -148,6 +148,28 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             snackbar.showSnackbar("Settings moved: tap the logo at the top.", duration = androidx.compose.material3.SnackbarDuration.Long)
         }
     }
+    // A watchlist title came out or reached a server and no notification told of it: a snackbar on a main page, once.
+    val outNote by container.watchlistNotes.note.collectAsStateWithLifecycle()
+    LaunchedEffect(outNote, current != null) {
+        val note = outNote ?: return@LaunchedEffect
+        if (current == null) return@LaunchedEffect
+        container.watchlistNotes.shown(note)
+        shellScope.launch {
+            val result = snackbar.showSnackbar(note.text, actionLabel = "Open", duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                val one = note.titles.singleOrNull()
+                val tmdb = one?.tmdb
+                val opens = note.opens
+                nav.navigate(
+                    when {
+                        opens != null -> Routes.item(opens)
+                        one != null && tmdb != null -> Routes.discoverTitle(one.type, tmdb)
+                        else -> Routes.WATCHLIST
+                    },
+                )
+            }
+        }
+    }
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         bottomBar = {
@@ -318,6 +340,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onServiceUses = { nav.navigate(Routes.SERVICE_USES) },
                     hideMissingApps = hideMissing,
                     onToggleHideMissingApps = vm::toggleHideMissingApps,
+                    watchlistOptions = vm.watchlistOptions.collectAsStateWithLifecycle().value,
+                    onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
+                    onNotifyOnPhone = vm::setNotifyOnPhone,
                 )
             }
             composable(Routes.SERVICE_USES) {

@@ -191,6 +191,7 @@ internal data class JfStream(
     @SerialName("VideoRange") val videoRange: String? = null,
     @SerialName("VideoRangeType") val videoRangeType: String? = null,
     @SerialName("IsForced") val forced: Boolean = false,
+    @SerialName("IsDefault") val isDefault: Boolean = false,
     @SerialName("IsExternal") val external: Boolean = false,
     @SerialName("IsTextSubtitleStream") val textSubtitle: Boolean = false,
     @SerialName("DeliveryMethod") val deliveryMethod: String? = null,

@@ -5,10 +5,8 @@
 package tv.halko.app.ui.common
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +23,6 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +46,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import tv.halko.app.isTelevision
-import tv.halko.app.ui.theme.TextButton
+import tv.halko.app.ui.theme.ListItem as TvListItem
+import tv.halko.app.ui.theme.LocalListRowFocused
+import tv.halko.app.ui.theme.listRowSecondary
 
 /** One line in a show/hide and reorder list. */
 data class ReorderEntry(
@@ -138,7 +137,6 @@ fun ReorderScreen(
             val carried = carry?.key == entry.key
             val latest by rememberUpdatedState(entry)
             val rowModifier = Modifier
-                .then(if (carried) Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
                 .then(if (entry.key == initiallyCarried) Modifier.focusRequester(start) else if (index == 0) Modifier.focusRequester(first) else Modifier)
                 .onPreviewKeyEvent { e ->
                     if (!carried) return@onPreviewKeyEvent false
@@ -153,19 +151,19 @@ fun ReorderScreen(
                         else -> false
                     }
                 }
-                .combinedClickable(
-                    onClick = { carry = if (carried) null else ReorderMoves.pickUp(current, entry.key) },
-                    // Hold OK to show or hide: the button at the end of the line can't be reached with a remote.
-                    onLongClick = if (showToggle && !carried) ({ onToggle(latest) }) else null,
-                )
-            ListItem(
+            val picture = reorderPicture(entry)
+            // The shared list row: the theme's focus fill, gold text and bar; a carried row is the chosen tint.
+            TvListItem(
+                selected = carried,
+                onClick = { carry = if (carried) null else ReorderMoves.pickUp(current, entry.key) },
+                // Hold OK to show or hide: a button at the end of the line can't be reached with a remote.
+                onLongClick = if (showToggle && !carried) ({ onToggle(latest) }) else null,
                 modifier = rowModifier,
-                colors = if (carried) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer) else ListItemDefaults.colors(),
                 headlineContent = { Text(entry.name) },
                 leadingContent = if (carried) {
                     { Icon(Icons.Rounded.SwapVert, contentDescription = null) }
                 } else {
-                    reorderPicture(entry)
+                    picture?.let { p -> { p() } }
                 },
                 supportingContent = {
                     Text(
@@ -174,17 +172,13 @@ fun ReorderScreen(
                         } else {
                             listOfNotNull(if (!showToggle) null else if (entry.hidden) "Hidden" else "Shown", entry.detail).joinToString(" · ")
                         },
+                        color = listRowSecondary(LocalListRowFocused.current),
                     )
-                },
-                trailingContent = {
-                    if (!carried && showToggle) {
-                        TextButton(onClick = { onToggle(entry) }) { Text(if (entry.hidden) "Show" else "Hide") }
-                    }
                 },
             )
             HorizontalDivider()
         }
-        if (onReset != null) item(key = "reorder:reset") { ResetOrderRow(onReset) }
+        if (onReset != null) item(key = "reorder:reset") { TvResetOrderRow(onReset) }
     }
     // Again when the row to pick up arrives late (online lists and smart lists load after the built-in rows).
     val carriedArrived = initiallyCarried != null && entries.any { it.key == initiallyCarried }
@@ -216,6 +210,27 @@ internal fun ResetOrderRow(onReset: () -> Unit) {
             },
         headlineContent = { Text("Reset to the default order") },
         supportingContent = { Text(if (armed) "Press again to reset" else "Puts back the default choices and their order") },
+    )
+}
+
+/** [ResetOrderRow] on the TV, on the shared list row. */
+@Composable
+private fun TvResetOrderRow(onReset: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    TvListItem(
+        selected = false,
+        onClick = {
+            if (armed) onReset()
+            armed = !armed
+        },
+        modifier = Modifier.onFocusChanged { if (!it.hasFocus) armed = false },
+        headlineContent = { Text("Reset to the default order") },
+        supportingContent = {
+            Text(
+                if (armed) "Press again to reset" else "Puts back the default choices and their order",
+                color = listRowSecondary(LocalListRowFocused.current),
+            )
+        },
     )
 }
 

@@ -74,11 +74,51 @@ class WatchlistMergeTest {
     }
 
     @Test
-    fun `removals are forgotten after ninety days`() {
+    fun `a removal stays until the title is added again`() {
+        val year = 365L * 24 * 60 * 60 * 1000
         var data = WatchlistMerge.add(WatchlistData(), film(1), emptySet())
         data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(1), setOf("trakt"), now = 0)
-        data = WatchlistMerge.read(data, "simkl", emptyList(), now = WatchlistMerge.REMOVALS_KEPT_MS + 1)
+        data = WatchlistMerge.read(data, "simkl", listOf(id(1)), now = year)
+        assertFalse(data.contains(MediaType.MOVIE, ids(1)))
+        assertEquals(1, data.removals.size)
+        data = WatchlistMerge.add(data, film(1), emptySet())
+        assertTrue(data.contains(MediaType.MOVIE, ids(1)))
         assertEquals(emptyList<WatchlistRemoval>(), data.removals)
+    }
+
+    @Test
+    fun `a title added again on a service after its removal reached there comes back`() {
+        var data = WatchlistMerge.read(WatchlistData(), "trakt", listOf(id(1)), now = 10)
+        data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(1), setOf("trakt"), now = 20)
+        data = WatchlistMerge.delivered(data, "trakt", MediaType.MOVIE, ids(1), added = false)
+        data = WatchlistMerge.read(data, "trakt", listOf(id(1)), now = 30)
+        assertFalse("a slow copy from before the removal reached it", data.contains(MediaType.MOVIE, ids(1)))
+        data = WatchlistMerge.read(data, "trakt", emptyList(), now = 40)
+        data = WatchlistMerge.read(data, "trakt", listOf(id(1)), now = 50)
+        assertTrue(data.contains(MediaType.MOVIE, ids(1)))
+        assertEquals(emptyList<WatchlistRemoval>(), data.removals)
+    }
+
+    @Test
+    fun `a title that left when watched stays off while the service still lists it`() {
+        var data = WatchlistMerge.read(WatchlistData(), "trakt", listOf(id(1)), now = 10)
+        data = WatchlistLeave.leave(data, id(1), now = 20)
+        data = WatchlistMerge.read(data, "trakt", listOf(id(1)), now = 30)
+        assertFalse(data.contains(MediaType.MOVIE, ids(1)))
+        data = WatchlistMerge.read(data, "trakt", emptyList(), now = 40)
+        data = WatchlistMerge.read(data, "trakt", listOf(id(1)), now = 50)
+        assertTrue("added on the service again to watch again", data.contains(MediaType.MOVIE, ids(1)))
+    }
+
+    @Test
+    fun `only the newest removals are kept`() {
+        var data = WatchlistData()
+        (1L..(WatchlistMerge.REMOVALS_CAP + 2L)).forEach {
+            data = WatchlistMerge.add(data, film(it), emptySet())
+            data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(it), emptySet(), now = it)
+        }
+        assertEquals(WatchlistMerge.REMOVALS_CAP, data.removals.size)
+        assertEquals(3L, data.removals.first().tmdb)
     }
 
     @Test

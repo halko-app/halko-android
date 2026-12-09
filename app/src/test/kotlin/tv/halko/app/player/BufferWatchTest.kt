@@ -13,11 +13,42 @@ class BufferWatchTest {
     private fun watch(choice: WhenBuffering = WhenBuffering.AUTOMATICALLY, picked: Boolean = false) =
         BufferWatch(choice, viewerPicked = { picked })
 
+    /** Long enough into the play for stalls to count. */
+    private val settled = BufferWatch.SETTLE_MS
+
+    private fun BufferWatch.stall(nowMs: Long, current: Int?, measured: Int?) = stall(nowMs, current, measured, settled)
+
     /** Three stalls 10 s apart, as a struggling connection gives. */
     private fun BufferWatch.struggle(current: Int?, measured: Int? = null): Decision {
         stall(0, current, measured)
         stall(10_000, current, measured)
         return stall(20_000, current, measured)
+    }
+
+    @Test
+    fun `stalls while a stream is starting up don't count`() {
+        val w = watch()
+        // Three stalls in the first seconds of play, as a server conversion warming up gives.
+        assertEquals(Decision.None, w.stall(0, null, 500, playedMs = 1_000))
+        assertEquals(Decision.None, w.stall(2_000, null, 500, playedMs = 2_000))
+        assertEquals(Decision.None, w.stall(4_000, null, 500, playedMs = 4_000))
+        // Once it has played a while, they do.
+        w.stall(30_000, null, 500, playedMs = settled)
+        w.stall(40_000, null, 500, playedMs = settled + 5_000)
+        assertEquals(Decision.Lower(2_000), w.stall(50_000, null, 500, playedMs = settled + 9_000))
+    }
+
+    @Test
+    fun `a measured rate under every step still lowers to the lowest one`() {
+        // 70 % of 1 Mbps is under the lowest step: it can still go lower than no limit, or than 8 Mbps.
+        assertEquals(Decision.Lower(2_000), watch().struggle(current = null, measured = 1_000))
+        assertEquals(Decision.Lower(2_000), watch().struggle(current = 8_000, measured = 1_000))
+    }
+
+    @Test
+    fun `it says it can't go lower only at the lowest step`() {
+        assertEquals(Decision.CantLower, watch().struggle(current = 2_000, measured = 1_000))
+        assertEquals(Decision.CantLower, watch().struggle(current = 1_000))
     }
 
     @Test

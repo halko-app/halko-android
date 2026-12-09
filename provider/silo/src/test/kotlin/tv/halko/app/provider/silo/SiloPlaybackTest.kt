@@ -59,6 +59,32 @@ class SiloPlaybackTest {
         assertTrue("hls" in deliveries)
     }
 
+    private fun subtitles(body: JsonObject, delivery: String): JsonObject =
+        body.getValue("client_playback_context").jsonObject.getValue("deliveries").jsonObject
+            .getValue(delivery).jsonObject.getValue("subtitles").jsonObject
+
+    private fun JsonObject.flag(key: String) = getValue(key).jsonPrimitive.content.toBooleanStrict()
+
+    @Test
+    fun assStylingIsClaimedOnlyWhenThePlayerDrawsIt() {
+        val plain = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", request, 0.0, host))
+        for (delivery in listOf("original_http", "progressive", "hls")) {
+            assertFalse(subtitles(plain, delivery).flag("ass_styling"))
+            assertFalse(subtitles(plain, delivery).flag("font_attachments"))
+        }
+
+        val styled = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", request.copy(assStyling = true), 0.0, host))
+        for (delivery in listOf("original_http", "progressive", "hls")) {
+            assertTrue(subtitles(styled, delivery).flag("ass_styling"))
+        }
+        // Only a file read as it is carries its attached fonts to the player.
+        assertTrue(subtitles(styled, "original_http").flag("font_attachments"))
+        assertFalse(subtitles(styled, "progressive").flag("font_attachments"))
+        assertFalse(subtitles(styled, "hls").flag("font_attachments"))
+        // Text conversion stays allowed when styling can't be kept.
+        assertEquals("compatible", styled.getValue("subtitle_fidelity_preference").jsonPrimitive.content)
+    }
+
     @Test
     fun startBodyCarriesTheFinalizedV3Shape() {
         val json = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", request, 90.0, host))
@@ -231,5 +257,16 @@ class SiloPlaybackTest {
         assertEquals(null, partial.dolbyVisionProfileLevels)
         val full = SiloPlaybackRequests.hdrDetails(HdrFormats(dolbyVision = mapOf(8 to 9, 5 to 6)))
         assertEquals(listOf(DolbyVisionLevel(5, 6), DolbyVisionLevel(8, 9)), full.dolbyVisionProfileLevels)
+    }
+
+    @Test
+    fun trueHdTheOutputCantTakeIsLeftOutSoSiloConvertsIt() {
+        val dolbyOut = request.copy(audioCodecs = setOf("aac", "ac3", "eac3"), audioPassthrough = setOf("ac3", "eac3"), audioAvoided = setOf("truehd"))
+        val body = encode(SiloPlaybackRequests.startBody("inst-1", "42", "p1", dolbyOut, 0.0, host))
+        val caps = body.getValue("client_capabilities").jsonObject.getValue("codecs_audio").jsonArray.map { it.jsonPrimitive.content }
+        assertFalse("truehd" in caps)
+        val hls = body.getValue("client_playback_context").jsonObject.getValue("deliveries").jsonObject.getValue("hls").jsonObject
+        assertFalse("truehd" in hls.getValue("audio_decode_codecs").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("ac3", "eac3"), hls.getValue("audio_passthrough_codecs").jsonArray.map { it.jsonPrimitive.content })
     }
 }

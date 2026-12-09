@@ -39,7 +39,6 @@ import tv.halko.app.provider.ScrobbleEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -169,6 +168,9 @@ class PlayerViewModel(
 
     private fun playedSoFarMs(): Long = playedMs + (playingSince?.let { System.currentTimeMillis() - it } ?: 0L)
 
+    /** [playedSoFarMs] when the stream now playing started, so a new conversion's warm-up is judged on its own. */
+    private var streamStartedAtPlayedMs = 0L
+
     private fun publishNowPlaying() {
         val item = _nowPlaying.value ?: return
         val p = player ?: return
@@ -255,7 +257,13 @@ class PlayerViewModel(
     fun onTracksPicked() {
         rememberNextTracks = true
         subtitlesChosenHere = true
+        audioPickedByHand = true
     }
+
+    /** What the output takes for the stream playing: a Dolby track in the file may stand in for one it can't. */
+    private var outputAudio: PlaybackRequest? = null
+    /** An audio track picked by hand, on the title page or in the player, is never swapped for another. */
+    private var audioPickedByHand = false
     private var upNextDismissed = false
     private val skipped = HashSet<PlaybackMarker>()
     private var overlayJob: Job? = null
@@ -490,6 +498,9 @@ class PlayerViewModel(
         return false
     }
     private var fellBackToTranscode = false
+    /** Notices a direct-played picture that never appears while the sound plays; see [PictureWatch]. */
+    private val pictureWatch = PictureWatch()
+    private var pictureJob: Job? = null
     private var reportingJob: Job? = null
     private var reconnectJob: Job? = null
     private val backoff = Backoff()
@@ -556,7 +567,7 @@ class PlayerViewModel(
             // shared bandwidth meter, real by now since data has flowed).
             val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
                 .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
-            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured)) {
+            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured, playedSoFarMs() - streamStartedAtPlayedMs)) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
                     lowerTo(d.kbps)
@@ -567,14 +578,24 @@ class PlayerViewModel(
                         "Playback keeps buffering",
                         "Choose Quality in the player to lower it to ${QualityPlan.bitrateLabel(d.kbps)}, or choose the ticked quality to keep it.",
                     )
-                BufferWatch.Decision.CantLower -> showNotice(null, "Can't lower quality for this video")
+                BufferWatch.Decision.CantLower ->
+                    showNotice("Playback keeps buffering", "This is already the lowest quality. Check the network connection to the server.")
             }
         }
+    }
+
+    /** A seek made while a quality change loads; applied to the new stream once it is in. */
+    private val reloadSeek = ReloadSeek()
+
+    /** Applies a seek the viewer made while [view]'s new stream was loading. */
+    private fun applyReloadSeek(view: TimelinePlayer) {
+        reloadSeek.take()?.let { view.seekTo(it) }
     }
 
     /** Restarts at the same position at [kbps], without making it the viewer's own choice for this title. */
     private fun lowerTo(kbps: Int) {
         val position = player?.currentPosition ?: 0L
+        reloadSeek.begin()
         endSession()
         fellBackToTranscode = false
         start(request.copy(maxBitrateKbps = kbps, startPositionMs = position))
@@ -602,6 +623,8 @@ class PlayerViewModel(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             markPlaying(isPlaying)
+            pictureWatch.playing(isPlaying, android.os.SystemClock.elapsedRealtime())
+            checkPicture()
             report(if (isPlaying) PlayerState.PLAYING else PlayerState.PAUSED)
             // Buffering also stops "playing"; only scrobble a pause the user can see.
             val p = player
@@ -636,7 +659,16 @@ class PlayerViewModel(
             }
         }
 
+        override fun onRenderedFirstFrame() {
+            pictureWatch.shown()
+        }
+
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+            if (tracks.groups.isNotEmpty()) {
+                val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+                pictureWatch.tracks(PictureWatch.video(hasPicture = video.isNotEmpty(), chosen = video.any { it.isSelected }))
+                checkPicture()
+            }
             if (rememberNextTracks) {
                 rememberNextTracks = false
                 rememberTracks(tracks)
@@ -646,6 +678,7 @@ class PlayerViewModel(
                 applyProfileSubtitles(tracks)
             }
             applyPendingSubtitle(tracks)
+            swapAvoidedAudio(tracks)
             val index = pendingAudio ?: return
             val p = player ?: return
             if (tracks.groups.none { it.type == C.TRACK_TYPE_AUDIO }) return
@@ -670,7 +703,46 @@ class PlayerViewModel(
         }
     }
 
+    /**
+     * A TrueHD track the output can't take as it is would be decoded and folded down to two channels: play the file's
+     * Dolby track in the same language instead, unless the viewer picked the track.
+     */
+    private fun swapAvoidedAudio(tracks: androidx.media3.common.Tracks) {
+        if (audioPickedByHand || options.audio != null || pendingAudio != null) return
+        val out = outputAudio ?: return
+        val p = player ?: return
+        PlayerTracks.passthroughOverride(tracks, out.audioAvoided, out.audioPassthrough)?.let { override ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
+        }
+    }
+
     private val recoveries = Recoveries(MAX_RECOVERIES, RECOVERIES_RESET_MS)
+
+    /**
+     * Gives up on a direct-played picture that was dropped or never showed a frame, and handles it as a decoder failure:
+     * the server is asked again, then for a conversion that re-encodes the picture.
+     */
+    private fun checkPicture() {
+        pictureJob?.cancel()
+        pictureJob = null
+        val current = session ?: return
+        if (current.isTranscode) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (pictureWatch.missing(now)) {
+            player?.exo?.stop()
+            val error = PictureMissing()
+            if (recoveries.take()) recover(current, error) else fallBack(current, error)
+            return
+        }
+        val due = pictureWatch.dueInMs(now) ?: return
+        pictureJob = viewModelScope.launch {
+            delay(due)
+            if (session === current) checkPicture()
+        }
+    }
+
+    /** The video track was dropped or showed no picture while the sound played. */
+    private class PictureMissing : PlaybackException("The picture didn't start", null, ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
 
     /** First asks the server for another stream in the same session; failing that, falls back as before. */
     private fun recover(current: PlaybackSession, error: PlaybackException) {
@@ -782,6 +854,7 @@ class PlayerViewModel(
      * by itself, a resume asks first. Failing that, shows why.
      */
     private fun fail(message: String) {
+        reloadSeek.cancel()
         val next = if (isTrailer) CinemaQueue.after(ref) else null
         if (next != null) {
             _playNext.value = next
@@ -840,10 +913,10 @@ class PlayerViewModel(
      * Where this episode plays, if its show is being watched on another server: true when it's been sent there or the
      * viewer is being asked. Also applies the quality the show was watched at.
      */
-    private suspend fun routeEpisode(source: MediaSource): Boolean {
+    private suspend fun routeEpisode(source: MediaSource, title: TitleLookup<HalkoItem>?): Boolean {
         val notes = seriesNotes ?: return false
         if (isTrailer || ref in PlayQueue) return false
-        val item = _nowPlaying.value ?: attempt { source.item(ref) }?.also { _nowPlaying.value = it } ?: return false
+        val item = _nowPlaying.value ?: title?.forChecks()?.also { _nowPlaying.value = it } ?: return false
         if (item.type != tv.halko.app.core.model.MediaType.EPISODE) return false
         val showRef = item.showRef ?: return false
         val show = attempt { source.item(showRef) } ?: return false
@@ -968,10 +1041,10 @@ class PlayerViewModel(
      * Runs trailers first when cinema mode is on and a film is starting from the beginning. True when playback has
      * been handed to the first trailer.
      */
-    private suspend fun startCinema(source: MediaSource, request: PlaybackRequest): Boolean {
+    private suspend fun startCinema(request: PlaybackRequest, title: TitleLookup<HalkoItem>?): Boolean {
         val settings = playerSettings.first()
         if (settings.cinemaTrailers <= 0 || settings.externalMedia) return false
-        val item = attempt { source.item(ref) } ?: return false
+        val item = _nowPlaying.value ?: title?.forChecks() ?: return false
         if (item.type != tv.halko.app.core.model.MediaType.MOVIE) return false
         val resuming = request.startPositionMs?.let { it > 0 } ?: (!item.watchState.watched && item.watchState.positionMs > 0)
         if (resuming) return false
@@ -992,7 +1065,7 @@ class PlayerViewModel(
     /** A short reason for the server, from Media3's error code. */
     /** The video decoder couldn't start or decode (not the passing "resources reclaimed"). */
     private fun videoDecoderFailed(error: PlaybackException): Boolean =
-        error is androidx.media3.exoplayer.ExoPlaybackException &&
+        error is PictureMissing || error is androidx.media3.exoplayer.ExoPlaybackException &&
             error.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER &&
             androidx.media3.common.MimeTypes.isVideo(error.rendererFormat?.sampleMimeType) &&
             error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED until PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
@@ -1013,13 +1086,17 @@ class PlayerViewModel(
         attach(view, next)
         profileSubtitlesDue = true
         view.exo.prepare()
+        applyReloadSeek(view)
         _stream.value = _stream.value?.copy(transcoding = next.isTranscode, qualities = next.qualities)
     }
 
     /** Loads [s] into the player, on the title's timeline. */
     private fun attach(view: TimelinePlayer, s: PlaybackSession) {
+        pictureJob?.cancel()
+        pictureWatch.restart()
         view.retarget(s.timelineOffsetMs, s.durationMs, s.canSeekAnywhere)
         view.onReanchor = ::reanchor
+        view.onSeek = reloadSeek::seeked
         view.pendingSeekMs = null
         // Sidecar cues are on the title's timeline; a stream starting part-way in needs them shifted to match.
         offsets.sidecarShiftMs = if (s.subtitles.isNotEmpty()) s.timelineOffsetMs else 0
@@ -1064,10 +1141,14 @@ class PlayerViewModel(
     fun setServerQuality(label: String?) {
         val current = session ?: return
         val position = player?.currentPosition ?: 0L
+        reloadSeek.begin()
         viewModelScope.launch {
             val next = replanned(current, Replan.Quality(position, label ?: "auto"))
-            if (session !== current) return@launch
-            if (next == null) return@launch showNotice("Couldn't change the quality", "The server didn't offer that quality. Playing on as before.")
+            if (session !== current) return@launch reloadSeek.cancel()
+            if (next == null) {
+                reloadSeek.cancel()
+                return@launch showNotice("Couldn't change the quality", "The server didn't offer that quality. Playing on as before.")
+            }
             swap(next)
             _stream.value = _stream.value?.copy(quality = label)
             rememberSeries()
@@ -1106,6 +1187,7 @@ class PlayerViewModel(
         }
         // Start again where the viewer had got to, not where this playback first began.
         if (!isTrailer) player?.currentPosition?.takeIf { it > 0 }?.let { request = request.copy(startPositionMs = it) }
+        reloadSeek.cancel()
         endSession()
         fellBackToTranscode = false
         recoveries.reset()
@@ -1114,6 +1196,7 @@ class PlayerViewModel(
     }
 
     private fun start(initialRequest: PlaybackRequest) {
+        streamStartedAtPlayedMs = playedSoFarMs()
         reconnectJob?.cancel()
         backoff.reset()
         hasPlayed = false
@@ -1121,26 +1204,31 @@ class PlayerViewModel(
         _state.value = PlayerUiState.Loading
         viewModelScope.launch {
             val passthrough = playerSettings.first().audioPassthrough
+            val styledSubtitles = StyledSubtitles.enabled(playerSettings.first().subtitleAssAsAuthored)
             followProfileSubtitles = playerSettings.first().subtitleChoiceFromServer
             val source = registry[ref.source]
             if (source == null) {
                 fail("This server is no longer available.")
                 return@launch
             }
+            // The title (for its show's remembered languages, and the checks below) loads alongside the rest, once.
+            val titleLookup = if (_nowPlaying.value == null) TitleLookup(this) { source.item(ref) } else null
             if (!seriesChecked) {
                 seriesChecked = true
-                if (routeEpisode(source)) return@launch
+                if (routeEpisode(source, titleLookup)) return@launch
             }
             val playbackRequest = QualityPlan.apply(
-                request.copy(audioPassthrough = AudioOutput.passthroughCodecs(app, passthrough)),
+                AudioOutput.forOutput(request, app, passthrough).copy(
+                    assStyling = styledSubtitles,
+                    audioPicked = audioPickedByHand || options.audio != null || pendingAudio != null,
+                ),
                 playerSettings.first(),
             )
+            outputAudio = playbackRequest
             if (!cinemaConsidered) {
                 cinemaConsidered = true
-                if (startCinema(source, playbackRequest)) return@launch
+                if (startCinema(playbackRequest, titleLookup)) return@launch
             }
-            // The title (for its show's remembered languages) loads alongside the server's playback decision.
-            val item = if (_nowPlaying.value == null) async { attempt { source.item(ref) } } else null
             // The last session's stop reaches the server first, or the server can end this one when it handles it.
             PendingStops.shared.await(ref.source.value)
             val newSession = try {
@@ -1156,7 +1244,7 @@ class PlayerViewModel(
                 return@launch
             }
             val title = try {
-                item?.await()
+                titleLookup?.await()
             } catch (e: CancellationException) {
                 closeUnused(newSession, playbackRequest.startPositionMs)
                 throw e
@@ -1165,6 +1253,7 @@ class PlayerViewModel(
             session = newSession
             if (startedFromMs == null) startedFromMs = newSession.startPositionMs + newSession.timelineOffsetMs
             if (playerSettings.first().externalMedia) {
+                reloadSeek.cancel()
                 playElsewhere(newSession)
                 return@launch
             }
@@ -1179,10 +1268,11 @@ class PlayerViewModel(
                 chapters = newSession.chapters,
                 qualities = newSession.qualities,
             )
-            val view = player ?: TimelinePlayer(buildPlayer(newSession.headers, passthrough)).also { player = it; applyTrackChoices(it); openMediaSession(it) }
+            val view = player ?: TimelinePlayer(buildPlayer(newSession.headers, passthrough, styledSubtitles)).also { player = it; applyTrackChoices(it); openMediaSession(it) }
             attach(view, newSession)
             profileSubtitlesDue = true
             view.exo.prepare()
+            applyReloadSeek(view)
             // Not while Halko is out of sight (Home pressed while this loaded), nor after the viewer paused.
             view.playWhenReady = intent.playOnLoad()
             _state.value = PlayerUiState.Ready(view)
@@ -1292,20 +1382,22 @@ class PlayerViewModel(
         bufferWatch?.viewerChose(kbps)
         if (same) return
         val position = player?.currentPosition ?: 0L
+        reloadSeek.begin()
         endSession()
         fellBackToTranscode = false
         start(request.copy(maxBitrateKbps = kbps ?: deviceRequest.maxBitrateKbps, startPositionMs = position))
     }
 
-    private fun buildPlayer(headers: Map<String, String>, passthrough: AudioPassthrough): ExoPlayer {
+    private fun buildPlayer(headers: Map<String, String>, passthrough: AudioPassthrough, styledSubtitles: Boolean): ExoPlayer {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("Halko")
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers)
             // A server starting a transcode (a 4K tone-map on a NAS) can take 15 s or more for its first segment.
             .setReadTimeoutMs(30_000)
-        return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, http)))
+        val data = DefaultDataSource.Factory(app, http)
+        return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets, styledSubtitles))
+            .setMediaSourceFactory(if (styledSubtitles) StyledSubtitles.mediaSourceFactory(data) else DefaultMediaSourceFactory(data))
             .setLoadControl(boundedLoadControl())
             // Takes the sound from other apps and gives it up for calls, the voice button and other media: a short
             // interruption pauses or lowers the film, another app starting to play pauses it.

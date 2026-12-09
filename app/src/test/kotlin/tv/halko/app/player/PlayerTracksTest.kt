@@ -51,4 +51,28 @@ class PlayerTracksTest {
         assertEquals(1, PlayerTracks.pick(listOf("en", "fr"), 5, "fr"))
         assertEquals(null, PlayerTracks.pick(listOf("en"), 5, null))
     }
+
+    @Test
+    fun `a playing TrueHD track gives way to a same-language Dolby track the output takes`() {
+        val avoided = setOf("truehd")
+        val passthrough = setOf("ac3", "eac3")
+        val mimes = listOf("audio/true-hd", "audio/eac3-joc", "audio/ac3")
+        val languages = listOf("en", "en", "en")
+        assertEquals(1, PlayerTracks.passthroughAlternative(mimes, languages, 0, avoided, passthrough))
+        // Nothing to do when the playing track already goes out as it is, or the other track is in another language.
+        assertEquals(null, PlayerTracks.passthroughAlternative(mimes, languages, 1, avoided, passthrough))
+        assertEquals(null, PlayerTracks.passthroughAlternative(mimes.take(2), listOf("en", "fr"), 0, avoided, passthrough))
+        // No format avoided (passthrough off, or the output takes TrueHD): the track stays.
+        assertEquals(null, PlayerTracks.passthroughAlternative(mimes, languages, 0, emptySet(), passthrough))
+    }
+
+    @Test
+    fun `Media3 sound formats map to the names servers use`() {
+        assertEquals("truehd", PlayerTracks.serverAudioName("audio/true-hd"))
+        assertEquals("eac3", PlayerTracks.serverAudioName("audio/eac3-joc"))
+        assertEquals("eac3", PlayerTracks.serverAudioName("audio/eac3"))
+        assertEquals("ac3", PlayerTracks.serverAudioName("audio/ac3"))
+        assertEquals("dca", PlayerTracks.serverAudioName("audio/vnd.dts.hd"))
+        assertEquals(null, PlayerTracks.serverAudioName(null))
+    }
 }

@@ -42,7 +42,7 @@ class TrackerTokensTest {
             val accounts = TrackerAccounts(store, MutableStateFlow(ProfileManager.DEFAULT_ID), OkHttpClient(), scope, open = { throw failure }) {}
             fun signedIn() = runBlocking { accounts.read(store.data.first(), ProfileManager.DEFAULT_ID).getValue(Tracker.TRAKT).signedIn }
             val before = signedIn()
-            val token = accounts.tokenSource(Tracker.TRAKT) ?: error("no token source")
+            val token = accounts.tokenSource(Tracker.TRAKT, ProfileManager.DEFAULT_ID) ?: error("no token source")
             try {
                 token()
                 fail("a sign-in that can't be opened must not give a token")
