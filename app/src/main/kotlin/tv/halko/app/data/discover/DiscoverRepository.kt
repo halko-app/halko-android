@@ -464,7 +464,7 @@ class DiscoverRepository(
     suspend fun search(query: String): List<DiscoverTitle> = tmdb()?.let { api -> attempt { api.search(query) } }.orEmpty()
 
     suspend fun detail(type: MediaType, tmdbId: Long): TitleDetail {
-        val api = tmdb() ?: throw ProviderException("Add a TMDB key in Settings › Discover.")
+        val api = tmdb() ?: throw ProviderException("Add a TMDB key in Settings › Discover & requests.")
         return api.detail(type, tmdbId)
     }
 
@@ -829,7 +829,7 @@ class DiscoverRepository(
         val seerr = seerrId?.let { want -> all.firstOrNull { it.id == want } }
             ?: seerrSignInsEnded.first().firstOrNull()
             ?: SeerrTies.forProfile(all, profileServers()).firstOrNull()
-            ?: throw ProviderException("Add a Seerr server in Settings › Discover.")
+            ?: throw ProviderException("Add a Seerr server in Settings › Discover & requests.")
         return try {
             signInQuietly(seerr, accounts, profileId(), prompt = true)
             null
