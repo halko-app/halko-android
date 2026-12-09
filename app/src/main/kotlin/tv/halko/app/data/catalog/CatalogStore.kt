@@ -400,6 +400,10 @@ open class CatalogStore(private val open: () -> CatalogSql) {
         return db.transaction { drop(db, source, library) > 0 }
     }
 
+    /** Every library the catalogue has read: its server and its id there. */
+    fun libraries(): List<Pair<SourceId, String>> =
+        sql.query("SELECT source, library FROM library_sync", emptyList()) { c -> buildList { while (c.next()) add(SourceId(c.string(0)) to c.string(1)) } }
+
     fun count(source: SourceId, library: String): Int =
         number("SELECT COUNT(*) FROM item WHERE source = ? AND library = ?", listOf(source.value, library))
 

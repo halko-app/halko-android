@@ -357,6 +357,9 @@ class CatalogManager(
         regroupIfDue(changed)
     }
 
+    /** Every library the catalogue has read: its server and its id there. Null when it can't be read. */
+    suspend fun libraries(): List<Pair<tv.halko.app.core.model.SourceId, String>>? = read("libraries", null) { db.libraries() }
+
     /** How many titles one library holds here. */
     suspend fun libraryCount(source: tv.halko.app.core.model.SourceId, library: String): Int =
         read("library count", 0) { db.count(source, library) }

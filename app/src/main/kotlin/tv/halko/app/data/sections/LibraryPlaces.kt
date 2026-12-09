@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
@@ -86,6 +87,17 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         }
     }
 
+    /** The profile in use now. */
+    fun activeProfile(): String = profile.value
+
+    /** [profileId]'s saved library suggestions ([SavedSuggestions]' text), if any. */
+    suspend fun suggestionsText(profileId: String = profile.value): String? = dataStore.data.first()[key(SUGGESTED, profileId)]
+
+    suspend fun saveSuggestionsText(raw: String, profileId: String = profile.value) {
+        val k = key(SUGGESTED, profileId)
+        dataStore.edit { p -> if (p[k] != raw) p[k] = raw }
+    }
+
     suspend fun setSection(section: RailSection, mode: SectionMode) =
         editMap(SECTIONS) { if (mode == SectionMode.AUTO) it - section.code else it + (section.code to mode.name) }
 
@@ -134,8 +146,10 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         private const val SEEN = "libraries_seen"
         /** Where each library that is Off was placed before it was turned off. */
         private const val BEFORE_OFF = "library_places_before_off"
+        /** The library suggestions as last worked out, for the next start. */
+        private const val SUGGESTED = "library_suggestions"
         /** Every key kept per profile; removing a profile deletes them all. */
-        private val PROFILE_KEYS = listOf(PLACES, SECTIONS, SEEN, BEFORE_OFF)
+        private val PROFILE_KEYS = listOf(PLACES, SECTIONS, SEEN, BEFORE_OFF, SUGGESTED)
         private val json = Json { ignoreUnknownKeys = true }
         private val MAP = MapSerializer(String.serializer(), String.serializer())
         private val LIST = ListSerializer(String.serializer())

@@ -50,7 +50,7 @@ fun homeViewModel(): HomeViewModel {
             smartRows = container.catalog::smartRows,
             onlineLists = container.onlineLists.lists,
             onlineRows = container.onlineLists::rows,
-            hiddenLibraries = container.librarySections.libraries.map(tv.halko.app.data.sections.LibrarySections::outsideMain),
+            libraryPlaces = container.librarySections.forHome,
             discoverReady = { container.onlineLists.hasDiscover() },
             trending = container.onlineLists::trending,
             safety = container.heapSafety,
@@ -65,12 +65,15 @@ fun homeViewModel(): HomeViewModel {
                     }.forEach { it.await() }
                 }
             },
-            excludedTitles = {
-                container.librarySections.libraries.value.orEmpty()
+            excludedTitles = { unplaced ->
+                val outside = container.librarySections.placedNow().orEmpty()
                     .filter { it.resolved != tv.halko.app.data.sections.Placement.Main }
-                    .flatMap { container.catalog.libraryRefs(it.library.ref.source, it.library.ref.itemId) }
-                    .toHashSet()
+                    .map { it.library.ref.source to it.library.ref.itemId }
+                val notYetPlaced = if (unplaced.isEmpty()) emptyList()
+                    else container.catalog.libraries().orEmpty().filter { (source, id) -> "${source.value}/$id" in unplaced }
+                (outside + notYetPlaced).flatMap { (source, id) -> container.catalog.libraryRefs(source, id) }.toHashSet()
             },
+            catalogLibraries = { container.catalog.libraries()?.mapTo(HashSet()) { (source, id) -> "${source.value}/$id" } },
             onNow = {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val iptv = container.iptvManager
