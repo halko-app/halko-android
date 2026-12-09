@@ -169,8 +169,9 @@ fun TvNavRail(
                 current = selected == TopLevel.SETTINGS,
                 open = menuOpen,
                 onOpen = { menuOpen = true },
-                // Holding OK goes where the menu's Profiles entry goes: the picker only when there is more than one.
-                onHold = onProfiles?.let { picker -> if (profileCount > 1) picker else onManageProfiles },
+                // Always the picker, even with one profile (it offers Add and Manage): a dialog takes the key's release,
+                // where moving to another page would let the release click whatever is focused there.
+                onHold = onProfiles,
                 modifier = Modifier
                     .focusRequester(logoFocus)
                     .then(if (selected == TopLevel.SETTINGS) Modifier.focusRequester(focusRequester) else Modifier),
