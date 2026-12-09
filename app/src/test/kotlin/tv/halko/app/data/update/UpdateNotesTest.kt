@@ -62,4 +62,26 @@ class UpdateNotesTest {
 
         assertEquals("Draft line.\n\nKnown issues\nLive channels may take a moment to start.", UpdateNotes.plain(body))
     }
+
+    @Test
+    fun onlyTheInstallParagraphIsLeftOutWhereverItSits() {
+        val body = """
+            Summary.
+            **Install:** download the file
+            for your processor.
+            - **Fix:** something.
+        """.trimIndent()
+
+        assertEquals("Summary.\n\n• Fix: something.", UpdateNotes.plain(body))
+    }
+
+    @Test
+    fun imagesAutolinksAndClosingHashesLoseTheirMarks() {
+        val body = """
+            ## New ##
+            ![The new menu](menu.png) See <https://example.com/help>.
+        """.trimIndent()
+
+        assertEquals("New\nThe new menu See https://example.com/help.", UpdateNotes.plain(body))
+    }
 }

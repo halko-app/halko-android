@@ -14,8 +14,12 @@ internal object UpdateNotes {
     private val bullet = Regex("""^[-*+]\s+""")
     private val numbered = Regex("""^\d+[.)]\s+""")
     private val rule = Regex("""^([-*_])(\s*\1){2,}$""")
+    private val closingHashes = Regex("""\s+#+$""")
+    private val image = Regex("""!\[([^\]]*)]\([^)]*\)""")
     private val link = Regex("""\[([^\]]+)]\([^)]*\)""")
+    private val autolink = Regex("""<(https?://[^>\s]+)>""")
     private val marks = Regex("""\*\*|__|`""")
+    private const val INSTALL = "**Install:**"
 
     private class Block(val lines: MutableList<String>, val headed: Boolean)
 
@@ -35,8 +39,10 @@ internal object UpdateNotes {
                 // A blank line just under a heading keeps the heading with what follows.
                 line.isEmpty() -> if (block == null || !(block.headed && block.lines.size == 1)) end()
                 rule.matches(line) -> end()
-                heading.containsMatchIn(line) ->
-                    Block(mutableListOf(heading.replace(line, "")), headed = true).also { blocks += it; current = it }
+                heading.containsMatchIn(line) -> Block(mutableListOf(closingHashes.replace(heading.replace(line, ""), "")), headed = true)
+                    .also { blocks += it; current = it }
+                // The download instructions are a paragraph of their own, wherever they sit, so they can be left out.
+                line.startsWith(INSTALL) -> { end(); add(line) }
                 bullet.containsMatchIn(line) -> add("• " + bullet.replace(line, ""))
                 numbered.containsMatchIn(line) -> add(line)
                 // Text under a heading starts its own line; anywhere else it carries on the line above.
@@ -46,10 +52,14 @@ internal object UpdateNotes {
         }
 
         return blocks
-            .filterNot { it.lines.first().startsWith("**Install:**") }
-            .joinToString("\n\n") { block -> block.lines.joinToString("\n") { inline(it) } }
+            .map { block -> block.lines.filterNot { it.startsWith(INSTALL) } }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n") { lines -> lines.joinToString("\n") { inline(it) } }
             .trim()
     }
 
-    private fun inline(line: String) = marks.replace(link.replace(line, "$1"), "")
+    private fun inline(line: String): String {
+        val text = autolink.replace(link.replace(image.replace(line, "$1"), "$1"), "$1")
+        return marks.replace(text, "")
+    }
 }
