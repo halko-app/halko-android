@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -119,6 +121,20 @@ class HomeViewModel(
 
     private val refreshes = MutableStateFlow(0)
 
+    /** Puts the rows together again from what the servers last sent, without asking them (Coming soon arrived). */
+    private val redraws = MutableStateFlow(0)
+
+    /** The libraries outside Movies and TV Shows, once known: the next fetch doesn't ask them for Recently added. */
+    @Volatile private var knownHidden: Set<String>? = null
+
+    /** What the servers sent for one set of servers and rows chosen. */
+    private class Fetch(
+        val sources: List<tv.halko.app.provider.MediaSource>,
+        val layout: HomeLayout,
+        val live: List<OnNowCard>,
+        val fetched: tv.halko.app.data.HomeAggregator.Fetched,
+    )
+
     /** What the last full load produced, so a change to the rows' order or visibility can show at once. */
     private class Pass(
         val content: HomeContent,
@@ -188,32 +204,47 @@ class HomeViewModel(
             tv.halko.app.data.diagnostics.StartTiming.timed({ "home: wait for start-up" }) { serversRead() }
             val catalogue = catalogRevision.debounce { if (it == 0) 0L else CATALOGUE_SETTLE_MS }
             val allLists = combine(smartLists, onlineLists, hiddenLibraries) { smart, online, hidden -> Triple(smart, online, hidden) }
-            combine(registry.sources, refreshes, layout, allLists, catalogue) { sources, _, layout, lists, _ ->
-                Triple(sources, layout, lists)
-            }.collectLatest { (sources, layout, both) ->
-                val (lists, online, hidden) = both
-                val live = if (HomeRowType.ON_NOW in layout.shownRows) tv.halko.app.provider.runCatchingCancellable { tv.halko.app.data.diagnostics.StartTiming.timed({ "home: on now" }) { onNow() } }.getOrDefault(emptyList()) else emptyList()
-                if (sources.isEmpty() && live.isEmpty()) {
+            // Two stages: the servers are asked only when the servers, the rows chosen or a refresh change. The libraries
+            // outside Movies and TV Shows, the lists and the catalogue only change how the rows are put together, so
+            // they redraw from what the servers already sent.
+            // The catalogue stays with the servers: a title marked watched changes it, and Continue watching must be asked
+            // again; a finished sync brings the show ids that match one episode across servers.
+            val fetches = combine(registry.sources, refreshes, layout, catalogue) { sources, _, layout, _ -> sources to layout }
+                .flatMapLatest { (sources, layout) -> channelFlow<Fetch?> {
+                    val live = if (HomeRowType.ON_NOW in layout.shownRows) tv.halko.app.provider.runCatchingCancellable { tv.halko.app.data.diagnostics.StartTiming.timed({ "home: on now" }) { onNow() } }.getOrDefault(emptyList()) else emptyList()
+                    if (sources.isEmpty() && live.isEmpty()) {
+                        send(null)
+                        return@channelFlow
+                    }
+                    if (_state.value !is HomeUiState.Content) _state.value = HomeUiState.Loading
+                    send(Fetch(sources, layout, live, tv.halko.app.data.diagnostics.StartTiming.timed({ "home: server requests" }) { aggregator.fetch(
+                        sources,
+                        // Keyed by the servers and the profile's sync settings, so a switch never picks up the last profile's match.
+                        extraWatchlist = {
+                            externalWatchlist.get(Triple(sources.map { it.id }, syncManager?.settings?.value, watchlistRevision)) {
+                                syncManager?.watchlistItems(sources).orEmpty()
+                            }
+                        },
+                        // Recently added rows are off by default; new titles feed the featured title and, if chosen, those
+                        // rows, from Movies and TV Shows libraries only (left out when the rows are put together).
+                        recentlyAdded = layout.featured || HomeRowType.RECENTLY_ADDED in layout.shownRows,
+                        favouritesRow = HomeRowType.FAVOURITES in layout.shownRows,
+                        serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
+                        showIds = showIds,
+                        early = { send(Fetch(sources, layout, live, it)) },
+                        skipLibraries = { knownHidden.orEmpty() },
+                    ) }))
+                } }
+            combine(fetches, allLists, redraws) { fetch, lists, _ -> fetch to lists }.collectLatest { (fetch, both) ->
+                if (fetch == null) {
                     _state.value = HomeUiState.NoSources
                     return@collectLatest
                 }
-                if (_state.value !is HomeUiState.Content) _state.value = HomeUiState.Loading
-                val content = tv.halko.app.data.diagnostics.StartTiming.timed({ "home: server requests" }) { aggregator.load(
-                    sources,
-                    // Keyed by the servers and the profile's sync settings, so a switch never picks up the last profile's match.
-                    extraWatchlist = {
-                        externalWatchlist.get(Triple(sources.map { it.id }, syncManager?.settings?.value, watchlistRevision)) {
-                            syncManager?.watchlistItems(sources).orEmpty()
-                        }
-                    },
-                    // Recently added rows are off by default; once the section placements are known, new titles feed
-                    // the featured title and, if chosen, those rows, from Movies and TV Shows libraries only.
-                    recentlyAdded = (layout.featured || HomeRowType.RECENTLY_ADDED in layout.shownRows) && hidden != null,
-                    favouritesRow = HomeRowType.FAVOURITES in layout.shownRows,
-                    serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
-                    hiddenLibraries = hidden.orEmpty(),
-                    showIds = showIds,
-                ) }.withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
+                val (sources, layout, live) = Triple(fetch.sources, fetch.layout, fetch.live)
+                val (lists, online, hidden) = both
+                knownHidden = hidden
+                val content = aggregator.assemble(fetch.fetched, hidden)
+                    .withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
                 // empty Home waits, so it isn't taken for having nothing.)
@@ -231,14 +262,16 @@ class HomeViewModel(
                 val wantsTrending = HomeRowType.TRENDING in layout.shownRows
                 val excluded = if (light || hidden == null || !(layout.featured || wantsTrending)) null else guarded { excludedTitles() }
                 val hot = excluded?.let { guarded { trending(it) } }.orEmpty()
-                val featuredTitles = excluded?.takeIf { layout.featured }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
+                // New titles feed the featured title: it waits for Recently added, so it isn't chosen twice.
+                val featuredReady = hidden != null && !fetch.fetched.recentPending
+                val featuredTitles = excluded?.takeIf { layout.featured && featuredReady }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
                 val trendingShown = if (wantsTrending) trendingRow(hot, discover = guarded { discoverReady() } == true) else null
                 val soon = if (light || HomeRowType.COMING_SOON !in layout.shownRows) null else guarded { comingSoon(sources) }
                 _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown, soonRow(soon))
-                    .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = hidden != null))
+                    .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = featuredReady))
                 lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, soon)
-                // Home got through the reads that closed the app before: this start counts as good.
-                safety.loaded()
+                // Home got through the reads that closed the app before: this start counts as good (not until Recently added is in).
+                if (!fetch.fetched.recentPending) safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { onDeckLoaded(continueWatching) }
             }
@@ -253,7 +286,7 @@ class HomeViewModel(
      * by id: a profile switch builds new ones (another user on the same server), and that reads again.
      */
     private val comingSoonStep = SlowStep<List<tv.halko.app.core.model.CalendarEntry>?>(viewModelScope, WATCHLIST_WAIT_MS, null) {
-        refreshes.update { it + 1 }
+        redraws.update { it + 1 }
     }
 
     private suspend fun comingSoon(sources: List<Any>): List<tv.halko.app.core.model.CalendarEntry>? {

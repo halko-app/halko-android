@@ -111,8 +111,41 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         hiddenLibraries: Set<String> = emptySet(),
         /** The external ids of the given shows, as far as they're known: matches one episode's entries across servers. */
         showIds: suspend (Set<MediaRef>) -> Map<MediaRef, ExternalIds> = { emptyMap() },
-    ): HomeContent = coroutineScope {
-        val recent = async { if (recentlyAdded) recentRows(sources, hiddenLibraries) else Gathered(emptyList(), emptySet()) to emptyList<HomeRow>() }
+    ): HomeContent = assemble(fetch(sources, extraWatchlist, recentlyAdded, favouritesRow, serverRows, showIds), hiddenLibraries)
+
+    /**
+     * What the servers sent for Home, before the rows are put together. Recently added is kept per library, so the
+     * libraries outside Movies and TV Shows can be left out later ([assemble]) without asking the servers again.
+     */
+    class Fetched internal constructor(
+        internal val deck: List<List<MediaItem>>,
+        internal val watchlist: List<List<MediaItem>>,
+        internal val recommended: List<List<MediaItem>>,
+        internal val favourites: List<List<MediaItem>>,
+        internal val recent: List<Pair<tv.halko.app.core.model.Library, List<MediaItem>>>,
+        internal val server: List<Pair<SourceId, tv.halko.app.core.model.Shelf>>,
+        internal val failed: Set<SourceId>,
+        /** Recently added is still on its way: everything else is here (see [fetch]'s early). */
+        val recentPending: Boolean = false,
+    )
+
+    /** Asks every server for Home's rows at once; see [load] for the arguments. */
+    suspend fun fetch(
+        sources: List<MediaSource>,
+        extraWatchlist: suspend () -> List<MediaItem> = { emptyList() },
+        recentlyAdded: Boolean = true,
+        favouritesRow: Boolean = true,
+        serverRows: Boolean = true,
+        showIds: suspend (Set<MediaRef>) -> Map<MediaRef, ExternalIds> = { emptyMap() },
+        /**
+         * Given everything but Recently added when that is the last to arrive, so Home can show the rest first: it needs a
+         * server's whole library list before it can ask, and a slow server holds it back.
+         */
+        early: suspend (Fetched) -> Unit = {},
+        /** The libraries ("server/library") known by then to be outside Movies and TV Shows: not asked for Recently added. */
+        skipLibraries: () -> Set<String> = { emptySet() },
+    ): Fetched = coroutineScope {
+        val recent = async { if (recentlyAdded) recentByLibrary(sources, skipLibraries) else Gathered(emptyList(), emptySet()) to emptyList() }
         val onDeck = async { gather(sources, Capability.ON_DECK) { it.onDeck() } }
         val watchlist = async { gather(sources, Capability.WATCHLIST) { it.watchlist() } }
         val external = async {
@@ -137,32 +170,55 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         val w = watchlist.await()
         val r = recommended.await()
         val f = favourites.await()
-        val (recentGathered, recentRows) = recent.await()
-        val recommendedItems = dedupe(interleave(r.lists))
-
-        val own = listOf(
-            HomeRow(HomeRow.Kind.CONTINUE_WATCHING, deck.map { it.first() }),
-            HomeRow(HomeRow.Kind.WATCHLIST, dedupe(interleave(w.lists + listOf(external.await())))),
-            HomeRow(HomeRow.Kind.FAVOURITES, dedupe(interleave(f.lists))),
-            HomeRow(HomeRow.Kind.RECOMMENDED, recommendedItems),
-        ).filter { it.items.isNotEmpty() } + recentRows
+        val ext = external.await()
+        val shelves = server.await()
+        fun fetched(recentLists: List<Pair<tv.halko.app.core.model.Library, List<MediaItem>>>, recentFailed: Set<SourceId>, pending: Boolean) = Fetched(
+            deck = deck,
+            watchlist = w.lists + listOf(ext),
+            recommended = r.lists,
+            favourites = f.lists,
+            recent = recentLists,
+            server = shelves,
+            failed = d.failed + w.failed + r.failed + f.failed + recentFailed,
+            recentPending = pending,
+        )
+        if (recentlyAdded && !recent.isCompleted) early(fetched(emptyList(), emptySet(), pending = true))
+        val (recentGathered, recentLists) = recent.await()
         reach?.let { tell(it, listOf(d, w, r, f, recentGathered)) }
-        HomeContent(
+        fetched(recentLists, recentGathered.failed, pending = false)
+    }
+
+    /**
+     * Home's rows from [fetched], with no recently-added row for the libraries in [hiddenLibraries] ("server/library").
+     * Null while those aren't known yet: then there are no recently-added rows at all.
+     */
+    fun assemble(fetched: Fetched, hiddenLibraries: Set<String>?): HomeContent {
+        val own = listOf(
+            HomeRow(HomeRow.Kind.CONTINUE_WATCHING, fetched.deck.map { it.first() }),
+            HomeRow(HomeRow.Kind.WATCHLIST, dedupe(interleave(fetched.watchlist))),
+            HomeRow(HomeRow.Kind.FAVOURITES, dedupe(interleave(fetched.favourites))),
+            HomeRow(HomeRow.Kind.RECOMMENDED, dedupe(interleave(fetched.recommended))),
+        ).filter { it.items.isNotEmpty() } + hiddenLibraries?.let { recentRows(fetched.recent, it) }.orEmpty()
+        return HomeContent(
             // Home is a list keyed by row id, so a server that sends two rows with one id gives one row.
             rows = (withScoresFromOtherRows(own) + withoutRepeats(
                 own,
-                server.await().map { (source, shelf) -> HomeRow(HomeRow.Kind.SERVER, shelf.items, shelf.title, "${source.value}/${shelf.id}", shelf.groups) },
+                fetched.server.map { (source, shelf) -> HomeRow(HomeRow.Kind.SERVER, shelf.items, shelf.title, "${source.value}/${shelf.id}", shelf.groups) },
             )).distinctBy { it.id },
-            failedSources = d.failed + w.failed + r.failed + f.failed + recentGathered.failed,
+            failedSources = fetched.failed,
         )
     }
 
-    /** "Recently added in Movies", "… in TV Shows": one row per library name, merged across servers. */
-    private suspend fun recentRows(sources: List<MediaSource>, hidden: Set<String>): Pair<Gathered, List<HomeRow>> = coroutineScope {
+    /**
+     * Each library's recently added titles, from every server's libraries except those [skip] names. The libraries outside
+     * Movies and TV Shows may not be known yet: then every library is asked, and [assemble] leaves them out.
+     */
+    private suspend fun recentByLibrary(sources: List<MediaSource>, skip: () -> Set<String>): Pair<Gathered, List<Pair<tv.halko.app.core.model.Library, List<MediaItem>>>> = coroutineScope {
         val perSource = sources.map { source ->
             async {
                 try {
-                    val libraries = tv.halko.app.data.diagnostics.StartTiming.timed({ "home: libraries ${source::class.simpleName}" }) { source.libraries() }.filter { "${it.ref.source.value}/${it.ref.itemId}" !in hidden }
+                    val libraries = tv.halko.app.data.diagnostics.StartTiming.timed({ "home: libraries ${source::class.simpleName}" }) { source.libraries() }
+                        .let { libs -> skip().let { hidden -> libs.filter { "${it.ref.source.value}/${it.ref.itemId}" !in hidden } } }
                     Triple(source.id, tv.halko.app.data.diagnostics.StartTiming.timed({ "home: recently added ${source::class.simpleName}" }) { libraries.map { lib -> async { lib to runCatchingLists { source.recentlyAdded(lib) } } }.awaitAll() }, null)
                 } catch (e: CancellationException) {
                     throw e
@@ -171,22 +227,24 @@ class HomeAggregator(private val reach: ServerReach? = null) {
                 }
             }
         }.awaitAll()
-        val groups = LinkedHashMap<String, Pair<String, MutableList<List<MediaItem>>>>()
-        perSource.forEach { (_, libs, _) ->
-            libs?.forEach { (lib, items) ->
-                val key = "${lib.type}:${lib.title.trim().lowercase()}"
-                groups.getOrPut(key) { lib.title.trim() to mutableListOf() }.second += items
-            }
-        }
-        val rows = groups.map { (key, value) ->
-            HomeRow(HomeRow.Kind.RECENTLY_ADDED, dedupe(interleave(value.second)), "Recently added in ${value.first}", "recent:$key")
-        }.filter { it.items.isNotEmpty() }
         Gathered(
             lists = emptyList(),
             failed = perSource.filter { it.second == null }.map { it.first }.toSet(),
             answered = perSource.filter { it.second != null }.map { it.first }.toSet(),
             errors = perSource.mapNotNull { (id, _, e) -> e?.let { id to it } },
-        ) to rows
+        ) to perSource.flatMap { it.second.orEmpty() }
+    }
+
+    /** "Recently added in Movies", "… in TV Shows": one row per library name, merged across servers, leaving out [hidden]. */
+    private fun recentRows(recent: List<Pair<tv.halko.app.core.model.Library, List<MediaItem>>>, hidden: Set<String>): List<HomeRow> {
+        val groups = LinkedHashMap<String, Pair<String, MutableList<List<MediaItem>>>>()
+        recent.filter { (lib, _) -> "${lib.ref.source.value}/${lib.ref.itemId}" !in hidden }.forEach { (lib, items) ->
+            val key = "${lib.type}:${lib.title.trim().lowercase()}"
+            groups.getOrPut(key) { lib.title.trim() to mutableListOf() }.second += items
+        }
+        return groups.map { (key, value) ->
+            HomeRow(HomeRow.Kind.RECENTLY_ADDED, dedupe(interleave(value.second)), "Recently added in ${value.first}", "recent:$key")
+        }.filter { it.items.isNotEmpty() }
     }
 
     /**

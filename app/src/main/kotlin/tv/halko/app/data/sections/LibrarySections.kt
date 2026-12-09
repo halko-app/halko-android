@@ -42,7 +42,7 @@ class LibrarySections(
     private val suggested: Flow<List<Triple<tv.halko.app.core.model.Library, Suggestion, Int>>> =
         combine(registry.sources, catalog.revision.debounce { if (it == 0) 0L else SETTLE_MS }) { sources, _ -> sources }
             .mapLatest { sources ->
-                coroutineScope {
+                tv.halko.app.data.diagnostics.StartTiming.timed({ "sections: suggestions" }) { coroutineScope {
                     // A server that doesn't answer keeps the libraries it last had, so its sections don't flicker away.
                     sources.map { s ->
                         async { attempt { s.libraries() }?.also { lastKnown[s.id] = it } ?: lastKnown[s.id].orEmpty() }
@@ -58,7 +58,7 @@ class LibrarySections(
                             }
                         }
                         .awaitAll()
-                }
+                } }
             }
 
     val libraries: StateFlow<List<PlacedLibrary>?> = combine(suggested, places.places) { libs, chosen ->

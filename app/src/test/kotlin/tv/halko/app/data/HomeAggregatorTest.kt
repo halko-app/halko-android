@@ -48,17 +48,29 @@ class HomeAggregatorTest {
         var unreachable: Exception? = null,
         /** Only Continue watching fails with this. */
         private val deckFailure: Exception? = null,
+        /** Recently added waits for this, when given: a slow server. */
+        private val recentGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
     ) : MediaSource {
+        /** How many requests the server has had. */
+        var requests = 0
         override suspend fun homeRows(): List<Shelf> = home
         override suspend fun forYouRows(): List<Shelf> = forYou
         override val id = SourceId(name)
         override val capabilities = setOf(MediaSource.Capability.ON_DECK, MediaSource.Capability.WATCHLIST)
         override suspend fun libraries(): List<Library> = unreachable?.let { throw it } ?: libs
-        override suspend fun recentlyAdded(library: Library, limit: Int): List<MediaItem> = recent[library.title].orEmpty()
+        override suspend fun recentlyAdded(library: Library, limit: Int): List<MediaItem> {
+            requests++
+            recentGate?.await()
+            return recent[library.title].orEmpty()
+        }
         override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page<MediaItem>(emptyList())
         override suspend fun item(ref: MediaRef): MediaItem = error("unused")
         override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
-        override suspend fun onDeck(): List<MediaItem> = (unreachable ?: deckFailure)?.let { throw it } ?: if (fail) error("offline") else deck
+        override suspend fun onDeck(): List<MediaItem> {
+            requests++
+            (unreachable ?: deckFailure)?.let { throw it }
+            return if (fail) error("offline") else deck
+        }
         override suspend fun watchlist(): List<MediaItem> = unreachable?.let { throw it } ?: if (fail) error("offline") else watch
         override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
     }
@@ -257,6 +269,76 @@ class HomeAggregatorTest {
             .filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }
 
         assertEquals(listOf("Recently added in Movies"), rows.map { it.title })
+    }
+
+    @Test
+    fun `new hidden libraries are put together from one fetch without asking the servers again`() = runTest {
+        val films = Library(MediaRef(SourceId("plex"), "1"), "Movies", MediaType.MOVIE)
+        val other = Library(MediaRef(SourceId("plex"), "2"), "Home videos", MediaType.MOVIE)
+        val plex = FakeSource(
+            "plex",
+            libs = listOf(films, other),
+            recent = mapOf("Movies" to listOf(item("plex", "m")), "Home videos" to listOf(item("plex", "h"))),
+        )
+        val aggregator = HomeAggregator()
+        val fetched = aggregator.fetch(listOf(plex))
+        val asked = plex.requests
+        fun recentTitles(hidden: Set<String>?) = aggregator.assemble(fetched, hidden).rows
+            .filter { it.kind == HomeRow.Kind.RECENTLY_ADDED }.map { it.title }
+
+        // Not known yet: no recently added rows at all, so nothing from a library outside Movies and TV Shows slips in.
+        assertEquals(emptyList<String>(), recentTitles(null))
+        assertEquals(listOf("Recently added in Movies"), recentTitles(setOf("plex/2")))
+        assertEquals(listOf("Recently added in Movies", "Recently added in Home videos"), recentTitles(emptySet()))
+        assertEquals(asked, plex.requests)
+    }
+
+    @Test
+    fun `everything but a slow recently added is handed over first`() = runTest {
+        val films = Library(MediaRef(SourceId("plex"), "1"), "Movies", MediaType.MOVIE)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val plex = FakeSource(
+            "plex",
+            deck = listOf(item("plex", "d")),
+            libs = listOf(films),
+            recent = mapOf("Movies" to listOf(item("plex", "m"))),
+            recentGate = gate,
+        )
+        val aggregator = HomeAggregator()
+        val early = mutableListOf<HomeAggregator.Fetched>()
+
+        val last = aggregator.fetch(listOf(plex), early = { early += it; gate.complete(Unit) })
+
+        val first = early.single()
+        assertTrue(first.recentPending)
+        assertEquals(listOf(HomeRow.Kind.CONTINUE_WATCHING), aggregator.assemble(first, emptySet()).rows.map { it.kind })
+        assertTrue(!last.recentPending)
+        assertEquals(
+            listOf(HomeRow.Kind.CONTINUE_WATCHING, HomeRow.Kind.RECENTLY_ADDED),
+            aggregator.assemble(last, emptySet()).rows.map { it.kind },
+        )
+    }
+
+    @Test
+    fun `libraries already known to be outside Movies and TV Shows are not asked for recently added`() = runTest {
+        val films = Library(MediaRef(SourceId("plex"), "1"), "Movies", MediaType.MOVIE)
+        val music = Library(MediaRef(SourceId("plex"), "2"), "Music", MediaType.MOVIE)
+        val plex = FakeSource("plex", libs = listOf(films, music), recent = mapOf("Movies" to listOf(item("plex", "m"))))
+
+        HomeAggregator().fetch(listOf(plex), skipLibraries = { setOf("plex/2") })
+
+        // Continue watching and Movies' recently added: two requests, none for Music.
+        assertEquals(2, plex.requests)
+    }
+
+    @Test
+    fun `nothing is handed over early when recently added is not asked for`() = runTest {
+        val plex = FakeSource("plex", deck = listOf(item("plex", "d")))
+        val early = mutableListOf<HomeAggregator.Fetched>()
+
+        HomeAggregator().fetch(listOf(plex), recentlyAdded = false, early = { early += it })
+
+        assertEquals(emptyList<HomeAggregator.Fetched>(), early)
     }
 
     @Test
