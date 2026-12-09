@@ -29,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import java.util.UUID
 
@@ -70,7 +71,17 @@ class PlexSource internal constructor(
         val saved = config.values[PlexKeys.CONNECTIONS]
             ?.let { runCatching { PlexJson.decodeFromString(ConnectionList, it) }.getOrNull() }
             .orEmpty()
-        PlexConnections.pickReachable(saved, ::probe)?.let { return it.uri.toHttpUrl() }
+        var chosen: HttpUrl? = null
+        PlexConnections.pickRemembered(saved, lastAddress, background, ::probe, better = { c ->
+            // A more preferred address answered after all (back on the home network): later requests use it, unless the
+            // address has been chosen again since (a request failed meanwhile).
+            val url = c.uri.toHttpUrlOrNull() ?: return@pickRemembered
+            resolveLock.withLock { if (connection == chosen) connection = url else return@pickRemembered }
+            remember(c)
+        })?.let { picked ->
+            remember(picked)
+            return picked.uri.toHttpUrl().also { chosen = it }
+        }
 
         // Addresses change (new public IP, relay assignment): refresh them from plex.tv.
         val account = accountToken ?: throw PlexUnreachableException(config.displayName)
@@ -84,8 +95,24 @@ class PlexSource internal constructor(
                 PlexKeys.CONNECTIONS to PlexJson.encodeToString(ConnectionList, fresh.connections),
             ),
         )
-        return PlexConnections.pickReachable(fresh.connections, ::probe)?.uri?.toHttpUrl()
+        return PlexConnections.pickReachable(fresh.connections, ::probe)?.also { remember(it) }?.uri?.toHttpUrl()
             ?: throw PlexUnreachableException(config.displayName)
+    }
+
+    /** The address that answered last, tried first at the next start ([PlexConnections.pickRemembered]). */
+    @Volatile private var lastAddress: String? = config.values[PlexKeys.LAST_ADDRESS]
+
+    /**
+     * The full choice of address carries on here once the remembered one has answered: one check per choice, ended
+     * within the probe's limit, so nothing builds up though a server set aside is never told to stop.
+     */
+    private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    /** Remembers a direct HTTPS address only: the others are never tried first ([PlexConnections.pickRemembered]). */
+    private suspend fun remember(c: PlexConnection) {
+        if (c.uri == lastAddress || !PlexConnections.takenEarly(c)) return
+        lastAddress = c.uri
+        tv.halko.app.provider.runCatchingCancellable { host.updateSecrets(id, mapOf(PlexKeys.LAST_ADDRESS to c.uri)) }
     }
 
     private suspend fun probe(c: PlexConnection): Boolean =
@@ -466,6 +493,8 @@ object PlexKeys {
     const val ACCOUNT_TOKEN = "accountToken"
     const val SERVER_TOKEN = "serverToken"
     const val CONNECTIONS = "connections"
+    /** The address that answered last: one of [CONNECTIONS]' uris. */
+    const val LAST_ADDRESS = "lastAddress"
     /** Plex Home user uuid this source acts as; absent = the account that signed in. */
     const val HOME_USER = "homeUser"
     /** plex.tv token of [HOME_USER]; used to refresh server addresses and tokens. */

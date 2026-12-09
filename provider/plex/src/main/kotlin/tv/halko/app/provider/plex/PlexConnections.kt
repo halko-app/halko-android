@@ -4,7 +4,10 @@
 
 package tv.halko.app.provider.plex
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -71,8 +74,50 @@ internal object PlexConnections {
         (picked ?: best())?.let(ordered::get)
     }
 
+    /**
+     * The address that answered last time, [remembered] (its uri), is tried alongside the full choice ([pickReachable]),
+     * and whichever gives an address first is used: a preferred address that never answers then costs nothing. The full
+     * choice carries on in [scope] when the remembered one wins, and [better] is told if it finds a more preferred
+     * address, for the requests after. Only a direct HTTPS address is taken this way (as [pickReachable] takes one
+     * early): a plain HTTP or relay address is never used before every better one has failed. Without such a remembered
+     * address that is still advertised, this is [pickReachable].
+     */
+    suspend fun pickRemembered(
+        connections: List<PlexConnection>,
+        remembered: String?,
+        scope: CoroutineScope,
+        probe: suspend (PlexConnection) -> Boolean,
+        better: suspend (PlexConnection) -> Unit,
+    ): PlexConnection? {
+        val last = remembered?.let { uri -> connections.firstOrNull { it.uri == uri } }?.takeIf(::takenEarly)
+            ?: return pickReachable(connections, probe)
+        val quick = scope.async { probe(last) }
+        // The full choice uses the same answer for the remembered address: it is asked once.
+        val full = scope.async { pickReachable(connections) { c -> if (c === last) quick.await() else probe(c) } }
+        val chosen = try {
+            select<PlexConnection?> {
+                quick.onAwait { ok -> if (ok) last else full.await() }
+                full.onAwait { it }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            quick.cancel()
+            full.cancel()
+            throw e
+        }
+        if (chosen === last) {
+            scope.launch {
+                val best = runCatching { full.await() }.getOrNull() ?: return@launch
+                val order = preferenceOrder(connections)
+                if (order.indexOf(best) < order.indexOf(last)) better(best)
+            }
+        } else {
+            quick.cancel()
+        }
+        return chosen
+    }
+
     /** Whether an address may be used before every better one has failed: a direct HTTPS one. */
-    private fun takenEarly(c: PlexConnection): Boolean = !c.relay && c.protocol == "https"
+    fun takenEarly(c: PlexConnection): Boolean = !c.relay && c.protocol == "https"
 
     private const val GRACE_OVER = -1
 }
