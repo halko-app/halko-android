@@ -50,6 +50,19 @@ fun requestSummary(states: List<tv.halko.app.data.discover.TargetState>): Reques
     return order.firstOrNull { it in pool } ?: pool.firstOrNull()
 }
 
+/**
+ * Where a title can still be requested: everywhere while no server has it ([haveIt] null); once some do, only the places
+ * whose own server lacks it. One server's copy shouldn't stop asking for it on another. A place whose server isn't known
+ * (a Seerr tied to none) is left out once the title is on a server.
+ */
+fun requestPlaces(states: List<tv.halko.app.data.discover.TargetState>, haveIt: Set<SourceId>?): List<tv.halko.app.data.discover.TargetState> =
+    if (haveIt == null) states
+    else states.filter { s -> s.target.deliversTo.isNotEmpty() && s.target.deliversTo.none { it in haveIt } }
+
+/** The button that requests a title some servers already have: on the one server that lacks it, or on another. */
+fun requestMoreLabel(places: List<tv.halko.app.data.discover.TargetState>): String =
+    places.singleOrNull()?.let { "Request on ${it.target.name}" } ?: "Request on another server"
+
 /** The heading of the choice of where to request a title, on the TV and the phone. */
 const val REQUEST_ON_WHICH = "Request on which server?"
 

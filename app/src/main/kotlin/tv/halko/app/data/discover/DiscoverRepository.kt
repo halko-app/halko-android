@@ -65,14 +65,21 @@ sealed interface RequestTarget {
     /** Stays the same across lookups, for telling targets apart. */
     val key: String
     val name: String
+    /** The profile's servers a request here arrives on; empty when that isn't known (a Seerr tied to none). */
+    val deliversTo: Set<tv.halko.app.core.model.SourceId>
 
     /** A server that takes requests itself (Silo). */
     data class Server(val source: MediaSource, override val name: String) : RequestTarget {
         override val key: String get() = "server:${source.id.value}"
+        override val deliversTo: Set<tv.halko.app.core.model.SourceId> get() = setOf(source.id)
     }
 
     /** A Seerr, named by the server it is tied to (or its address when it is tied to none). */
-    data class Seerr(val seerr: SeerrServer, override val name: String) : RequestTarget {
+    data class Seerr(
+        val seerr: SeerrServer,
+        override val name: String,
+        override val deliversTo: Set<tv.halko.app.core.model.SourceId> = emptySet(),
+    ) : RequestTarget {
         override val key: String get() = "seerr:${seerr.id}"
     }
 }
@@ -589,8 +596,12 @@ class DiscoverRepository(
         return requestServers.value.map { source ->
             RequestTarget.Server(source, servers.firstOrNull { it.id == source.id }?.displayName ?: "your server")
         } + seerrs.map { seerr ->
-            val tied = seerr.server?.let { key -> servers.firstOrNull { SeerrTies.keyOf(it) == key }?.displayName }
-            RequestTarget.Seerr(seerr, tied ?: SeerrClient.normalize(seerr.url)?.host ?: seerr.url)
+            val mine = seerr.server?.let { key -> servers.filter { SeerrTies.keyOf(it) == key } }.orEmpty()
+            RequestTarget.Seerr(
+                seerr,
+                mine.firstOrNull()?.displayName ?: SeerrClient.normalize(seerr.url)?.host ?: seerr.url,
+                mine.map { it.id }.toSet(),
+            )
         }
     }
 

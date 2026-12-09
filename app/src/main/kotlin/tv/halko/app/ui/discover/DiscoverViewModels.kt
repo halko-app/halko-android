@@ -184,7 +184,11 @@ sealed interface DiscoverDetailState {
         val ratings: List<tv.halko.app.core.model.Rating> = emptyList(),
         /** Whether it is on Halko's watchlist. */
         val inWatchlist: Boolean = false,
-    ) : DiscoverDetailState
+    ) : DiscoverDetailState {
+        /** Where it can still be requested: everywhere while no server has it, else where a server lacks it ([requestPlaces]). */
+        val requestPlaces: List<tv.halko.app.data.discover.TargetState>
+            get() = tv.halko.app.ui.discover.requestPlaces(requests, local?.let { l -> (servers.map { it.ref.source } + l.source).toSet() })
+    }
 }
 
 class DiscoverDetailViewModel(
@@ -284,9 +288,12 @@ class DiscoverDetailViewModel(
     /** Requests it where it can be: straight away when there is one place, otherwise the viewer chooses ([choosing]). */
     fun request() {
         val ready = _state.value as? DiscoverDetailState.Ready ?: return
-        val open = ready.requests.filter { it.status?.blocksRequest != true }
+        val places = ready.requestPlaces
+        val open = places.filter { it.status?.blocksRequest != true }
         when {
-            ready.requests.size > 1 && open.isNotEmpty() -> _choosing.value = ready.requests
+            places.size > 1 && open.isNotEmpty() -> _choosing.value = places
+            // On a server already: only where a server lacks it, and the button isn't offered when none does.
+            ready.local != null && open.isEmpty() -> _message.value = "It's on your servers already."
             open.size == 1 -> requestOn(open.single().target)
             // The targets weren't known when the page came up (Seerr was slow): find them now.
             else -> act(null) {
@@ -312,8 +319,9 @@ class DiscoverDetailViewModel(
             return
         }
         pending = target
-        // With one place to request, the server needn't be named.
-        val several = (_state.value as? DiscoverDetailState.Ready)?.requests.orEmpty().size > 1
+        // With one place to request, the server needn't be named; on a title some servers have, it always is.
+        val ready = _state.value as? DiscoverDetailState.Ready
+        val several = ready?.requests.orEmpty().size > 1 || ready?.local != null
         act(if (several) "Requested on ${target.name}. It will appear there once it's downloaded." else "Requested. It will appear on your server once it's downloaded.") {
             val title = (_state.value as? DiscoverDetailState.Ready)?.detail?.title ?: return@act
             repository.request(type, tmdbId, title.title, title.year, target)

@@ -455,6 +455,12 @@ fun MobileDiscoverDetailScreen(
                                 DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }) { Text("Watch on your server") }
                                 DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
                             }
+                            // On some servers already: it can still be asked for on one that lacks it.
+                            if (local != null && canRequest) {
+                                state.requestPlaces.takeIf { p -> p.any { it.status?.blocksRequest != true } }?.let { places ->
+                                    OutlinedButton(onClick = onRequest) { Text(requestMoreLabel(places)) }
+                                }
+                            }
                             watchOn?.let { option ->
                                 // Logos off: the service's own colour.
                                 val brand = tv.halko.app.ui.common.serviceLook(option.name)
