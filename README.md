@@ -179,7 +179,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 
 - 🔄 **Quality settings**: Pick a resolution or a bitrate limit, test your connection, and choose what happens when a stream buffers.
 - ⬜ **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box." It also says so when your server ends a play that stayed paused too long. It also says so when a Plex server won't allow playback away from home.
-- ⬜ **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
+- 🔄 **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
 - ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 - ⬜ **Faster start-up and play**: Halko opens sooner, and Play starts sooner because a title page gets playback ready as it opens.
 - ⬜ **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
@@ -191,7 +191,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **TMDB account**: Sign in to TMDB for your watchlist, ratings, favourites and lists.
 - ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
 - ✅ **A Services section**: Streaming services get their own place, in the side menu on TV and in the bar at the bottom on phones, showing what you already have.
-- 🔄 **A watchlist for what's coming**: Add films and shows before they're out. Halko keeps the list itself, in step with your tracking services, and shows what's ready, what's coming and when. Watched films leave your watchlist by themselves.
+- ✅ **A watchlist for what's coming**: Add films and shows before they're out. Halko keeps the list itself, in step with your tracking services, and shows what's ready, what's coming and when. Watched films leave your watchlist by themselves.
 - ✅ **Cast pages with what's next**: See an actor's upcoming work and add it to your watchlist, and sort their credits by popularity, date, rating or box office.
 
 #### Look and feel
@@ -204,7 +204,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
 - ⬜ **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
 - ✅ **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
-- ⬜ **Settings from the logo on TV**: On the TV, select the Halko logo for Settings and to switch profile. A gold dot on the logo means an update is ready, and the bottom of the side menu shows a short status line, such as "Den is offline", only when there is something to say.
+- 🔄 **Settings from the logo on TV**: On the TV, select the Halko logo for Settings and to switch profile. A gold dot on the logo means an update is ready, and the bottom of the side menu shows a short status line, such as "Den is offline", only when there is something to say.
 - ✅ **Profile pictures**: Each profile gets its own picture and colour, so the right one is easy to pick. Change it any time.
 - ✅ **Up next with a picture**: The next-episode card shows the episode's picture and summary, with a timer bar before it plays.
 - ✅ **Hide spoilers**: Hide the pictures and summaries of episodes you haven't watched. Off unless you turn it on.
