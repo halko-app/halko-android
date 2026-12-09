@@ -8,7 +8,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.datastore.core.DataStore
@@ -30,9 +32,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 
@@ -61,6 +69,10 @@ data class AvailableUpdate(
     internal val apkUrl: String,
     internal val apkSize: Long,
     internal val checksumUrl: String,
+    /** The APK's SHA-256 when the offer carries it (halko.tv's list); otherwise [checksumUrl] has it. */
+    internal val sha256: String? = null,
+    /** The same version from the other source, tried when this one's download fails. */
+    internal val fallback: AvailableUpdate? = null,
 )
 
 sealed interface UpdateState {
@@ -95,8 +107,8 @@ internal fun afterInstall(state: UpdateState, status: Int): UpdateState {
 data class UpdateSettings(val betaChannel: Boolean = false, val autoCheck: Boolean = true)
 
 /**
- * In-app updates from GitHub Releases: compares release tags with the installed version,
- * downloads the APK, verifies its SHA-256 checksum, and hands it to the system installer.
+ * In-app updates from halko.tv and GitHub Releases: asks both, takes the newer offer, downloads the APK, verifies its
+ * SHA-256 checksum and that it is Halko's own newer build, and hands it to the system installer.
  */
 class Updater(
     private val context: Context,
@@ -104,11 +116,15 @@ class Updater(
     private val client: OkHttpClient,
     private val scope: CoroutineScope,
     private val repo: String = BuildConfig.UPDATE_REPO,
+    private val listUrl: String = UpdateSources.LIST_URL,
 ) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
-    /** The release check and both downloads use this: it never follows a redirect from HTTPS to plain HTTP. */
+    /** The GitHub release list uses this: it never follows a redirect from HTTPS to plain HTTP. */
     private val http = httpsOnly(client)
+
+    /** Everything else (halko.tv's list, every download) follows no redirect by itself; [open] follows the few allowed ones. */
+    private val direct = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -162,18 +178,16 @@ class Updater(
         if (_state.value is UpdateState.Downloading || _state.value is UpdateState.Installing) return
         if (!quiet) _state.value = UpdateState.Checking
         try {
-            val releases = runInterruptible(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url("https://api.github.com/repos/$repo/releases?per_page=20")
-                    .header("Accept", "application/vnd.github+json")
-                    .build()
-                http.newCall(request).execute().use { r ->
-                    if (r.code == 404) throw IllegalStateException("No public releases found for $repo.")
-                    if (!r.isSuccessful) throw IllegalStateException("GitHub returned HTTP ${r.code}.")
-                    json.decodeFromString(ListSerializer(GhRelease.serializer()), r.body.string())
-                }
+            val beta = settings.value.betaChannel
+            val installed = versionCode(installedVersion)
+            val abis = android.os.Build.SUPPORTED_ABIS.toList()
+            // Both sources are asked every time: one that is stale, stuck or wrong can't hold anyone back unseen.
+            val (fromHost, fromGithub) = coroutineScope {
+                val host = async { attempt { runInterruptible(Dispatchers.IO) { fetchHostOffer(beta, installed, abis) } } }
+                val github = async { attempt { runInterruptible(Dispatchers.IO) { fetchGithubOffer(beta, installed, abis) } } }
+                host.await() to github.await()
             }
-            val update = pick(releases, settings.value.betaChannel, versionCode(installedVersion), android.os.Build.SUPPORTED_ABIS.toList())
+            val update = UpdateSources.combine(fromHost, fromGithub).getOrThrow()
             _state.value = update?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
             if (quiet && update != null) _prompt.value = update
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -181,6 +195,38 @@ class Updater(
         } catch (e: Exception) {
             _state.value = if (quiet) UpdateState.Idle else UpdateState.Failed(e.message ?: "Couldn't check for updates.")
         }
+    }
+
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /** What halko.tv's list offers this device, or null for nothing newer. Throws when the list can't be read. */
+    private fun fetchHostOffer(beta: Boolean, installed: Long, abis: List<String>): AvailableUpdate? {
+        val request = Request.Builder().url(listUrl).build()
+        val text = direct.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) throw IllegalStateException("The update server returned HTTP ${r.code}.")
+            readLimited(r.body, UpdateSources.MAX_LIST_BYTES)
+        }
+        return UpdateSources.pickHost(UpdateSources.parseList(text), beta, installed, abis)
+    }
+
+    /** What GitHub's releases offer this device, or null for nothing newer. Throws when they can't be read. */
+    private fun fetchGithubOffer(beta: Boolean, installed: Long, abis: List<String>): AvailableUpdate? {
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/$repo/releases?per_page=20")
+            .header("Accept", "application/vnd.github+json")
+            .build()
+        val releases = http.newCall(request).execute().use { r ->
+            if (r.code == 404) throw IllegalStateException("No public releases found for $repo.")
+            if (!r.isSuccessful) throw IllegalStateException("The update server returned HTTP ${r.code}.")
+            json.decodeFromString(ListSerializer(GhRelease.serializer()), readLimited(r.body, UpdateSources.MAX_LIST_BYTES))
+        }
+        return pick(releases, beta, installed, abis)
     }
 
     /** Downloads, verifies and installs [update]. */
@@ -191,9 +237,9 @@ class Updater(
         }
         scope.launch {
             try {
-                val file = download(update)
+                val (file, used) = download(update)
                 _state.value = UpdateState.Installing(update)
-                runInterruptible(Dispatchers.IO) { commit(file) }
+                runInterruptible(Dispatchers.IO) { commit(file, used) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -212,17 +258,30 @@ class Updater(
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    private suspend fun download(update: AvailableUpdate): File = runInterruptible(Dispatchers.IO) {
+    /**
+     * Downloads [update]; when that fails and the other source offered the same version, tries it. Returns the file
+     * and the offer it came from.
+     */
+    private suspend fun download(update: AvailableUpdate): Pair<File, AvailableUpdate> {
+        try {
+            return fetchApk(update) to update
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val other = update.fallback ?: throw e
+            return fetchApk(other) to other
+        }
+    }
+
+    private suspend fun fetchApk(update: AvailableUpdate): File = runInterruptible(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "halko-${update.version}.apk")
-        // Both addresses are checked before anything is fetched.
-        val apkUrl = requireHttps(update.apkUrl)
-        val checksumUrl = requireHttps(update.checksumUrl)
         val digest = MessageDigest.getInstance("SHA-256")
-        http.newCall(Request.Builder().url(apkUrl).build()).execute().use { r ->
+        open(direct, update.apkUrl).use { r ->
             if (!r.isSuccessful) throw IllegalStateException("Download failed (HTTP ${r.code}).")
             val total = r.body.contentLength().takeIf { it > 0 } ?: update.apkSize
+            if (total > UpdateSources.MAX_APK_BYTES) throw IllegalStateException("The update is larger than Halko expects, so it wasn't downloaded.")
             var read = 0L
             r.body.byteStream().use { input ->
                 file.outputStream().use { out ->
@@ -233,14 +292,18 @@ class Updater(
                         out.write(buffer, 0, n)
                         digest.update(buffer, 0, n)
                         read += n
+                        if (read > UpdateSources.MAX_APK_BYTES) {
+                            file.delete()
+                            throw IllegalStateException("The update is larger than Halko expects, so the download was stopped.")
+                        }
                         if (total > 0) _state.value = UpdateState.Downloading(update, read.toFloat() / total)
                     }
                 }
             }
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        val expected = http.newCall(Request.Builder().url(checksumUrl).build()).execute().use { r ->
-            if (r.isSuccessful) expectedSum(r.body.string()) else null
+        val expected = update.sha256 ?: open(direct, update.checksumUrl).use { r ->
+            if (r.isSuccessful) expectedSum(readLimited(r.body, UpdateSources.MAX_CHECKSUM_BYTES)) else null
         }
         if (expected == null) {
             file.delete()
@@ -253,12 +316,26 @@ class Updater(
         file
     }
 
-    private fun commit(file: File) {
-        // The checksum comes from the same release as the APK, so it only proves the download is whole. Only Halko may
-        // come in as Halko's update: a file that is some other app is refused here, and the session is pinned to
-        // Halko's package, so Android also refuses it (and refuses Halko signed by another key, as for any update).
-        val downloaded = context.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName
-        notThisApp(own = context.packageName, downloaded = downloaded)?.let { problem ->
+    /** What Android reports for [info], with its signing certificates' fingerprints; null when there is no [info]. */
+    private fun factsOf(info: PackageInfo?): ApkFacts? = info?.let {
+        val signers = it.signingInfo?.apkContentsSigners?.map { s ->
+            MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { b -> "%02x".format(b) }
+        }?.takeIf { list -> list.isNotEmpty() }
+        ApkFacts(it.packageName, it.versionName, it.longVersionCode, signers)
+    }
+
+    private fun commit(file: File, offered: AvailableUpdate) {
+        // The checksum comes from the same place as the APK, so it only proves the download is whole. What makes it safe
+        // to install is here: it must be Halko, the version offered, newer, on the right channel and signed by the key
+        // the installed app has. Android enforces the key itself too, and the session is pinned to Halko's package.
+        val pm = context.packageManager
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val own = factsOf(pm.getPackageInfo(context.packageName, flags))
+            ?: throw IllegalStateException("Couldn't read the installed version, so the update wasn't installed.")
+        // Some Android 9 to 11 builds return nothing when an APK file is asked for its certificates: read it without them
+        // then, and leave the key to Android's own check, which still applies.
+        val downloaded = factsOf(pm.getPackageArchiveInfo(file.path, flags) ?: pm.getPackageArchiveInfo(file.path, 0))
+        UpdateSources.refusal(downloaded, own, offered, settings.value.betaChannel)?.let { problem ->
             file.delete()
             throw IllegalStateException(problem)
         }
@@ -288,6 +365,45 @@ class Updater(
          * (GitHub sends downloads on to its storage host) still works. It shares the connections and limits of [client].
          */
         internal fun httpsOnly(client: OkHttpClient): OkHttpClient = client.newBuilder().followSslRedirects(false).build()
+
+        /**
+         * Starts a download at [url], following at most a few redirects by hand, and only the ones [UpdateSources] allows:
+         * HTTPS, on GitHub's own storage, never from halko.tv's download host. [client] must not follow redirects itself.
+         * The first address must also be one of the two download homes.
+         */
+        internal fun open(client: OkHttpClient, url: String): Response {
+            var current = requireHttps(url).toHttpUrl()
+            if (!UpdateSources.downloadAllowed(current)) {
+                throw IllegalStateException("The update's address isn't one Halko downloads from, so nothing was downloaded.")
+            }
+            repeat(UpdateSources.MAX_REDIRECTS + 1) {
+                val response = client.newCall(Request.Builder().url(current).build()).execute()
+                if (!response.isRedirect) return response
+                val next = response.header("Location")?.let { current.resolve(it) }
+                response.close()
+                if (next == null || !UpdateSources.redirectAllowed(current, next)) {
+                    throw IllegalStateException("The update's download was sent somewhere Halko doesn't download from, so it was stopped.")
+                }
+                current = next
+            }
+            throw IllegalStateException("The update's download was sent on too many times, so it was stopped.")
+        }
+
+        /** The body as text, refusing one longer than [max] bytes (by its header, and again as it is read). */
+        internal fun readLimited(body: ResponseBody, max: Int): String {
+            if (body.contentLength() > max) throw IllegalStateException("The update server's answer is larger than Halko expects.")
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            body.byteStream().use { input ->
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (out.size() + n > max) throw IllegalStateException("The update server's answer is larger than Halko expects.")
+                    out.write(buffer, 0, n)
+                }
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
 
         /** [url] when it is an https address; otherwise the update fails with an ordinary error, nothing is fetched. */
         internal fun requireHttps(url: String): String {
@@ -347,7 +463,7 @@ class Updater(
         /** The newest release on the channel that's newer than [installedCode] and has an APK for this device. */
         internal fun pick(releases: List<GhRelease>, beta: Boolean, installedCode: Long, abis: List<String> = emptyList()): AvailableUpdate? =
             releases
-                .filter { !it.draft && (beta || !it.prerelease) }
+                .filter { !it.draft && (beta || !UpdateSources.isPrerelease(it.tag, it.prerelease)) }
                 .mapNotNull { r ->
                     val apk = apkFor(r.assets, abis) ?: return@mapNotNull null
                     // Without its checksum file a download can't be checked, so the release isn't offered at all.
@@ -360,7 +476,7 @@ class Updater(
                     AvailableUpdate(
                         version = r.tag.removePrefix("v"),
                         notes = UpdateNotes.plain(r.body.orEmpty()),
-                        prerelease = r.prerelease,
+                        prerelease = UpdateSources.isPrerelease(r.tag, r.prerelease),
                         apkUrl = apk.url,
                         apkSize = apk.size,
                         checksumUrl = sum.url,
