@@ -6,7 +6,7 @@ package tv.halko.app.ui.common
 
 import tv.halko.app.core.model.Notice
 import tv.halko.app.core.model.NoticeKind
-import tv.halko.app.data.notices.StoredNotice
+import tv.halko.app.data.notices.NoticeRow
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -16,6 +16,7 @@ import java.util.Locale
 object NoticeWords {
     fun title(n: Notice): String = when (n.kind) {
         NoticeKind.REQUEST_READY, NoticeKind.REQUEST_READY_TOLD, NoticeKind.WATCHLIST_READY -> "${n.title} is ready to watch"
+        NoticeKind.REQUEST_PARTLY_READY -> "Some of ${n.title} is ready to watch"
         NoticeKind.REQUEST_APPROVED -> "${n.title} was approved"
         NoticeKind.REQUEST_DECLINED -> "${n.title} was declined"
         NoticeKind.NEW_EPISODE -> "A new episode of ${n.title}"
@@ -23,7 +24,7 @@ object NoticeWords {
 
     /** What the second line starts with, before the server and the time; null when there's nothing to add. */
     fun why(n: Notice): String? = when (n.kind) {
-        NoticeKind.REQUEST_READY, NoticeKind.REQUEST_APPROVED -> "Your request"
+        NoticeKind.REQUEST_READY, NoticeKind.REQUEST_PARTLY_READY, NoticeKind.REQUEST_APPROVED -> "Your request"
         NoticeKind.REQUEST_READY_TOLD -> "You asked to be told"
         NoticeKind.WATCHLIST_READY -> "From your watchlist"
         NoticeKind.REQUEST_DECLINED -> n.detail?.let { "“$it”" } ?: "Your request"
@@ -51,18 +52,25 @@ object NoticeWords {
     fun newCount(count: Int): String? = if (count > 0) "$count new" else null
 
     /** The logo's second line in the open rail: the most pressing thing. */
-    fun railLine(updateWaiting: Boolean, newCount: Int): String = when {
+    fun railLine(updateWaiting: Boolean, newCount: Int, seerrEnded: Boolean = false): String = when {
         updateWaiting -> "Update available"
+        seerrEnded -> "Seerr sign-in has ended"
         newCount == 1 -> "1 new notification"
         newCount > 1 -> "$newCount new notifications"
         else -> "Profile and settings"
     }
 
     /** The list's groups: what arrived since it was last opened ([openedBefore]), then the rest. */
-    fun groups(items: List<StoredNotice>, openedBefore: Long): List<Pair<String, List<StoredNotice>>> {
+    fun groups(items: List<NoticeRow>, openedBefore: Long): List<Pair<String, List<NoticeRow>>> {
         val (new, earlier) = items.partition { it.arrivedAt > openedBefore }
         return listOf("New" to new, "Earlier" to earlier).filter { it.second.isNotEmpty() }
     }
+
+    /** The row that stays at the top while Seerr's sign-in has ended. */
+    const val SEERR_ENDED = "Your Seerr sign-in has ended"
+    const val SEERR_ENDED_DETAIL = "Sign in again to request, and to hear how your requests are going"
+    /** The logo menu's row for it. */
+    const val SEERR_SIGN_IN = "Sign in to Seerr"
 
     const val EMPTY_TITLE = "Nothing new"
     const val EMPTY_MESSAGE = "Requests that are ready, new episodes and updates show here."

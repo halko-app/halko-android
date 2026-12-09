@@ -84,6 +84,11 @@ fun DiscoverSettingsScreen(
     /** The name this profile is signed in to Seerr as, or null. */
     seerrAccount: String? = null,
     onSignOutOfSeerr: () -> Unit = {},
+    /** Seerr ended the profile's sign-in. */
+    seerrEnded: Boolean = false,
+    /** Why signing in couldn't start; null when it could. */
+    seerrError: String? = null,
+    onSignInToSeerr: () -> Unit = {},
 ) {
     var tmdb by rememberSaveable { mutableStateOf("") }
     var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
@@ -152,15 +157,21 @@ fun DiscoverSettingsScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("${tv.halko.app.ui.tv.SEERR_ACCOUNT_TITLE}: ${seerrAccount ?: "not signed in"}")
+                        Text("${tv.halko.app.ui.tv.SEERR_ACCOUNT_TITLE}: ${seerrAccount ?: if (seerrEnded) "your sign-in has ended" else "not signed in"}")
                         if (seerrAccount == null) {
-                            Text(tv.halko.app.ui.tv.SEERR_ACCOUNT_NONE + ".", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                seerrError ?: if (seerrEnded) "Sign in again to request, and to hear how your requests are going." else tv.halko.app.ui.tv.SEERR_ACCOUNT_NONE + ".",
+                                color = if (seerrError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
                         }
                     }
                     if (seerrAccount != null) {
                         TextButton(onClick = { if (confirmSignOut) onSignOutOfSeerr() else confirmSignOut = true }) {
                             Text(if (confirmSignOut) "Tap again to sign out" else "Sign out")
                         }
+                    } else {
+                        TextButton(onClick = onSignInToSeerr) { Text("Sign in") }
                     }
                 }
             }

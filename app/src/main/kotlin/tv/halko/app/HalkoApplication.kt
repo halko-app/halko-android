@@ -280,6 +280,8 @@ class AppContainer(val app: Application) {
             sources = { sourceRegistry.sources.value },
             savedServers = { id -> runCatching { sourceStoreFor(id).load().map { it.id.value }.toSet() }.getOrNull() },
             scope = appScope,
+            seerr = { id -> discover.seerrReader(id) },
+            seerrRefused = { id, signIn -> discover.seerrSignInRefused(id, signIn) },
         )
     }
 

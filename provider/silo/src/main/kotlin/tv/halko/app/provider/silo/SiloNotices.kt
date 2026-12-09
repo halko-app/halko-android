@@ -105,6 +105,7 @@ internal class SiloNotices(private val source: SourceId, private val http: SiloH
                 atEpochMs = epochMs(n.createdAt) ?: return null,
                 read = n.readAt != null,
                 opens = opens,
+                about = discover,
             )
         }
 

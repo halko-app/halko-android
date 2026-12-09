@@ -645,7 +645,9 @@ class DiscoverRepository(
             try {
                 return block(SeerrClient(client, url, saved))
             } catch (e: tv.halko.app.discover.SeerrSignedOut) {
-                accounts.forget(id)
+                // Remembered as ended, so the profile is told if signing in again below needs it. A sign-in made
+                // meanwhile (in Settings) stands.
+                if (!accounts.end(id, saved.cookie)) return block(SeerrClient(client, url, accounts.session(id) ?: throw e))
             }
         }
         val session = signInQuietly(url, accounts, id, prompt)
@@ -670,6 +672,50 @@ class DiscoverRepository(
             is SeerrSignIn.Unavailable -> throw ProviderException(how.why)
             is SeerrSignIn.Plex -> throw ProviderException("Seerr didn't let this Plex account in.")
         }
+    }
+
+    /** Whether Seerr ended the active profile's sign-in and it hasn't signed in again. */
+    val seerrSignInEnded: kotlinx.coroutines.flow.Flow<Boolean> = seerrAccounts?.ended ?: kotlinx.coroutines.flow.flowOf(false)
+
+    /**
+     * Signs the active profile in to Seerr from Settings or a notification: by itself where it can (Plex), otherwise
+     * returns what the sign-in dialog should ask.
+     */
+    suspend fun startSeerrSignIn(): SeerrPrompt? {
+        val url = settings.value.seerrUrl ?: throw ProviderException("Add your Seerr address in Settings › Discover.")
+        val accounts = seerrAccounts ?: return null
+        return try {
+            signInQuietly(url, accounts, profileId(), prompt = true)
+            null
+        } catch (e: SeerrSignInNeeded) {
+            e.prompt
+        }
+    }
+
+    /** How the notifications read [profileId]'s Seerr requests; null without a Seerr or a sign-in to it. */
+    suspend fun seerrReader(profileId: String): tv.halko.app.data.notices.SeerrReader? {
+        val url = settings.value.seerrUrl ?: return null
+        val session = seerrAccounts?.session(profileId) ?: return null
+        val seerr = SeerrClient(client, url, session)
+        return object : tv.halko.app.data.notices.SeerrReader {
+            override val server = url
+            override val userId = session.userId
+            override val signIn = session.cookie
+            override suspend fun page(take: Int) = seerr.myRequests(take)
+            override suspend fun byId(id: Long) = seerr.requestById(id)
+            override suspend fun title(type: MediaType, tmdbId: Long) = seerr.title(type, tmdbId)
+        }
+    }
+
+    /**
+     * Seerr refused profile [id]'s sign-in [signIn] while reading its requests: remembered as ended, unless it can sign in
+     * again by itself. A sign-in made since stands.
+     */
+    suspend fun seerrSignInRefused(id: String, signIn: String) {
+        val accounts = seerrAccounts ?: return
+        if (!accounts.end(id, signIn)) return
+        val url = settings.value.seerrUrl ?: return
+        if (id == profileId()) runCatching { signInQuietly(url, accounts, id, prompt = false) }
     }
 
     /** The profile's requests on the server that takes them; empty with Seerr. */

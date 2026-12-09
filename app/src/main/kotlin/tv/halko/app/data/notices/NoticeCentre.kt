@@ -39,6 +39,10 @@ class NoticeCentre(
     /** The ids of a profile's saved servers; null when they can't be read just now. */
     private val savedServers: suspend (profileId: String) -> Set<String>?,
     private val scope: CoroutineScope,
+    /** How to read a profile's Seerr requests; null, or a null reader, leaves Seerr out. */
+    private val seerr: (suspend (profileId: String) -> SeerrReader?)? = null,
+    /** Seerr refused the profile's sign-in ([SeerrReader.signIn]) while its requests were read. */
+    private val seerrRefused: suspend (profileId: String, signIn: String) -> Unit = { _, _ -> },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private fun key(profileId: String) = stringPreferencesKey(KEY + ProfileManager.scope(profileId))
@@ -75,12 +79,23 @@ class NoticeCentre(
                 async { runCatchingCancellable { s.notices(NoticeMerge.MAX_ITEMS) ?: emptyList() }.getOrNull()?.let { s.id.value to it } }
             }.awaitAll().filterNotNull()
         }
+        val fromSeerr = seerr?.let { reader -> checkSeerr(profileId, reader) }
         val saved = savedServers(profileId)
         val now = clock()
         change(profileId) { d ->
             val merged = fetched.fold(d) { acc, (origin, list) -> NoticeMerge.merge(acc, origin, list, now) }
-            saved?.let { NoticeMerge.keepOrigins(merged, it) } ?: merged
+            val kept = saved?.let { NoticeMerge.keepOrigins(merged, it) } ?: merged
+            val told = fromSeerr?.let { (watch, notices) -> NoticeMerge.add(kept.copy(seerr = watch), NoticeMerge.SEERR, notices, now) } ?: kept
+            NoticeMerge.spreadReads(NoticeMerge.ageOut(told, now))
         }
+    }
+
+    /** What the profile's Seerr requests tell since the last check; null when there's no reading them now. */
+    private suspend fun checkSeerr(profileId: String, open: suspend (String) -> SeerrReader?): Pair<SeerrWatch, List<tv.halko.app.core.model.Notice>>? {
+        val reader = runCatchingCancellable { open(profileId) }.getOrNull() ?: return null
+        return runCatchingCancellable { SeerrNotices.check(read(profileId).seerr, reader, clock()) }
+            .onFailure { if (it is tv.halko.app.discover.SeerrSignedOut) runCatchingCancellable { seerrRefused(profileId, reader.signIn) } }
+            .getOrNull()
     }
 
     /** Marks these read, here at once and on their servers as soon as they answer. */
@@ -93,11 +108,11 @@ class NoticeCentre(
         }
     }
 
-    /** Takes one out of Halko (and marks it read on its server). */
-    fun remove(item: StoredNotice) {
+    /** Takes these out of Halko (and marks them read on their servers). */
+    fun remove(items: Collection<StoredNotice>) {
         val profileId = profile.value
         scope.launch {
-            change(profileId) { NoticeMerge.remove(it, item.key) }
+            change(profileId) { d -> items.fold(d) { acc, i -> NoticeMerge.remove(acc, i.key) } }
             if (profile.value == profileId) sendReads(profileId, sources())
         }
     }

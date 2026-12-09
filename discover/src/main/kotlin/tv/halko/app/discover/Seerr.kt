@@ -56,6 +56,27 @@ data class SeerrLogins(
 /** Seerr no longer accepts the session (it ended or was signed out): sign in again. */
 class SeerrSignedOut : ProviderException("Your Seerr sign-in has ended.")
 
+/** Seerr has no such thing (a request that was deleted). */
+class SeerrNotFound : ProviderException("Seerr returned an error (HTTP 404).")
+
+/** One of the profile's own Seerr requests, as far as telling its changes needs. */
+data class SeerrRequest(
+    val id: Long,
+    val type: MediaType,
+    val tmdbId: Long,
+    /** The request's status: 1 pending, 2 approved, 3 declined, 4 failed, 5 completed. */
+    val status: Int,
+    /** Its title's status in the quality asked for (4K or not): 1 unknown, 2 pending, 3 processing, 4 partly available, 5 available, 6 blocklisted, 7 deleted. */
+    val mediaStatus: Int?,
+    /** For a show, each requested season's status, in the request's codes: 5 once that season is in. */
+    val seasons: List<Int> = emptyList(),
+    /** Who asked; null when Seerr leaves it out. */
+    val requestedBy: Long? = null,
+)
+
+/** A title's name and poster as Seerr gives them. */
+data class SeerrTitle(val name: String, val poster: String?)
+
 /**
  * Requests through Overseerr / Jellyseerr ("Seerr"), which forward to Radarr and Sonarr. Each Halko profile signs in as
  * its own Seerr user, so its requests carry its name and follow its permissions and limits.
@@ -114,14 +135,35 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
         return parseStatus(body)
     }
 
+    /**
+     * The signed-in user's newest [take] requests, the most recently changed first. Seerr gives someone who isn't an admin
+     * only their own; an older one ignores `requestedBy` and gives an admin everyone's, so only theirs are kept.
+     */
+    suspend fun myRequests(take: Int): List<SeerrRequest> {
+        val me = session?.userId ?: throw SeerrSignedOut()
+        val query = mapOf("take" to "$take", "skip" to "0", "sort" to "modified", "filter" to "all", "requestedBy" to "$me")
+        return parseRequests(call("GET", "api/v1/request", null, query = query).body).filter { it.requestedBy == null || it.requestedBy == me }
+    }
+
+    /** One request; null when it has been deleted. */
+    suspend fun requestById(id: Long): SeerrRequest? = try {
+        parseRequest(json(call("GET", "api/v1/request/$id", null).body))
+    } catch (e: SeerrNotFound) {
+        null
+    }
+
+    /** A title's name and poster; null when Seerr's answer has no name. */
+    suspend fun title(type: MediaType, tmdbId: Long): SeerrTitle? =
+        parseTitle(call("GET", "api/v1/${if (type == MediaType.MOVIE) "movie" else "tv"}/$tmdbId", null).body)
+
     private class Reply(val body: String, val cookies: List<String>)
 
     /** The cookie and header a Seerr with CSRF protection on wants with each change; null until one asks. */
     @Volatile private var csrf: Pair<String, String>? = null
 
-    private suspend fun call(method: String, path: String, json: String?, signingIn: Boolean = false): Reply {
+    private suspend fun call(method: String, path: String, json: String?, signingIn: Boolean = false, query: Map<String, String> = emptyMap()): Reply {
         try {
-            return send(method, path, json, signingIn)
+            return send(method, path, json, signingIn, query)
         } catch (e: Refused) {
             // With CSRF protection on, Seerr refuses a change that lacks its token: fetch one and try once more.
             if (method != "GET" && csrf == null) {
@@ -129,7 +171,7 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
                 if (tokens != null) {
                     csrf = tokens
                     try {
-                        return send(method, path, json, signingIn)
+                        return send(method, path, json, signingIn, query)
                     } catch (again: Refused) {
                         throw refusal(again, signingIn)
                     }
@@ -156,10 +198,10 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
     /** A 403, held back until a retry with a CSRF token has been tried. */
     private class Refused(val reason: ProviderException) : Exception()
 
-    private suspend fun send(method: String, path: String, json: String?, signingIn: Boolean): Reply {
+    private suspend fun send(method: String, path: String, json: String?, signingIn: Boolean, query: Map<String, String> = emptyMap()): Reply {
         val cookies = listOfNotNull(session?.let { "$COOKIE=${it.cookie}" }, csrf?.let { "$CSRF_COOKIE=${it.first}" })
         val request = Request.Builder()
-            .url(base.newBuilder().addPathSegments(path).build())
+            .url(base.newBuilder().addPathSegments(path).apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build())
             .header("Accept", "application/json")
             .apply { if (cookies.isNotEmpty()) header("Cookie", cookies.joinToString("; ")) }
             .apply { csrf?.let { header("X-XSRF-TOKEN", it.second) } }
@@ -173,6 +215,7 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
                         response.code == 401 -> throw SeerrSignedOut()
                         response.code == 403 && signingIn -> throw Refused(SeerrSignedOut())
                         response.code == 403 -> throw Refused(ProviderException("Your Seerr account isn't allowed to do that."))
+                        response.code == 404 && !signingIn -> throw SeerrNotFound()
                         response.code == 409 -> throw ProviderException("This has already been requested.")
                         signingIn && response.code == 500 -> throw ProviderException("That way of signing in is turned off in Seerr.")
                         else -> throw ProviderException("Seerr returned an error (HTTP ${response.code}).")
@@ -259,6 +302,50 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
                 7 -> RequestStatus.NONE
                 else -> if (requests > 0) RequestStatus.REQUESTED else RequestStatus.NONE
             }
+        }
+
+        private fun json(body: String): kotlinx.serialization.json.JsonObject? =
+            runCatching { kotlinx.serialization.json.Json.parseToJsonElement(body) }.getOrNull() as? kotlinx.serialization.json.JsonObject
+
+        private fun kotlinx.serialization.json.JsonObject.number(name: String): Long? =
+            (this[name] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull()
+
+        /** The requests in a page of Seerr's request list; one that can't be read is left out. */
+        fun parseRequests(body: String): List<SeerrRequest> =
+            (json(body)?.get("results") as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { parseRequest(it as? kotlinx.serialization.json.JsonObject) }
+
+        /** One request; null without an id, a status, or a title it is for. */
+        fun parseRequest(o: kotlinx.serialization.json.JsonObject?): SeerrRequest? {
+            o ?: return null
+            val media = o["media"] as? kotlinx.serialization.json.JsonObject ?: return null
+            val tmdbId = media.number("tmdbId")?.takeIf { it > 0 } ?: return null
+            val kind = (o["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                ?: (media["mediaType"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val type = when (kind) {
+                "movie" -> MediaType.MOVIE
+                "tv" -> MediaType.SHOW
+                else -> return null
+            }
+            val is4k = (o["is4k"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            return SeerrRequest(
+                id = o.number("id") ?: return null,
+                type = type,
+                tmdbId = tmdbId,
+                status = o.number("status")?.toInt() ?: return null,
+                mediaStatus = media.number(if (is4k) "status4k" else "status")?.toInt(),
+                seasons = (o["seasons"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                    .mapNotNull { (it as? kotlinx.serialization.json.JsonObject)?.number("status")?.toInt() },
+                requestedBy = (o["requestedBy"] as? kotlinx.serialization.json.JsonObject)?.number("id"),
+            )
+        }
+
+        /** A movie's or show's name and poster from Seerr's title page; null without a name. */
+        fun parseTitle(body: String): SeerrTitle? {
+            val o = json(body) ?: return null
+            fun text(name: String) = (o[name] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+            val name = text("title") ?: text("name") ?: return null
+            return SeerrTitle(name, text("posterPath")?.let { "https://image.tmdb.org/t/p/w342$it" })
         }
 
         fun normalize(input: String): HttpUrl? {

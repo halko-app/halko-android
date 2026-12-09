@@ -104,6 +104,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     val noticeData = appContainer().notices.data
     val newNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
     val hasNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
+    val seerrEnded by appContainer().discover.seerrSignInEnded.collectAsStateWithLifecycle(initialValue = false)
     // Services needs a TMDB key and at least one chosen service, as on the TV's side menu.
     val discoverSetup by appContainer().discover.settings.collectAsStateWithLifecycle()
     val savedServices by appContainer().discover.savedServices.collectAsStateWithLifecycle()
@@ -244,6 +245,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     profile = badgeProfile,
                     updatePending = updatePending,
                     newNotices = newNotices,
+                    seerrEnded = seerrEnded,
                     state = state,
                     onOpenItem = { nav.navigate(Routes.item(it)) },
                     onAddSource = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
@@ -356,7 +358,13 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onNotifyOnPhone = vm::setNotifyOnPhone,
                     seerrAccount = vm.seerrAccount.collectAsStateWithLifecycle().value,
                     onSignOutOfSeerr = vm::signOutOfSeerr,
+                    seerrEnded = vm.seerrEnded.collectAsStateWithLifecycle().value,
+                    seerrError = vm.seerrError.collectAsStateWithLifecycle().value,
+                    onSignInToSeerr = vm::startSeerrSignIn,
                 )
+                vm.seerrSignIn.collectAsStateWithLifecycle().value?.let { prompt ->
+                    tv.halko.app.ui.discover.SeerrSignInDialog(prompt, vm.signingIn.collectAsStateWithLifecycle().value, onSignIn = vm::signInToSeerr, onDismiss = vm::dismissSeerrSignIn)
+                }
             }
             composable(Routes.SERVICE_USES) {
                 val vm = discoverSettingsViewModel()
@@ -445,7 +453,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val d = data
                 if (d != null && before != null) {
                     MobileNotificationsScreen(
-                        items = d.items,
+                        items = d.rows,
+                        seerrEnded = seerrEnded,
+                        onSeerrSignIn = { nav.navigate(Routes.DISCOVER_SETTINGS) },
                         openedBefore = before,
                         update = (updateState as? tv.halko.app.data.update.UpdateState.Available)?.update
                             ?: (updateState as? tv.halko.app.data.update.UpdateState.NeedsPermission)?.update,
@@ -453,7 +463,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         now = androidx.compose.runtime.remember { System.currentTimeMillis() },
                         onBack = { nav.popBackStack() },
                         onOpen = { n ->
-                            notices.markRead(listOf(n))
+                            notices.markRead(n.items)
                             when (val to = n.notice.opens) {
                                 is tv.halko.app.core.model.NoticeTarget.Item -> nav.navigate(Routes.item(to.ref))
                                 is tv.halko.app.core.model.NoticeTarget.Title -> nav.navigate(Routes.discoverTitle(to.mediaType, to.tmdbId))
@@ -462,7 +472,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         },
                         onInstallUpdate = { nav.navigate(Routes.ABOUT) },
                         onMarkRead = notices::markRead,
-                        onRemove = notices::remove,
+                        onRemove = { notices.remove(it.items) },
                     )
                 }
             }
@@ -498,8 +508,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 MobileSettingsScreen(
                     onBack = { nav.popBackStack() },
                     updatePending = updatePending,
-                    onNotifications = ({ nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } }).takeIf { hasNotices },
+                    onNotifications = ({ nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } }).takeIf { hasNotices || seerrEnded },
                     newNotices = newNotices,
+                    seerrEnded = seerrEnded,
                     onOpen = { section ->
                         when (section) {
                             SettingsSection.MEDIA_SOURCES -> nav.navigate(Routes.SOURCES)

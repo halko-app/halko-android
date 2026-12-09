@@ -13,6 +13,8 @@ enum class NoticeKind {
     REQUEST_READY,
     /** A title the profile asked to be told about (someone else's request) is on the server. */
     REQUEST_READY_TOLD,
+    /** Some of a show the profile asked for is on the server, not yet all of it. */
+    REQUEST_PARTLY_READY,
     REQUEST_APPROVED,
     REQUEST_DECLINED,
     /** A watchlist title reached the server. */
@@ -52,4 +54,6 @@ data class Notice(
     val atEpochMs: Long,
     val read: Boolean = false,
     val opens: NoticeTarget? = null,
+    /** The film or show it is about, by its TMDB id when known: two notices that a title is ready are shown as one. */
+    val about: NoticeTarget.Title? = null,
 )
