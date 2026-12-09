@@ -15,11 +15,11 @@ import tv.halko.app.core.model.WatchState
 class CopyChoiceTest {
     private val priority = listOf(SourceId("one"), SourceId("two"), SourceId("three"))
 
-    private fun copy(source: String, resolution: String? = "1080p", hdr: String? = null, audio: String? = null, position: Long = 0, at: Long? = null) =
+    private fun copy(source: String, resolution: String? = "1080p", hdr: String? = null, audio: String? = null, position: Long = 0, at: Long? = null, runtimeMin: Long? = null) =
         MediaItem(
             MediaRef(SourceId(source), "1"), MediaType.MOVIE, "Film",
             resolution = resolution, hdr = hdr, audio = audio,
-            watchState = WatchState(positionMs = position, lastWatchedAtEpochMs = at),
+            watchState = WatchState(positionMs = position, durationMs = runtimeMin?.let { it * 60_000 }, lastWatchedAtEpochMs = at),
         )
 
     private fun order(list: List<MediaItem>) = list.map { it.ref.source.value }
@@ -109,5 +109,32 @@ class CopyChoiceTest {
     @Test
     fun `a title on one server plays from there`() {
         assertEquals(listOf("one"), CopyChoice.refsFor(copy("one"), emptyList(), priority, fromStart = false, keepOpened = false).map { it.source.value })
+    }
+
+    @Test
+    fun `a copy far shorter than the film is never picked first`() {
+        val copies = listOf(copy("one", resolution = "4K", runtimeMin = 3), copy("two", runtimeMin = 121), copy("three", resolution = "720p"))
+        assertEquals(listOf("two", "three", "one"), order(CopyChoice.forPlay(copies, priority, fromStart = true)))
+    }
+
+    @Test
+    fun `a cut a little shorter still competes on quality`() {
+        val copies = listOf(copy("one", runtimeMin = 121), copy("two", resolution = "4K", runtimeMin = 98))
+        assertEquals(listOf("two", "one"), order(CopyChoice.rank(copies, priority)))
+    }
+
+    @Test
+    fun `a short copy opened on its own page still gives way`() {
+        val short = copy("one", resolution = "4K", runtimeMin = 2)
+        val full = copy("two", runtimeMin = 110)
+        val refs = CopyChoice.refsFor(short, listOf(short, full), priority, fromStart = false, keepOpened = false)
+        assertEquals(listOf("two", "one"), refs.map { it.source.value })
+    }
+
+    @Test
+    fun `the file's length counts over the title's listed running time`() {
+        val sample = copy("one", resolution = "4K", runtimeMin = 2).copy(runtimeMs = 120 * 60_000L)
+        val full = copy("two").copy(runtimeMs = 118 * 60_000L)
+        assertEquals(listOf("two", "one"), order(CopyChoice.rank(listOf(sample, full), priority)))
     }
 }

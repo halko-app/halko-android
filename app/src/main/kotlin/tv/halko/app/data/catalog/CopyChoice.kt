@@ -12,11 +12,16 @@ import tv.halko.app.core.model.SourceId
  * server holding the progress; a fresh play takes the best version, with ties going to the higher server priority.
  */
 object CopyChoice {
-    /** Best first: resolution, then HDR, then audio, then server priority. Without [allow4k], 4K copies go last. */
+    /**
+     * Best first: resolution, then HDR, then audio, then server priority. Without [allow4k], 4K copies go last. A copy
+     * far shorter than the others (a sample, a trailer or a cut filed as the film) goes after every full-length one.
+     */
     fun rank(copies: List<MediaItem>, priority: List<SourceId>, allow4k: Boolean = true): List<MediaItem> {
         val rankOf = priority.withIndex().associate { (i, id) -> id to i }
+        val longest = copies.maxOfOrNull { length(it) ?: 0L } ?: 0L
         return copies.sortedWith(
-            compareByDescending<MediaItem> { resolutionScore(it.resolution, allow4k) }
+            compareBy<MediaItem> { farShorter(it, longest) }
+                .thenByDescending { resolutionScore(it.resolution, allow4k) }
                 .thenByDescending { hdrScore(it.hdr) }
                 .thenByDescending { audioScore(it.audio) }
                 .thenBy { rankOf[it.ref.source] ?: Int.MAX_VALUE },
@@ -55,6 +60,18 @@ object CopyChoice {
         val ownResume = !fromStart && opened.watchState.positionMs > 0 && !opened.watchState.watched
         return if (keepOpened || ownResume) listOf(opened.ref) + (order - opened.ref) else order
     }
+
+    /** Under a fifth of the longest copy's length; a copy with no known length counts as full length. */
+    internal fun farShorter(item: MediaItem, longest: Long): Boolean {
+        val length = length(item) ?: return false
+        return length * SHORT_FRACTION < longest
+    }
+
+    /** The file's own length where the server gives it (the catalogue keeps only that), else the title's running time. */
+    private fun length(item: MediaItem): Long? =
+        item.watchState.durationMs?.takeIf { it > 0 } ?: item.runtimeMs?.takeIf { it > 0 }
+
+    private const val SHORT_FRACTION = 5
 
     internal fun resolutionScore(label: String?, allow4k: Boolean): Int {
         val l = label?.lowercase() ?: return 0
