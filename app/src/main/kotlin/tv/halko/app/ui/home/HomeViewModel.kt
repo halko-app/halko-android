@@ -109,6 +109,9 @@ class HomeViewModel(
     private val serversRead: suspend () -> Unit = {},
     /** The catalogue's external ids for the given shows, so one episode on several servers is one Continue watching card. */
     private val showIds: suspend (Set<MediaRef>) -> Map<MediaRef, tv.halko.app.core.model.ExternalIds> = { emptyMap() },
+    /** The servers' calendars between two days, for Coming soon. */
+    private val calendar: suspend (java.time.LocalDate, java.time.LocalDate) -> List<tv.halko.app.core.model.CalendarEntry> = { _, _ -> emptyList() },
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -124,6 +127,7 @@ class HomeViewModel(
         val online: List<HomeRow>,
         val featured: List<MediaItem>,
         val trending: HomeRow?,
+        val comingSoon: HomeRow?,
     )
 
     @Volatile private var lastPass: Pass? = null
@@ -174,7 +178,7 @@ class HomeViewModel(
                 val pass = lastPass ?: return@collect
                 if (_state.value !is HomeUiState.Content) return@collect
                 val pending = (_state.value as? HomeUiState.Content)?.featuredPending == true
-                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending)
+                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending, pass.comingSoon)
                     .takeUnless { it.isEmpty }?.let { _state.value = it.copy(featuredPending = pending && changed.featured) }
             }
         }
@@ -228,15 +232,35 @@ class HomeViewModel(
                 val hot = excluded?.let { guarded { trending(it) } }.orEmpty()
                 val featuredTitles = excluded?.takeIf { layout.featured }?.let { guarded { featured(content, layout, hot, it) } }.orEmpty()
                 val trendingShown = if (wantsTrending) trendingRow(hot, discover = guarded { discoverReady() } == true) else null
-                _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown)
+                val soon = if (light || HomeRowType.COMING_SOON !in layout.shownRows) null else guarded { comingSoon(sources) }
+                _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown, soon)
                     .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = hidden != null))
-                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown)
+                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, soon)
                 // Home got through the reads that closed the app before: this start counts as good.
                 safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { onDeckLoaded(continueWatching) }
             }
         }
+    }
+
+    private class Soon(val sources: List<Any>, val day: java.time.LocalDate, val atMs: Long, val row: HomeRow?)
+
+    @Volatile private var soonCache: Soon? = null
+
+    /**
+     * Coming soon from the servers' calendars. Each server asks its own calendar (and Plex shows go to TMDB), so the
+     * answer is kept for [COMING_SOON_KEEP_MS] while the servers and the day stay the same. The servers are compared as
+     * objects, not by id: a profile switch builds new ones (another user on the same server), and that reads again.
+     */
+    private suspend fun comingSoon(sources: List<Any>): HomeRow? {
+        val now = clock()
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        soonCache?.takeIf { it.sources.size == sources.size && it.sources.indices.all { i -> it.sources[i] === sources[i] } && it.day == today && now - it.atMs < COMING_SOON_KEEP_MS }?.let { return it.row }
+        val row = ComingSoon.row(calendar(today, today.plusDays(ComingSoon.DAYS)), today, now, zone)
+        soonCache = Soon(sources, today, now, row)
+        return row
     }
 
     /** Runs a step that reads the catalogue; a failure leaves it out, and running out of memory is noted for the next start. */
@@ -276,6 +300,8 @@ class HomeViewModel(
         /** Fewer matches than this and there is no Trending now row. */
         private const val TRENDING_MINIMUM = 6
 
+        private const val COMING_SOON_KEEP_MS = 30 * 60_000L
+
         /** The Trending now row from the trending titles the servers have, or null when there are too few. */
         fun trendingRow(items: List<MediaItem>, discover: Boolean): HomeRow? =
             if (items.size < TRENDING_MINIMUM) null
@@ -297,6 +323,7 @@ class HomeViewModel(
             online: List<HomeRow> = emptyList(),
             featured: List<MediaItem> = emptyList(),
             trending: HomeRow? = null,
+            comingSoon: HomeRow? = null,
         ): HomeUiState.Content {
             // A server's own row of the same name would say the same thing twice.
             val ours = trending?.takeIf { HomeRowType.TRENDING in layout.shownRows }
@@ -313,6 +340,7 @@ class HomeViewModel(
                     HomeRowType.SERVER_ROWS -> media(content, HomeRow.Kind.SERVER)
                         .filterNot { ours != null && (it as HomeSection.Media).row.title.trim().equals(ours.title, ignoreCase = true) }
                     HomeRowType.TRENDING -> listOfNotNull(ours?.let { HomeSection.Media(it) })
+                    HomeRowType.COMING_SOON -> listOfNotNull(comingSoon?.takeUnless { it.isEmpty }?.let { HomeSection.Media(it) })
                 }
             }
             return HomeUiState.Content(

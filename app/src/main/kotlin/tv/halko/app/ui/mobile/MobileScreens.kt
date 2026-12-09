@@ -269,7 +269,7 @@ private fun MobileHomeBody(
                                         onPlay = { onPlay(item.ref) },
                                     )
                                 } else {
-                                    MobilePosterCard(item, onClick = { onOpenItem(item.ref) })
+                                    MobilePosterCard(item, onClick = { onOpenItem(item.ref) }, caption = section.row.captions[item.ref])
                                 }
                             }
                         }
@@ -392,7 +392,7 @@ private fun ResumeMark(onClick: () -> Unit, label: String, modifier: Modifier = 
 }
 
 @Composable
-internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
+internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit, caption: String? = null) {
     val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
     Column(Modifier.width(96.dp)) {
         Card(
@@ -415,6 +415,15 @@ internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         TitleName(item.showTitle ?: item.title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground)
+        caption?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

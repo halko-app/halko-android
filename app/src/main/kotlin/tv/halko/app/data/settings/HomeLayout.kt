@@ -18,6 +18,7 @@ enum class HomeRowType(
     /** Off unless chosen; saved under a new name so layouts from before drop it too. */
     RECENTLY_ADDED("Recently added", "One row for each movie and TV library", shownByDefault = false, savedAs = "LIBRARY_ADDED"),
     WATCHLIST("Watchlist", "Your server and tracking service watchlists"),
+    COMING_SOON("Coming soon", "New episodes and films due on your servers in the next two weeks"),
     RECOMMENDED("Recommended", "Suggestions from your servers"),
     FAVOURITES("Favourites", "Films and shows you've made favourites on your servers"),
     /**
@@ -138,12 +139,16 @@ data class HomeLayout(
             HomeRowPref(HomeRowType.CONTINUE_WATCHING),
             HomeRowPref(HomeRowType.WATCHLIST),
             HomeRowPref(HomeRowType.ON_NOW),
+            HomeRowPref(HomeRowType.COMING_SOON),
             HomeRowPref(HomeRowType.TRENDING),
             HomeRowPref(HomeRowType.RECOMMENDED),
             HomeRowPref(HomeRowType.SERVER_ROWS, shown = false),
             HomeRowPref(HomeRowType.FAVOURITES),
             HomeRowPref(HomeRowType.RECENTLY_ADDED, shown = false),
         )
+
+        /** New rows that join an arranged home under what you were watching, in this order, rather than at the end. */
+        private val JOIN_UNDER_WATCHING = listOf(HomeRowType.COMING_SOON, HomeRowType.TRENDING)
 
         /** The default order of earlier versions, to tell a home that was never arranged from one that was. */
         private val EARLIER_ORDER = listOf(
@@ -198,7 +203,8 @@ data class HomeLayout(
 
         /**
          * Unknown names are dropped; row types added in later versions are appended as they are by default, except
-         * Trending now, which joins under the last of Continue watching, Watchlist and On now, wherever they are.
+         * Coming soon and Trending now, which join under the last of Continue watching, Watchlist and On now, wherever
+         * they are.
          */
         fun decode(value: String?): List<HomeRowPref> {
             if (value.isNullOrBlank()) return DEFAULT_ROWS
@@ -216,10 +222,13 @@ data class HomeLayout(
                     ?: HomeRowType.entries.firstOrNull { it.name == name }?.let { HomeRowPref(it, shown = it.shownByDefault) }
             }.distinctBy { it.key }
             val missing = HomeRowType.entries.filter { t -> t != HomeRowType.SMART_LIST && t != HomeRowType.ONLINE_LIST && parsed.none { it.type == t } }.map { HomeRowPref(it, shown = it.shownByDefault) }
-            val rows = (parsed + missing.filter { it.type != HomeRowType.TRENDING }).toMutableList()
-            missing.firstOrNull { it.type == HomeRowType.TRENDING }?.let { trending ->
-                val watching = setOf(HomeRowType.CONTINUE_WATCHING, HomeRowType.WATCHLIST, HomeRowType.ON_NOW)
-                rows.add(rows.indexOfLast { it.type in watching } + 1, trending)
+            val rows = (parsed + missing.filter { it.type !in JOIN_UNDER_WATCHING }).toMutableList()
+            // In the default order: Coming soon, then Trending now, under what you were watching.
+            val watching = setOf(HomeRowType.CONTINUE_WATCHING, HomeRowType.WATCHLIST, HomeRowType.ON_NOW)
+            JOIN_UNDER_WATCHING.forEach { type ->
+                missing.firstOrNull { it.type == type }?.let { row ->
+                    rows.add(rows.indexOfLast { it.type in watching || (it.type in JOIN_UNDER_WATCHING && it in missing) } + 1, row)
+                }
             }
             return rows
         }

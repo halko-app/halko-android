@@ -25,6 +25,8 @@ data class HomeRow(
     val groups: List<tv.halko.app.core.model.MediaGroup> = emptyList(),
     /** A card at the row's end that opens more: Discover, or the whole watchlist. */
     val end: End? = null,
+    /** A line under a card in place of its usual one (Coming soon: when it airs). */
+    val captions: Map<tv.halko.app.core.model.MediaRef, String> = emptyMap(),
 ) {
     /** A row with only an end card still shows: the watchlist page has titles no server has yet. */
     val isEmpty: Boolean get() = items.isEmpty() && groups.isEmpty() && end == null
@@ -39,6 +41,8 @@ data class HomeRow(
     enum class Kind(val title: String) {
         CONTINUE_WATCHING("Continue watching"),
         WATCHLIST("Watchlist"),
+        /** Episodes and films due soon, from the servers' calendars; none of them plays yet. */
+        COMING_SOON("Coming soon"),
         /** This week's trending films and shows that the servers have. */
         TRENDING("Trending now"),
         FAVOURITES("Favourites"),
