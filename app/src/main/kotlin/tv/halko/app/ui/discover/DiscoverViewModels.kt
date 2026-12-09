@@ -221,16 +221,14 @@ class DiscoverDetailViewModel(
 
     private var job: kotlinx.coroutines.Job? = null
 
-    // Whether the places to request are known yet, and a request asked for before they were.
-    @Volatile private var requestsKnown = false
-    @Volatile private var askPending = false
-    @Volatile private var askKey: String? = null
+    // A request asked for before the places to request were known.
+    private val askLatch = AskLatch()
 
     init { load() }
 
     fun load() {
         job?.cancel()
-        requestsKnown = false
+        askLatch.reset()
         _state.value = DiscoverDetailState.Loading
         job = viewModelScope.launch {
             _state.value = try {
@@ -243,7 +241,7 @@ class DiscoverDetailViewModel(
             } catch (e: Exception) {
                 // Assign before leaving: returning from inside the try expression skipped this before.
                 // A request asked for from another page isn't kept for a later "Try again".
-                askPending = false
+                askLatch.drop()
                 _state.value = DiscoverDetailState.Failed("Couldn't load this title. Check your connection.")
                 return@launch
             }
@@ -278,11 +276,7 @@ class DiscoverDetailViewModel(
                     s.copy(requests = states, status = requestSummary(states), nowhereToRequest = targets?.isEmpty() == true, requestsFailed = targets == null)
                 } else s
             }
-            requestsKnown = true
-            if (askPending) {
-                askPending = false
-                ask(askKey)
-            }
+            askLatch.known(::ask)
         }
     }
 
@@ -290,12 +284,7 @@ class DiscoverDetailViewModel(
      * Opens the request once the places to request are known: Request pressed on a library title page. [targetKey] is the
      * place its button named; it is requested only if it is still open here, otherwise the viewer chooses.
      */
-    fun askWhenLoaded(targetKey: String?) {
-        if (requestsKnown) ask(targetKey) else {
-            askKey = targetKey
-            askPending = true
-        }
-    }
+    fun askWhenLoaded(targetKey: String?) = askLatch.ask(targetKey, ::ask)
 
     private fun identity(detail: TitleDetail) =
         SyncIdentity(type, ExternalIds(imdb = detail.imdbId, tmdb = tmdbId, tvdb = detail.tvdbId))

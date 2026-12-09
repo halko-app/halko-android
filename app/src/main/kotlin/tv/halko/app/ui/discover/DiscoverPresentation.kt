@@ -67,6 +67,39 @@ const val REQUEST_ANY = "any"
 fun requestAskKey(places: List<tv.halko.app.data.discover.TargetState>): String =
     places.singleOrNull()?.target?.key ?: REQUEST_ANY
 
+/**
+ * Holds a request asked for before the page knows where it can be requested (Request pressed on a library title page),
+ * and lets it go once, when the places are known. Used on the main thread only.
+ */
+class AskLatch {
+    private var known = false
+    private var waiting = false
+    private var key: String? = null
+
+    /** Asks now if the places are known, else once they are. [key] is the place named, or null for the choice. */
+    fun ask(key: String?, go: (String?) -> Unit) {
+        if (known) go(key) else {
+            this.key = key
+            waiting = true
+        }
+    }
+
+    /** The places are known: a waiting request goes now. */
+    fun known(go: (String?) -> Unit) {
+        known = true
+        if (waiting) {
+            waiting = false
+            go(key)
+        }
+    }
+
+    /** The page is loading again: later requests wait until the places are known. */
+    fun reset() { known = false }
+
+    /** The page failed: a waiting request isn't kept for a later "Try again". */
+    fun drop() { waiting = false }
+}
+
 /** What pressing Request does on a title's page ([requestStep]). */
 sealed interface RequestStep {
     /** Several places: the viewer chooses ("Request on which server?"). */
