@@ -52,7 +52,7 @@ class ProfileLeftoversTest {
         servers = { emptyList() },
         signOut = {},
         forget = emptyList(),
-        keepOnly = listOf<suspend (Set<String>) -> Unit>({ ids -> swept += ids }),
+        keepOnly = listOf<suspend (() -> Set<String>) -> Unit>({ ids -> swept += ids() }),
     )
 
     @Test
@@ -90,7 +90,7 @@ class ProfileLeftoversTest {
             servers = { emptyList() },
             signOut = {},
             forget = emptyList(),
-            keepOnly = listOf<suspend (Set<String>) -> Unit>({ ids -> if (fail) error("disk full") else swept += ids }),
+            keepOnly = listOf<suspend (() -> Set<String>) -> Unit>({ ids -> if (fail) error("disk full") else swept += ids() }),
         )
 
         removal.finishUnfinished()
@@ -98,5 +98,27 @@ class ProfileLeftoversTest {
         removal.finishUnfinished()
 
         assertEquals(listOf(setOf(ProfileManager.DEFAULT_ID)), swept)
+    }
+
+    @Test
+    fun `a profile made while the sweep runs is kept by the steps after it`() = run { store ->
+        ProfileManager(store).apply { load() }
+        val profiles = ProfileManager(store).apply { load() }
+        val swept = ArrayList<Set<String>>()
+        var made: String? = null
+        val removal = ProfileRemoval(
+            profiles,
+            servers = { emptyList() },
+            signOut = {},
+            forget = emptyList(),
+            keepOnly = listOf<suspend (() -> Set<String>) -> Unit>(
+                { ids -> swept += ids(); made = profiles.create("New", isKids = false, pin = null).id },
+                { ids -> swept += ids() },
+            ),
+        )
+
+        removal.finishUnfinished()
+
+        assertEquals(listOf(setOf(ProfileManager.DEFAULT_ID), setOf(ProfileManager.DEFAULT_ID, made!!)), swept)
     }
 }
