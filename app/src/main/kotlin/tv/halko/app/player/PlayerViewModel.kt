@@ -858,9 +858,12 @@ class PlayerViewModel(
         }
     }
 
-    /** Why this server's copy didn't play, from the player's [error], for the notice on another server. */
+    /**
+     * Why this server's copy didn't play, from the player's [error], for the notice on another server. The stream can
+     * come from another address than the server's own (a relay), so this doesn't mark the server offline.
+     */
     private fun because(error: PlaybackException): String =
-        PlaybackProblem.because(serverName(ref.source), reach?.failed(ref.source, error) ?: tv.halko.app.data.ServerReach.why(error))
+        PlaybackProblem.because(serverName(ref.source), tv.halko.app.data.ServerReach.why(error))
 
     /**
      * A trailer that won't play is passed over. Otherwise, when another server has the title: a fresh play moves there
@@ -1253,7 +1256,7 @@ class PlayerViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val why = reach?.failed(ref.source, e) ?: tv.halko.app.data.ServerReach.why(e)
+                val why = tv.halko.app.data.ServerReach.why(e).also { reach?.note(ref.source, it) }
                 val because = PlaybackProblem.because(serverName(ref.source), why)
                 val message = when {
                     why == tv.halko.app.data.ServerReach.Why.OFFLINE -> "$because Check it's switched on and on the same network."

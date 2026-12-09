@@ -142,6 +142,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
             HomeRow(HomeRow.Kind.FAVOURITES, dedupe(interleave(f.lists))),
             HomeRow(HomeRow.Kind.RECOMMENDED, recommendedItems),
         ).filter { it.items.isNotEmpty() } + recentRows
+        reach?.let { tell(it, listOf(d, w, r, f, recentGathered)) }
         HomeContent(
             // Home is a list keyed by row id, so a server that sends two rows with one id gives one row.
             rows = (withScoresFromOtherRows(own) + withoutRepeats(
@@ -158,18 +159,16 @@ class HomeAggregator(private val reach: ServerReach? = null) {
             async {
                 try {
                     val libraries = source.libraries().filter { "${it.ref.source.value}/${it.ref.itemId}" !in hidden }
-                    reach?.answered(source.id)
-                    source.id to libraries.map { lib -> async { lib to runCatchingLists { source.recentlyAdded(lib) } } }.awaitAll()
+                    Triple(source.id, libraries.map { lib -> async { lib to runCatchingLists { source.recentlyAdded(lib) } } }.awaitAll(), null)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    reach?.failed(source.id, e)
-                    source.id to null
+                    Triple(source.id, null, e)
                 }
             }
         }.awaitAll()
         val groups = LinkedHashMap<String, Pair<String, MutableList<List<MediaItem>>>>()
-        perSource.forEach { (_, libs) ->
+        perSource.forEach { (_, libs, _) ->
             libs?.forEach { (lib, items) ->
                 val key = "${lib.type}:${lib.title.trim().lowercase()}"
                 groups.getOrPut(key) { lib.title.trim() to mutableListOf() }.second += items
@@ -178,7 +177,32 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         val rows = groups.map { (key, value) ->
             HomeRow(HomeRow.Kind.RECENTLY_ADDED, dedupe(interleave(value.second)), "Recently added in ${value.first}", "recent:$key")
         }.filter { it.items.isNotEmpty() }
-        Gathered(emptyList(), perSource.filter { it.second == null }.map { it.first }.toSet()) to rows
+        Gathered(
+            lists = emptyList(),
+            failed = perSource.filter { it.second == null }.map { it.first }.toSet(),
+            answered = perSource.filter { it.second != null }.map { it.first }.toSet(),
+            errors = perSource.mapNotNull { (id, _, e) -> e?.let { id to it } },
+        ) to rows
+    }
+
+    /**
+     * One verdict per server for the whole load, since its requests finish in any order: a server that answered any
+     * of them (even with an error) is there; one that answered none is offline if any request couldn't connect.
+     */
+    private fun tell(reach: ServerReach, results: List<Gathered>) {
+        val answered = results.flatMap { it.answered }.toSet()
+        val why = results.flatMap { it.errors }.groupBy({ it.first }, { ServerReach.why(it.second) })
+        (answered + why.keys).forEach { id ->
+            val reasons = why[id].orEmpty()
+            reach.note(
+                id,
+                when {
+                    id in answered || reasons.any { it == null } -> null
+                    ServerReach.Why.OFFLINE in reasons -> ServerReach.Why.OFFLINE
+                    else -> ServerReach.Why.NOT_ANSWERING
+                },
+            )
+        }
     }
 
     private suspend fun runCatchingLists(fetch: suspend () -> List<MediaItem>): List<MediaItem> = try {
@@ -189,7 +213,13 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         emptyList()
     }
 
-    private class Gathered(val lists: List<List<MediaItem>>, val failed: Set<SourceId>)
+    /** [answered]: the servers that answered; [errors]: why the others' requests failed. */
+    private class Gathered(
+        val lists: List<List<MediaItem>>,
+        val failed: Set<SourceId>,
+        val answered: Set<SourceId> = emptySet(),
+        val errors: List<Pair<SourceId, Exception>> = emptyList(),
+    )
 
     private suspend fun gather(
         sources: List<MediaSource>,
@@ -200,21 +230,21 @@ class HomeAggregator(private val reach: ServerReach? = null) {
             .filter { capability in it.capabilities }
             .map { source ->
                 async {
-                    val items = try {
-                        fetch(source).also { reach?.answered(source.id) }
+                    try {
+                        Triple(source.id, fetch(source), null)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        reach?.failed(source.id, e)
-                        null
+                        Triple(source.id, null, e)
                     }
-                    source.id to items
                 }
             }
             .awaitAll()
         Gathered(
             lists = results.mapNotNull { it.second },
             failed = results.filter { it.second == null }.map { it.first }.toSet(),
+            answered = results.filter { it.second != null }.map { it.first }.toSet(),
+            errors = results.mapNotNull { (id, _, e) -> e?.let { id to it } },
         )
     }
 

@@ -228,7 +228,7 @@ fun PlayerScreen(
  */
 @Composable
 private fun Loading(server: String?) {
-    var slow by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var slow by remember(server) { androidx.compose.runtime.mutableStateOf(false) }
     if (server != null) {
         androidx.compose.runtime.LaunchedEffect(server) {
             kotlinx.coroutines.delay(SLOW_START_MS)

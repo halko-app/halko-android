@@ -183,6 +183,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     val serverStatus = tv.halko.app.data.ServerReach.statusLine(
         servers.filter { it.id in offline }.map { tv.halko.app.ui.sources.shownName(it) },
     )
+    // While the line is up, the servers it names are asked again now and then, so it goes once they're back.
+    val anyOffline = offline.isNotEmpty()
+    LaunchedEffect(anyOffline) {
+        while (anyOffline) {
+            kotlinx.coroutines.delay(tv.halko.app.data.ServerReach.RECHECK_EVERY_MS)
+            container.serverReach.recheck(container.sourceRegistry.sources.value)
+        }
+    }
 
     val contentStart by animateDpAsState(if (showRail) RailContentStart else 0.dp, label = "contentStart")
 
