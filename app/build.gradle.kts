@@ -76,6 +76,15 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
         }
+        // Release settings (R8, not debuggable) under the debug app's id and debug key, so it installs over a debug
+        // build and keeps its data: for measuring start-up as users get it.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            resValue("string", "search_authority", "tv.halko.app.debug.search")
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
