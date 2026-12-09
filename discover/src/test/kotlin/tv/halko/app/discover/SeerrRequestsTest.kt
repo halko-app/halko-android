@@ -90,6 +90,17 @@ class SeerrRequestsTest {
     }
 
     @Test
+    fun `a show with nothing left to ask for says so rather than look requested`() = runBlocking {
+        // Seerr answers 202 and makes no request when every season is already requested or on a server.
+        val failure = runCatching { seerr { 202 to """{"message":"No seasons available to request"}""" }.request(MediaType.SHOW, 1399) }
+            .exceptionOrNull()
+        assertTrue(failure is tv.halko.app.provider.ProviderException)
+        assertEquals(SeerrClient.NOTHING_LEFT, failure?.message)
+        // A request made is a 201, and goes through.
+        seerr { 201 to show4k }.request(MediaType.SHOW, 1399)
+    }
+
+    @Test
     fun `a request that has gone reads as null`() = runBlocking {
         assertNull(seerr { 404 to """{"message":"Request not found."}""" }.requestById(12))
         assertEquals(12L, seerr { 200 to movie }.requestById(12)?.id)

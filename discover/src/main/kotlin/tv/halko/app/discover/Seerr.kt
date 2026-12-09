@@ -126,7 +126,8 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
             put("mediaId", tmdbId)
             if (type != MediaType.MOVIE) put("seasons", "all")
         }.toString()
-        call("POST", "api/v1/request", body)
+        // A 202 is Seerr saying it made no request: every season is already requested or on a server.
+        if (call("POST", "api/v1/request", body).code == 202) throw ProviderException(NOTHING_LEFT)
     }
 
     /** Where a title stands in Seerr: not requested, requested, downloading, or (partly) on the server. */
@@ -156,7 +157,7 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
     suspend fun title(type: MediaType, tmdbId: Long): SeerrTitle? =
         parseTitle(call("GET", "api/v1/${if (type == MediaType.MOVIE) "movie" else "tv"}/$tmdbId", null).body)
 
-    private class Reply(val body: String, val cookies: List<String>)
+    private class Reply(val body: String, val cookies: List<String>, val code: Int = 200)
 
     /** The cookie and header a Seerr with CSRF protection on wants with each change; null until one asks. */
     @Volatile private var csrf: Pair<String, String>? = null
@@ -211,7 +212,7 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
             try {
                 client.newCall(request).execute().use { response ->
                     when {
-                        response.isSuccessful -> Reply(response.body.string(), response.headers("Set-Cookie"))
+                        response.isSuccessful -> Reply(response.body.string(), response.headers("Set-Cookie"), response.code)
                         response.code == 401 -> throw SeerrSignedOut()
                         response.code == 403 && signingIn -> throw Refused(SeerrSignedOut())
                         response.code == 403 -> throw Refused(ProviderException("Your Seerr account isn't allowed to do that."))
@@ -234,6 +235,9 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
     companion object {
         private const val PLEX_REFUSED = "Seerr didn't let this Plex account in. Ask whoever runs Seerr to add it."
         private const val PASSWORD_REFUSED = "Seerr didn't accept that user name and password."
+
+        /** A request Seerr didn't make, because there was nothing left to ask for. */
+        const val NOTHING_LEFT = "There's nothing left to request: every season is already requested or on a server."
 
         /** The name of Seerr's session cookie. */
         const val COOKIE = "connect.sid"
