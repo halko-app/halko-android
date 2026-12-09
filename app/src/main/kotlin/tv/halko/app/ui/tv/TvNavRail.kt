@@ -68,6 +68,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.halko.app.core.model.Profile
+import tv.halko.app.ui.common.LogoBadges
+import tv.halko.app.ui.common.LogoMarks
 import tv.halko.app.data.update.AvailableUpdate
 import tv.halko.app.data.update.UpdateState
 import tv.halko.app.ui.navigation.TopLevel
@@ -95,8 +97,8 @@ val RailContentStart = RailCollapsedWidth + RailGap - RailContentOverlap
  * Focus entering the rail always lands on the current section (on the logo while Settings is open).
  *
  * The logo is the account button: OK opens a small menu beside it (switch profile, Settings, Notifications, and an
- * update when one is waiting); holding OK opens Who's watching. A gold dot on the logo says an update is waiting or a
- * notification is new. Lines at the bottom
+ * update when one is waiting); holding OK opens Who's watching. Badges on the logo's corners say an update is waiting
+ * or a notification is new. Lines at the bottom
  * appear only when there is something to say: a server that can't be reached, an update downloading or installing.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -294,9 +296,9 @@ private fun StatusLine(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 }
 
 /**
- * The Halko logo, the account button. Closed, the tile carries the profile's picture (bottom right) and, when an
- * update waits or a notification is new, a gold dot (top right) edged in the tile's own near-black. Open, the
- * profile's name sits beside it, over the most pressing thing.
+ * The Halko logo, the account button. Closed, the tile carries the profile's picture (bottom right) and a badge in a
+ * corner for each thing waiting ([LogoBadges]: a bell top right for new notifications, an update bottom left). Open,
+ * the profile's name sits beside it, over the most pressing thing.
  */
 @Composable
 private fun LogoButton(
@@ -355,17 +357,7 @@ private fun LogoButton(
                             .padding(1.dp),
                     ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 14.dp) }
                 }
-                if (updatePending || newNotices > 0) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 3.dp, y = (-3).dp)
-                            .size(8.dp)
-                            .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
-                            .padding(1.5.dp)
-                            .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
-                    )
-                }
+                LogoBadges(LogoMarks(notices = newNotices > 0, update = updatePending), size = 14.dp, outset = 4.dp)
             }
             if (expanded) {
                 Spacer(Modifier.width(12.dp))

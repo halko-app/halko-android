@@ -4,6 +4,8 @@
 
 package tv.halko.app.ui.mobile
 
+import tv.halko.app.ui.common.LogoBadges
+import tv.halko.app.ui.common.LogoMarks
 import androidx.compose.foundation.layout.requiredSize
 import tv.halko.app.ui.common.TitleName
 import tv.halko.app.ui.common.PosterOverlayLayer
@@ -102,8 +104,8 @@ fun MobileHomeScreen(
 
 /**
  * The app's icon at the top of Home, and the way into Settings: a tap opens Settings, press and hold switches profile
- * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon and a dot when an update waits or
- * a notification is new.
+ * ([onSwitchProfile], with two or more profiles). It carries the active profile's icon (bottom right) and a badge in a
+ * corner for each thing waiting ([tv.halko.app.ui.common.LogoBadges]: a bell for new notifications, an update).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -146,17 +148,8 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
                     .padding(1.5.dp),
             ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 18.dp) }
         }
-        if (updatePending || newNotices > 0) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .size(10.dp)
-                    // Edged in the logo tile's near-black, so the gold reads on every theme's page.
-                    .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
-                    .padding(1.5.dp)
-                    .background(tv.halko.app.ui.theme.HalkoColors.Update, androidx.compose.foundation.shape.CircleShape),
-            )
-        }
+        // In the 48 dp box's corners, so each stands 4 dp out from the 40 dp tile's.
+        LogoBadges(LogoMarks(notices = newNotices > 0, update = updatePending), size = 16.dp, outset = 0.dp)
     }
 }
 
