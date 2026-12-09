@@ -48,7 +48,8 @@ fun BoxScope.LogoBadges(marks: LogoMarks, size: Dp, outset: Dp) {
         Badge(Icons.Rounded.PriorityHigh, HalkoColors.Error, Color.White, size, Modifier.align(Alignment.TopStart).offset(-outset, -outset))
     }
     if (marks.notices) {
-        Badge(Icons.Rounded.Notifications, HalkoColors.Primary, HalkoColors.OnPrimary, size, Modifier.align(Alignment.TopEnd).offset(outset, -outset))
+        // White, not the theme's accent: some themes' accent is gold, which would make it look like the update.
+        Badge(Icons.Rounded.Notifications, Color.White, HalkoColors.LogoTile, size, Modifier.align(Alignment.TopEnd).offset(outset, -outset))
     }
     if (marks.update) {
         // Gold is kept for the update, as on the menu's Install update row.
