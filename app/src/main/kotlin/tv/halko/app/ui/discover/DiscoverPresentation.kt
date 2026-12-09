@@ -21,7 +21,7 @@ enum class DiscoverAction {
     OPEN,
     /** Not on your server and Seerr is set up. */
     REQUEST,
-    /** Already requested or downloading: nothing to press. */
+    /** Already requested or downloading, or the server won't take a request: nothing to press. */
     REQUESTED,
     /** Not on your server and no Seerr: the watchlist is the only action. */
     NONE,
@@ -29,7 +29,7 @@ enum class DiscoverAction {
 
 fun discoverAction(type: MediaType, local: MediaRef?, status: RequestStatus?, canRequest: Boolean): DiscoverAction = when {
     local != null -> if (type == MediaType.MOVIE) DiscoverAction.PLAY else DiscoverAction.OPEN
-    status == RequestStatus.REQUESTED || status == RequestStatus.DOWNLOADING -> DiscoverAction.REQUESTED
+    status?.blocksRequest == true -> DiscoverAction.REQUESTED
     canRequest -> DiscoverAction.REQUEST
     else -> DiscoverAction.NONE
 }

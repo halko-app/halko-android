@@ -220,8 +220,7 @@ class SiloSource internal constructor(
         http.get("/api/v2/requests/status", emptyMap(), SiloCapability.serializer()).usable
 
     override suspend fun requestState(type: MediaType, tmdbId: Long): RequestState? {
-        val d = http.get("/api/v2/requests/detail/${requestType(type)}/$tmdbId", emptyMap(), RequestMediaDetail.serializer())
-        return if (d.availability == "available") RequestState.AVAILABLE else requestState(d.request.state)
+        return titleState(http.get("/api/v2/requests/detail/${requestType(type)}/$tmdbId", emptyMap(), RequestMediaDetail.serializer()))
     }
 
     override suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?) {
@@ -491,6 +490,17 @@ class SiloSource internal constructor(
 
         fun requestType(type: MediaType) = if (type == MediaType.MOVIE) "movie" else "series"
 
+        /**
+         * A title's state from its request detail. The detail carries only an active request; with none, `requestable`
+         * and `reason` say whether this profile may ask now.
+         */
+        internal fun titleState(d: RequestMediaDetail): RequestState = when {
+            d.availability == "available" -> RequestState.AVAILABLE
+            !d.request.state.isNullOrEmpty() -> requestState(d.request.state)
+            !d.request.requestable && d.request.reason == "quota_exceeded" -> RequestState.LIMIT_REACHED
+            else -> RequestState.NONE
+        }
+
         /** Silo's one user-facing request state. */
         fun requestState(state: String?): RequestState = when (state) {
             "pending" -> RequestState.PENDING
@@ -498,7 +508,9 @@ class SiloSource internal constructor(
             "processing" -> RequestState.PROCESSING
             "partially_available" -> RequestState.PARTLY_AVAILABLE
             "available" -> RequestState.AVAILABLE
-            "declined", "cancelled", "failed" -> RequestState.DECLINED
+            "declined" -> RequestState.DECLINED
+            "cancelled" -> RequestState.CANCELLED
+            "failed" -> RequestState.FAILED
             else -> RequestState.NONE
         }
 

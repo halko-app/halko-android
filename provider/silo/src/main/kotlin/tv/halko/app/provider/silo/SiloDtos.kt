@@ -493,7 +493,7 @@ internal data class SiloCapability(val state: String = "", val allowed: Boolean?
 }
 
 @Serializable
-internal data class RequestMediaState(val state: String? = null, val requestable: Boolean = false)
+internal data class RequestMediaState(val state: String? = null, val requestable: Boolean = false, val reason: String? = null)
 
 @Serializable
 internal data class RequestMediaDetail(val availability: String = "", val request: RequestMediaState = RequestMediaState())
