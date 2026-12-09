@@ -155,14 +155,17 @@ class AppContainer(val app: Application) {
 
     fun sourceStoreFor(profileId: String) = SourceStore(app.settingsStore, keyName = "sources" + ProfileManager.scope(profileId))
 
-    /** Switches the whole app to another Halko profile. */
-    suspend fun switchProfile(profileId: String) {
-        // Old servers out first: while the switch is under way there are no servers rather than the wrong ones.
-        sourceManager.withdraw()
-        profileManager.activate(profileId)
-        sourceManager.switchStore(sourceStoreFor(profileId))
-        iptvManager.profileChanged()
+    private val profileSwitch by lazy {
+        tv.halko.app.data.ProfileSwitch(
+            profileManager,
+            withdraw = { sourceManager.withdraw() },
+            useServersOf = { sourceManager.switchStore(sourceStoreFor(it)) },
+            changed = { iptvManager.profileChanged() },
+        )
     }
+
+    /** Switches the whole app to another Halko profile; false when it was removed meanwhile, and nothing changes. */
+    suspend fun switchProfile(profileId: String): Boolean = profileSwitch.to(profileId)
 
     /**
      * Removes a profile not in use, with its servers (signed out), sync sign-ins, favourites, watch history, side menu
