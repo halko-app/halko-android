@@ -39,6 +39,17 @@ internal data class JfAuthResult(
 @Serializable
 internal data class JfUser(@SerialName("Id") val id: String, @SerialName("Name") val name: String? = null)
 
+/** A user read from the server, for the subtitle choices kept in their settings. */
+@Serializable
+internal data class JfUserSettings(@SerialName("Configuration") val configuration: JfUserConfiguration? = null)
+
+@Serializable
+internal data class JfUserConfiguration(
+    /** Default, Always, OnlyForced, Smart or None. */
+    @SerialName("SubtitleMode") val subtitleMode: String? = null,
+    @SerialName("SubtitleLanguagePreference") val subtitleLanguage: String? = null,
+)
+
 @Serializable
 internal data class JfRecommendation(
     @SerialName("Items") val items: List<JfItem> = emptyList(),

@@ -1188,7 +1188,7 @@ function renderSettings(st) {
       ['Automatic', 'Always (my receiver decodes Dolby and DTS)', 'Off (decode on this device)'], st.player.audioPassthrough ?? 0),
     h('h2', { text: 'Subtitles' }),
     ...SUBTITLE_CHOICES.map((d) => choiceRow('player', d, o[d[0]], st.player[d[0]])),
-    toggleRow('player', ['subtitleChoiceFromServer', 'Use your Silo profile’s subtitle choices', 'When playing from Silo, subtitles turn on and off by your profile’s language and mode. What you pick on this TV comes first.'], st.player.subtitleChoiceFromServer ?? true),
+    toggleRow('player', ['subtitleChoiceFromServer', 'Use your server profile’s subtitle choices', 'When playing from Silo, Jellyfin or Emby, subtitles turn on and off by your profile’s language and mode, such as only when the audio is in another language. What you pick on this TV comes first.'], st.player.subtitleChoiceFromServer ?? true),
     toggleRow('player', ['subtitleFromServer', 'Use your Silo profile’s subtitle style', 'When playing from Silo, subtitles look the way your Silo profile (or its setting for this TV) has them.'], st.player.subtitleFromServer ?? true),
     toggleRow('player', ['subtitleFileStyles', 'Use the file’s own styles', 'Colours, positions and fonts from styled subtitle files instead of the above.'], st.player.subtitleFileStyles),
     toggleRow('player', ['subtitleAssAsAuthored', 'Styled subtitles (ASS / SSA) as the file has them', 'Fonts, positions, signs and karaoke as made. Your size, colour and edge don’t apply to them; turn this off to show their text in your style.'], st.player.subtitleAssAsAuthored ?? true),
