@@ -785,7 +785,9 @@ class DiscoverRepository(
             }
         }
         return when (how) {
-            is SeerrSignIn.Password -> throw SeerrSignInNeeded(SeerrPrompt(how.user.orEmpty(), how.email, seerrId = seerr.id, serves = serves))
+            is SeerrSignIn.Password -> throw SeerrSignInNeeded(
+                SeerrPrompt(how.user.orEmpty(), how.email, seerrId = seerr.id, serves = serves, emailToo = logins.localLogin && !how.email),
+            )
             is SeerrSignIn.Unavailable -> throw ProviderException(how.why)
             is SeerrSignIn.Plex -> throw ProviderException("Seerr didn't let this Plex account in.")
         }

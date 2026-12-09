@@ -332,19 +332,19 @@ class DiscoverDetailViewModel(
     }
 
     /** Signs in to Seerr from the dialog, then makes the request it was asked for. */
-    fun signInToSeerr(user: String, password: String) {
+    fun signInToSeerr(user: String, password: String, email: Boolean) {
         val prompt = _seerrSignIn.value ?: return
         if (_signingIn.value) return
         _signingIn.value = true
         viewModelScope.launch {
             try {
-                repository.signInToSeerr(prompt.seerrId, user, password, prompt.email)
+                repository.signInToSeerr(prompt.seerrId, user, password, email)
                 _seerrSignIn.value = null
                 pending?.let(::requestOn) ?: request()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _seerrSignIn.value = prompt.copy(user = user, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
+                _seerrSignIn.value = prompt.copy(user = user, email = email, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
             } finally {
                 _signingIn.value = false
             }
@@ -490,18 +490,18 @@ class DiscoverSettingsViewModel(
         }
     }
 
-    fun signInToSeerr(user: String, password: String) {
+    fun signInToSeerr(user: String, password: String, email: Boolean) {
         val prompt = _seerrSignIn.value ?: return
         if (_signingIn.value) return
         _signingIn.value = true
         viewModelScope.launch {
             try {
-                repository.signInToSeerr(prompt.seerrId, user, password, prompt.email)
+                repository.signInToSeerr(prompt.seerrId, user, password, email)
                 _seerrSignIn.value = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _seerrSignIn.value = prompt.copy(user = user, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
+                _seerrSignIn.value = prompt.copy(user = user, email = email, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
             } finally {
                 _signingIn.value = false
             }

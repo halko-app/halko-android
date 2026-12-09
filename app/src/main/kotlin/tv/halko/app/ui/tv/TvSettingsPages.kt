@@ -344,7 +344,7 @@ fun TvDiscoverSettingsScreen(
                             entry.account != null -> "This profile's requests go in under this account. OK signs out"
                             seerrError?.first == id -> seerrError.second
                             entry.ended -> "Sign in again to request, and to hear how your requests are going. OK signs in"
-                            else -> "$SEERR_ACCOUNT_NONE. OK signs in now"
+                            else -> "$SEERR_ACCOUNT_NONE. OK: " + tv.halko.app.ui.discover.seerrSignInTitle(entry.serves, false).replaceFirstChar { it.lowercase() }
                         },
                         key = "account",
                     ) {

@@ -74,4 +74,11 @@ class DiscoverPresentationTest {
         assertEquals("Den · Requested", requestChoiceLabel(seerr("s1", "Den", RequestStatus.REQUESTED)))
         assertEquals("Den · can't be reached", requestChoiceLabel(seerr("s1", "Den", null)))
     }
+
+    @Test
+    fun `signing in names the server whose account it uses`() {
+        assertEquals("Sign in with Den", seerrSignInTitle("Den", email = false))
+        assertEquals("Sign in to Seerr", seerrSignInTitle("Den", email = true))
+        assertEquals("Sign in to Seerr", seerrSignInTitle(null, email = false))
+    }
 }

@@ -38,8 +38,18 @@ sealed interface SeerrSignIn {
     data class Unavailable(val why: String) : SeerrSignIn
 }
 
-/** What the sign-in dialog asks for, and which Seerr ([seerrId]) it signs in to; [serves] names the server it serves. */
-data class SeerrPrompt(val user: String, val email: Boolean, val error: String? = null, val seerrId: String = "", val serves: String? = null)
+/**
+ * What the sign-in dialog asks for, and which Seerr ([seerrId]) it signs in to. [serves] names the server it serves, whose
+ * account it signs in with; [emailToo] when Seerr also takes accounts made in Seerr itself, offered as the other way in.
+ */
+data class SeerrPrompt(
+    val user: String,
+    val email: Boolean,
+    val error: String? = null,
+    val seerrId: String = "",
+    val serves: String? = null,
+    val emailToo: Boolean = false,
+)
 
 /** Asked of the viewer before a Seerr request can go: sign in first. */
 class SeerrSignInNeeded(val prompt: SeerrPrompt) : ProviderException("Sign in to Seerr to request.")

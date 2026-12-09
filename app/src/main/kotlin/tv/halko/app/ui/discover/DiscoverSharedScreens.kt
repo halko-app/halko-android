@@ -260,7 +260,7 @@ private fun SeerrCard(
                         Text(if (confirm == "out:$id") "Tap again to sign out" else "Sign out")
                     }
                 } else {
-                    TextButton(onClick = onSignIn) { Text("Sign in") }
+                    TextButton(onClick = onSignIn) { Text(seerrSignInTitle(entry.serves, false)) }
                 }
             }
             TextButton(onClick = { if (confirm == "remove:$id") onRemove() else onConfirm("remove:$id") }) {
