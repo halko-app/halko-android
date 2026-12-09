@@ -12,7 +12,6 @@ import androidx.compose.ui.draw.clip
 import tv.halko.app.ui.common.PosterOverlayLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -453,7 +452,8 @@ fun MobileDiscoverDetailScreen(
                                 scores.forEach { tv.halko.app.ui.common.ScoreChip(it, MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelLarge) }
                             }
                         }
-                        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Wraps on a narrow screen: a row that scrolls sideways hides its last buttons with nothing to say so.
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val local = state.local
                             when (action) {
                                 DiscoverAction.PLAY -> {

@@ -5,7 +5,6 @@
 package tv.halko.app.ui.mobile
 
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.rounded.Theaters
 import tv.halko.app.ui.common.PosterOverlayLayer
 import androidx.compose.foundation.background
@@ -480,10 +479,8 @@ private fun MobileDetailContent(
                 }
                 Spacer(Modifier.height(16.dp))
                 val openTrailer = tv.halko.app.ui.common.rememberTrailerOpener(onPlay)
-                Row(
-                    Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                // Wraps on a narrow screen, as on a Discover title page.
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (playable) {
                         Button(onClick = { onPlay(media.ref) }) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
