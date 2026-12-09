@@ -367,7 +367,7 @@ private fun MobileWideCard(
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(it).height(3.dp).background(tv.halko.app.ui.theme.HalkoColors.Primary))
             }
-            onPlay?.let { play -> ResumeMark(onClick = play, label = "Resume $title", modifier = Modifier.align(Alignment.Center)) }
+            onPlay?.let { play -> ResumeMark(onClick = play, onLongClick = onLongClick, label = "Resume $title", modifier = Modifier.align(Alignment.Center)) }
         }
         Spacer(Modifier.height(6.dp))
         if (item != null) tv.halko.app.ui.common.TitleName(title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground)
@@ -379,14 +379,23 @@ private fun MobileWideCard(
 /**
  * A quiet, see-through play mark over a card's picture: a 40 dp circle inside a 48 dp touch target. It lets the
  * picture show through and sits on the picture only, never over the title under it.
+ *
+ * Press and hold does what it does on the rest of the card (the title menu), never resume: a hold that lands on the
+ * mark must not start playing.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ResumeMark(onClick: () -> Unit, label: String, modifier: Modifier = Modifier) {
+private fun ResumeMark(onClick: () -> Unit, label: String, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     Box(
         modifier
             .size(48.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = onLongClick?.let { MORE_OPTIONS },
+            )
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
