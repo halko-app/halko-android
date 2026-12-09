@@ -551,8 +551,16 @@ class JellyfinSource internal constructor(
             playSessionId = info.playSessionId,
             playMethod = JellyfinPlayback.playMethod(source, transcoding),
             http = http,
+            subtitlePreference = JellyfinPlayback.subtitlePreference(userConfiguration()),
         )
     }
+
+    @Volatile private var configuration: JfUserConfiguration? = null
+
+    /** The user's subtitle settings, read once and kept; null when the server won't say. */
+    private suspend fun userConfiguration(): JfUserConfiguration? = configuration ?: runCatchingCancellable {
+        decode(JfUserSettings.serializer(), http.get("Users/$userId")).configuration
+    }.getOrNull()?.also { configuration = it }
 
     /** Media URLs carry the token too: subtitle and image loaders don't always send the player's headers. */
     private fun withToken(url: okhttp3.HttpUrl): okhttp3.HttpUrl {
