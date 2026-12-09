@@ -91,13 +91,14 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
         })
         container.appScope.launch {
             // Profiles first: which servers and sync account load depends on the active profile.
-            container.profileManager.load()
-            container.sourceManager.switchStore(container.sourceStoreFor(container.profileManager.active.value))
-            container.iptvManager.start()
-            container.syncManager.start()
-            container.catalog.start()
-            container.updater.start()
-            container.webUi.start()
+            val gate = tv.halko.app.ui.common.SplashGate
+            gate.timed("start: profiles") { container.profileManager.load() }
+            gate.timed("start: servers") { container.sourceManager.switchStore(container.sourceStoreFor(container.profileManager.active.value)) }
+            gate.timed("start: playlists") { container.iptvManager.start() }
+            gate.timed("start: sync") { container.syncManager.start() }
+            gate.timed("start: catalogue") { container.catalog.start() }
+            gate.timed("start: updater") { container.updater.start() }
+            gate.timed("start: web set-up") { container.webUi.start() }
             container.started.complete(Unit)
             container.watchlistNotesStart()
             // A profile removed while a clear-up step failed is finished now.

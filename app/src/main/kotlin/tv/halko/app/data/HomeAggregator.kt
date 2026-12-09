@@ -117,7 +117,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         val watchlist = async { gather(sources, Capability.WATCHLIST) { it.watchlist() } }
         val external = async {
             try {
-                extraWatchlist()
+                tv.halko.app.ui.common.SplashGate.timed("home: sync watchlist") { extraWatchlist() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -128,7 +128,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         val favourites = async { if (favouritesRow) gather(sources, Capability.FAVOURITES) { it.favourites() } else Gathered(emptyList(), emptySet()) }
         val server = async {
             if (!serverRows) emptyList()
-            else sources.map { s -> async { attempt { s.homeRows() }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
+            else sources.map { s -> async { tv.halko.app.ui.common.SplashGate.timed("home: server rows ${s::class.simpleName}") { attempt { s.homeRows() } }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
         }
 
         val d = onDeck.await()
@@ -162,8 +162,8 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         val perSource = sources.map { source ->
             async {
                 try {
-                    val libraries = source.libraries().filter { "${it.ref.source.value}/${it.ref.itemId}" !in hidden }
-                    Triple(source.id, libraries.map { lib -> async { lib to runCatchingLists { source.recentlyAdded(lib) } } }.awaitAll(), null)
+                    val libraries = tv.halko.app.ui.common.SplashGate.timed("home: libraries ${source::class.simpleName}") { source.libraries() }.filter { "${it.ref.source.value}/${it.ref.itemId}" !in hidden }
+                    Triple(source.id, tv.halko.app.ui.common.SplashGate.timed("home: recently added ${source::class.simpleName}") { libraries.map { lib -> async { lib to runCatchingLists { source.recentlyAdded(lib) } } }.awaitAll() }, null)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -235,7 +235,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
             .map { source ->
                 async {
                     try {
-                        Triple(source.id, fetch(source), null)
+                        Triple(source.id, tv.halko.app.ui.common.SplashGate.timed("home: $capability ${source::class.simpleName}") { fetch(source) }, null)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
