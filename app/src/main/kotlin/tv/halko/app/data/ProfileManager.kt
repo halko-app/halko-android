@@ -61,11 +61,13 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
 
     fun checkPin(profile: Profile, pin: String): Boolean = profile.pinHash == null || profile.pinHash == hash(profile.id, pin)
 
-    suspend fun activate(id: String) {
-        if (profile(id) == null) return
+    /** Makes [id] the profile in use; false, changing nothing, when it is no longer a profile. */
+    suspend fun activate(id: String): Boolean {
+        if (profile(id) == null) return false
         _active.value = id
         _chosen.value = true
         dataStore.edit { it[ACTIVE] = id }
+        return true
     }
 
     /** A new profile wearing [icon], or one generated unlike the other profiles' when it's null. */

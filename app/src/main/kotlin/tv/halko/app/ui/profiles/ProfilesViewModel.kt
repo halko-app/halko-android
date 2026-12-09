@@ -37,10 +37,9 @@ class ProfilesViewModel(private val container: AppContainer) : ViewModel() {
         }
         _error.value = null
         // The switch changes app-wide state in steps, so it runs app-wide: leaving this screen mustn't stop it half done.
-        val switch = container.appScope.launch { container.switchProfile(profile.id) }
+        val switch = container.appScope.async { container.switchProfile(profile.id) }
         viewModelScope.launch {
-            switch.join()
-            onDone()
+            if (switch.await()) onDone() else _error.value = "That profile was removed. Choose another."
         }
     }
 
