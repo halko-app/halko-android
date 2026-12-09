@@ -264,10 +264,10 @@ private fun MobileHomeBody(
                                         title = item.showTitle ?: item.title,
                                         subtitle = tv.halko.app.ui.tv.continueSubtitle(item),
                                         progress = item.watchState.progress,
-                                        // The play mark resumes; a tap anywhere else opens the title page, with Resume first.
-                                        // Press and hold also resumes, until the title menu comes to the phone.
+                                        // The play mark resumes; a tap anywhere else opens the title page, with Resume first;
+                                        // press and hold opens the title menu, with taking it off the row.
                                         onClick = { onOpenItem(item.ref) },
-                                        onLongClick = { onPlay(item.ref) },
+                                        onLongClick = menuOpener(item, continueRow = true) ?: { onPlay(item.ref) },
                                         item = item,
                                         onPlay = { onPlay(item.ref) },
                                     )
@@ -394,16 +394,19 @@ private fun ResumeMark(onClick: () -> Unit, label: String, modifier: Modifier = 
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit, caption: String? = null) {
     val label = item.cardLabel(tv.halko.app.ui.common.LocalCountry.current)
+    val openMenu = menuOpener(item)
     Column(Modifier.width(96.dp)) {
         Card(
-            onClick = onClick,
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .combinedClickable(onClick = onClick, onLongClick = openMenu, onLongClickLabel = openMenu?.let { MORE_OPTIONS })
                 .semantics { contentDescription = label },
         ) {
             Box(Modifier.fillMaxSize()) {

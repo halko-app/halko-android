@@ -222,7 +222,41 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             }
         },
     ) { padding ->
-        androidx.compose.runtime.CompositionLocalProvider(LocalBottomBarInset provides padding.calculateBottomPadding()) {
+        // Press and hold on a title (or its page's ⋮): the same title menu as the TV's, as a sheet.
+        val mediaMenu = remember { tv.halko.app.ui.tv.MediaMenuController() }
+        val menuContext = androidx.compose.ui.platform.LocalContext.current
+        val menuConfigs by container.sourceManager.configs.collectAsStateWithLifecycle()
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalBottomBarInset provides padding.calculateBottomPadding(),
+            tv.halko.app.ui.tv.LocalMediaMenu provides mediaMenu,
+        ) {
+        tv.halko.app.ui.mobile.MobileMediaMenuHost(
+            controller = mediaMenu,
+            actions = container.mediaActions,
+            handlers = tv.halko.app.ui.common.MediaMenuHandlers(
+                onOpenItem = { nav.navigate(Routes.item(it)) },
+                // No queue left over from a shuffle, and a second quick press doesn't open a second player.
+                onPlay = { ref ->
+                    tv.halko.app.player.PlayQueue.clear()
+                    nav.navigate(Routes.play(ref)) { launchSingleTop = true }
+                },
+                copiesOf = { container.catalog.copiesOf(it) },
+                servicesOf = { item ->
+                    val offers = item.externalIds.tmdb?.let { container.discover.offers(item.type, it) }.orEmpty()
+                    tv.halko.app.data.discover.WatchOn.forMenu(
+                        tv.halko.app.data.discover.WatchOn.options(
+                            offers,
+                            tv = false,
+                            installed = { tv.halko.app.data.discover.ServiceApps.isInstalled(menuContext, it, tv = false) },
+                            hideMissing = container.discover.hideMissingApps.value,
+                        ),
+                    )
+                },
+                onWatchOn = { tv.halko.app.ui.common.openService(menuContext, it) },
+            ),
+            serverName = { id -> menuConfigs.firstOrNull { it.id == id }?.let { tv.halko.app.ui.sources.shownName(it) } ?: id.value },
+            serverKind = { id -> menuConfigs.firstOrNull { it.id == id }?.factoryKind },
+        )
         NavHost(
             navController = nav,
             startDestination = TopLevel.HOME.route,

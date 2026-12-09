@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
@@ -342,9 +344,11 @@ private fun MobileGridPosterWaiting() {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileGridPoster(media: MediaItem, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
+    val openMenu = menuOpener(media)
+    Column(Modifier.combinedClickable(onClick = onClick, onLongClick = openMenu, onLongClickLabel = openMenu?.let { MORE_OPTIONS })) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -441,6 +445,12 @@ private fun MobileDetailContent(
                 }
                 IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                // The title menu, as press and hold opens it on a poster.
+                menuOpener(media)?.let { open ->
+                    IconButton(onClick = open, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = MORE_OPTIONS, tint = Color.White)
+                    }
                 }
             }
         }
@@ -615,13 +625,15 @@ private fun MobileDetailContent(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun MobileEpisodeRow(episode: MediaItem, onClick: () -> Unit) {
+    val openMenu = menuOpener(episode)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .combinedClickable(onClick = onClick, onLongClick = openMenu, onLongClickLabel = openMenu?.let { MORE_OPTIONS })
+            .padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -664,6 +676,10 @@ private fun MobileEpisodeRow(episode: MediaItem, onClick: () -> Unit) {
         }
         if (episode.watchState.watched) {
             Icon(Icons.Rounded.CheckCircle, contentDescription = "Watched", tint = MaterialTheme.colorScheme.primary)
+        }
+        // The menu without knowing the gesture.
+        openMenu?.let { open ->
+            IconButton(onClick = open) { Icon(Icons.Rounded.MoreVert, contentDescription = MORE_OPTIONS) }
         }
     }
 }
