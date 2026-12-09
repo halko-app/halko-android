@@ -244,23 +244,21 @@ class HomeViewModel(
         }
     }
 
-    private class Soon(val sources: List<Any>, val day: java.time.LocalDate, val atMs: Long, val row: HomeRow?)
-
-    @Volatile private var soonCache: Soon? = null
-
     /**
-     * Coming soon from the servers' calendars. Each server asks its own calendar (and Plex shows go to TMDB), so the
-     * answer is kept for [COMING_SOON_KEEP_MS] while the servers and the day stay the same. The servers are compared as
+     * Coming soon from the servers' calendars. Each server asks its own calendar (and Plex shows go to TMDB), which can
+     * take a while, so Home waits a few seconds, shows the rest, and loads again when the row arrives. The answer is
+     * kept for [COMING_SOON_KEEP_MS] while the servers and the day stay the same. The servers are part of the key as
      * objects, not by id: a profile switch builds new ones (another user on the same server), and that reads again.
      */
+    private val comingSoonStep = SlowStep<HomeRow?>(viewModelScope, WATCHLIST_WAIT_MS, null) { refreshes.update { it + 1 } }
+
     private suspend fun comingSoon(sources: List<Any>): HomeRow? {
         val now = clock()
         val zone = java.time.ZoneId.systemDefault()
         val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        soonCache?.takeIf { it.sources.size == sources.size && it.sources.indices.all { i -> it.sources[i] === sources[i] } && it.day == today && now - it.atMs < COMING_SOON_KEEP_MS }?.let { return it.row }
-        val row = ComingSoon.row(calendar(today, today.plusDays(ComingSoon.DAYS)), today, now, zone)
-        soonCache = Soon(sources, today, now, row)
-        return row
+        return comingSoonStep.get(Triple(sources, today, now / COMING_SOON_KEEP_MS)) {
+            ComingSoon.row(calendar(today, today.plusDays(ComingSoon.DAYS)), today, now, zone)
+        }
     }
 
     /** Runs a step that reads the catalogue; a failure leaves it out, and running out of memory is noted for the next start. */
