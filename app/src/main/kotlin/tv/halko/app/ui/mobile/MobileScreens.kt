@@ -89,10 +89,12 @@ fun MobileHomeScreen(
     updatePending: Boolean = false,
     /** Unread notifications that came since the list was last opened: they mark the logo too. */
     newNotices: Int = 0,
+    /** Seerr ended the profile's sign-in: it marks the logo too. */
+    seerrEnded: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            HalkoMark(onOpenSettings, onSwitchProfile, profile, updatePending, newNotices)
+            HalkoMark(onOpenSettings, onSwitchProfile, profile, updatePending, newNotices, seerrEnded)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             androidx.compose.material3.IconButton(onClick = onSearch) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
@@ -109,9 +111,10 @@ fun MobileHomeScreen(
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, profile: tv.halko.app.core.model.Profile?, updatePending: Boolean, newNotices: Int) {
+private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?, profile: tv.halko.app.core.model.Profile?, updatePending: Boolean, newNotices: Int, seerrEnded: Boolean) {
     val label = when {
         updatePending -> "Settings, update available"
+        seerrEnded -> "Settings, " + tv.halko.app.ui.common.NoticeWords.railLine(false, 0, seerrEnded = true)
         newNotices > 0 -> "Settings, " + tv.halko.app.ui.common.NoticeWords.railLine(false, newNotices)
         else -> "Settings"
     }
@@ -149,7 +152,7 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
             ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 18.dp) }
         }
         // In the 48 dp box's corner, so it stands 4 dp out from the 40 dp tile's.
-        LogoBadges(LogoMarks(notices = newNotices > 0, update = updatePending), size = 16.dp, outset = 0.dp)
+        LogoBadges(LogoMarks(notices = newNotices > 0 || seerrEnded, update = updatePending), size = 16.dp, outset = 0.dp)
     }
 }
 
@@ -468,6 +471,8 @@ fun MobileSettingsScreen(
     /** Notifications, the first row, saying how many are new; null (when there are none) leaves the row out. */
     onNotifications: (() -> Unit)? = null,
     newNotices: Int = 0,
+    /** Seerr ended the profile's sign-in: the Notifications row says so. */
+    seerrEnded: Boolean = false,
 ) {
     // Opened from the logo on Home, as a page of its own: the bar hides and a back arrow leads back.
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -488,7 +493,7 @@ fun MobileSettingsScreen(
                 ListItem(
                     headlineContent = { Text("Notifications") },
                     supportingContent = { Text("Requests, new episodes and updates") },
-                    trailingContent = tv.halko.app.ui.common.NoticeWords.newCount(newNotices)?.let { count ->
+                    trailingContent = (if (seerrEnded) "Sign in needed" else tv.halko.app.ui.common.NoticeWords.newCount(newNotices))?.let { count ->
                         { Text(count, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                     },
                     modifier = Modifier.clickable(onClick = onNotifications),

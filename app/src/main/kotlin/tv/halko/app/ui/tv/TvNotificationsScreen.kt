@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import tv.halko.app.data.notices.NoticeRow
 import tv.halko.app.data.notices.StoredNotice
 import tv.halko.app.data.update.AvailableUpdate
 import tv.halko.app.provider.SourceConfig
@@ -60,20 +62,23 @@ import tv.halko.app.ui.theme.listRowSecondary
  */
 @Composable
 fun TvNotificationsScreen(
-    items: List<StoredNotice>,
+    items: List<NoticeRow>,
     openedBefore: Long,
     update: AvailableUpdate?,
+    /** Seerr ended the profile's sign-in: a row at the top asks it to sign in again ([onSeerrSignIn]). */
+    seerrEnded: Boolean = false,
     /** The profile's servers by id, for each notification's logo and name. */
     servers: Map<String, SourceConfig>,
     now: Long,
-    onOpen: (StoredNotice) -> Unit,
+    onOpen: (NoticeRow) -> Unit,
     onInstallUpdate: (AvailableUpdate) -> Unit,
     onMarkRead: (Collection<StoredNotice>) -> Unit,
-    onRemove: (StoredNotice) -> Unit,
+    onRemove: (NoticeRow) -> Unit,
+    onSeerrSignIn: () -> Unit = {},
     /** The last one was removed while the page was open: nothing is left to hold focus, so the page goes back. */
     onEmptied: () -> Unit = {},
 ) {
-    val empty = items.isEmpty() && update == null
+    val empty = items.isEmpty() && update == null && !seerrEnded
     var hadAny by remember { mutableStateOf(!empty) }
     LaunchedEffect(empty) {
         if (!empty) hadAny = true else if (hadAny) onEmptied()
@@ -88,7 +93,7 @@ fun TvNotificationsScreen(
         }
         return
     }
-    var menuFor by remember { mutableStateOf<StoredNotice?>(null) }
+    var menuFor by remember { mutableStateOf<NoticeRow?>(null) }
     val first = remember { FocusRequester() }
     val unread = items.filter { !it.notice.read }
     LazyColumn(
@@ -101,17 +106,33 @@ fun TvNotificationsScreen(
                 TvPageTitle("Notifications")
                 Spacer(Modifier.weight(1f))
                 if (unread.isNotEmpty()) {
-                    TvActionButton(Icons.Rounded.DoneAll, "Mark all as read", onClick = { onMarkRead(unread) }, labelAtRest = true)
+                    TvActionButton(Icons.Rounded.DoneAll, "Mark all as read", onClick = { onMarkRead(unread.flatMap { it.items }) }, labelAtRest = true)
                 }
             }
         }
+        if (update != null || seerrEnded) item { TvNoticeHeading("Needs attention") }
+        if (seerrEnded) {
+            item {
+                ListItem(
+                    selected = false,
+                    onClick = onSeerrSignIn,
+                    modifier = Modifier.focusRequester(first),
+                    headlineContent = { Text(NoticeWords.SEERR_ENDED, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(NoticeWords.SEERR_ENDED_DETAIL, style = MaterialTheme.typography.bodySmall, color = listRowSecondary(tv.halko.app.ui.theme.LocalListRowFocused.current), maxLines = 1) },
+                    leadingContent = {
+                        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(22.dp))
+                        }
+                    },
+                )
+            }
+        }
         if (update != null) {
-            item { TvNoticeHeading("Needs attention") }
             item {
                 ListItem(
                     selected = false,
                     onClick = { onInstallUpdate(update) },
-                    modifier = Modifier.focusRequester(first),
+                    modifier = if (seerrEnded) Modifier else Modifier.focusRequester(first),
                     headlineContent = { Text("Halko ${update.version} is ready to install", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingContent = {
                         Box(Modifier.size(40.dp).background(tv.halko.app.ui.theme.HalkoColors.LogoTile, CircleShape), contentAlignment = Alignment.Center) {
@@ -124,7 +145,7 @@ fun TvNotificationsScreen(
         NoticeWords.groups(items, openedBefore).forEachIndexed { g, (heading, group) ->
             item(key = "h:$heading") { TvNoticeHeading(heading) }
             items(group, key = { "${it.origin}:${it.notice.id}" }) { n ->
-                val focus = if (update == null && g == 0 && n === group.first()) Modifier.focusRequester(first) else Modifier
+                val focus = if (update == null && !seerrEnded && g == 0 && n === group.first()) Modifier.focusRequester(first) else Modifier
                 TvNoticeRow(n, servers[n.origin], now, focus, onClick = { onOpen(n) }, onHold = { menuFor = n })
             }
         }
@@ -135,7 +156,7 @@ fun TvNotificationsScreen(
     menuFor?.let { n ->
         TvMenuDialog(target = n, heading = NoticeWords.title(n.notice), onDismiss = { menuFor = null }) {
             if (!n.notice.read) {
-                ListItem(selected = false, onClick = { onMarkRead(listOf(n)); menuFor = null }, headlineContent = { Text("Mark as read") })
+                ListItem(selected = false, onClick = { onMarkRead(n.items); menuFor = null }, headlineContent = { Text("Mark as read") })
             }
             ListItem(selected = false, onClick = { onRemove(n); menuFor = null }, headlineContent = { Text("Remove") })
         }
@@ -154,7 +175,7 @@ private fun TvNoticeHeading(text: String) {
 
 /** Unread: a small dot and a semibold title. The second line says why, from which server (logo, then name) and when. */
 @Composable
-private fun TvNoticeRow(n: StoredNotice, server: SourceConfig?, now: Long, modifier: Modifier, onClick: () -> Unit, onHold: () -> Unit) {
+private fun TvNoticeRow(n: NoticeRow, server: SourceConfig?, now: Long, modifier: Modifier, onClick: () -> Unit, onHold: () -> Unit) {
     val unread = !n.notice.read
     val focused = tv.halko.app.ui.theme.LocalListRowFocused
     ListItem(

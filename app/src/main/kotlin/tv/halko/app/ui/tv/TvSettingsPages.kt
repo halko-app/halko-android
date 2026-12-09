@@ -248,6 +248,11 @@ fun TvDiscoverSettingsScreen(
     /** The name this profile is signed in to Seerr as, or null. */
     seerrAccount: String? = null,
     onSignOutOfSeerr: () -> Unit = {},
+    /** Seerr ended the profile's sign-in. */
+    seerrEnded: Boolean = false,
+    /** Why signing in couldn't start; null when it could. */
+    seerrError: String? = null,
+    onSignInToSeerr: () -> Unit = {},
 ) {
     // Signing out asks for a second press.
     var confirmSignOut by androidx.compose.runtime.remember(seerrAccount) { androidx.compose.runtime.mutableStateOf(false) }
@@ -293,15 +298,23 @@ fun TvDiscoverSettingsScreen(
             SettingRow(
                 SEERR_ACCOUNT_TITLE,
                 when {
+                    seerrAccount == null && seerrEnded -> "Your sign-in has ended"
                     seerrAccount == null -> "Not signed in"
                     confirmSignOut -> "Press again to sign out"
                     else -> seerrAccount
                 },
-                detail = if (seerrAccount == null) SEERR_ACCOUNT_NONE else "This profile's requests go in under this account. OK signs out",
+                detail = when {
+                    seerrAccount != null -> "This profile's requests go in under this account. OK signs out"
+                    seerrError != null -> seerrError
+                    seerrEnded -> "Sign in again to request, and to hear how your requests are going. OK signs in"
+                    else -> "$SEERR_ACCOUNT_NONE. OK signs in now"
+                },
                 sample = tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR),
                 onClick = {
                     if (seerrAccount != null) {
                         if (confirmSignOut) onSignOutOfSeerr() else confirmSignOut = true
+                    } else {
+                        onSignInToSeerr()
                     }
                 },
             ).takeIf { current.canRequest },

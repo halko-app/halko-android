@@ -179,6 +179,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
     val newNotices by remember { container.notices.data.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
     val hasNotices by remember { container.notices.data.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
+    val seerrEnded by container.discover.seerrSignInEnded.collectAsStateWithLifecycle(initialValue = false)
     val offline by appContainer().serverReach.offline.collectAsStateWithLifecycle()
     val servers by appContainer().sourceManager.configs.collectAsStateWithLifecycle()
     // Named as the server list names them; a server removed meanwhile drops out.
@@ -409,14 +410,16 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         TvLoading(TvSkeleton.ROWS)
                     } else {
                         TvNotificationsScreen(
-                            items = d.items,
+                            items = d.rows,
+                            seerrEnded = seerrEnded,
+                            onSeerrSignIn = { nav.navigate(Routes.DISCOVER_SETTINGS) },
                             openedBefore = before,
                             update = (updateState as? tv.halko.app.data.update.UpdateState.Available)?.update
                                 ?: (updateState as? tv.halko.app.data.update.UpdateState.NeedsPermission)?.update,
                             servers = servers.associateBy { it.id.value },
                             now = remember { System.currentTimeMillis() },
                             onOpen = { n ->
-                                notices.markRead(listOf(n))
+                                notices.markRead(n.items)
                                 when (val to = n.notice.opens) {
                                     is tv.halko.app.core.model.NoticeTarget.Item -> nav.navigate(Routes.item(to.ref))
                                     is tv.halko.app.core.model.NoticeTarget.Title -> nav.navigate(Routes.discoverTitle(to.mediaType, to.tmdbId))
@@ -429,7 +432,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                                 container.updater.install(update)
                             },
                             onMarkRead = notices::markRead,
-                            onRemove = notices::remove,
+                            onRemove = { notices.remove(it.items) },
                             onEmptied = { nav.popBackStack() },
                         )
                     }
@@ -539,7 +542,13 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
                         seerrAccount = vm.seerrAccount.collectAsStateWithLifecycle().value,
                         onSignOutOfSeerr = vm::signOutOfSeerr,
+                        seerrEnded = vm.seerrEnded.collectAsStateWithLifecycle().value,
+                        seerrError = vm.seerrError.collectAsStateWithLifecycle().value,
+                        onSignInToSeerr = vm::startSeerrSignIn,
                     )
+                    vm.seerrSignIn.collectAsStateWithLifecycle().value?.let { prompt ->
+                        tv.halko.app.ui.discover.SeerrSignInDialog(prompt, vm.signingIn.collectAsStateWithLifecycle().value, onSignIn = vm::signInToSeerr, onDismiss = vm::dismissSeerrSignIn)
+                    }
                 }
                 composable(Routes.SERVICE_USES) {
                     val vm = discoverSettingsViewModel()
@@ -1388,6 +1397,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 newNotices = newNotices,
                 hasNotices = hasNotices,
                 onNotifications = { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
+                seerrEnded = seerrEnded,
+                onSeerrSignIn = { nav.navigate(Routes.DISCOVER_SETTINGS) { launchSingleTop = true } },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()

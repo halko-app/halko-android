@@ -334,6 +334,59 @@ class DiscoverSettingsViewModel(
         viewModelScope.launch { runCatching { repository.signOutOfSeerr() } }
     }
 
+    /** Seerr ended the profile's sign-in, and it hasn't signed in again. */
+    val seerrEnded: StateFlow<Boolean> = repository.seerrSignInEnded
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _seerrSignIn = MutableStateFlow<tv.halko.app.data.discover.SeerrPrompt?>(null)
+    /** What the sign-in dialog asks; null while it isn't open. */
+    val seerrSignIn: StateFlow<tv.halko.app.data.discover.SeerrPrompt?> = _seerrSignIn.asStateFlow()
+    private val _signingIn = MutableStateFlow(false)
+    val signingIn: StateFlow<Boolean> = _signingIn.asStateFlow()
+    private val _seerrError = MutableStateFlow<String?>(null)
+    /** Why signing in couldn't start (Seerr refused this profile's Plex account, say); null when it could. */
+    val seerrError: StateFlow<String?> = _seerrError.asStateFlow()
+
+    /** Signs in: by itself where the profile's server allows, otherwise the dialog opens. */
+    fun startSeerrSignIn() {
+        if (_signingIn.value) return
+        _signingIn.value = true
+        _seerrError.value = null
+        viewModelScope.launch {
+            try {
+                _seerrSignIn.value = repository.startSeerrSignIn()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _seerrError.value = (e as? ProviderException)?.message ?: "That didn't work. Try again."
+            } finally {
+                _signingIn.value = false
+            }
+        }
+    }
+
+    fun signInToSeerr(user: String, password: String) {
+        val prompt = _seerrSignIn.value ?: return
+        if (_signingIn.value) return
+        _signingIn.value = true
+        viewModelScope.launch {
+            try {
+                repository.signInToSeerr(user, password, prompt.email)
+                _seerrSignIn.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _seerrSignIn.value = prompt.copy(user = user, error = (e as? ProviderException)?.message ?: "That didn't work. Try again.")
+            } finally {
+                _signingIn.value = false
+            }
+        }
+    }
+
+    fun dismissSeerrSignIn() {
+        _seerrSignIn.value = null
+    }
+
     fun toggleLeaveWhenWatched() {
         viewModelScope.launch { watchlist?.run { changeOptions(profileId) { it.copy(leaveWhenWatched = !it.leaveWhenWatched) } } }
     }

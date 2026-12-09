@@ -50,7 +50,7 @@ class NoticeWordsTest {
 
     @Test
     fun newAndEarlierSplitAtTheLastOpening() {
-        fun s(id: String, arrived: Long) = StoredNotice("den", Notice(id, NoticeKind.REQUEST_READY, id, atEpochMs = arrived), arrived)
+        fun s(id: String, arrived: Long) = tv.halko.app.data.notices.NoticeRow(listOf(StoredNotice("den", Notice(id, NoticeKind.REQUEST_READY, id, atEpochMs = arrived), arrived)))
         val groups = NoticeWords.groups(listOf(s("a", 30), s("b", 10)), openedBefore = 20)
         assertEquals(listOf("New" to listOf("a"), "Earlier" to listOf("b")), groups.map { (k, v) -> k to v.map { it.notice.id } })
         assertEquals(listOf("Earlier"), NoticeWords.groups(listOf(s("b", 10)), 20).map { it.first })
