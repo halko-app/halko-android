@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -351,7 +352,7 @@ internal fun serverColors(kind: String): Pair<Color, Color> = when (kind) {
     else -> Scrim to Color.White
 }
 
-/** The small green tick in a poster's corner: watched, or (Discover) in your library. */
+/** The small green tick in a poster's corner: watched. (On your server has its own mark, [PosterOnServer].) */
 @Composable
 fun PosterTick(description: String, compact: Boolean = false, modifier: Modifier = Modifier) {
     Box(
@@ -363,6 +364,25 @@ fun PosterTick(description: String, compact: Boolean = false, modifier: Modifier
             contentDescription = description,
             colorFilter = ColorFilter.tint(HalkoColors.OnTick),
             modifier = Modifier.size(if (compact) 7.dp else 9.dp),
+        )
+    }
+}
+
+/**
+ * The small mark in a poster's corner on Discover, Services and the watchlist: this title is on one of your servers, so it
+ * can be played now. A play mark on the accent colour, not the green tick, which says a title has been watched.
+ */
+@Composable
+fun PosterOnServer(compact: Boolean = false, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(if (compact) 12.dp else 14.dp).background(HalkoColors.Primary, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            Icons.Rounded.PlayArrow,
+            contentDescription = "On your server",
+            colorFilter = ColorFilter.tint(HalkoColors.OnPrimary),
+            modifier = Modifier.size(if (compact) 9.dp else 11.dp),
         )
     }
 }

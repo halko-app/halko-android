@@ -440,7 +440,7 @@ fun MobileDiscoverDetailScreen(
     }
 }
 
-/** Poster with the same score badge as library posters, and a tick when it's on your server. */
+/** Poster with the same score badge as library posters, and a play mark when it's on your server. */
 @Composable
 internal fun MobileDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: () -> Unit) {
     Column(Modifier.width(96.dp).clickable(onClick = onClick)) {
@@ -448,7 +448,7 @@ internal fun MobileDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: (
             AsyncImage(model = title.poster, contentDescription = title.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             PosterOverlayLayer(title.asPosterItem(), compact = true)
             if (owned) {
-                tv.halko.app.ui.common.PosterTick("On your server", compact = true, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+                tv.halko.app.ui.common.PosterOnServer(compact = true, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
             }
         }
         Spacer(Modifier.height(4.dp))
