@@ -195,8 +195,12 @@ fun TvNavRail(
                 )
             }
         }
+        // Search stays directly under the logo, however few sections there are; the rest sit in the middle of the rail.
+        main.filter { it == TopLevel.SEARCH }.forEach { item ->
+            RailItem(item, item == selected, expanded, focusRequester, onSelect)
+        }
         Spacer(Modifier.weight(1f))
-        main.forEach { item ->
+        main.filter { it != TopLevel.SEARCH }.forEach { item ->
             RailItem(item, item == selected, expanded, focusRequester, onSelect)
         }
         Spacer(Modifier.weight(1f))
