@@ -243,6 +243,8 @@ class HomeViewModel(
                 val (sources, layout, live) = Triple(fetch.sources, fetch.layout, fetch.live)
                 val (lists, online, hidden) = both
                 knownHidden = hidden
+                // A library left out of the last fetch is back in Movies or TV Shows: ask the servers for its titles.
+                if (hidden != null && fetch.fetched.skipped.any { it !in hidden }) refresh()
                 val content = aggregator.assemble(fetch.fetched, hidden)
                     .withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
                 val light = safety.light()

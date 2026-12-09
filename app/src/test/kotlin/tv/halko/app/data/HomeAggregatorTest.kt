@@ -325,10 +325,12 @@ class HomeAggregatorTest {
         val music = Library(MediaRef(SourceId("plex"), "2"), "Music", MediaType.MOVIE)
         val plex = FakeSource("plex", libs = listOf(films, music), recent = mapOf("Movies" to listOf(item("plex", "m"))))
 
-        HomeAggregator().fetch(listOf(plex), skipLibraries = { setOf("plex/2") })
+        val fetched = HomeAggregator().fetch(listOf(plex), skipLibraries = { setOf("plex/2") })
 
         // Continue watching and Movies' recently added: two requests, none for Music.
         assertEquals(2, plex.requests)
+        // Kept, so Music moved into Movies later is asked for.
+        assertEquals(setOf("plex/2"), fetched.skipped)
     }
 
     @Test

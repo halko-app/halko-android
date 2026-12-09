@@ -127,6 +127,8 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         internal val failed: Set<SourceId>,
         /** Recently added is still on its way: everything else is here (see [fetch]'s early). */
         val recentPending: Boolean = false,
+        /** The libraries not asked for Recently added (see [fetch]'s skipLibraries): one that comes back needs a new fetch. */
+        val skipped: Set<String> = emptySet(),
     )
 
     /** Asks every server for Home's rows at once; see [load] for the arguments. */
@@ -145,7 +147,8 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         /** The libraries ("server/library") known by then to be outside Movies and TV Shows: not asked for Recently added. */
         skipLibraries: () -> Set<String> = { emptySet() },
     ): Fetched = coroutineScope {
-        val recent = async { if (recentlyAdded) recentByLibrary(sources, skipLibraries) else Gathered(emptyList(), emptySet()) to emptyList() }
+        val skipped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val recent = async { if (recentlyAdded) recentByLibrary(sources) { skipLibraries().also(skipped::addAll) } else Gathered(emptyList(), emptySet()) to emptyList() }
         val onDeck = async { gather(sources, Capability.ON_DECK) { it.onDeck() } }
         val watchlist = async { gather(sources, Capability.WATCHLIST) { it.watchlist() } }
         val external = async {
@@ -181,6 +184,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
             server = shelves,
             failed = d.failed + w.failed + r.failed + f.failed + recentFailed,
             recentPending = pending,
+            skipped = skipped.toSet(),
         )
         if (recentlyAdded && !recent.isCompleted) early(fetched(emptyList(), emptySet(), pending = true))
         val (recentGathered, recentLists) = recent.await()
