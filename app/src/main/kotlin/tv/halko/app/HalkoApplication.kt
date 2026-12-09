@@ -157,7 +157,10 @@ class AppContainer(val app: Application) {
         iptvManager.profileChanged()
     }
 
-    /** Removes a profile not in use, with its servers (signed out), sync sign-ins and favourites. */
+    /**
+     * Removes a profile not in use, with its servers (signed out), sync sign-ins, favourites, watch history, side menu
+     * choices and series notes.
+     */
     val profileRemoval by lazy {
         tv.halko.app.data.ProfileRemoval(
             profileManager,
@@ -167,6 +170,14 @@ class AppContainer(val app: Application) {
                 { id -> sourceStoreFor(id).clear() },
                 { id -> syncManager.forget(id) },
                 { id -> iptvManager.removeProfile(id) },
+                { id -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.forget(id) } },
+                { id -> libraryPlaces.forget(id) },
+                { id -> seriesNotes.forget(id) },
+            ),
+            keepOnly = listOf<suspend (() -> Set<String>) -> Unit>(
+                { ids -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.keepOnly(ids()) } },
+                { ids -> libraryPlaces.keepOnly(ids) },
+                { ids -> seriesNotes.keepOnly(ids) },
             ),
             log = { what, e ->
                 runCatching { android.util.Log.w("Halko", "Failed $what: " + tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }

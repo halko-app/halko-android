@@ -39,7 +39,19 @@ data class SeriesNote(
 
 /** Each profile's series notes, newest first. */
 class SeriesNotes(private val dataStore: DataStore<Preferences>, private val profile: StateFlow<String>) {
-    private fun key() = stringPreferencesKey(NOTES + ProfileManager.scope(profile.value))
+    private fun key() = keyFor(profile.value)
+
+    private fun keyFor(profileId: String) = stringPreferencesKey(NOTES + ProfileManager.scope(profileId))
+
+    /** Deletes a removed profile's series notes; other profiles' stay. */
+    suspend fun forget(profileId: String) {
+        dataStore.edit { it.remove(keyFor(profileId)) }
+    }
+
+    /** Deletes the series notes of every profile not in [profileIds], read at the moment of deleting. */
+    suspend fun keepOnly(profileIds: () -> Set<String>) {
+        dataStore.edit { p -> ProfileManager.strayKeys(p, listOf(NOTES), profileIds()).forEach { p.remove(stringPreferencesKey(it)) } }
+    }
 
     private suspend fun all(): List<SeriesNote> = decode(dataStore.data.first()[key()])
 

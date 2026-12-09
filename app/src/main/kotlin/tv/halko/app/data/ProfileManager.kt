@@ -6,6 +6,7 @@ package tv.halko.app.data
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -38,6 +39,9 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
     private val _chosen = MutableStateFlow(false)
     val chosen: StateFlow<Boolean> = _chosen.asStateFlow()
 
+    /** Whether the profile list came from saved data, not the default made on first run or when it couldn't be read. */
+    @Volatile private var fromSaved = false
+
     /** Loads profiles, creating the default one on first run. Call before anything profile-scoped. */
     suspend fun load() {
         val prefs = dataStore.data.first()
@@ -45,6 +49,7 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
         // Every profile wears an icon; profiles made before icons get one here, once, unlike the others'.
         val list = tv.halko.app.data.profiles.ProfileIcon.fillMissing(saved.ifEmpty { listOf(Profile(DEFAULT_ID, "Me")) })
         if (list != saved) save(list)
+        fromSaved = saved.isNotEmpty()
         _profiles.value = list
         _active.value = prefs[ACTIVE]?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
         // One profile without a PIN needs no picker.
@@ -121,6 +126,19 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    /**
+     * Every profile's id, but only once the list has been read from saved data: null before then, and when the list is
+     * the default made on first run or because the saved one couldn't be read. Data is never deleted on a guessed list.
+     */
+    fun settledIds(): Set<String>? = if (_loaded.value && fromSaved) _profiles.value.map { it.id }.toSet() else null
+
+    /** Whether data left by profiles removed before removal cleared everything has been swept away. */
+    suspend fun leftoversSwept(): Boolean = dataStore.data.first()[LEFTOVERS_SWEPT] == true
+
+    suspend fun markLeftoversSwept() {
+        dataStore.edit { it[LEFTOVERS_SWEPT] = true }
+    }
+
     private suspend fun save(list: List<Profile>) {
         _profiles.value = list
         dataStore.edit { it[PROFILES] = json.encodeToString(serializer, list) }
@@ -136,6 +154,19 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
 
         /** Storage-key suffix for profile-scoped data. */
         fun scope(profileId: String) = if (profileId == DEFAULT_ID) "" else "@$profileId"
+
+        /**
+         * The names of keys in [prefs] that are one of [bases] scoped to a profile not in [keep]. The default profile's
+         * keys carry no scope and are never listed; nothing is listed when [keep] is empty.
+         */
+        fun strayKeys(prefs: Preferences, bases: Collection<String>, keep: Set<String>): List<String> {
+            if (keep.isEmpty()) return emptyList()
+            return prefs.asMap().keys.map { it.name }.filter { name ->
+                bases.any { base -> name.startsWith("$base@") && name.removePrefix("$base@") !in keep }
+            }
+        }
+
+        private val LEFTOVERS_SWEPT = booleanPreferencesKey("profiles_leftovers_swept")
 
         private val PROFILES = stringPreferencesKey("profiles")
         private val ACTIVE = stringPreferencesKey("active_profile")

@@ -88,6 +88,17 @@ class WatchHistory(context: Context) : SQLiteOpenHelper(context, "history.db", n
         }
     }
 
+    /** Deletes a removed profile's history; other profiles' stays. */
+    fun forget(profile: String) {
+        writableDatabase.delete("play", "profile = ?", arrayOf(profile))
+    }
+
+    /** Deletes the history of every profile not in [profiles]; nothing when it's empty. */
+    fun keepOnly(profiles: Set<String>) {
+        if (profiles.isEmpty()) return
+        writableDatabase.delete("play", "profile NOT IN (${profiles.joinToString { "?" }})", profiles.toTypedArray())
+    }
+
     fun recent(profile: String, limit: Int = 50): List<PlayRecord> = readableDatabase.rawQuery(
         "SELECT kind, title, subtitle, started_at, watched_ms FROM play WHERE profile = ? ORDER BY started_at DESC LIMIT $limit",
         arrayOf(profile),

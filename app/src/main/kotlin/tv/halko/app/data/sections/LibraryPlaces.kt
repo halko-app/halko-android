@@ -113,6 +113,16 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         }
     }
 
+    /** Deletes a removed profile's side menu choices; other profiles' stay. */
+    suspend fun forget(profileId: String) {
+        dataStore.edit { p -> PROFILE_KEYS.forEach { p.remove(key(it, profileId)) } }
+    }
+
+    /** Deletes the side menu choices of every profile not in [profileIds], read at the moment of deleting. */
+    suspend fun keepOnly(profileIds: () -> Set<String>) {
+        dataStore.edit { p -> ProfileManager.strayKeys(p, PROFILE_KEYS, profileIds()).forEach { p.remove(stringPreferencesKey(it)) } }
+    }
+
     private suspend fun editMap(name: String, change: (Map<String, String>) -> Map<String, String>) {
         val k = key(name, profile.value)
         dataStore.edit { p -> p[k] = json.encodeToString(MAP, change(decodeMap(p[k]))) }
@@ -124,6 +134,8 @@ class LibraryPlaces(private val dataStore: DataStore<Preferences>, private val p
         private const val SEEN = "libraries_seen"
         /** Where each library that is Off was placed before it was turned off. */
         private const val BEFORE_OFF = "library_places_before_off"
+        /** Every key kept per profile; removing a profile deletes them all. */
+        private val PROFILE_KEYS = listOf(PLACES, SECTIONS, SEEN, BEFORE_OFF)
         private val json = Json { ignoreUnknownKeys = true }
         private val MAP = MapSerializer(String.serializer(), String.serializer())
         private val LIST = ListSerializer(String.serializer())
