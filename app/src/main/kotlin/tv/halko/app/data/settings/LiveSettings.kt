@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import tv.halko.app.provider.iptv.IptvUserAgents
 
 /** Live TV and guide preferences. */
 data class LiveSettings(
@@ -39,7 +40,7 @@ data class LiveSettings(
     /** Seconds before the OK overlay closes by itself when nothing is pressed; 0 = it stays open. */
     val overlayTimeoutSec: Int = 10,
     /** Sent with playlist, guide and stream requests unless a playlist sets its own. */
-    val userAgent: String = tv.halko.app.provider.iptv.IptvUserAgents.DEFAULT,
+    val userAgent: String = IptvUserAgents.DEFAULT,
     /** Choosing Live TV goes straight back to the last channel watched (Back shows the guide). */
     val resumeLastChannel: Boolean = true,
     /** The guide's and browser's categories include Recent and All channels (off: just your groups). */
@@ -50,8 +51,8 @@ data class LiveSettings(
 
 /** Player preferences. */
 data class PlayerSettings(
-    /** Jump past intros and recaps without asking. */
-    val autoSkipIntro: Boolean = false,
+    /** Intros and recaps: a Skip button, jumped past without asking, or left alone. */
+    val introSkip: IntroSkip = IntroSkip.ASK,
     /** Count down and play the next episode at the credits. */
     val autoPlayNext: Boolean = true,
     /** "Still watching?": after this many episodes start by themselves in a row, the next waits for the viewer; 0 never. */
@@ -111,7 +112,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     private fun readPlayer(p: Preferences): PlayerSettings {
         val d = PlayerSettings()
         return PlayerSettings(
-            autoSkipIntro = p[AUTO_SKIP] ?: d.autoSkipIntro,
+            introSkip = IntroSkip.read(p[INTRO_SKIP], p[AUTO_SKIP]),
             autoPlayNext = p[AUTO_NEXT] ?: d.autoPlayNext,
             stillWatchingAfter = p[STILL_WATCHING] ?: d.stillWatchingAfter,
             cinemaTrailers = p[CINEMA_TRAILERS] ?: d.cinemaTrailers,
@@ -148,7 +149,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[SUB_ASS_AS_AUTHORED] = next.subtitleAssAsAuthored
             p[SUB_FROM_SERVER] = next.subtitleFromServer
             p[SUB_CHOICE_FROM_SERVER] = next.subtitleChoiceFromServer
-            p[AUTO_SKIP] = next.autoSkipIntro
+            p[INTRO_SKIP] = next.introSkip.name
+            p.remove(AUTO_SKIP)
             p[AUTO_NEXT] = next.autoPlayNext
             p[STILL_WATCHING] = next.stillWatchingAfter
             p[CINEMA_TRAILERS] = next.cinemaTrailers
@@ -180,7 +182,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferSoftwareDecoder = p[SOFTWARE] ?: d.preferSoftwareDecoder,
             aspectMode = p[ASPECT] ?: d.aspectMode,
             overlayTimeoutSec = p[OVERLAY_TIMEOUT] ?: d.overlayTimeoutSec,
-            userAgent = p[USER_AGENT]?.takeIf { it.isNotBlank() } ?: d.userAgent,
+            userAgent = IptvUserAgents.fromSettings(p[USER_AGENT], p[USER_AGENT_BEFORE]),
             resumeLastChannel = p[RESUME_LAST] ?: d.resumeLastChannel,
             showAllAndRecentGroups = p[ALL_RECENT_GROUPS] ?: d.showAllAndRecentGroups,
             backgroundUpdates = p[BACKGROUND] ?: d.backgroundUpdates,
@@ -202,7 +204,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 preferSoftwareDecoder = p[SOFTWARE] ?: false,
                 aspectMode = p[ASPECT] ?: 0,
                 overlayTimeoutSec = p[OVERLAY_TIMEOUT] ?: 10,
-                userAgent = p[USER_AGENT]?.takeIf { it.isNotBlank() } ?: LiveSettings().userAgent,
+                userAgent = IptvUserAgents.fromSettings(p[USER_AGENT], p[USER_AGENT_BEFORE]),
                 resumeLastChannel = p[RESUME_LAST] ?: true,
                 showAllAndRecentGroups = p[ALL_RECENT_GROUPS] ?: false,
                 backgroundUpdates = p[BACKGROUND] ?: true,
@@ -220,7 +222,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[SOFTWARE] = next.preferSoftwareDecoder
             p[ASPECT] = next.aspectMode
             p[OVERLAY_TIMEOUT] = next.overlayTimeoutSec
-            p[USER_AGENT] = next.userAgent.trim()
+            // The default isn't stored, so it can change; a choice is.
+            val userAgent = next.userAgent.trim()
+            if (userAgent == IptvUserAgents.DEFAULT) p.remove(USER_AGENT) else p[USER_AGENT] = userAgent
+            p.remove(USER_AGENT_BEFORE)
             p[RESUME_LAST] = next.resumeLastChannel
             p[ALL_RECENT_GROUPS] = next.showAllAndRecentGroups
             p[BACKGROUND] = next.backgroundUpdates
@@ -235,6 +240,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[HOME_FEATURED] = next.featured
             p[HOME_FEATURED_COUNT] = next.featuredCount
             p[HOME_CONTINUE_RESUMES] = next.continueResumes
+            p[HOME_CONTINUE_DAYS] = next.continueWithinDays
             p[HOME_ROWS] = HomeLayout.encode(next.keepingAbsentLists(HomeLayout.decode(p[HOME_ROWS])))
         }
     }
@@ -256,7 +262,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             featured = p[HOME_FEATURED] ?: true,
             featuredCount = p[HOME_FEATURED_COUNT] ?: tv.halko.app.data.FeaturedPicks.DEFAULT_COUNT,
             rows = HomeLayout.decode(p[HOME_ROWS]),
-            continueResumes = p[HOME_CONTINUE_RESUMES] ?: false)
+            continueResumes = p[HOME_CONTINUE_RESUMES] ?: false,
+            continueWithinDays = p[HOME_CONTINUE_DAYS] ?: 0)
             .withLists(SmartList.decode(p[SMART_LISTS]).map { it.id }, tv.halko.app.data.lists.OnlineList.decode(p[ONLINE_LISTS]).map { it.id })
 
     /** The viewer's own Home rows made from rules. */
@@ -374,6 +381,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val LARGE_TOLD = booleanPreferencesKey("large_libraries_told")
         val HOME_FEATURED_COUNT = androidx.datastore.preferences.core.intPreferencesKey("home_featured_count")
         val HOME_CONTINUE_RESUMES = booleanPreferencesKey("home_continue_resumes")
+        val HOME_CONTINUE_DAYS = androidx.datastore.preferences.core.intPreferencesKey("home_continue_within_days")
         val SMART_LISTS = SMART_LISTS_KEY
         val ONLINE_LISTS = androidx.datastore.preferences.core.stringPreferencesKey("online_lists")
         val HOME_ROWS = HOME_ROWS_KEY
@@ -431,11 +439,15 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val RESTART_STALLED = booleanPreferencesKey("live_auto_restart_stalled")
         val SOFTWARE = booleanPreferencesKey("live_prefer_software_decoder")
         val ASPECT = intPreferencesKey("live_aspect_mode")
-        val USER_AGENT = androidx.datastore.preferences.core.stringPreferencesKey("live_user_agent")
+        val USER_AGENT = androidx.datastore.preferences.core.stringPreferencesKey("live_user_agent_chosen")
+        /** Where [USER_AGENT] was kept when Halko's own was the default, which was stored along with any other change. */
+        val USER_AGENT_BEFORE = androidx.datastore.preferences.core.stringPreferencesKey("live_user_agent")
         val RESUME_LAST = booleanPreferencesKey("live_resume_last_channel")
         val ALL_RECENT_GROUPS = booleanPreferencesKey("live_groups_all_recent")
         val BACKGROUND = booleanPreferencesKey("background_updates")
+        /** Before Never was a choice: on for Automatically. Read once, then replaced by [INTRO_SKIP]. */
         val AUTO_SKIP = booleanPreferencesKey("player_auto_skip_intro")
+        val INTRO_SKIP = androidx.datastore.preferences.core.stringPreferencesKey("player_intro_skip")
         val AUTO_NEXT = booleanPreferencesKey("player_auto_play_next")
         val STILL_WATCHING = androidx.datastore.preferences.core.intPreferencesKey("player_still_watching_after")
         val MATCH_FPS = booleanPreferencesKey("player_match_frame_rate")

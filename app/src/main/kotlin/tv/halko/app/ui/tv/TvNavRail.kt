@@ -8,6 +8,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.focusGroup
@@ -66,7 +68,6 @@ import tv.halko.app.R
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.halko.app.core.model.Profile
 import tv.halko.app.ui.common.LogoBadges
@@ -74,6 +75,7 @@ import tv.halko.app.ui.common.LogoMarks
 import tv.halko.app.data.update.AvailableUpdate
 import tv.halko.app.data.update.UpdateState
 import tv.halko.app.ui.navigation.TopLevel
+import tv.halko.app.ui.theme.TvSurface
 
 val RailCollapsedWidth = 44.dp
 
@@ -135,7 +137,10 @@ fun TvNavRail(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var railFocused by remember { mutableStateOf(false) }
-    val expanded = railFocused || menuOpen
+    // A mouse over the rail opens it, for the labels, as focus does.
+    val pointer = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by pointer.collectIsHoveredAsState()
+    val expanded = railFocused || menuOpen || hovered
     val edge = tv.halko.app.ui.theme.HalkoColors.Border
     val width by animateDpAsState(if (expanded) RailExpandedWidth else RailCollapsedWidth, androidx.compose.animation.core.tween(tv.halko.app.ui.common.Motion.QUICK), label = "railWidth")
     val background by animateColorAsState(
@@ -163,6 +168,7 @@ fun TvNavRail(
             .clip(RailShape)
             .background(background, RailShape)
             .border(1.dp, edge, RailShape)
+            .hoverable(pointer)
             .onFocusChanged {
                 railFocused = it.hasFocus
                 // The menu is a window of its own: the rail counts as focused while it is open.
@@ -237,7 +243,7 @@ private fun RailItem(
     onSelect: (TopLevel) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    TvSurface(
         onClick = { onSelect(item) },
         modifier = Modifier
             .fillMaxWidth()
@@ -325,10 +331,9 @@ private fun LogoButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val light = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
     val marked = current || open
     val second = tv.halko.app.ui.common.NoticeWords.railLine(updatePending, newNotices, seerrEnded)
-    Surface(
+    TvSurface(
         onClick = onOpen,
         onLongClick = onHold,
         modifier = modifier
@@ -349,9 +354,7 @@ private fun LogoButton(
                 Box(
                     modifier = Modifier
                         .size(LogoTile)
-                        .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
-                        // On a light theme the focused row is ink too: an edge keeps the tile's shape.
-                        .then(if (light) Modifier.border(1.dp, tv.halko.app.ui.theme.HalkoColors.Border, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)) else Modifier),
+                        .background(tv.halko.app.ui.theme.HalkoColors.LogoGround, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
                     contentAlignment = Alignment.Center,
                 ) {
                     // The adaptive-icon foreground keeps the mark in its central 66dp of 108dp.
@@ -362,7 +365,7 @@ private fun LogoButton(
                         Modifier
                             .align(Alignment.BottomEnd)
                             .offset(x = 3.dp, y = 3.dp)
-                            .background(tv.halko.app.ui.theme.HalkoColors.LogoTile, androidx.compose.foundation.shape.CircleShape)
+                            .background(tv.halko.app.ui.theme.HalkoColors.LogoGround, androidx.compose.foundation.shape.CircleShape)
                             .padding(1.dp),
                     ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 14.dp) }
                 }
@@ -477,7 +480,7 @@ private fun MenuRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    TvSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(if (detail != null) 48.dp else RailItemHeight + 4.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),

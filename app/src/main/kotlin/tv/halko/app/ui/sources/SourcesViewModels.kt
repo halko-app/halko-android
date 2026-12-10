@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,12 +39,50 @@ class SourcesViewModel(private val manager: SourceManager) : ViewModel() {
         viewModelScope.launch { manager.rename(id, name) }
     }
 
+    /** What happened to each server's second address just now ("Checking…", or why it wasn't saved). */
+    private val _secondNotes = MutableStateFlow<Map<SourceId, String>>(emptyMap())
+    val secondNotes: StateFlow<Map<SourceId, String>> = _secondNotes.asStateFlow()
+
+    fun takesSecondAddress(config: SourceConfig): Boolean = manager.takesSecondAddress(config)
+
+    fun setSecondAddress(id: SourceId, address: String) {
+        _secondNotes.update { it + (id to "Checking…") }
+        viewModelScope.launch {
+            val problem = try {
+                // Leaving the page doesn't lose it.
+                withContext(NonCancellable) { manager.setSecondAddress(id, address) }
+                null
+            } catch (e: ProviderException) {
+                e.message
+            } catch (e: IOException) {
+                "Couldn't check that address. Try again."
+            }
+            _secondNotes.update { if (problem == null) it - id else it + (id to problem) }
+        }
+    }
+
     /** Moves a server up (negative [delta]) or down the priority list. */
     fun move(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) {
         // Worked out under the manager's lock, so a second press before the first is saved moves on from it.
         viewModelScope.launch { manager.move(SourceId(entry.key), delta) }
     }
 }
+
+/** What a server's second address is for. */
+const val SECOND_ADDRESS_HELP = "Used when this server's own address doesn't answer, such as when you're away from home."
+
+/** A server's second address in full, to change; null when it has none. */
+fun savedSecondAddress(config: SourceConfig): String? =
+    config.values[tv.halko.app.provider.SourceKeys.SECOND_URL]?.trimEnd('/')?.removeSuffix("/emby")?.let { full ->
+        // A bare http address means the server's usual port, so the web's own is said.
+        val afterScheme = full.removePrefix("http://")
+        if (afterScheme == full || Regex(":\\d+(/|$)").containsMatchIn(afterScheme)) full
+        else "http://" + afterScheme.substringBefore('/') + ":80" + afterScheme.substringAfter('/', "").let { if (it.isEmpty()) "" else "/$it" }
+    }
+
+/** A server's second address as Settings shows it, without what is usual; null when it has none. */
+fun secondAddress(config: SourceConfig): String? =
+    config.values[tv.halko.app.provider.SourceKeys.SECOND_URL]?.removePrefix("http://")?.trimEnd('/')?.removeSuffix("/emby")
 
 /** The servers in priority order, labelled Priority 1, 2 and so on, for Settings › Media servers › Server priority. */
 fun serverPriorityEntries(configs: List<SourceConfig>): List<tv.halko.app.ui.common.ReorderEntry> =

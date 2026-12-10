@@ -35,7 +35,10 @@ fun clientId(name: String): String {
 
 android {
     namespace = "tv.halko.app"
-    compileSdk = 37
+    // 37.1: Compose 1.13 needs the minor platform release.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "tv.halko.app"

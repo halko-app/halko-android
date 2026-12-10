@@ -11,6 +11,7 @@ import tv.halko.app.core.model.Rating
 import tv.halko.app.core.model.SubtitleInfo
 import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.core.model.VideoRange
+import tv.halko.app.core.model.plainText
 
 /** Title page details from Silo's item detail. */
 internal object SiloDetails {
@@ -24,7 +25,7 @@ internal object SiloDetails {
         ),
         genres = d.genres,
         studio = d.studios.firstOrNull(),
-        tagline = d.tagline?.takeIf { it.isNotBlank() },
+        tagline = plainText(d.tagline)?.takeIf { it.isNotBlank() },
         releaseDate = d.releaseDate,
         directors = d.crew.filter { it.job.equals("Director", ignoreCase = true) }.map { it.name },
         writers = d.crew.filter { it.job.contains("Writ", ignoreCase = true) || it.job.equals("Screenplay", ignoreCase = true) }.map { it.name }.distinct(),

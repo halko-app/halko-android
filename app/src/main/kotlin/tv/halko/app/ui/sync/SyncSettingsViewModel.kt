@@ -140,7 +140,14 @@ class SyncSettingsViewModel(
             cur.copy(services = cur.services + (id to edit(own)))
         }
         return listOf(
-            SettingRow("Watched history", (o.direction ?: SyncDirection.TWO_WAY).label) {
+            SettingRow(
+                "Watched history",
+                (o.direction ?: SyncDirection.TWO_WAY).label,
+                // Four values, one of them "Off": a list on the phone, never a switch that is off in one state only.
+                choices = tv.halko.app.ui.live.settingChoices(SyncDirection.entries, o.direction ?: SyncDirection.TWO_WAY, { it.label }) { v ->
+                    change { it.copy(direction = v) }
+                },
+            ) {
                 change { it.copy(direction = next(SyncDirection.entries, it.direction ?: SyncDirection.TWO_WAY)) }
             },
             SettingRow("Watchlist on Home and title pages", if (o.watchlist) "On" else "Off") { change { it.copy(watchlist = !it.watchlist) } },

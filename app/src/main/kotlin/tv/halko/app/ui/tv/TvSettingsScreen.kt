@@ -77,10 +77,9 @@ fun TvSettingsScreen(onOpen: (SettingsSection) -> Unit) {
             TvPageTitle("Settings")
             // With the list's own room above its first row, the rows start 8 dp under the title.
             Spacer(Modifier.height(8.dp - TvFocusRoom))
-            // 38 dp rows and a small gap between groups, so all twelve sections fit on screen without scrolling.
+            // 37 dp rows and a small gap between groups, so all twelve sections fit on screen without scrolling.
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-                contentPadding = PaddingValues(top = TvFocusRoom, bottom = 24.dp),
+                contentPadding = PaddingValues(top = TvFocusRoom, bottom = TvFocusRoom),
             ) {
                 items(SettingsSection.entries) { section ->
                     ListItem(
@@ -95,8 +94,8 @@ fun TvSettingsScreen(onOpen: (SettingsSection) -> Unit) {
                         headlineStyle = MaterialTheme.typography.labelLarge,
                         opensBeside = true,
                         modifier = Modifier
-                            .padding(top = if (section.startsGroup && section.ordinal > 0) 6.dp else 0.dp)
-                            .height(38.dp).rememberFocus("settings:${section.name}").onFocusChanged { if (it.isFocused) focused = section },
+                            .padding(top = if (section.startsGroup && section.ordinal > 0) 4.dp else 0.dp)
+                            .height(37.dp).rememberFocus("settings:${section.name}").onFocusChanged { if (it.isFocused) focused = section },
                     )
                 }
             }

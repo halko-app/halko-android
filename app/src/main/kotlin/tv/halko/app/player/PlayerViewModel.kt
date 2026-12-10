@@ -20,6 +20,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -130,6 +131,8 @@ class PlayerViewModel(
     private val showCopies: suspend (HalkoItem) -> List<HalkoItem> = { emptyList() },
     /** Which servers can't be reached: told when this one answers or can't be reached. */
     private val reach: tv.halko.app.data.ServerReach? = null,
+    /** Where an address of a server's is asked for now ([tv.halko.app.data.SecondAddresses]). */
+    private val addressInUse: (String) -> String = { it },
 ) : ViewModel() {
 
     /** Other servers' copies to try if this one can't play (server priority); set by the title page. */
@@ -385,11 +388,11 @@ class PlayerViewModel(
         _state.value = PlayerUiState.External
         scrobble(ScrobbleEvent.Action.START)
         _external.value = ExternalRequest(
-            url = s.url,
+            url = addressInUse(s.url),
             title = title,
             headers = s.headers,
             startPositionMs = s.startPositionMs,
-            subtitles = s.subtitles.mapNotNull { t -> t.url?.let { it to t.label } },
+            subtitles = s.subtitles.mapNotNull { t -> t.url?.let { addressInUse(it) to t.label } },
         )
     }
 
@@ -517,6 +520,9 @@ class PlayerViewModel(
     private val pictureWatch = PictureWatch()
     private var pictureJob: Job? = null
     private var reportingJob: Job? = null
+
+    /** Progress reports not yet answered; a stop goes after them ([sendStop]). Above every `init`, which may stop a session. */
+    private val reportsInFlight = ReportsInFlight()
     private var reconnectJob: Job? = null
     private val backoff = Backoff()
     /** A stream has played in this viewing, so a network error now is a lost connection rather than a bad route. */
@@ -1430,7 +1436,12 @@ class PlayerViewModel(
             .setDefaultRequestProperties(headers)
             // A server starting a transcode (a 4K tone-map on a NAS) can take 15 s or more for its first segment.
             .setReadTimeoutMs(30_000)
-        val data = DefaultDataSource.Factory(app, http)
+        val placed = ResolvingDataSource.Factory(http) { spec ->
+            val asked = spec.uri.toString()
+            val address = addressInUse(asked)
+            if (address == asked) spec else spec.withUri(Uri.parse(address))
+        }
+        val data = DefaultDataSource.Factory(app, placed)
         return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets, styledSubtitles))
             .setMediaSourceFactory(if (styledSubtitles) StyledSubtitles.mediaSourceFactory(data) else DefaultMediaSourceFactory(data))
             .setLoadControl(boundedLoadControl())
@@ -1505,7 +1516,7 @@ class PlayerViewModel(
                 val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 }
 
                 val skip = s.markers.firstOrNull { it.type != PlaybackMarker.Type.CREDITS && it.contains(position) }
-                if (skip != null && settings.autoSkipIntro && skip !in skipped) {
+                if (skip != null && settings.introSkip.jumpsPast(skippedAlready = skip in skipped)) {
                     skipped += skip
                     p.seekTo(skip.endMs)
                     continue
@@ -1527,7 +1538,7 @@ class PlayerViewModel(
                     break
                 }
                 _overlay.value = PlayerOverlay(
-                    skip = skip?.takeIf { it !in skipped },
+                    skip = skip?.takeIf { settings.introSkip.offersButton(skippedAlready = it in skipped) },
                     upNext = next?.takeIf { inCredits },
                     countdown = countdown,
                     stillWatching = asking && inCredits && next != null,
@@ -1604,7 +1615,7 @@ class PlayerViewModel(
         val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: return
         // Before the play counts as started, the server hears where it began, so a short look can't move a resume point.
         val position = if (isTrailer) 0L else watchPoints(s).reportPosition(trustedPosition() ?: return, startedFromMs)
-        appScope.launch {
+        reportsInFlight.track(appScope.launch {
             try {
                 s.reportProgress(position, duration, state)
             } catch (e: CancellationException) {
@@ -1614,7 +1625,7 @@ class PlayerViewModel(
             } catch (e: Exception) {
                 // A missed report is made up by the next one.
             }
-        }
+        })
     }
 
     /** Progress for the tracking services: 100 once finished, otherwise under the point where they'd count it watched. */
@@ -1656,9 +1667,12 @@ class PlayerViewModel(
         sendStop { s.stop(startPositionMs ?: 0L, 0) }
     }
 
-    /** Sends a session's stop without waiting for it; the next start on this server waits ([PendingStops]). */
+    /**
+     * Sends a session's stop without waiting for it; the next start on this server waits ([PendingStops]). The stop goes
+     * after any progress report still on its way, so a late report can't reach the server after it.
+     */
     private fun sendStop(stop: suspend () -> Unit) {
-        PendingStops.shared.track(ref.source.value, appScope.launch { attempt { stop() } })
+        PendingStops.shared.track(ref.source.value, appScope.launch { reportsInFlight.settle(); attempt { stop() } })
     }
 
     fun pause() {

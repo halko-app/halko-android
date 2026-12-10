@@ -44,15 +44,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvButton
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaItem
@@ -61,8 +61,8 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.ui.detail.DetailState
 import tv.halko.app.ui.detail.ServerCopy
-import tv.halko.app.ui.detail.metaLine
 import tv.halko.app.ui.detail.playLabel
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 @Composable
 fun TvDetailScreen(
@@ -154,6 +154,17 @@ private fun TvDetailContent(
                 .background(Brush.verticalGradient(0.35f to Color.Transparent, 0.9f to background)),
         )
 
+        // Once the page is scrolled its rows sit over the picture: dim it, so names don't have to be read off faces.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val scrolled = if (listState.firstVisibleItemIndex > 0) 1f else listState.firstVisibleItemScrollOffset / (size.height * 0.5f)
+                    alpha = scrolled.coerceIn(0f, 1f) * 0.85f
+                }
+                .background(background),
+        )
+
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = TvSafeVertical),
@@ -170,6 +181,7 @@ private fun TvDetailContent(
                     details = details,
                     servers = state.servers,
                     primaryAction = primaryAction,
+                    resumeElsewhereMs = state.resumeElsewhereMs,
                     onPlay = onPlay,
                     onToggleWatched = onToggleWatched,
                     onOpenItem = onOpenItem,

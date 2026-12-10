@@ -52,6 +52,11 @@ class PlexMappingTest {
     }
 
     @Test
+    fun aSynopsisLosesItsHtmlEntities() {
+        assertEquals("Salt & pepper", mapper.item(PlexMetadata(ratingKey = "1", type = "movie", summary = "Salt &amp; pepper")).overview)
+    }
+
+    @Test
     fun aFilmTakesItsLargestFilesBitrate() {
         val film = PlexMetadata(ratingKey = "1", type = "movie", media = listOf(PlexMedia(bitrate = 8_000), PlexMedia(bitrate = 55_000)))
         assertEquals(55_000, mapper.item(film).bitrateKbps)

@@ -83,13 +83,15 @@ a { color: var(--accent); }
 
 .field { display: grid; gap: 6px; margin-bottom: 14px; }
 .field label { font-size: .85rem; color: var(--muted); }
-input[type=text], input[type=url], input[type=password], input[type=number], select {
+input[type=text], input[type=search], input[type=url], input[type=password], input[type=number], select {
   width: 100%; font: inherit; color: var(--text); background: var(--field);
   border: 1px solid var(--glass-edge); border-radius: 12px; padding: 11px 14px; outline: none;
   transition: border-color .2s, box-shadow .2s;
 }
 input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.tv-search-row { flex-wrap: nowrap; margin-bottom: 10px; }
+.tv-search-row input { flex: 1; min-width: 0; }
 .form-error { color: var(--danger); min-height: 1.3em; margin: 10px 0 0; font-size: .9rem; }
 
 /* ---------- pairing ---------- */

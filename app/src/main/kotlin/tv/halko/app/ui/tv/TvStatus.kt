@@ -37,13 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 /** Shapes a loading screen takes, matching the page that will replace it. */
 enum class TvSkeleton {
@@ -63,26 +64,36 @@ enum class TvSkeleton {
  */
 @Composable
 fun TvLoading(skeleton: TvSkeleton, modifier: Modifier = Modifier, showHeader: Boolean = true) {
+    // Nothing while the launch screen covers it: nobody can see it, and drawing it takes time from what they can see.
+    val uncovered = tv.halko.app.ui.common.SplashGate.ready
     var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(uncovered) {
+        if (!uncovered) return@LaunchedEffect
         delay(SHOW_AFTER_MS)
         visible = true
     }
-    val transition = rememberInfiniteTransition(label = "skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.05f,
-        targetValue = 0.12f,
-        animationSpec = infiniteRepeatable(tween(tv.halko.app.ui.common.Motion.SHIMMER, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "skeleton-alpha",
-    )
-    val block = Color.White.copy(alpha = alpha)
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(visible = visible, enter = fadeIn()) {
-            when (skeleton) {
-                TvSkeleton.HERO -> HeroSkeleton(block)
-                TvSkeleton.ROWS -> RowsSkeleton(block, showHeader)
-                TvSkeleton.GRID -> GridSkeleton(block, showHeader)
-                TvSkeleton.LIST -> ListSkeleton(block)
+            val transition = rememberInfiniteTransition(label = "skeleton")
+            val alpha = transition.animateFloat(
+                initialValue = 0.05f,
+                targetValue = 0.12f,
+                animationSpec = infiniteRepeatable(tween(tv.halko.app.ui.common.Motion.SHIMMER, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "skeleton-alpha",
+            )
+            // Read only while drawing, so the shimmer redraws the blocks without building them again every frame.
+            Box(
+                Modifier.graphicsLayer {
+                    this.alpha = alpha.value
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                },
+            ) {
+                when (skeleton) {
+                    TvSkeleton.HERO -> HeroSkeleton(Color.White)
+                    TvSkeleton.ROWS -> RowsSkeleton(Color.White, showHeader)
+                    TvSkeleton.GRID -> GridSkeleton(Color.White, showHeader)
+                    TvSkeleton.LIST -> ListSkeleton(Color.White)
+                }
             }
         }
     }
@@ -195,8 +206,8 @@ fun TvMessage(
         if (action != null && onAction != null) {
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onAction, modifier = Modifier.focusRequester(focus)) { Text(action) }
-                if (secondary != null && onSecondary != null) OutlinedButton(onClick = onSecondary) { Text(secondary) }
+                TvButton(onClick = onAction, modifier = Modifier.focusRequester(focus)) { Text(action) }
+                if (secondary != null && onSecondary != null) TvOutlinedButton(onClick = onSecondary) { Text(secondary) }
             }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         }
@@ -210,7 +221,7 @@ fun TvInlineMessage(text: String, modifier: Modifier = Modifier, action: String?
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 640.dp))
         if (action != null && onAction != null) {
             Spacer(Modifier.height(14.dp))
-            Button(onClick = onAction) { Text(action) }
+            TvButton(onClick = onAction) { Text(action) }
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,10 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaItem
@@ -71,7 +70,10 @@ import tv.halko.app.ui.detail.crewLine
 import tv.halko.app.ui.detail.eyebrow
 import tv.halko.app.ui.detail.heroBadges
 import tv.halko.app.ui.detail.playLabel
+import tv.halko.app.ui.detail.resumesAt
 import tv.halko.app.core.model.episodePlayLabel
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 /**
  * The top of a title page: poster and everything about the title, anchored to the bottom of the first screen over
@@ -93,6 +95,8 @@ internal fun TvDetailHero(
     onPlayFromStart: () -> Unit = {},
     /** For a show or season: the episode Play starts ("Resume S2 E3"). */
     upNext: MediaItem? = null,
+    /** Progress on another server's copy when this one has none: Play resumes there. */
+    resumeElsewhereMs: Long? = null,
     onTrailer: (tv.halko.app.core.model.Trailer) -> Unit = {},
     /** On the watchlist or not; null hides the button (no watchlist for this title or server). */
     watchlist: Boolean? = null,
@@ -170,7 +174,13 @@ internal fun TvDetailHero(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    heroBadges(media, details, tv.halko.app.ui.common.LocalCountry.current).forEach { HeroBadge(it) }
+                    heroBadges(media, details, tv.halko.app.ui.common.LocalCountry.current).forEach { fact ->
+                        when (fact) {
+                            is tv.halko.app.ui.detail.TitleFact.Rated ->
+                                tv.halko.app.ui.common.AgeRatingBadge(fact.rating, MaterialTheme.typography.labelMedium, colors.onBackground)
+                            is tv.halko.app.ui.detail.TitleFact.Plain -> HeroBadge(fact.text)
+                        }
+                    }
                 }
                 // Scores have their own line under the details, so neither line wraps into the other.
                 val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(details?.ratings.orEmpty())
@@ -209,14 +219,14 @@ internal fun TvDetailHero(
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (playable) {
-                        Button(onClick = { onPlay(media.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
+                        TvButton(onClick = { onPlay(media.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(media.playLabel())
+                            Text(media.playLabel(resumeElsewhereMs))
                         }
                     }
                     if (episode != null) {
-                        Button(onClick = { onPlay(episode.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
+                        TvButton(onClick = { onPlay(episode.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(episode.episodePlayLabel())
@@ -226,7 +236,7 @@ internal fun TvDetailHero(
                     onShuffle?.let { shuffle ->
                         TvActionButton(androidx.compose.material.icons.Icons.Rounded.Shuffle, "Shuffle", shuffle)
                     }
-                    if (playable && media.watchState.positionMs > 0 && !media.watchState.watched) {
+                    if (playable && media.resumesAt(resumeElsewhereMs) != null) {
                         TvActionButton(Icons.Rounded.Replay, "Play from start", {
                             onPlayFromStart()
                             onPlay(media.ref)
@@ -270,15 +280,15 @@ internal fun TvDetailHero(
                         TvActionButton(androidx.compose.material.icons.Icons.Rounded.Download, label, onRequest)
                     }
                 }
-                if (playable) {
-                    Spacer(Modifier.height(14.dp))
-                    TvPrePlayOptions(prePlayMenus(details, playOptions), onPlayOptions)
-                }
                 media.watchState.progress?.takeIf { playable && it > 0f && !media.watchState.watched }?.let { progress ->
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.width(240.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.onBackground.copy(alpha = 0.25f))) {
-                        Box(Modifier.fillMaxWidth(progress).height(3.dp).background(colors.primary))
+                        Box(Modifier.fillMaxWidth(progress).height(3.dp).background(tv.halko.app.ui.theme.HalkoColors.Primary))
                     }
+                }
+                if (playable) {
+                    Spacer(Modifier.height(14.dp))
+                    TvPrePlayOptions(prePlayMenus(details, playOptions), onPlayOptions)
                 }
                 if (episode != null) {
                     Spacer(Modifier.height(12.dp))
@@ -292,7 +302,7 @@ internal fun TvDetailHero(
                     episode.watchState.progress?.takeIf { it > 0f && !episode.watchState.watched }?.let { progress ->
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.width(240.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.onBackground.copy(alpha = 0.25f))) {
-                            Box(Modifier.fillMaxWidth(progress).height(3.dp).background(colors.primary))
+                            Box(Modifier.fillMaxWidth(progress).height(3.dp).background(tv.halko.app.ui.theme.HalkoColors.Primary))
                         }
                     }
                 }
@@ -328,7 +338,7 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
     if (!cut) {
         body()
     } else {
-        androidx.tv.material3.Surface(
+        tv.halko.app.ui.theme.TvSurface(
             onClick = { open = true },
             shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
@@ -338,7 +348,8 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
                 focusedContainerColor = colors.onBackground.copy(alpha = 0.12f),
                 focusedContentColor = colors.onBackground,
             ),
-            modifier = Modifier.padding(start = 0.dp),
+            // Pulled out by its own padding, so its text lines up with everything above and below.
+            modifier = Modifier.offset(x = (-8).dp),
         ) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 body()
@@ -364,7 +375,7 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
                         modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     )
                     Spacer(Modifier.height(20.dp))
-                    Button(onClick = { open = false }, modifier = Modifier.focusRequester(close)) { Text("Close") }
+                    TvButton(onClick = { open = false }, modifier = Modifier.focusRequester(close)) { Text("Close") }
                 }
             }
             androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
@@ -372,11 +383,14 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
     }
 }
 
-/** The title's logo when the server has one (falling back to text if it fails to load), otherwise large text. */
+/**
+ * The title's logo when the server has one (falling back to text if it fails to load), otherwise large text. Light themes
+ * use text: most logos are white, which their pale page would hide.
+ */
 @Composable
 private fun TitleOrLogo(media: MediaItem) {
     var logoFailed by remember(media.artwork.logo) { mutableStateOf(false) }
-    val logo = media.artwork.logo?.takeUnless { logoFailed || media.type == MediaType.EPISODE }
+    val logo = media.artwork.logo?.takeUnless { logoFailed || media.type == MediaType.EPISODE || tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight }
     if (logo != null) {
         AsyncImage(
             model = logo,
@@ -443,7 +457,7 @@ private fun TvPrePlayOptions(menus: List<PrePlayMenu>, onChange: ((PlayOptions) 
 
 @Composable
 private fun OptionChip(title: String, value: String, onClick: () -> Unit) {
-    androidx.tv.material3.Surface(
+    tv.halko.app.ui.theme.TvSurface(
         onClick = onClick,
         shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.04f),

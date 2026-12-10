@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -79,12 +80,12 @@ fun SearchScreen(
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val pad = if (isTelevision) 48.dp else 16.dp
+    val pad = if (isTelevision) tv.halko.app.ui.tv.TvSafeHorizontal else 16.dp
     val poster = if (isTelevision) 140.dp else 104.dp
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = if (isTelevision) 27.dp else 12.dp),
+        contentPadding = PaddingValues(vertical = if (isTelevision) tv.halko.app.ui.tv.TvSafeVertical else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (isTelevision) 16.dp else 20.dp),
     ) {
         item {
@@ -94,8 +95,16 @@ fun SearchScreen(
                     text = it
                     onQuery(it)
                 },
-                placeholder = { Text("Movies, shows, channels, programmes…") },
+                placeholder = { Text(if (isTelevision) "Movies, shows, channels, programmes…" else "Titles, channels, programmes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                // On the phone, one tap empties the field; the TV's remote has no use for it.
+                trailingIcon = if (!isTelevision && text.isNotEmpty()) {
+                    {
+                        androidx.compose.material3.IconButton(onClick = { text = ""; onQuery("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                        }
+                    }
+                } else null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
@@ -227,6 +236,7 @@ private fun PosterCard(image: String?, title: String, subtitle: String?, width: 
                 } else {
                     Text(title, style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                Spacer(Modifier.height(2.dp))
                 tv.halko.app.ui.tv.PosterDetailLine(subtitle, contentRating, MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

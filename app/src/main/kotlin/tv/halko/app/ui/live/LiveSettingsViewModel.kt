@@ -44,8 +44,27 @@ data class SettingRow(
     val cardPreview: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     /** For a card: this is the choice in use. */
     val chosen: Boolean = false,
+    /**
+     * Every value the setting can take. On the phone a tap opens them as a list with the one in use ticked; the TV's
+     * press still steps to the next value ([onClick]).
+     */
+    val choices: List<SettingChoice>? = null,
+    /** Tapping opens a page of its own ([onClick]); the value only sums it up, so the phone never shows it as a switch. */
+    val opens: Boolean = false,
+    /** A change that can't be undone: on the phone a tap asks this first; the TV's press acts at once, on its own page. */
+    val confirm: SettingConfirm? = null,
     val onClick: () -> Unit = {},
 )
+
+/** What the phone asks before a setting acts: the question, a line saying what is lost, and the word on its button. */
+data class SettingConfirm(val question: String, val detail: String, val action: String)
+
+/** One value a setting can take: its words, whether it's the one in use, and what picking it does. */
+data class SettingChoice(val label: String, val chosen: Boolean, val pick: () -> Unit)
+
+/** [options] as choices, in order, with [current] ticked; picking one passes it to [pick]. */
+fun <T> settingChoices(options: List<T>, current: T, label: (T) -> String, pick: (T) -> Unit): List<SettingChoice> =
+    options.map { o -> SettingChoice(label(o), o == current) { pick(o) } }
 
 /**
  * The groups opened on a settings page, outermost first: as much of [path] (row keys) as still exists in [rows], so a
@@ -104,44 +123,46 @@ class LiveSettingsViewModel(
     }
 
     /**
-     * Values cycle on each press, which works the same with a remote and a touchscreen. Related settings are grouped.
-     * [onTv] words the remote's rows for the remote; the phone gets touch words.
+     * On the TV a press steps to the next value; on the phone a setting with more than two values opens a list. Related
+     * settings are grouped. [onTv] words the remote's rows for the remote; the phone gets touch words, and leaves out
+     * what only the TV's guide uses (how Live TV opens, the guide's layout and how far back it shows) until the phone has
+     * a guide.
      */
-    fun rows(s: LiveSettings, onTv: Boolean = true): List<SettingRow> = listOf(
-        SettingRow("Opening Live TV", if (s.resumeLastChannel) "Last channel" else "Guide") {
+    fun rows(s: LiveSettings, onTv: Boolean = true): List<SettingRow> = listOfNotNull(
+        SettingRow("Opening Live TV", if (s.resumeLastChannel) "Last channel" else "Guide", choices = settingChoices(listOf(true, false), s.resumeLastChannel, { if (it) "Last channel" else "Guide" }) { v -> update { it.copy(resumeLastChannel = v) } }) {
             update { it.copy(resumeLastChannel = !it.resumeLastChannel) }
-        },
-        SettingRow("Channel info closes after", if (s.overlayTimeoutSec == 0) "Never" else "${s.overlayTimeoutSec} s") {
+        }.takeIf { onTv },
+        SettingRow("Channel info closes after", if (s.overlayTimeoutSec == 0) "Never" else "${s.overlayTimeoutSec} s", choices = settingChoices(OVERLAY_TIMEOUTS, s.overlayTimeoutSec, { if (it == 0) "Never" else "$it s" }) { v -> update { it.copy(overlayTimeoutSec = v) } }) {
             val choices = OVERLAY_TIMEOUTS
             update { it.copy(overlayTimeoutSec = choices[(choices.indexOf(it.overlayTimeoutSec) + 1) % choices.size]) }
         },
         settingsGroup(
-            "Guide and channels",
-            listOf(
-                SettingRow("Guide layout", if (s.guideGrid) "Grid" else "List") { update { it.copy(guideGrid = !it.guideGrid) } },
+            if (onTv) "Guide and channels" else "Channel list",
+            listOfNotNull(
+                SettingRow("Guide layout", if (s.guideGrid) "Grid" else "List", choices = settingChoices(listOf(true, false), s.guideGrid, { if (it) "Grid" else "List" }) { v -> update { it.copy(guideGrid = v) } }) { update { it.copy(guideGrid = !it.guideGrid) } }.takeIf { onTv },
                 SettingRow("Channel numbers", if (s.showChannelNumbers) "On" else "Off") {
                     update { it.copy(showChannelNumbers = !it.showChannelNumbers) }
                 },
                 SettingRow("Recent and All channels in categories", if (s.showAllAndRecentGroups) "On" else "Off") {
                     update { it.copy(showAllAndRecentGroups = !it.showAllAndRecentGroups) }
                 },
-                SettingRow("Guide shows past", "${s.guidePastHours} h") {
+                SettingRow("Guide shows past", "${s.guidePastHours} h", choices = settingChoices(PAST_HOURS, s.guidePastHours, { "$it h" }) { v -> update { it.copy(guidePastHours = v) } }) {
                     update { it.copy(guidePastHours = next(PAST_HOURS, it.guidePastHours)) }
-                },
+                }.takeIf { onTv },
             ),
-            value = if (s.guideGrid) "Grid" else "List",
+            value = if (onTv) (if (s.guideGrid) "Grid" else "List") else "",
         ),
         settingsGroup(
             "Playback and streams",
             listOf(
-                SettingRow("Buffer size", BUFFER_LABELS[s.bufferLevel.coerceIn(0, 4)]) {
+                SettingRow("Buffer size", BUFFER_LABELS[s.bufferLevel.coerceIn(0, 4)], choices = settingChoices(BUFFER_LABELS.indices.toList(), s.bufferLevel.coerceIn(0, 4), { BUFFER_LABELS[it] }) { v -> update { it.copy(bufferLevel = v) } }) {
                     update { it.copy(bufferLevel = (it.bufferLevel + 1) % BUFFER_LABELS.size) }
                 },
                 SettingRow("Reconnect when a stream drops", if (s.autoReconnect) "On" else "Off") { update { it.copy(autoReconnect = !it.autoReconnect) } },
                 SettingRow("Restart stalled streams", if (s.autoRestartStalled) "On" else "Off") {
                     update { it.copy(autoRestartStalled = !it.autoRestartStalled) }
                 },
-                SettingRow("Aspect ratio", ASPECT_LABELS[s.aspectMode.coerceIn(0, 2)]) { update { it.copy(aspectMode = (it.aspectMode + 1) % 3) } },
+                SettingRow("Aspect ratio", ASPECT_LABELS[s.aspectMode.coerceIn(0, 2)], choices = settingChoices(listOf(0, 1, 2), s.aspectMode.coerceIn(0, 2), { ASPECT_LABELS[it] }) { v -> update { it.copy(aspectMode = v) } }) { update { it.copy(aspectMode = (it.aspectMode + 1) % 3) } },
             ),
             value = BUFFER_LABELS[s.bufferLevel.coerceIn(0, 4)] + " buffer",
         ),
@@ -149,13 +170,13 @@ class LiveSettingsViewModel(
         settingsGroup(
             "Advanced",
             listOf(
-                SettingRow(if (onTv) "Up / Channel+ goes to" else "Channel up goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel") {
+                SettingRow(if (onTv) "Up / Channel+ goes to" else "Channel up goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel", choices = settingChoices(listOf(false, true), s.invertChannelSwitching, { if (it) "Previous channel" else "Next channel" }) { v -> update { it.copy(invertChannelSwitching = v) } }) {
                     update { it.copy(invertChannelSwitching = !it.invertChannelSwitching) }
                 },
-                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours)) {
+                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours), choices = settingChoices((-12..12).toList(), s.epgShiftHours, ::shiftLabel) { v -> update { it.copy(epgShiftHours = v) } }) {
                     update { it.copy(epgShiftHours = if (it.epgShiftHours >= 12) -12 else it.epgShiftHours + 1) }
                 },
-                SettingRow("Decoder", if (s.preferSoftwareDecoder) "Prefer software" else "Hardware") {
+                SettingRow("Decoder", if (s.preferSoftwareDecoder) "Prefer software" else "Hardware", choices = settingChoices(listOf(false, true), s.preferSoftwareDecoder, { if (it) "Prefer software" else "Hardware" }) { v -> update { it.copy(preferSoftwareDecoder = v) } }) {
                     update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) }
                 },
             ),
@@ -170,7 +191,7 @@ class LiveSettingsViewModel(
     fun playlistUpdateRows(s: LiveSettings): List<SettingRow> {
         val heading = "Updating"
         return listOf(
-            SettingRow("Update playlists every", "${s.playlistUpdateHours} h", section = heading) {
+            SettingRow("Update playlists every", "${s.playlistUpdateHours} h", section = heading, choices = settingChoices(UPDATE_HOURS, s.playlistUpdateHours, { "$it h" }) { v -> update { it.copy(playlistUpdateHours = v) } }) {
                 update { it.copy(playlistUpdateHours = next(UPDATE_HOURS, it.playlistUpdateHours)) }
             },
             SettingRow("Update while Halko is closed", if (s.backgroundUpdates) "On" else "Off", section = heading) {
@@ -183,8 +204,8 @@ class LiveSettingsViewModel(
                 section = heading,
                 edit = TextEdit(
                     s.userAgent,
-                    "How Halko identifies itself to your IPTV provider. If a playlist is refused, enter the one your " +
-                        "provider asks for. Leave empty to use Halko's own.",
+                    "The player Halko says it is to your IPTV provider: VLC, since some providers only answer players they " +
+                        "know. If a playlist is refused, enter the one your provider asks for. Leave empty for VLC.",
                 ) { value ->
                     update { it.copy(userAgent = value.trim().ifEmpty { IptvUserAgents.DEFAULT }) }
                 },

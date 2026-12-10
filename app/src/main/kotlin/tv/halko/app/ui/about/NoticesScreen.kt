@@ -94,6 +94,10 @@ fun NoticesScreen(tv: Boolean, contentPadding: PaddingValues = PaddingValues(32.
                 }
             }
         }
+        item { Heading("What leaves this device") }
+        item { Block { Body(Notices.LEAVES_INTRO) } }
+        items(Notices.connections) { Block { Title(it.who); Body(it.what) } }
+        item { Block { Body(Notices.LEAVES_END) } }
         item {
             Block {
                 Image(painterResource(R.drawable.tmdb_attribution), contentDescription = "The Movie Database")

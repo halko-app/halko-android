@@ -69,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -83,8 +84,9 @@ import tv.halko.app.core.model.episodePlayLabel
 import tv.halko.app.ui.detail.DetailState
 import tv.halko.app.ui.detail.crewLine
 import tv.halko.app.ui.detail.eyebrow
-import tv.halko.app.ui.detail.metaLine
+import tv.halko.app.ui.detail.metaFacts
 import tv.halko.app.ui.detail.playLabel
+import tv.halko.app.ui.detail.resumesAt
 import tv.halko.app.data.settings.LibrarySection
 import tv.halko.app.ui.library.JumpLetters
 import tv.halko.app.ui.library.LibraryFilters
@@ -341,7 +343,7 @@ private fun MobileGridPosterWaiting() {
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
         )
         Spacer(Modifier.height(6.dp))
-        Text("", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        Text("", style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2)
     }
 }
 
@@ -354,7 +356,8 @@ internal fun MobileGridPoster(media: MediaItem, onClick: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             AsyncImage(
                 model = media.artwork.poster,
@@ -365,7 +368,7 @@ internal fun MobileGridPoster(media: MediaItem, onClick: () -> Unit) {
             PosterOverlayLayer(media, compact = true)
         }
         Spacer(Modifier.height(6.dp))
-        Text(media.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        tv.halko.app.ui.common.TitleName(media.title, media, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2)
     }
 }
 
@@ -426,7 +429,9 @@ private fun MobileDetailContent(
     val related = state.related
     val episode = state.upNext?.takeIf { media.type == MediaType.SHOW || media.type == MediaType.SEASON }
     val background = MaterialTheme.colorScheme.background
-    val logo = media.artwork.logo?.takeIf { media.type != MediaType.EPISODE }
+    // Most logos are white, which a light theme's pale page would hide: the title in text instead.
+    val light = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
+    val logo = media.artwork.logo?.takeIf { media.type != MediaType.EPISODE && !light }
     val playable = media.type == MediaType.MOVIE || media.type == MediaType.EPISODE
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -448,14 +453,10 @@ private fun MobileDetailContent(
                         modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 4.dp).height(64.dp).fillMaxWidth(0.6f),
                     )
                 }
-                IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
-                }
+                BackOverArtwork(onBack, Modifier.statusBarsPadding().padding(4.dp))
                 // The title menu, as press and hold opens it on a poster.
                 menuOpener(media)?.let { open ->
-                    IconButton(onClick = open, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = MORE_OPTIONS, tint = Color.White)
-                    }
+                    OverArtworkButton(open, Icons.Rounded.MoreVert, MORE_OPTIONS, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp))
                 }
             }
         }
@@ -481,7 +482,11 @@ private fun MobileDetailContent(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(media.metaLine(tv.halko.app.ui.common.LocalCountry.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                tv.halko.app.ui.detail.TitleFactsLine(
+                    media.metaFacts(tv.halko.app.ui.common.LocalCountry.current),
+                    MaterialTheme.typography.bodyMedium,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 details?.let { MobileRatingsAndMedia(it) }
                 val genres = details?.genres.orEmpty().ifEmpty { media.genres }.take(4)
                 listOfNotNull(details?.crewLine(), genres.joinToString().takeIf { it.isNotEmpty() }).forEach {
@@ -497,7 +502,7 @@ private fun MobileDetailContent(
                         Button(onClick = { onPlay(media.ref) }) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(media.playLabel())
+                            Text(media.playLabel(state.resumeElsewhereMs))
                         }
                     }
                     if (episode != null) {
@@ -534,7 +539,7 @@ private fun MobileDetailContent(
                 if (playable) {
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (media.watchState.positionMs > 0 && !media.watchState.watched) item {
+                        if (media.resumesAt(state.resumeElsewhereMs) != null) item {
                             FilterChip(
                                 selected = false,
                                 onClick = { onPlayFromStart(); onPlay(media.ref) },

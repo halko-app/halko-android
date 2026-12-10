@@ -11,10 +11,20 @@ import org.junit.Test
 class IptvUserAgentsTest {
 
     @Test
-    fun `Halko identifies itself unless told otherwise`() {
-        assertEquals("Halko/1.0", IptvUserAgents.DEFAULT)
-        assertEquals("Halko", IptvUserAgents.labelFor(IptvUserAgents.DEFAULT))
-        assertEquals(listOf("Halko"), IptvUserAgents.PRESETS.map { it.label })
+    fun `VLC's identity is sent unless told otherwise`() {
+        assertEquals("VLC/3.0.21 LibVLC/3.0.21", IptvUserAgents.DEFAULT)
+        assertEquals("VLC", IptvUserAgents.labelFor(IptvUserAgents.DEFAULT))
+        assertEquals(listOf("VLC", "Halko"), IptvUserAgents.PRESETS.map { it.label })
+    }
+
+    @Test
+    fun `the old default, stored without being chosen, moves to the new one`() {
+        assertEquals(IptvUserAgents.DEFAULT, IptvUserAgents.fromSettings(saved = null, older = null))
+        assertEquals(IptvUserAgents.DEFAULT, IptvUserAgents.fromSettings(saved = null, older = "Halko/1.0"))
+        assertEquals("MyBox/1.0", IptvUserAgents.fromSettings(saved = null, older = "MyBox/1.0"))
+        // Chosen since: kept, Halko's own included.
+        assertEquals("Halko/1.0", IptvUserAgents.fromSettings(saved = "Halko/1.0", older = "MyBox/1.0"))
+        assertEquals(IptvUserAgents.DEFAULT, IptvUserAgents.fromSettings(saved = " ", older = " "))
     }
 
     @Test

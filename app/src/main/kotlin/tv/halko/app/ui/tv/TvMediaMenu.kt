@@ -291,7 +291,8 @@ internal fun TvMenuDialog(
                 Column(
                     // Room inside the scroll for the focused first and last entries to grow (and, in the high-contrast
                     // theme, for their ring), so neither is cut off.
-                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = tv.halko.app.ui.theme.Spacing.s),
+                    // Takes what the heading and the lines under it leave, so neither is pushed off a full menu.
+                    Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(vertical = tv.halko.app.ui.theme.Spacing.s),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     content = content,
                 )
@@ -307,12 +308,13 @@ internal fun TvMenuDialog(
     }
 }
 
-/** The dialog's entries may be attached a frame or two after they are composed: try for a few frames. */
-internal suspend fun focusSoon(requester: FocusRequester) {
+/** The dialog's entries may be attached a frame or two after they are composed: try for a few frames. True once one took it. */
+internal suspend fun focusSoon(requester: FocusRequester): Boolean {
     repeat(4) {
-        if (runCatching { requester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return
+        if (runCatching { requester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return true
         androidx.compose.runtime.withFrameNanos { }
     }
+    return false
 }
 
 /** A divider and a small heading over a group of menu entries. */

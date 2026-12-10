@@ -146,6 +146,15 @@ internal class JellyfinHttp(
 
         private val JSON = "application/json".toMediaType()
 
+        /** Reads [url] on this thread, in a few seconds at most, with nothing of a sign-in; throws when it can't. */
+        fun quickRead(client: OkHttpClient, url: HttpUrl): String {
+            val quick = client.newBuilder().callTimeout(java.time.Duration.ofSeconds(5)).build()
+            return quick.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                response.body.string()
+            }
+        }
+
         /**
          * "192.168.1.20:8096", "jellyfin.example.com" or a full URL. Plain HTTP is assumed for bare addresses on a
          * local network; the default port is 8096. Emby's API lives under `/emby`.

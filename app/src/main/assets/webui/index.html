@@ -58,6 +58,14 @@
       </header>
 
       <section id="view-dashboard" class="view">
+        <form id="tv-search" class="card glass" role="search" autocomplete="off">
+          <h2><label for="tv-search-q">Search on the TV</label></h2>
+          <div class="row tv-search-row">
+            <input type="search" id="tv-search-q" name="q" maxlength="100" placeholder="A title, a person or a channel" enterkeyhint="search" spellcheck="false">
+            <button class="btn primary" type="submit">Search</button>
+          </div>
+          <p class="muted small">The TV opens Search with these words. Halko needs to be open on the TV, with nothing playing.</p>
+        </form>
         <div id="now" class="now glass"></div>
         <div class="tiles" id="tiles"></div>
         <div class="grid-2">

@@ -173,7 +173,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Servers and libraries
 
 - 🧪 **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
-- ⬜ **Find your servers, and a second address for each**: Halko finds media servers on your home network when you add one, and tries another address, such as one for outside the home, when the first doesn't answer.
+- 🔄 **Find your servers, and a second address for each**: Halko finds media servers on your home network when you add one, and tries another address, such as one for outside the home, when the first doesn't answer.
 
 #### Playback
 
@@ -182,7 +182,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
 - ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 - ⬜ **Faster start-up and play**: Halko opens sooner, and Play starts sooner because a title page gets playback ready as it opens.
-- ⬜ **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
+- 🔄 **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
 - ✅ **Sensible watched points**: A title counts as watched only near its real end, and as started only after a real play.
 
 #### Tracking and Discover
@@ -197,12 +197,12 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Look and feel
 
 - 🧪 **Row menu on Home**: Move, hide or edit a Home row without opening Settings.
-- 🧪 **More play choices in a title's menu**: Play from start, the next episode, Shuffle, and a choice of copy with its picture and sound shown, from the menu on any title. The remote's Menu key opens it too.
+- ✅ **More play choices in a title's menu**: Play from start, the next episode, Shuffle, and a choice of copy with its picture and sound shown, from the menu on any title. The remote's Menu key opens it too.
 - 🧪 **Play from Continue watching**: Resume a Continue watching card with the remote's Play key or a play button, and choose what OK does there.
 - 🔄 **Age ratings and country**: One country setting, with age ratings shown in your country's system.
 - 🧪 **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
-- ⬜ **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
+- 🧪 **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
 - ✅ **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
 - 🧪 **Settings from the logo on TV**: On the TV, select the Halko logo for Settings and to switch profile. A gold dot on the logo means an update is ready, and the bottom of the side menu shows a short status line, such as "Den is offline", only when there is something to say.
 - ✅ **Profile pictures**: Each profile gets its own picture and colour, so the right one is easy to pick. Change it any time.
@@ -213,10 +213,10 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Set-up and privacy
 
 - 🔄 **Warn before adding a server Halko already has**: Adding a server that is already in Halko says so first, and offers to sign in to it again instead.
-- ⬜ **What leaves this device**: One page in Settings listing every place Halko connects to, and why.
-- ⬜ **Type on your phone**: Search the TV from your phone's browser, with no app to install and nothing in the cloud.
+- ✅ **What leaves this device**: One page in Settings listing every place Halko connects to, and why.
+- ✅ **Type on your phone**: Search the TV from your phone's browser, with no app to install and nothing in the cloud.
 - ⬜ **Check my set-up**: One page that checks each server and playlist, and what your TV says it can play, with one plain thing to do for anything wrong. Open it from Settings or from any "couldn't play" message.
-- ⬜ **Updates from halko.tv too**: Halko can fetch releases and updates from halko.tv as well as GitHub, and checks that each update is signed by Halko before installing it.
+- ✅ **Updates from halko.tv too**: Halko can fetch releases and updates from halko.tv as well as GitHub, and checks that each update is signed by Halko before installing it.
 
 ### 0.9: live TV ⬜
 
@@ -309,7 +309,7 @@ for a network you trust.
 
 ## Building
 
-Requires JDK 17 or later and the Android SDK (compileSdk 37), or Android Studio.
+Requires JDK 17 or later and the Android SDK (compileSdk 37.1), or Android Studio.
 
 ```sh
 ./gradlew :app:assembleDebug     # debug APKs

@@ -35,10 +35,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import tv.halko.app.data.setup.ChecklistItem
 import tv.halko.app.data.setup.SetupFacts
@@ -53,6 +51,8 @@ import tv.halko.app.ui.setup.signInKinds
 import tv.halko.app.ui.setup.stepLine
 import tv.halko.app.ui.setup.stepTitle
 import tv.halko.app.ui.theme.ListItem
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 /**
  * Set-up on the TV, one step per screen: where you are ("Step 2 of 5"), what to do now, and a way on (Skip), back
@@ -83,7 +83,7 @@ fun TvSetupWizard(run: SetupRun, facts: SetupFacts, session: SetupSession, actio
             }
             // Leaving is smaller than the step's own buttons and kept apart from Skip.
             if (step != SetupStep.Welcome && step != SetupStep.Finish && !run.single) {
-                OutlinedButton(onClick = leave) { Text("Finish later") }
+                TvOutlinedButton(onClick = leave) { Text("Finish later") }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -114,9 +114,9 @@ fun TvSetupWizard(run: SetupRun, facts: SetupFacts, session: SetupSession, actio
 private fun WelcomeStep(actions: SetupActions, onRemote: () -> Unit, onSkip: () -> Unit) {
     val first = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = actions.webSetup, modifier = Modifier.focusRequester(first)) { Text("Set up from your phone or computer") }
-        OutlinedButton(onClick = onRemote) { Text("Set up with the remote") }
-        OutlinedButton(onClick = onSkip) { Text("Skip set-up") }
+        TvButton(onClick = actions.webSetup, modifier = Modifier.focusRequester(first)) { Text("Set up from your phone or computer") }
+        TvOutlinedButton(onClick = onRemote) { Text("Set up with the remote") }
+        TvOutlinedButton(onClick = onSkip) { Text("Skip set-up") }
         Spacer(Modifier.height(8.dp))
         Text(
             "From a phone or computer, you scan a code and type on a real keyboard.",
@@ -149,8 +149,8 @@ private fun HaveStep(facts: SetupFacts, already: Set<SetupKind>, onChosen: (Set<
         }
         item(key = "actions") {
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { onChosen(chosen) }, enabled = chosen.isNotEmpty()) { Text("Continue") }
-                OutlinedButton(onClick = { onChosen(emptySet()) }) { Text("Nothing yet") }
+                TvButton(onClick = { onChosen(chosen) }, enabled = chosen.isNotEmpty()) { Text("Continue") }
+                TvOutlinedButton(onClick = { onChosen(emptySet()) }) { Text("Nothing yet") }
             }
         }
     }
@@ -164,19 +164,19 @@ private fun SourceStep(kind: SetupKind, facts: SetupFacts, actions: SetupActions
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (have.isNotEmpty()) {
             Text("Added: " + SetupPlan.names(have), style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onSkip, modifier = Modifier.focusRequester(first)) { Text("Continue") }
+            TvButton(onClick = onSkip, modifier = Modifier.focusRequester(first)) { Text("Continue") }
         }
         signInKinds(kind).forEachIndexed { i, (factory, label) ->
             val modifier = if (have.isEmpty() && i == 0) Modifier.focusRequester(first) else Modifier
             val text = if (have.isNotEmpty() && kind != SetupKind.PLAYLIST) "Add another" else label
             if (have.isEmpty() && i == 0) {
-                Button(onClick = { actions.add(factory) }, modifier = modifier) { Text(text) }
+                TvButton(onClick = { actions.add(factory) }, modifier = modifier) { Text(text) }
             } else {
-                OutlinedButton(onClick = { actions.add(factory) }, modifier = modifier) { Text(text) }
+                TvOutlinedButton(onClick = { actions.add(factory) }, modifier = modifier) { Text(text) }
             }
         }
         if (have.isEmpty()) {
-            OutlinedButton(onClick = onSkip) { Text("Skip ${if (kind == SetupKind.PLAYLIST) "the playlist" else kind.label}") }
+            TvOutlinedButton(onClick = onSkip) { Text("Skip ${if (kind == SetupKind.PLAYLIST) "the playlist" else kind.label}") }
         }
     }
     LaunchedEffect(kind) { runCatching { first.requestFocus() } }
@@ -197,7 +197,7 @@ private fun PeopleStep(facts: SetupFacts, onSave: (String) -> Unit) {
             modifier = Modifier.width(420.dp),
         )
         // Continue is focused: keeping the name is one press.
-        Button(onClick = { onSave(name) }, modifier = Modifier.focusRequester(button)) { Text("Continue") }
+        TvButton(onClick = { onSave(name) }, modifier = Modifier.focusRequester(button)) { Text("Continue") }
     }
     LaunchedEffect(Unit) { runCatching { button.requestFocus() } }
 }
@@ -208,14 +208,14 @@ private fun ServicesStep(facts: SetupFacts, actions: SetupActions, onContinue: (
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (facts.tmdbKey) {
             facts.servicesChosen?.let { Text("$it chosen", style = MaterialTheme.typography.titleMedium) }
-            Button(onClick = actions.services, modifier = Modifier.focusRequester(first)) {
+            TvButton(onClick = actions.services, modifier = Modifier.focusRequester(first)) {
                 Text(if (facts.servicesChosen == null) "Choose services" else "Change services")
             }
         } else {
             MissingNote(ChecklistItem.TMDB.missing.orEmpty())
-            Button(onClick = actions.tmdb, modifier = Modifier.focusRequester(first)) { Text("Add a TMDB key") }
+            TvButton(onClick = actions.tmdb, modifier = Modifier.focusRequester(first)) { Text("Add a TMDB key") }
         }
-        OutlinedButton(onClick = onContinue) { Text(if (facts.servicesChosen != null) "Continue" else "Skip") }
+        TvOutlinedButton(onClick = onContinue) { Text(if (facts.servicesChosen != null) "Continue" else "Skip") }
     }
     LaunchedEffect(facts.tmdbKey) { runCatching { first.requestFocus() } }
 }
@@ -226,13 +226,13 @@ private fun FinishStep(facts: SetupFacts, actions: SetupActions, onHome: () -> U
     val missing = SetupPlan.missingKeys(facts)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(SetupPlan.summary(facts), style = MaterialTheme.typography.titleMedium)
-        Button(onClick = onHome, modifier = Modifier.focusRequester(home)) { Text("Go to Home") }
+        TvButton(onClick = onHome, modifier = Modifier.focusRequester(home)) { Text("Go to Home") }
         if (missing.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text("More to set up later", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             missing.forEach { row ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    OutlinedButton(onClick = if (row.item == ChecklistItem.TMDB) actions.tmdb else actions.sync) {
+                    TvOutlinedButton(onClick = if (row.item == ChecklistItem.TMDB) actions.tmdb else actions.sync) {
                         Text(if (row.item == ChecklistItem.TMDB) "Add a TMDB key" else "Set up sync")
                     }
                     Box(Modifier.widthIn(max = 560.dp)) { MissingNote(row.detail) }

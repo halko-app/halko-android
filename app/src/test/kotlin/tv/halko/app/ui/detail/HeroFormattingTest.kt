@@ -39,9 +39,10 @@ class HeroFormattingTest {
         )
         assertEquals(
             listOf("2021", "M", "2h 14m", "4K", "Dolby Vision", "Dolby TrueHD 7.1", "2 versions"),
-            heroBadges(item(MediaType.MOVIE), details),
+            heroBadges(item(MediaType.MOVIE), details).map { it.text },
         )
-        assertEquals(listOf("2021", "M"), heroBadges(item(MediaType.SHOW), null))
+        assertEquals(listOf("2021", "M"), heroBadges(item(MediaType.SHOW), null).map { it.text })
+        assertEquals(listOf("M"), heroBadges(item(MediaType.MOVIE), details).filterIsInstance<TitleFact.Rated>().map { it.text })
     }
 
     @Test

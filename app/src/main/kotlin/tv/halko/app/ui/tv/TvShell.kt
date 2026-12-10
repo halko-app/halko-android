@@ -113,6 +113,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         onDeepLinkHandled()
     }
     val entry by nav.currentBackStackEntryAsState()
+    tv.halko.app.ui.navigation.RemoteSearchListener(nav, entry?.destination?.route)
     val container = appContainer()
     // The rail: the fixed entries plus the library sections that have libraries (or are set to always show).
     val sections by container.librarySections.visible.collectAsStateWithLifecycle(emptyList())
@@ -169,11 +170,11 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         }
     }
 
-    // Back from content on a top-level screen moves focus to the rail. With the rail focused, Back falls through: other
-    // sections pop to Home, and on Home (or any screen with nothing under it) it asks before leaving the app. The
-    // navigation host takes Back only when there is a screen to go back to, so these never compete.
+    // Back from content on a top-level screen moves focus to the rail (menuPage, below). With the rail focused, Back falls
+    // through: other sections pop to Home, and on Home (or any screen with nothing under it) it asks before leaving.
     val back = shellBack(hasPreviousScreen = nav.previousBackStackEntry != null, railShown = showRail, railFocused = railFocused)
-    BackHandler(enabled = back == ShellBack.FOCUS_RAIL) { runCatching { railFocus.requestFocus() } }
+    val railFocusedNow = androidx.compose.runtime.rememberUpdatedState(railFocused)
+    val focusRail = remember { { runCatching { railFocus.requestFocus() }; Unit } }
     TvLeaveGuard(enabled = back == ShellBack.ASK_TO_LEAVE)
 
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
@@ -321,7 +322,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                     }
                     .focusGroup(),
             ) {
-                composable(TopLevel.HOME.route) {
+                menuPage(TopLevel.HOME.route, railFocusedNow, focusRail) {
                     val vm = homeViewModel()
                     val state by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
@@ -344,7 +345,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         )
                     }
                 }
-                composable(TopLevel.SEARCH.route) {
+                menuPage(TopLevel.SEARCH.route, railFocusedNow, focusRail) {
                     val vm = searchViewModel()
                     val results by vm.results.collectAsStateWithLifecycle()
                     // A query from voice search: only the Search screen on show takes it.
@@ -365,7 +366,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onOpenDiscover = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
                     )
                 }
-                composable(TopLevel.DISCOVER.route) {
+                menuPage(TopLevel.DISCOVER.route, railFocusedNow, focusRail) {
                     val vm = discoverViewModel(withServices = false)
                     val state by vm.state.collectAsStateWithLifecycle()
                     val forYou by vm.forYouRows.collectAsStateWithLifecycle()
@@ -378,7 +379,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         forYou = forYou,
                     )
                 }
-                composable(TopLevel.SERVICES.route) {
+                menuPage(TopLevel.SERVICES.route, railFocusedNow, focusRail) {
                     val vm = tv.halko.app.ui.servicesViewModel()
                     val state by vm.state.collectAsStateWithLifecycle()
                     val rows by vm.rows.collectAsStateWithLifecycle()
@@ -588,7 +589,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onMove = vm::move,
                     )
                 }
-                composable(TopLevel.LIVE_TV.route) {
+                menuPage(TopLevel.LIVE_TV.route, railFocusedNow, focusRail) {
                     val vm = liveTvViewModel()
                     val state by vm.state.collectAsStateWithLifecycle()
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
@@ -611,14 +612,14 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onManageChannels = { nav.navigate(Routes.CHANNEL_MANAGER) },
                     )
                 }
-                composable(TopLevel.MOVIES.route) {
+                menuPage(TopLevel.MOVIES.route, railFocusedNow, focusRail) {
                     TvLibraryRoute("Movies", tv.halko.app.data.sections.LibraryScope.Type(MediaType.MOVIE), onOpenItem = { nav.navigate(Routes.item(it)) }, onOpenGroup = { nav.navigate(Routes.group(it)) })
                 }
-                composable(TopLevel.SHOWS.route) {
+                menuPage(TopLevel.SHOWS.route, railFocusedNow, focusRail) {
                     TvLibraryRoute("TV Shows", tv.halko.app.data.sections.LibraryScope.Type(MediaType.SHOW), onOpenItem = { nav.navigate(Routes.item(it)) }, onOpenGroup = { nav.navigate(Routes.group(it)) })
                 }
                 TopLevel.entries.filter { it.section != null }.forEach { section ->
-                    composable(section.route) {
+                    menuPage(section.route, railFocusedNow, focusRail) {
                         TvLibraryRoute(
                             section.label,
                             tv.halko.app.data.sections.LibraryScope.Section(section.section!!),
@@ -627,7 +628,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         )
                     }
                 }
-                composable(TopLevel.SETTINGS.route) {
+                menuPage(TopLevel.SETTINGS.route, railFocusedNow, focusRail) {
                     TvSettingsScreen(
                         onOpen = { section ->
                             when (section) {
@@ -1074,6 +1075,9 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             )
                         },
                         pluginKinds = pluginMediaKinds,
+                        takesSecondAddress = vm::takesSecondAddress,
+                        secondNotes = vm.secondNotes.collectAsStateWithLifecycle().value,
+                        onSecondAddress = vm::setSecondAddress,
                         onPriority = { nav.navigate(Routes.SERVER_PRIORITY) },
                         onRemove = vm::remove,
                         onSwitchUser = { id -> nav.navigate(Routes.serverUsers(id.value)) },
@@ -1542,3 +1546,18 @@ private fun TvLibraryReview(onDone: () -> Unit) {
 /** How long, in steps, the shell keeps moving focus from the rail into a chosen screen that's still loading. */
 private const val RAIL_EXIT_TRIES = 20
 private const val RAIL_EXIT_STEP_MS = 100L
+
+/**
+ * A page of the side menu. Back from its content goes to the menu: the handler sits inside the page because the
+ * navigation host, which would pop to Home, comes after the shell and so is asked before it. It is the page's first, so
+ * anything the page itself does with Back still comes before it.
+ */
+private fun androidx.navigation.NavGraphBuilder.menuPage(
+    route: String,
+    railFocused: androidx.compose.runtime.State<Boolean>,
+    focusRail: () -> Unit,
+    content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit,
+) = composable(route) { entry ->
+    BackHandler(enabled = !railFocused.value && pageInFront(), onBack = focusRail)
+    content(entry)
+}

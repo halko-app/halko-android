@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaGroup
@@ -56,6 +55,7 @@ import tv.halko.app.ui.library.GroupState
 import tv.halko.app.ui.library.groupItemKey
 import tv.halko.app.ui.library.LibraryUiState
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvSurface
 
 /** Callbacks for the Recommended / Browse / Collections / Playlists / Categories views. */
 data class LibrarySectionActions(
@@ -82,7 +82,7 @@ internal fun SectionHeader(title: String, selected: LibrarySection, onSelect: (L
 /** A text tab: the current one is bright with an accent underline; focus fills it with the accent. */
 @Composable
 private fun SectionTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
+    TvSurface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -119,13 +119,15 @@ private fun SectionMessage(text: String) = TvInlineMessage(text)
 /** Recommended: rows of posters, the server's own or built from the catalogue. */
 @Composable
 internal fun ShelfList(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     when {
         state.shelves.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
         state.shelves.isEmpty() -> SectionMessage("Nothing to recommend yet. Your servers may still be indexing.")
         else -> LazyColumn(
+            state = list,
             contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
             verticalArrangement = Arrangement.spacedBy(RowGap),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(backToTop(list)),
         ) {
             tvShelfRows(state.shelves, onOpenItem)
         }
@@ -156,15 +158,17 @@ internal fun LazyListScope.tvShelfRows(shelves: List<Shelf>, onOpenItem: (MediaR
 /** Favourites: the titles made favourites on the servers shown, as a poster grid. */
 @Composable
 internal fun FavouritesGrid(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit) {
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     when {
         state.favourites.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.GRID, showHeader = false)
         state.favourites.isEmpty() -> SectionMessage("No favourites yet. Hold OK on a title, or use the heart on its page, to add one.")
         else -> LazyVerticalGrid(
+            state = grid,
             columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
             contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, top = 8.dp, bottom = TvSafeVertical),
             horizontalArrangement = Arrangement.spacedBy(PosterGap),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(backToTop(grid)),
         ) {
             items(state.favourites, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
                 TvPosterCard(item = item, onClick = { onOpenItem(item.ref) })
@@ -176,6 +180,7 @@ internal fun FavouritesGrid(state: LibraryUiState, onOpenItem: (MediaRef) -> Uni
 /** Calendar: a row for today and each day ahead with something on, then a "Recently aired" row. */
 @Composable
 internal fun CalendarRows(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     when {
         state.calendar.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
         state.calendar.isEmpty() -> SectionMessage(
@@ -183,9 +188,10 @@ internal fun CalendarRows(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit)
                 "add a TMDB key under Settings › Discover & requests.",
         )
         else -> LazyColumn(
+            state = list,
             contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
             verticalArrangement = Arrangement.spacedBy(RowGap),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(backToTop(list)),
         ) {
             items(state.calendar, key = { "day:${it.id}" }) { day ->
                 Column {
@@ -208,15 +214,17 @@ internal fun CalendarRows(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit)
 @Composable
 internal fun GroupGrid(state: LibraryUiState, onOpen: (MediaGroup) -> Unit) {
     val noun = if (state.section == LibrarySection.PLAYLISTS) "playlists" else "collections"
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     when {
         state.groups.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.GRID, showHeader = false)
         state.groups.isEmpty() -> SectionMessage("No $noun on ${if (state.tabs.getOrNull(state.selected)?.library == null) "your servers" else "this server"} yet.")
         else -> LazyVerticalGrid(
+            state = grid,
             columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
             contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, top = 8.dp, bottom = TvSafeVertical),
             horizontalArrangement = Arrangement.spacedBy(PosterGap),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(backToTop(grid)),
         ) {
             items(state.groups, key = { "${it.ref.source.value}/${it.kind}/${it.ref.itemId}" }) { group ->
                 GroupCard(group) { onOpen(group) }
@@ -242,6 +250,7 @@ internal fun GroupCard(group: MediaGroup, cardModifier: Modifier = Modifier, onC
         Spacer(Modifier.height(8.dp))
         Text(group.title, style = posterTitleStyle(), color = MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         group.itemCount?.let { n ->
+            Spacer(Modifier.height(PosterTextGap))
             Text(
                 "$n title${if (n == 1) "" else "s"}",
                 style = MaterialTheme.typography.bodySmall,
@@ -254,17 +263,19 @@ internal fun GroupCard(group: MediaGroup, cardModifier: Modifier = Modifier, onC
 /** Categories: a wide tile per genre, biggest first; OK opens Browse filtered to it. */
 @Composable
 internal fun CategoryGrid(state: LibraryUiState, onOpen: (String) -> Unit) {
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     when {
         state.categories.isEmpty() && state.loading -> TvLoading(TvSkeleton.GRID, showHeader = false)
         state.categories.isEmpty() && !state.canFilter ->
             SectionMessage("Categories appear once this library has been indexed. Browse works in the meantime.")
         state.categories.isEmpty() -> SectionMessage("No genres on these titles yet.")
         else -> LazyVerticalGrid(
+            state = grid,
             columns = GridCells.Fixed(CATEGORY_COLUMNS),
             contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, top = 8.dp, bottom = TvSafeVertical),
             horizontalArrangement = Arrangement.spacedBy(PosterGap),
             verticalArrangement = Arrangement.spacedBy(PosterGap),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(backToTop(grid)),
         ) {
             items(state.categories, key = { it.genre }) { category -> CategoryTile(category) { onOpen(category.genre) } }
         }
@@ -323,7 +334,7 @@ fun TvGroupScreen(
                 .count { it.type == tv.halko.app.core.model.MediaType.MOVIE || it.type == tv.halko.app.core.model.MediaType.EPISODE }
             if (onShuffle != null && playable > 1) {
                 Spacer(Modifier.width(20.dp))
-                androidx.tv.material3.OutlinedButton(onClick = onShuffle, scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f)) {
+                tv.halko.app.ui.theme.TvOutlinedButton(onClick = onShuffle, scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f)) {
                     androidx.tv.material3.Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Shuffle")

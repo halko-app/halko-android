@@ -16,7 +16,10 @@ class AndroidHostContext(
     context: Context,
     private val onUpdateSecrets: suspend (SourceId, Map<String, String>) -> Unit,
     private val catalogLookup: (suspend (SourceId, tv.halko.app.core.model.MediaType, tv.halko.app.core.model.ExternalIds) -> tv.halko.app.core.model.MediaRef?)? = null,
+    private val addressInUse: (String) -> String = { it },
 ) : HostContext {
+
+    override fun addressInUse(url: String): String = addressInUse.invoke(url)
 
     override val clientId: String = installId(context)
 

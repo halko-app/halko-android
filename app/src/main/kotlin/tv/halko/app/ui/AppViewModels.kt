@@ -55,6 +55,7 @@ fun homeViewModel(): HomeViewModel {
             trending = container.onlineLists::trending,
             safety = container.heapSafety,
             serversRead = { tv.halko.app.awaitStartUp(container.started) },
+            launchWaitsForFeatured = container.app.isTelevision(),
             showIds = container.catalog::externalIds,
             calendar = { start, end -> container.calendar.entries(start, end) },
             warmImages = { urls ->
@@ -182,6 +183,7 @@ fun playerViewModel(ref: MediaRef): PlayerViewModel {
             seriesNotes = container.seriesNotes,
             showCopies = container.catalog::copiesOf,
             reach = container.serverReach,
+            addressInUse = container::addressInUse,
         )
     }
 }

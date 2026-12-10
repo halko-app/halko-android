@@ -133,7 +133,7 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
     ) {
         Box(
             Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
-                .background(tv.halko.app.ui.theme.HalkoColors.LogoTile),
+                .background(tv.halko.app.ui.theme.HalkoColors.LogoGround),
             contentAlignment = Alignment.Center,
         ) {
             // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.
@@ -180,6 +180,16 @@ private fun MobileHomeBody(
     onRowAction: (tv.halko.app.ui.home.HomeRowContext, tv.halko.app.ui.home.RowAction) -> Unit,
     onOpenEnd: (tv.halko.app.data.HomeRow.End) -> Unit,
 ) {
+    // The featured titles come after the rows. Their place is held until then: a list keeps the row at its top where it
+    // is, so titles added above it would stay out of sight. Not for good, though: they may never come.
+    val featuredPending = (state as? HomeUiState.Content)?.featuredPending == true
+    var holdFeatured by remember { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(featuredPending) {
+        if (featuredPending) {
+            kotlinx.coroutines.delay(FEATURED_PLACE_MS)
+            holdFeatured = false
+        }
+    }
     var menuRow by remember { mutableStateOf<tv.halko.app.ui.home.HomeRowContext?>(null) }
     menuRow?.let { row ->
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { menuRow = null }) {
@@ -211,8 +221,11 @@ private fun MobileHomeBody(
             verticalArrangement = Arrangement.spacedBy(24.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (state.featured.isNotEmpty()) item(key = "featured") {
+            if (state.featured.isNotEmpty() || (featuredPending && holdFeatured)) item(key = "featured") {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (state.featured.isEmpty()) item {
+                        Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillParentMaxWidth(0.88f).aspectRatio(16f / 9f)) {}
+                    }
                     items(state.featured, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
                         MobileFeaturedCard(item, onClick = { onOpenItem(item.ref) }, modifier = Modifier.fillParentMaxWidth(0.88f))
                     }
@@ -301,6 +314,9 @@ private fun MobileRowEndCard(end: tv.halko.app.data.HomeRow.End, onClick: () -> 
         }
     }
 }
+
+/** How long the phone's Home keeps an empty place for featured titles still being chosen. */
+private const val FEATURED_PLACE_MS = 10_000L
 
 @Composable
 private fun MobileFeaturedCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -429,7 +445,9 @@ internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit, caption: Str
             }
         }
         Spacer(Modifier.height(6.dp))
-        TitleName(item.showTitle ?: item.title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground)
+        // Two lines, so a long name isn't cut after a word; one above a caption. Kept for short names, so a row stays one height.
+        val lines = if (caption == null) 2 else 1
+        TitleName(item.showTitle ?: item.title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground, minLines = lines, maxLines = lines)
         caption?.let {
             Text(
                 it,

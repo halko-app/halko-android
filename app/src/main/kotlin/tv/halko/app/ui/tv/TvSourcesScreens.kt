@@ -38,17 +38,17 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
 import androidx.tv.material3.Checkbox
 import androidx.tv.material3.Icon
 import tv.halko.app.ui.theme.ListItem
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.ui.sources.LinkState
 import tv.halko.app.ui.sources.kindLabel
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 @Composable
 fun TvSourcesScreen(
@@ -57,6 +57,10 @@ fun TvSourcesScreen(
     onRemove: (SourceId) -> Unit,
     onSwitchUser: (SourceId) -> Unit,
     onRename: (SourceId, String) -> Unit = { _, _ -> },
+    /** Whether a server can have a second address, what happened to it just now, and changing it. */
+    takesSecondAddress: (SourceConfig) -> Boolean = { false },
+    secondNotes: Map<SourceId, String> = emptyMap(),
+    onSecondAddress: (SourceId, String) -> Unit = { _, _ -> },
     onPriority: () -> Unit = {},
     /** Other built-in source types as (kind, display name). */
     pluginKinds: List<Pair<String, String>> = emptyList(),
@@ -87,13 +91,22 @@ fun TvSourcesScreen(
         val custom = tv.halko.app.ui.sources.customName(source)
         settingsGroup(
             tv.halko.app.ui.sources.shownName(source),
-            listOf(
+            listOfNotNull(
                 SettingRow(
                     "Name",
                     custom ?: source.displayName,
                     edit = tv.halko.app.ui.live.TextEdit(custom.orEmpty(), "Leave blank to use \"${source.displayName}\"") { onRename(source.id, it) },
                 ),
                 librariesGroup(libraries.filter { it.library.ref.source == source.id }, onPlace),
+                SettingRow(
+                    "Second address",
+                    tv.halko.app.ui.sources.secondAddress(source) ?: "None",
+                    detail = secondNotes[source.id] ?: tv.halko.app.ui.sources.SECOND_ADDRESS_HELP,
+                    edit = tv.halko.app.ui.live.TextEdit(
+                        tv.halko.app.ui.sources.savedSecondAddress(source).orEmpty(),
+                        "Such as https://media.example.com. Leave blank for none.",
+                    ) { onSecondAddress(source.id, it) },
+                ).takeIf { takesSecondAddress(source) },
                 SettingRow("Switch user", "Choose who's watching on this server") { onSwitchUser(source.id) },
                 SettingRow("Remove this server", if (pendingRemoval == source.id) "Press again to remove" else "") {
                     if (pendingRemoval == source.id) {
@@ -140,7 +153,7 @@ private fun TvServerChoice(state: LinkState.Choose, onToggle: (String) -> Unit, 
         }
     }
     Spacer(Modifier.height(20.dp))
-    Button(onClick = onConfirm, enabled = ready) { Text(if (ready) "Add" else "Tick a server to add") }
+    TvButton(onClick = onConfirm, enabled = ready) { Text(if (ready) "Add" else "Tick a server to add") }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
@@ -250,19 +263,19 @@ fun TvLinkScreen(
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(24.dp))
-                Button(onClick = onDone, modifier = Modifier.focusRequester(action)) { Text("Done") }
+                TvButton(onClick = onDone, modifier = Modifier.focusRequester(action)) { Text("Done") }
                 LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
             }
             LinkState.Expired -> {
                 Text("This code has expired.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 Spacer(Modifier.height(24.dp))
-                Button(onClick = onRetry, modifier = Modifier.focusRequester(action)) { Text("Get a new code") }
+                TvButton(onClick = onRetry, modifier = Modifier.focusRequester(action)) { Text("Get a new code") }
                 LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
             }
             is LinkState.Failed -> {
                 Text(state.message, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 Spacer(Modifier.height(24.dp))
-                Button(onClick = onRetry, modifier = Modifier.focusRequester(action)) { Text("Try again") }
+                TvButton(onClick = onRetry, modifier = Modifier.focusRequester(action)) { Text("Try again") }
                 LaunchedEffect(Unit) { runCatching { action.requestFocus() } }
             }
         }

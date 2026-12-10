@@ -62,6 +62,7 @@ class HalkoPalettesTest {
             assertTrue("$name text on the focus fill", contrast(p.OnFocus, p.Focus) >= 4.5)
             assertTrue("$name text on a focused row", contrast(p.OnFocusContainer, p.FocusContainer) >= 4.5)
             assertTrue("$name text on gold", contrast(p.OnPrimary, p.Primary) >= 4.5)
+            assertTrue("$name text on purple", contrast(p.OnAccent, p.Accent) >= 4.5)
             assertTrue("$name text on the update badge", contrast(p.OnUpdate, p.Update) >= 4.5)
             assertTrue("$name text on a chosen item", contrast(p.OnPrimaryContainer, p.PrimaryContainer) >= 4.5)
             assertTrue("$name menu stands out from the page", contrast(p.Menu, p.Background) >= 1.12)
@@ -114,5 +115,17 @@ class HalkoPalettesTest {
         assertTrue(HalkoPalettes.Paper.RowFocus.text.luminance() > HalkoPalettes.Paper.Primary.luminance())
         assertEquals(Color.White, HalkoPalettes.Strong.RowFocus.fill)
         assertEquals(Color.Black, HalkoPalettes.Strong.RowFocus.text)
+    }
+
+    @Test
+    fun theLogoReadsOnEveryThemesTile() {
+        // The logo's pale lines, its gold ring and both ends of its gradient, on the near-black or the theme's own tile.
+        val marks = listOf(0xFFF6A8FF, 0xFF7C6BFF, 0xFFF4EEFF, 0xFFF2C14E).map { Color(it) }
+        for (p in HalkoPalettes.all) {
+            val ground = p.LogoGround ?: Color(0xFF0B0A12)
+            marks.forEach { assertTrue("${p.id} logo colour $it", contrast(it, ground) >= 3.0) }
+            assertTrue("${p.id} tile bell", contrast(p.Update, ground) >= 3.0)
+        }
+        assertNotNull(HalkoPalettes.Paper.LogoGround)
     }
 }

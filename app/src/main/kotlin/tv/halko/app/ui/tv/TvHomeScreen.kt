@@ -43,7 +43,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvButton
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -65,12 +65,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.tv.material3.OutlinedButton
 import tv.halko.app.ui.home.HomeSection
 import tv.halko.app.ui.home.rowContext
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Explore
 import tv.halko.app.ui.home.OnNowCard
+import tv.halko.app.ui.theme.TvOutlinedButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -170,7 +170,7 @@ private fun TvHomeRows(
         state = listState,
         contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(RowGap),
-        modifier = Modifier.fillMaxSize().onPreviewKeyEvent {
+        modifier = Modifier.fillMaxSize().then(backToTop(listState, first)).onPreviewKeyEvent {
             if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) firstFocusDone[0] = true
             false
         },
@@ -411,13 +411,13 @@ private fun TvFeatured(
         ) {
             FeaturedTitle(item)
             Spacer(Modifier.height(8.dp))
-            val meta = listOfNotNull(
-                item.year?.toString(),
-                tv.halko.app.ui.common.displayRating(item.contentRating, tv.halko.app.ui.common.LocalCountry.current),
-                item.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() },
-            ).joinToString("  ·  ")
-            if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val facts = listOfNotNull(
+                tv.halko.app.ui.detail.plainFact(item.year?.toString()),
+                tv.halko.app.ui.detail.ratedFact(item.contentRating, tv.halko.app.ui.common.LocalCountry.current),
+                tv.halko.app.ui.detail.plainFact(item.genres.take(3).joinToString(" · ")),
+            )
+            if (facts.isNotEmpty()) {
+                tv.halko.app.ui.detail.TitleFactsLine(facts, MaterialTheme.typography.labelLarge, MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
             }
             item.overview?.takeIf { it.isNotBlank() }?.let {
@@ -426,14 +426,14 @@ private fun TvFeatured(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (item.type == tv.halko.app.core.model.MediaType.MOVIE) {
-                    Button(onClick = { onPlay(item.ref) }, modifier = Modifier.focusRequester(primary)) {
+                    TvButton(onClick = { onPlay(item.ref) }, modifier = Modifier.focusRequester(primary)) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (item.watchState.positionMs > 0) "Resume" else "Play")
                     }
-                    OutlinedButton(onClick = { onOpenItem(item.ref) }) { Text("More info") }
+                    TvOutlinedButton(onClick = { onOpenItem(item.ref) }) { Text("More info") }
                 } else {
-                    Button(onClick = { onOpenItem(item.ref) }, modifier = Modifier.focusRequester(primary)) {
+                    TvButton(onClick = { onOpenItem(item.ref) }, modifier = Modifier.focusRequester(primary)) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Watch")
@@ -458,7 +458,8 @@ private fun TvFeatured(
 @Composable
 private fun FeaturedTitle(item: MediaItem) {
     var logoFailed by remember(item.artwork.logo) { mutableStateOf(false) }
-    val logo = item.artwork.logo?.takeUnless { logoFailed }
+    // Most logos are white, which a light theme's pale page would hide.
+    val logo = item.artwork.logo?.takeUnless { logoFailed || tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight }
     if (logo != null) {
         AsyncImage(
             model = logo,
@@ -575,8 +576,8 @@ private fun TvOnNowCard(card: OnNowCard, onClick: () -> Unit, modifier: Modifier
     }
 }
 
-/** About 60% of the screen, so the first row shows on arrival. */
-private val FeaturedHeight = 324.dp
+/** Just over half the screen, so the whole first row shows on arrival: its cards, their names and the line under them. */
+private val FeaturedHeight = 296.dp
 private val ContinueCardWidth = 256.dp
 
 /** Gap between rows on Home and in libraries. */
@@ -656,6 +657,7 @@ fun TvPosterCard(
         if (item == null) {
             // The two title lines and the detail line, empty, so the row keeps its height.
             Text("", style = posterTitleStyle(), minLines = 2, maxLines = 2)
+            Spacer(Modifier.height(PosterTextGap))
             Text("", style = MaterialTheme.typography.bodySmall, maxLines = 1)
             return@Column
         }
@@ -676,9 +678,13 @@ fun TvPosterCard(
             minLines = 2,
             maxLines = 2,
         )
+        Spacer(Modifier.height(PosterTextGap))
         PosterDetailLine(subtitle, item.contentRating, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Between a poster's title and the year under it, so a two-line title doesn't run into it. */
+internal val PosterTextGap = 3.dp
 
 /** A poster's title, set close so its two lines read as one name. */
 @Composable
@@ -688,14 +694,34 @@ internal fun posterTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
     shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f), blurRadius = 4f),
 )
 
-/** The line under a poster's title: the year (or episode) on the left, the content rating on the right. */
+/**
+ * The line under a poster's title: the year (or episode) on the left, the age rating's badge on the right. On a card too
+ * narrow for both, the badge is left out; the title's own page has it.
+ */
 @Composable
 internal fun PosterDetailLine(detail: String?, contentRating: String?, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color) {
-    val rating = tv.halko.app.ui.common.displayRating(contentRating, tv.halko.app.ui.common.LocalCountry.current)
+    val rating = tv.halko.app.ui.common.readRating(contentRating, tv.halko.app.ui.common.LocalCountry.current)
     if (detail == null && rating == null) return
-    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
-        Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        rating?.let { Text(it, style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) }
+    androidx.compose.ui.layout.Layout(
+        content = {
+            Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            rating?.let { tv.halko.app.ui.common.AgeRatingBadge(it, style, color, look = tv.halko.app.ui.common.AgeRatingLook.QUIET) }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val any = androidx.compose.ui.unit.Constraints.Infinity
+        val gap = 6.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val captionWidth = if (detail.isNullOrEmpty()) 0 else measurables[0].maxIntrinsicWidth(any)
+        val badge = measurables.getOrNull(1)
+            ?.takeIf { tv.halko.app.ui.common.ratingFits(captionWidth, it.maxIntrinsicWidth(any), gap, constraints.maxWidth) }
+            ?.measure(loose)
+        val caption = measurables[0].measure(loose)
+        val height = maxOf(caption.height, badge?.height ?: 0)
+        layout(constraints.maxWidth, height) {
+            caption.placeRelative(0, (height - caption.height) / 2)
+            badge?.placeRelative(constraints.maxWidth - badge.width, (height - badge.height) / 2)
+        }
     }
 }
 
@@ -717,13 +743,13 @@ private fun TvWelcome(onAddSource: () -> Unit, onAddPlaylist: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(32.dp))
-        Button(onClick = onAddSource, modifier = Modifier.focusRequester(button)) {
+        TvButton(onClick = onAddSource, modifier = Modifier.focusRequester(button)) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("Set up Halko")
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onAddPlaylist) { Text("Add an IPTV playlist") }
+        TvOutlinedButton(onClick = onAddPlaylist) { Text("Add an IPTV playlist") }
         Spacer(Modifier.height(24.dp))
         Text(
             tv.halko.app.ui.about.Notices.ADD_SOURCE,

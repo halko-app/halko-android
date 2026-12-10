@@ -40,8 +40,13 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         val picture = "Picture and sound"
         val other = "Other apps"
         return listOfNotNull(
-            SettingRow("Skip intros and recaps", if (s.autoSkipIntro) "Automatically" else "Show a button", section = episodes) {
-                update { it.copy(autoSkipIntro = !it.autoSkipIntro) }
+            SettingRow(
+                "Skip intros and recaps",
+                s.introSkip.label,
+                section = episodes,
+                choices = pick(INTRO_SKIP_ORDER, s.introSkip, { it.label }) { c, v -> c.copy(introSkip = v) },
+            ) {
+                update { it.copy(introSkip = it.introSkip.next()) }
             },
             SettingRow("Play the next episode", if (s.autoPlayNext) "After a 10-second countdown" else "Ask me", section = episodes) {
                 update { it.copy(autoPlayNext = !it.autoPlayNext) }
@@ -61,12 +66,13 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
                     else -> "${s.cinemaTrailers} trailers"
                 },
                 section = episodes,
+                choices = pick((0..PlayerSettings.MAX_TRAILERS).toList(), s.cinemaTrailers, { n -> if (n == 0) "Off" else if (n == 1) "1 trailer" else "$n trailers" }) { c, v -> c.copy(cinemaTrailers = v) },
             ) { update { it.copy(cinemaTrailers = (it.cinemaTrailers + 1) % (PlayerSettings.MAX_TRAILERS + 1)) } },
             tv.halko.app.ui.live.settingsGroup("Quality", qualityRows(s), value = QualityPlan.upToLabel(s.quality)).copy(section = picture),
             SettingRow("Match the TV's refresh rate to the video", if (s.matchFrameRate) "On" else "Off", section = picture) {
                 update { it.copy(matchFrameRate = !it.matchFrameRate) }
             },
-            SettingRow("Dolby and DTS audio passthrough", s.audioPassthrough.label, section = picture) {
+            SettingRow("Dolby and DTS audio passthrough", s.audioPassthrough.label, section = picture, choices = pick(AudioPassthrough.entries, s.audioPassthrough, { it.label }) { c, v -> c.copy(audioPassthrough = v) }) {
                 update { it.copy(audioPassthrough = AudioPassthrough.entries[(it.audioPassthrough.ordinal + 1) % AudioPassthrough.entries.size]) }
             },
             tv.halko.app.ui.live.settingsGroup("Subtitles", subtitleRows(s, hasSilo, hasSubtitleServer), value = SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize))
@@ -87,7 +93,7 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
                     SettingRow("Convert on the server when a file can't play here", if (s.transcodeFallback) "On" else "Off") {
                         update { it.copy(transcodeFallback = !it.transcodeFallback) }
                     },
-                    SettingRow("Maximum bitrate", QualityPlan.bitrateLabel(s.maxBitrateKbps)) {
+                    SettingRow("Maximum bitrate", QualityPlan.bitrateLabel(s.maxBitrateKbps), choices = pick(QualityPlan.BITRATES, s.maxBitrateKbps, QualityPlan::bitrateLabel) { c, v -> c.copy(maxBitrateKbps = v) }) {
                         update { it.copy(maxBitrateKbps = next(QualityPlan.BITRATES, it.maxBitrateKbps)) }
                     },
                 ),
@@ -98,7 +104,7 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
 
     /** Settings › Playback › Quality. */
     private fun qualityRows(s: PlayerSettings): List<SettingRow> = listOf(
-        SettingRow("Highest quality", QualityPlan.upToLabel(s.quality)) {
+        SettingRow("Highest quality", QualityPlan.upToLabel(s.quality), choices = pick(QualityPlan.HEIGHTS, s.quality, QualityPlan::upToLabel) { c, v -> c.copy(quality = v) }) {
             update { it.copy(quality = next(QualityPlan.HEIGHTS, it.quality)) }
         },
         SettingRow("Include 4K", if (s.allow4k) "On" else "Off") {
@@ -111,26 +117,31 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
             "When it keeps buffering",
             s.whenBuffering.label,
             detail = "Halko can lower the quality until it plays smoothly. A quality you choose in the player is only lowered if you say so.",
+            choices = pick(tv.halko.app.data.settings.WhenBuffering.entries, s.whenBuffering, { it.label }) { c, v -> c.copy(whenBuffering = v) },
         ) {
             update { it.copy(whenBuffering = tv.halko.app.data.settings.WhenBuffering.entries[(it.whenBuffering.ordinal + 1) % tv.halko.app.data.settings.WhenBuffering.entries.size]) }
         },
     )
+
+    /** [options] as a setting's choices, [current] ticked; picking one saves [set]'s change. */
+    private fun <T> pick(options: List<T>, current: T, label: (T) -> String, set: (PlayerSettings, T) -> PlayerSettings) =
+        tv.halko.app.ui.live.settingChoices(options, current, label) { v -> update { set(it, v) } }
 
     private fun next(choices: List<Int>, current: Int): Int =
         choices[(choices.indexOf(current).coerceAtLeast(0) + 1) % choices.size]
 
     /** Settings › Playback › Subtitles. */
     private fun subtitleRows(s: PlayerSettings, hasSilo: Boolean, hasSubtitleServer: Boolean): List<SettingRow> = listOfNotNull(
-        SettingRow("Size", SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize)) {
+        SettingRow("Size", SubtitleStyles.label(SubtitleStyles.SIZES, s.subtitleSize), choices = pick(SubtitleStyles.SIZES.indices.toList(), s.subtitleSize, { SubtitleStyles.label(SubtitleStyles.SIZES, it) }) { c, v -> c.copy(subtitleSize = v) }) {
             update { it.copy(subtitleSize = (it.subtitleSize + 1) % SubtitleStyles.SIZES.size) }
         },
-        SettingRow("Colour", SubtitleStyles.label(SubtitleStyles.COLOURS, s.subtitleColour)) {
+        SettingRow("Colour", SubtitleStyles.label(SubtitleStyles.COLOURS, s.subtitleColour), choices = pick(SubtitleStyles.COLOURS.indices.toList(), s.subtitleColour, { SubtitleStyles.label(SubtitleStyles.COLOURS, it) }) { c, v -> c.copy(subtitleColour = v) }) {
             update { it.copy(subtitleColour = (it.subtitleColour + 1) % SubtitleStyles.COLOURS.size) }
         },
-        SettingRow("Background", SubtitleStyles.label(SubtitleStyles.BACKGROUNDS, s.subtitleBackground)) {
+        SettingRow("Background", SubtitleStyles.label(SubtitleStyles.BACKGROUNDS, s.subtitleBackground), choices = pick(SubtitleStyles.BACKGROUNDS.indices.toList(), s.subtitleBackground, { SubtitleStyles.label(SubtitleStyles.BACKGROUNDS, it) }) { c, v -> c.copy(subtitleBackground = v) }) {
             update { it.copy(subtitleBackground = (it.subtitleBackground + 1) % SubtitleStyles.BACKGROUNDS.size) }
         },
-        SettingRow("Edge", SubtitleStyles.label(SubtitleStyles.EDGES, s.subtitleEdge)) {
+        SettingRow("Edge", SubtitleStyles.label(SubtitleStyles.EDGES, s.subtitleEdge), choices = pick(SubtitleStyles.EDGES.indices.toList(), s.subtitleEdge, { SubtitleStyles.label(SubtitleStyles.EDGES, it) }) { c, v -> c.copy(subtitleEdge = v) }) {
             update { it.copy(subtitleEdge = (it.subtitleEdge + 1) % SubtitleStyles.EDGES.size) }
         },
         SettingRow("Use the subtitle file's own styling", if (s.subtitleFileStyles) "On" else "Off") {
@@ -150,3 +161,10 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
         }.takeIf { hasSilo },
     )
 }
+
+/** The picker lists the intro choices in the order a tap steps through them. */
+private val INTRO_SKIP_ORDER = listOf(
+    tv.halko.app.data.settings.IntroSkip.ASK,
+    tv.halko.app.data.settings.IntroSkip.ALWAYS,
+    tv.halko.app.data.settings.IntroSkip.NEVER,
+)

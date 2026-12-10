@@ -69,7 +69,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.Channel
@@ -83,7 +82,9 @@ import tv.halko.app.ui.live.progressAt
 import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.ListItem
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvSurface
 import kotlinx.coroutines.delay
+import tv.halko.app.ui.theme.onMouseMove
 
 /** What the OK overlay can do. */
 enum class LiveAction { GUIDE, PLAY_PAUSE, CATCHUP, RESTART, START_OVER, BACK_TO_LIVE, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO }
@@ -110,6 +111,8 @@ fun LiveNowOverlay(
     onScrub: (Long) -> Unit = {},
     onDismiss: () -> Unit = {},
     timeoutMs: Long = 0,
+    /** A mouse is in use. */
+    mouse: Boolean = false,
 ) {
     val seekFocus = remember { FocusRequester() }
     val guideFocus = remember { FocusRequester() }
@@ -132,6 +135,9 @@ fun LiveNowOverlay(
             false
         }
     }
+    // A mouse has no Down: with one in use, both rows stay in view until the overlay closes.
+    var allRows by remember { mutableStateOf(mouse) }
+    if (mouse) allRows = true
     var moreOpen by remember { mutableStateOf(false) }
     var moreHadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(moreOpen) {
@@ -160,7 +166,7 @@ fun LiveNowOverlay(
             delay(250)
         }
     }
-    // Close after a quiet spell; every key press starts the count again.
+    // Close after a quiet spell; every key press or mouse movement starts the count again.
     var activity by remember { mutableStateOf(0) }
     LaunchedEffect(activity, timeoutMs) {
         if (timeoutMs > 0) {
@@ -175,6 +181,7 @@ fun LiveNowOverlay(
                 activity++
                 false
             }
+            .onMouseMove(presses = true) { activity++ }
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.95f))))
             .padding(horizontal = TvSafeHorizontal, vertical = 20.dp),
     ) {
@@ -278,7 +285,7 @@ fun LiveNowOverlay(
             TvActionButton(Icons.Rounded.Refresh, "Restart", onClick = { onAction(LiveAction.RESTART) }, modifier = Modifier.focusRequester(restartFocus))
         }
 
-        if (recentsOpen && recents.isNotEmpty()) {
+        if ((recentsOpen || allRows) && recents.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             Text("Recent channels", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
             Spacer(Modifier.height(6.dp))
@@ -292,7 +299,7 @@ fun LiveNowOverlay(
         }
 
         // The rest of the actions, each an icon with its name, shown on Down from the row above.
-        if (moreOpen) {
+        if (moreOpen || allRows) {
             Spacer(Modifier.height(14.dp))
             val actions = buildList {
                 add(Triple(LiveAction.GUIDE, Icons.Rounded.DateRange, "EPG"))
@@ -339,7 +346,7 @@ private fun SeekBarSurface(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    Surface(
+    TvSurface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -409,7 +416,7 @@ private fun SeekBarSurface(
 
 @Composable
 private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    Surface(
+    TvSurface(
         onClick = onClick,
         enabled = enabled,
         shape = ClickableSurfaceDefaults.shape(CircleShape),
@@ -445,7 +452,7 @@ private fun Tag(text: String) {
 
 @Composable
 private fun ClearRecentsCard(onClick: () -> Unit) {
-    Surface(
+    TvSurface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
@@ -465,7 +472,7 @@ private fun ClearRecentsCard(onClick: () -> Unit) {
 
 @Composable
 private fun RecentCard(row: LiveChannelRow, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
+    TvSurface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(

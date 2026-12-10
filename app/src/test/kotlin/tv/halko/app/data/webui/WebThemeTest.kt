@@ -37,7 +37,7 @@ class WebThemeTest {
     @Test
     fun `text on the purple button reads on every theme`() {
         HalkoPalettes.all.forEach { p ->
-            val on = WebTheme.onAccent(p)
+            val on = p.OnAccent
             val ratio = (maxOf(on.luminance(), p.Accent.luminance()) + 0.05f) / (minOf(on.luminance(), p.Accent.luminance()) + 0.05f)
             assertTrue("${p.id} $ratio", ratio >= 4.5f)
         }

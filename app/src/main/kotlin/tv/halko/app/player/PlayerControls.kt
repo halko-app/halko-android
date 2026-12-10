@@ -104,7 +104,9 @@ import androidx.media3.common.util.UnstableApi
 import tv.halko.app.provider.PlaybackMarker
 import tv.halko.app.ui.theme.HalkoColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
+import tv.halko.app.ui.theme.onMouseMove
 
 /** One selectable audio or subtitle track. */
 data class TrackChoice(val label: String, val selected: Boolean, val select: (Player) -> Unit)
@@ -172,14 +174,21 @@ fun PlayerControls(
     var picture by remember { mutableStateOf<String?>(null) }
     var speed by remember { mutableStateOf(1f) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val playFocus = remember { FocusRequester() }
     val panelFocus = remember { PANEL_BUTTONS.associateWith { FocusRequester() } }
     /** The panel last opened: its button gets focus back when the panel closes, until the controls hide. */
     var lastPanel by remember { mutableStateOf<String?>(null) }
     /** The player area itself holds focus rather than a control: right while the controls are hidden. */
     var areaFocused by remember { mutableStateOf(false) }
+    /** It or one of its controls holds focus, rather than something drawn over it (Skip intro). */
+    var areaHasFocus by remember { mutableStateOf(false) }
 
-    fun poke() {
+    /** A mouse brought the controls up: the remote's focus stays where it is (Skip intro, say). */
+    var shownByMouse by remember { mutableStateOf(false) }
+
+    fun poke(mouse: Boolean = false) {
+        if (!visible || !mouse) shownByMouse = mouse
         visible = true
         interaction++
     }
@@ -207,7 +216,8 @@ fun PlayerControls(
     LaunchedEffect(visible) {
         if (focusHeld || visible) return@LaunchedEffect
         lastPanel = null
-        runCatching { rootFocus.requestFocus() }
+        // Controls that only a mouse brought up leave the remote where it was.
+        if (!shownByMouse || areaHasFocus) runCatching { rootFocus.requestFocus() }
     }
     // While the controls show with no panel open, a control holds the remote: Play / Pause when they appear, the
     // panel's button when a panel closes, and either when something else (an overlay leaving, a return to the app)
@@ -218,7 +228,7 @@ fun PlayerControls(
         if (target !== playFocus) focusWhenLaidOut(playFocus)
     }
     LaunchedEffect(visible, dialog) {
-        if (visible && dialog == null && !focusHeld) focusControl()
+        if (visible && dialog == null && !focusHeld && (!shownByMouse || areaFocused || lastPanel != null)) focusControl()
     }
     LaunchedEffect(areaFocused) {
         if (areaFocused && visible && dialog == null && !focusHeld) focusControl()
@@ -244,11 +254,26 @@ fun PlayerControls(
     Box(
         Modifier
             .fillMaxSize()
-            .onFocusChanged { areaFocused = it.isFocused }
+            .onFocusChanged {
+                areaFocused = it.isFocused
+                areaHasFocus = it.hasFocus
+            }
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || visible) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (visible) {
+                    // A mouse leaves the buttons unable to take focus until a key is pressed, so a remote that follows it
+                    // would find the player area focused, where the arrows do nothing.
+                    val arrow = event.key == Key.DirectionUp || event.key == Key.DirectionDown ||
+                        event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+                    val stuck = arrow && areaFocused && dialog == null && !focusHeld
+                    if (stuck) {
+                        poke()
+                        scope.launch { focusControl() }
+                    }
+                    return@onPreviewKeyEvent stuck
+                }
                 when (event.key) {
                     Key.DirectionLeft -> { seekBy(-SEEK_MS); true }
                     Key.DirectionRight -> { seekBy(SEEK_MS); true }
@@ -265,6 +290,7 @@ fun PlayerControls(
                     else -> false
                 }
             }
+            .onMouseMove { if (!focusHeld) poke(mouse = true) }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                 if (visible) visible = false else poke()
             },
@@ -300,7 +326,9 @@ fun PlayerControls(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-                        .padding(horizontal = tv.halko.app.ui.tv.TvSafeHorizontal, vertical = 24.dp),
+                        // The remote's focused button has its name under it: keep that inside the safe area too.
+                        .padding(horizontal = tv.halko.app.ui.tv.TvSafeHorizontal)
+                        .padding(top = 24.dp, bottom = if (onClose == null) 40.dp else 24.dp),
                 ) {
                     SeekBar(
                         position, buffered, duration, markers,
@@ -496,7 +524,7 @@ private fun SeekBar(
     onInteract: () -> Unit,
     previews: SeekPreviewLoader? = null,
     chapters: List<tv.halko.app.provider.Chapter> = emptyList(),
-    /** A touch screen: tap or drag the bar to seek, in a 48 dp band around it. */
+    /** A touch screen: the band that a tap or drag seeks in is 48 dp high. */
     touch: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -535,41 +563,35 @@ private fun SeekBar(
                     Spacer(Modifier.height(6.dp))
                 }
             }
-            // The time label, the bar and (on touch) room below it make one band: a finger anywhere in it seeks,
+            // The time label, the bar and (on touch) room below it make one band: a finger or a mouse anywhere in it seeks,
             // and a screen reader hears it as one slider.
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (touch) {
-                            Modifier
-                                .pointerInput(Unit) {
-                                    detectTapGestures { offset ->
-                                        interact()
-                                        seekTo(seekTargetAt(offset.x, size.width.toFloat(), currentDuration))
-                                    }
-                                }
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { offset ->
-                                            interact()
-                                            dragTarget = seekTargetAt(offset.x, size.width.toFloat(), currentDuration)
-                                        },
-                                        onDragEnd = {
-                                            dragTarget?.let(seekTo)
-                                            dragTarget = null
-                                        },
-                                        onDragCancel = { dragTarget = null },
-                                    ) { change, _ ->
-                                        change.consume()
-                                        interact()
-                                        dragTarget = seekTargetAt(change.position.x, size.width.toFloat(), currentDuration)
-                                    }
-                                }
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            interact()
+                            // Until the length is known, every place on the bar would be the start.
+                            if (currentDuration > 0) seekTo(seekTargetAt(offset.x, size.width.toFloat(), currentDuration))
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                interact()
+                                if (currentDuration > 0) dragTarget = seekTargetAt(offset.x, size.width.toFloat(), currentDuration)
+                            },
+                            onDragEnd = {
+                                dragTarget?.let(seekTo)
+                                dragTarget = null
+                            },
+                            onDragCancel = { dragTarget = null },
+                        ) { change, _ ->
+                            change.consume()
+                            interact()
+                            if (currentDuration > 0) dragTarget = seekTargetAt(change.position.x, size.width.toFloat(), currentDuration)
+                        }
+                    }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "Position"
                         if (duration > 0) {
@@ -729,6 +751,7 @@ private fun ControlButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    tv.halko.app.ui.theme.HoverLooksFocused(interaction)
     Box(contentAlignment = Alignment.TopCenter) {
         IconButton(
             onClick = onClick,
@@ -921,6 +944,7 @@ private fun ChaptersPanel(
             itemsIndexed(chapters) { i, chapter ->
                 val interaction = remember { MutableInteractionSource() }
                 val focused by interaction.collectIsFocusedAsState()
+                tv.halko.app.ui.theme.HoverLooksFocused(interaction)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier

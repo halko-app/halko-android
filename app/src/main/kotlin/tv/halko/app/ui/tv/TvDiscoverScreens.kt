@@ -47,11 +47,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvButton
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaRef
@@ -68,9 +67,13 @@ import tv.halko.app.ui.discover.discoverAction
 import tv.halko.app.ui.discover.discoverStatus
 import tv.halko.app.ui.discover.eyebrow
 import tv.halko.app.ui.common.PosterOverlayLayer
+import tv.halko.app.ui.theme.TvOutlinedButton
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -99,7 +102,7 @@ fun TvDiscoverScreen(
             TvDiscoverNotice("Discover", state.message, "Try again", onRetry, "Discover settings", onConfigure, forYou, onOpenItem)
         }
         // Streaming services have their own page in the side menu (Services).
-        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem, forYou) { _ ->
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem, forYou, backGoesToTop = true) { _ ->
             item(key = "title") { TvPageTitle("Discover", Modifier.padding(start = TvSafeHorizontal)) }
         }
     }
@@ -163,13 +166,29 @@ private fun TvDiscoverRows(
     onOpen: (DiscoverTitle) -> Unit,
     onOpenItem: (MediaRef) -> Unit = {},
     forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
+    /** One of the side menu's own pages: Back on a lower row goes to the top before the menu. */
+    backGoesToTop: Boolean = false,
     header: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
 ) {
     val first = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var moved by remember { androidx.compose.runtime.mutableStateOf(false) }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(vertical = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(backToTop(listState, first, enabled = backGoesToTop)).onPreviewKeyEvent {
+            if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) moved = true
+            false
+        }.pointerInput(Unit) {
+            // A mouse's wheel or click counts too, without taking it from the cards.
+            awaitPointerEventScope {
+                while (!moved) {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Scroll || event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) moved = true
+                }
+            }
+        },
     ) {
         header(first)
         items(state.rows, key = { it.title }) { row ->
@@ -198,7 +217,21 @@ private fun TvDiscoverRows(
         // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
         tvForYouRows(forYou, onOpenItem)
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    // The first row can change while the page opens (the viewer's requests arrive after TMDB's rows): the list would keep its place on
+    // the row that was first and open part-scrolled. Until the viewer moves, the page stays at its top.
+    val focusMemory = currentFocusMemory()
+    var settled by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // Coming back to the page: the card the viewer left from takes focus again, and the page keeps its place.
+        if (focusMemory.awaitRestore()) moved = true
+        settled = true
+    }
+    LaunchedEffect(settled, state.rows.firstOrNull()?.title) {
+        if (!settled || moved) return@LaunchedEffect
+        listState.scrollToItem(0)
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { first.requestFocus() }
+    }
 }
 
 /** The servers' taste rows as rows of library posters, each opening the title's own page. */
@@ -251,8 +284,8 @@ private fun TvDiscoverNotice(
                 Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onAction, modifier = Modifier.focusRequester(button)) { Text(action) }
-                    secondary?.let { OutlinedButton(onClick = onSecondary) { Text(it) } }
+                    TvButton(onClick = onAction, modifier = Modifier.focusRequester(button)) { Text(action) }
+                    secondary?.let { TvOutlinedButton(onClick = onSecondary) { Text(it) } }
                 }
             }
         }
@@ -276,7 +309,7 @@ private fun TvDiscoverSetupPrompt(onConfigure: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onConfigure, modifier = Modifier.focusRequester(button)) { Text("Set up Discover") }
+        TvButton(onClick = onConfigure, modifier = Modifier.focusRequester(button)) { Text("Set up Discover") }
     }
     LaunchedEffect(Unit) { runCatching { button.requestFocus() } }
 }
@@ -312,6 +345,7 @@ internal fun TvDiscoverCard(
         Spacer(Modifier.height(8.dp))
         TitleName(title.title, title.asPosterItem(), posterTitleStyle(), MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2)
         title.year?.let {
+            Spacer(Modifier.height(PosterTextGap))
             Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -451,14 +485,14 @@ private fun TvDiscoverDetail(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 when (action) {
                                     DiscoverAction.PLAY -> {
-                                        Button(onClick = { onPlay(local!!) }, modifier = Modifier.focusRequester(primary)) {
+                                        TvButton(onClick = { onPlay(local!!) }, modifier = Modifier.focusRequester(primary)) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Text("Play")
                                         }
                                         TvActionButton(Icons.Rounded.Info, "Title page", { onOpenLocal(local!!) })
                                     }
-                                    DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }, modifier = Modifier.focusRequester(primary)) {
+                                    DiscoverAction.OPEN -> TvButton(onClick = { onOpenLocal(local!!) }, modifier = Modifier.focusRequester(primary)) {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text("Watch on your server")
@@ -475,7 +509,7 @@ private fun TvDiscoverDetail(
                                     // Logos off: the service's own colour at rest; focus looks as on every other button.
                                     val brand = tv.halko.app.ui.common.serviceLook(option.name)
                                         ?.takeIf { !tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos && option.installed }
-                                    Button(
+                                    TvButton(
                                         onClick = { onService(option) },
                                         modifier = Modifier.focusRequester(primary),
                                         colors = if (brand == null) androidx.tv.material3.ButtonDefaults.colors()
@@ -500,7 +534,7 @@ private fun TvDiscoverDetail(
                                 }
                                 if (action == DiscoverAction.REQUEST) {
                                     if (watchOn == null) {
-                                        Button(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
+                                        TvButton(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
                                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Text("Request")
@@ -578,7 +612,8 @@ private fun TvDiscoverDetail(
 @Composable
 private fun DiscoverTitleOrLogo(d: tv.halko.app.discover.TitleDetail) {
     var failed by remember(d.logo) { androidx.compose.runtime.mutableStateOf(false) }
-    val logo = d.logo?.takeUnless { failed }
+    // Most logos are white, which a light theme's pale page would hide.
+    val logo = d.logo?.takeUnless { failed || tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight }
     if (logo != null) {
         AsyncImage(
             model = logo,
@@ -628,10 +663,11 @@ private fun TvCastCard(person: tv.halko.app.discover.CastCredit, onClick: () -> 
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(person.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        person.character?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
+        tv.halko.app.ui.common.NameAndRole(MaterialTheme.typography.bodySmall, MaterialTheme.typography.labelSmall, name = {
+            Text(person.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }, role = person.character?.let { role -> {
+            Text(role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        } })
     }
 }
 

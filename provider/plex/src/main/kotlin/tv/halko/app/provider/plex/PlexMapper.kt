@@ -12,6 +12,7 @@ import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.core.model.WatchState
+import tv.halko.app.core.model.plainText
 
 /** Converts Plex metadata into Halko's model. Image URLs carry the token so any image loader can fetch them. */
 internal class PlexMapper(
@@ -34,7 +35,7 @@ internal class PlexMapper(
             type = type,
             title = m.title,
             year = m.year,
-            overview = m.summary,
+            overview = plainText(m.summary),
             artwork = Artwork(
                 // Episode cards use the show poster; the episode still is the thumb.
                 poster = image(if (isEpisode) m.grandparentThumb ?: m.thumb else m.thumb, sizes.posterWidth, sizes.posterHeight),

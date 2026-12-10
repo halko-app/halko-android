@@ -33,7 +33,9 @@ object CopyChoice {
         val ranked = rank(copies, priority, allow4k)
         if (fromStart) return ranked
         val rankOf = priority.withIndex().associate { (i, id) -> id to i }
-        val resume = copies.filter { it.watchState.positionMs > 0 && !it.watchState.watched }
+        val longest = copies.maxOfOrNull { length(it) ?: 0L } ?: 0L
+        // A sample's progress says nothing about the film: it never decides which copy plays.
+        val resume = copies.filter { inProgress(it) && !farShorter(it, longest) }
             .sortedWith(compareByDescending<MediaItem> { it.watchState.lastWatchedAtEpochMs ?: 0L }.thenBy { rankOf[it.ref.source] ?: Int.MAX_VALUE })
             .firstOrNull() ?: return ranked
         return listOf(resume) + (ranked - resume)
@@ -42,9 +44,10 @@ object CopyChoice {
     /**
      * The refs to try for Play on a title page opened at [opened]: the chosen copy, then the fallbacks. The opened copy
      * stands in for its catalogue entry (its progress is fresher); [keepOpened] (choices made on the page, which belong
-     * to that copy's files) keeps it first. So does the opened copy's own resume point: the page shows that copy chosen,
-     * with "Resume from" its own position, so Resume plays it from there rather than from another server's progress.
-     * Another server's progress is used only when the opened copy has none.
+     * to that copy's files) keeps it first. So does a resume: the page shows that copy ticked, with "Resume from" the
+     * position of [resumePosition], so Resume plays the ticked copy from there, even when the progress was made on
+     * another server, and Start over ([fromStart]) plays it from the beginning. With no progress anywhere, the best
+     * version plays.
      */
     fun refsFor(
         opened: MediaItem,
@@ -54,12 +57,32 @@ object CopyChoice {
         keepOpened: Boolean,
         allow4k: Boolean = true,
     ): List<tv.halko.app.core.model.MediaRef> {
-        val all = listOf(opened) + copies.filter { it.ref != opened.ref }
+        val all = withOpened(opened, copies)
         if (all.size == 1) return listOf(opened.ref)
         val order = forPlay(all, priority, fromStart, allow4k).map { it.ref }
-        val ownResume = !fromStart && opened.watchState.positionMs > 0 && !opened.watchState.watched
-        return if (keepOpened || ownResume) listOf(opened.ref) + (order - opened.ref) else order
+        val shownResume = resumePosition(opened, copies, priority) != null
+        return if (keepOpened || shownResume) listOf(opened.ref) + (order - opened.ref) else order
     }
+
+    /**
+     * Where Play on a title page opened at [opened] resumes: the opened copy's own progress, else the newest progress
+     * on another server's copy; null for a play from the start. A copy far shorter than the others (a sample or a
+     * trailer) neither takes another server's progress nor gives its own to the full-length copies.
+     */
+    fun resumePosition(opened: MediaItem, copies: List<MediaItem>, priority: List<SourceId>): Long? {
+        if (inProgress(opened)) return opened.watchState.positionMs
+        val all = withOpened(opened, copies)
+        val longest = all.maxOfOrNull { length(it) ?: 0L } ?: 0L
+        if (farShorter(opened, longest)) return null
+        val rankOf = priority.withIndex().associate { (i, id) -> id to i }
+        return all.filter { it.ref != opened.ref && inProgress(it) && !farShorter(it, longest) }
+            .sortedWith(compareByDescending<MediaItem> { it.watchState.lastWatchedAtEpochMs ?: 0L }.thenBy { rankOf[it.ref.source] ?: Int.MAX_VALUE })
+            .firstOrNull()?.watchState?.positionMs
+    }
+
+    private fun withOpened(opened: MediaItem, copies: List<MediaItem>) = listOf(opened) + copies.filter { it.ref != opened.ref }
+
+    private fun inProgress(item: MediaItem) = item.watchState.positionMs > 0 && !item.watchState.watched
 
     /** Under a fifth of the longest copy's length; a copy with no known length counts as full length. */
     internal fun farShorter(item: MediaItem, longest: Long): Boolean {

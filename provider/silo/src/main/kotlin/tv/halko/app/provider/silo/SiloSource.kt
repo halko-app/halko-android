@@ -31,6 +31,7 @@ import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.readWithin
 import tv.halko.app.provider.runCatchingCancellable
 
 /** One Silo server, acting as one household profile. */
@@ -136,10 +137,21 @@ class SiloSource internal constructor(
         }.let(::remember)
     }
 
-    override suspend fun onDeck(): List<MediaItem> {
-        val continueWatching = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }
-        return remember(continueWatching.flatMap { it.items }.map(mapper::item))
+    override suspend fun onDeck(nextUpSinceEpochMs: Long?): List<MediaItem> {
+        val cards = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }.flatMap { s -> s.items.map { s.sectionType to it } }
+        val history = nextUpSinceEpochMs?.takeIf { cards.any { (section, card) -> isNextUp(section, card) } }?.let {
+            requests.readWithin(NEXT_UP_WAIT_MS) {
+                http.get("/api/v2/history", mapOf("limit" to SiloNextUpAge.PAGE.toString()), HistoryPage.serializer())
+            }
+        }
+        val kept = if (history == null) cards else cards.filter { (section, card) ->
+            !isNextUp(section, card) || SiloNextUpAge.keeps(card, history, nextUpSinceEpochMs)
+        }
+        return remember(kept.map { (_, card) -> mapper.item(card) })
     }
+
+    /** A next episode, on a row of its own or (the server's default) inside Continue watching: the card's source says. */
+    private fun isNextUp(sectionType: String, card: CatalogItem) = sectionType == NEXT_UP || card.itemSource == NEXT_UP
 
     override suspend fun subtitleAppearance(): tv.halko.app.provider.SubtitleAppearance? =
         SiloAppearance.parse(
@@ -153,7 +165,8 @@ class SiloSource internal constructor(
 
     /**
      * Owns the shared home request, so it keeps running if the screen that asked first goes away while others wait
-     * for it. A failure stays in the request and reaches each caller that awaits it.
+     * for it, and the history read that dates next episodes. A failure stays in the request and reaches each caller that
+     * awaits it.
      */
     private val requests = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
     private var sectionsInFlight: kotlinx.coroutines.Deferred<List<Section>>? = null
@@ -482,6 +495,9 @@ class SiloSource internal constructor(
         const val SHELF_SIZE = 30
         const val GROUP_LIMIT = 200
         const val NEXT_UP = "next_up"
+
+        /** How long Home waits to learn when the shows of next episodes were last watched. */
+        private const val NEXT_UP_WAIT_MS = 3_000L
         val ON_DECK_SECTIONS = setOf("continue_watching", NEXT_UP)
 
         /**

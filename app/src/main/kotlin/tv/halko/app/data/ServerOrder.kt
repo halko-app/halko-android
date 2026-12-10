@@ -13,7 +13,14 @@ object ServerOrder {
     fun merged(saved: List<SourceConfig>, incoming: List<SourceConfig>): List<SourceConfig> {
         val byId = incoming.associateBy { it.id }
         val savedIds = saved.mapTo(HashSet()) { it.id }
-        return saved.map { byId[it.id] ?: it } + incoming.filter { it.id !in savedIds }
+        return saved.map { old -> byId[old.id]?.let { keepingSecond(old, it) } ?: old } + incoming.filter { it.id !in savedIds }
+    }
+
+    /** Signing in again keeps the server's second address, unless that is the one signed in at. */
+    private fun keepingSecond(old: SourceConfig, new: SourceConfig): SourceConfig {
+        val key = tv.halko.app.provider.SourceKeys.SECOND_URL
+        val second = old.values[key]?.takeIf { it != new.values["url"] } ?: return new
+        return new.copy(values = mapOf(key to second) + new.values)
     }
 
     /** The servers in the order of [ids] (unknown ids ignored), then any [ids] leaves out. */

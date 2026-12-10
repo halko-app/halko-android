@@ -76,6 +76,28 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
         return SiloHttp(client, host, values.getValue(SiloKeys.URL).toHttpUrl(), credentials)
     }
 
+    override val takesSecondAddress: Boolean = true
+
+    override suspend fun secondAddress(config: SourceConfig, entered: String, host: HostContext): String {
+        val base = SiloAuth.findServer(client, host, entered).base
+        // Silo doesn't say which server it is, so the sign-in does: only its own server knows the profile in use.
+        val credentials = SiloCredentials(config.values.getValue(SiloKeys.ACCESS_TOKEN), "", profileId = null, onRotate = {})
+        val profiles = try {
+            SiloHttp(client, host, base, credentials, renews = false).get("/api/v2/profiles", emptyMap(), ProfileList.serializer()).items
+        } catch (e: SiloHttpException) {
+            throw ProviderException("The server at that address doesn't know your sign-in, so it may be a different one.", e)
+        }
+        if (profiles.none { it.id == config.values[SiloKeys.PROFILE_ID] }) throw ProviderException("That's a different Silo server.")
+        return base.toString()
+    }
+
+    override fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = try {
+        val url = SiloHttp(client, host, address.toHttpUrl()).url("/api/v2/system/info")
+        SiloJson.decodeFromString(SystemInfo.serializer(), SiloHttp.quickRead(client, url)).apiMajor > 0
+    } catch (e: Exception) {
+        false
+    }
+
     override suspend fun remoteProfiles(config: SourceConfig, host: HostContext): List<RemoteProfile> {
         val current = config.values[SiloKeys.PROFILE_ID]
         return accountHttp(config, host).get("/api/v2/profiles", emptyMap(), ProfileList.serializer()).items.map {

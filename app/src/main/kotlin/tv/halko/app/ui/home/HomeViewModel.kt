@@ -124,6 +124,8 @@ class HomeViewModel(
     /** The servers' calendars between two days, for Coming soon. */
     private val calendar: suspend (java.time.LocalDate, java.time.LocalDate) -> List<tv.halko.app.core.model.CalendarEntry> = { _, _ -> emptyList() },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The launch screen waits for the featured title: on a TV, where Home starts. A phone holds its place instead. */
+    private val launchWaitsForFeatured: Boolean = true,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -160,6 +162,10 @@ class HomeViewModel(
         val fetched: tv.halko.app.data.HomeAggregator.Fetched?,
         /** The calendar entries behind Coming soon, so each redraw filters them against the clock as it is then. */
         val comingSoon: List<tv.halko.app.core.model.CalendarEntry>?,
+        /** What [content] was put together with, so a new day limit can put it together again from [fetched]. */
+        val hidden: Set<String>? = null,
+        val known: Set<String>? = null,
+        val continueWithinDays: Int = 0,
     )
 
     @Volatile private var lastPass: Pass? = null
@@ -197,8 +203,7 @@ class HomeViewModel(
             val first = _state.first { s -> s !is HomeUiState.Loading }
             tv.halko.app.ui.common.SplashGate.mark("home has content")
             if (first is HomeUiState.Content) {
-                // The pictures arrive after the rows do; give the first screenful a moment to load so nothing pops in.
-                kotlinx.coroutines.withTimeoutOrNull(WARM_IMAGES_MS) { warmImages(firstScreenImages(first)) }
+                awaitFirstScreen(_state, first, FIRST_SCREEN_MS, launchWaitsForFeatured) { warmImages(firstScreenImages(it)) }
             }
             kotlinx.coroutines.delay(150)
             tv.halko.app.ui.common.SplashGate.release()
@@ -210,7 +215,12 @@ class HomeViewModel(
                 val pass = lastPass ?: return@collect
                 if (_state.value !is HomeUiState.Content) return@collect
                 val pending = (_state.value as? HomeUiState.Content)?.featuredPending == true
-                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending, soonRow(pass.comingSoon))
+                // A new day limit for Continue watching: put the rows together again from what the servers sent.
+                val content = pass.fetched?.takeIf { changed.continueWithinDays != pass.continueWithinDays }?.let { fetched ->
+                    aggregator.assemble(fetched, pass.hidden, pass.known, continueWithinDays = changed.continueWithinDays)
+                        .withWatchlistEnd(saved = pass.content.rows.any { it.end == HomeRow.End.WATCHLIST })
+                } ?: pass.content
+                arrange(content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending, soonRow(pass.comingSoon))
                     .takeUnless { it.isEmpty }?.let { _state.value = it.copy(featuredPending = pending && changed.featured) }
             }
         }
@@ -246,6 +256,7 @@ class HomeViewModel(
                         favouritesRow = HomeRowType.FAVOURITES in layout.shownRows,
                         serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                         showIds = showIds,
+                        nextUpSinceEpochMs = tv.halko.app.data.ContinueAge.since(layout.continueWithinDays, System.currentTimeMillis()),
                         early = { send(Fetch(sources, layout, live, it)) },
                         skipLibraries = { knownHidden.orEmpty() },
                     ) }))
@@ -270,7 +281,7 @@ class HomeViewModel(
                     refetchedFor = fetch.fetched
                     refresh()
                 }
-                val content = aggregator.assemble(fetch.fetched, hidden, known)
+                val content = aggregator.assemble(fetch.fetched, hidden, known, continueWithinDays = layout.continueWithinDays)
                     .withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
@@ -301,7 +312,8 @@ class HomeViewModel(
                 val soon = if (light || HomeRowType.COMING_SOON !in layout.shownRows) null else guarded { comingSoon(sources) }
                 _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown, soonRow(soon))
                     .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = featuredReady))
-                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, fetched = fetch.fetched, comingSoon = soon)
+                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, fetched = fetch.fetched, comingSoon = soon,
+                    hidden = hidden, known = known, continueWithinDays = layout.continueWithinDays)
                 // Home got through the reads that closed the app before: this start counts as good (not until Recently added is in).
                 if (!fetch.fetched.recentPending) safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()
@@ -368,8 +380,8 @@ class HomeViewModel(
         private const val CATALOGUE_SETTLE_MS = 3_000L
         /** The longest Home waits for the watchlist to be matched against the servers before it shows the rest. */
         private const val WATCHLIST_WAIT_MS = 3_000L
-        /** The longest the launch screen waits for the first pictures once the rows are there. */
-        private const val WARM_IMAGES_MS = 2_000L
+        /** The longest the launch screen waits for the rest of the first screen once the first rows are there. */
+        private const val FIRST_SCREEN_MS = 2_000L
 
         /** Fewer matches than this and there is no Trending now row. */
         private const val TRENDING_MINIMUM = 6
@@ -387,6 +399,27 @@ class HomeViewModel(
          */
         fun featuredStillPending(featuredOn: Boolean, light: Boolean, placementsKnown: Boolean): Boolean =
             featuredOn && !light && !placementsKnown
+
+        /**
+         * Waits for the rest of the first screen once Home has its first rows ([first]), so nothing drops in or moves as
+         * the launch screen goes: the featured title ([featured]), which comes after the rows and pushes them down, and
+         * the pictures.
+         * [limitMs] at most for all of it, so a slow server doesn't hold the launch screen.
+         */
+        internal suspend fun awaitFirstScreen(
+            state: Flow<HomeUiState>,
+            first: HomeUiState.Content,
+            limitMs: Long,
+            featured: Boolean = true,
+            warm: suspend (HomeUiState.Content) -> Unit,
+        ) {
+            kotlinx.coroutines.withTimeoutOrNull(limitMs) {
+                launch { warm(first) }
+                if (!featured) return@withTimeoutOrNull
+                val whole = state.first { it !is HomeUiState.Content || !it.featuredPending }
+                if (whole is HomeUiState.Content && whole != first) warm(whole)
+            }
+        }
 
         /** Puts the loaded rows in the user's order, leaving out hidden and empty ones. */
         fun arrange(

@@ -52,6 +52,8 @@ data class SeerrPrompt(
     /** After a failed try: the way it was tried (email or not) and the name typed, so the dialog comes back as it was left. */
     val triedEmail: Boolean? = null,
     val triedUser: String? = null,
+    /** Where the password goes ([SeerrClient.place]), shown so an address nobody expected can be seen before typing it. */
+    val address: String? = null,
 )
 
 /** Asked of the viewer before a Seerr request can go: sign in first. */

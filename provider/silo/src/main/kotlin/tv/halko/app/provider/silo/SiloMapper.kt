@@ -15,6 +15,7 @@ import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.core.model.WatchState
+import tv.halko.app.core.model.plainText
 import okhttp3.HttpUrl
 import java.time.Instant
 
@@ -30,7 +31,7 @@ internal class SiloMapper(val source: SourceId, private val base: HttpUrl) {
             type = type,
             title = c.title,
             year = c.year,
-            overview = c.overview,
+            overview = plainText(c.overview),
             artwork = Artwork(
                 // Episode cards use the series poster, as on the Silo apps.
                 poster = image(if (isEpisode) c.seriesPosterUrl ?: c.posterUrl else c.posterUrl),
@@ -77,7 +78,7 @@ internal class SiloMapper(val source: SourceId, private val base: HttpUrl) {
         ref = MediaRef(source, s.contentId),
         type = MediaType.SEASON,
         title = s.title.ifBlank { "Season ${s.seasonNumber}" },
-        overview = s.overview,
+        overview = plainText(s.overview),
         artwork = Artwork(poster = image(s.posterUrl)),
         watchState = WatchState(watched = s.userData?.played == true),
         unwatchedCount = s.userData?.unplayedCount?.takeIf { it > 0 && !s.userData.played },
@@ -91,7 +92,7 @@ internal class SiloMapper(val source: SourceId, private val base: HttpUrl) {
             ref = MediaRef(source, e.contentId),
             type = MediaType.EPISODE,
             title = e.title,
-            overview = e.overview,
+            overview = plainText(e.overview),
             artwork = Artwork(thumb = image(e.stillUrl), backdrop = image(e.stillUrl)),
             externalIds = externalIds(e.imdbId, e.tmdbId, e.tvdbId),
             watchState = WatchState(

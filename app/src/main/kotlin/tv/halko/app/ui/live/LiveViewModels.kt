@@ -577,14 +577,22 @@ class LivePlayerViewModel(
                 when (stall.check(System.currentTimeMillis(), exo.playWhenReady, state, exo.isPlaying, exo.currentPosition)) {
                     StallDetector.Verdict.OK -> Unit
                     StallDetector.Verdict.RESTART -> restartStream()
-                    StallDetector.Verdict.GIVE_UP -> {
-                        exo.stop()
-                        _reconnecting.value = false
-                        _state.value = PlayerUiState.Failed("This channel keeps stalling. Try again later or pick another channel.")
-                    }
+                    StallDetector.Verdict.GIVE_UP -> giveUp("This channel keeps stalling. Try again later or pick another channel.")
+                    StallDetector.Verdict.NEVER_STARTED -> giveUp(neverStarted(exo.totalBufferedDuration))
                 }
             }
         }
+    }
+
+    /** Why a channel never started: nothing came, or what came ([bufferedMs] of it waiting) couldn't be shown here. */
+    private fun neverStarted(bufferedMs: Long): String =
+        if (bufferedMs > ARRIVED_MS) "This device can't play this channel. Pick another channel."
+        else "This channel isn't sending anything. Try again later or pick another channel."
+
+    private fun giveUp(message: String) {
+        player?.stop()
+        _reconnecting.value = false
+        _state.value = PlayerUiState.Failed(message)
     }
 
     private var reconnectAttempts = 0
@@ -1091,6 +1099,8 @@ class LivePlayerViewModel(
     private companion object {
         /** min / max buffer per level (ms); level 0 uses ExoPlayer's defaults. */
         val BUFFERS = listOf(0 to 0, 5_000 to 15_000, 15_000 to 30_000, 30_000 to 60_000, 60_000 to 120_000)
+        /** With this much waiting to be shown, a channel is sending. */
+        const val ARRIVED_MS = 1_000L
         const val START_BUFFER_MS = 2_500
         const val REBUFFER_MS = 5_000
         const val MAX_RECONNECTS = 3

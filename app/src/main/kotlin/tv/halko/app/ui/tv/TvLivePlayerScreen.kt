@@ -4,6 +4,9 @@
 
 package tv.halko.app.ui.tv
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -39,6 +42,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +62,8 @@ import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.halko.app.ui.theme.onMouseMove
+import tv.halko.app.ui.theme.onWheel
 
 /**
  * Live TV playback without on-screen controls: Up/Down and Channel+/- switch channels;
@@ -149,12 +155,49 @@ fun TvLivePlayerScreen(
         scope.launch { onZap(if (next != invertSwitching()) 1 else -1) }
     }
 
+    /** OK, or a click on the picture. */
+    fun choose() {
+        if (live != null && live.confirmPeek()) {
+            // Switched to the channel that Up / Down was showing.
+        } else if (live != null) {
+            panel = PANEL_NOW
+        } else {
+            onOpenChannelList()
+            panel = PANEL_CHANNELS
+        }
+    }
+
+    /** Looks at the next channel up or down, without switching to it. */
+    fun peek(up: Boolean) {
+        if (live != null) scope.launch { live.peekBy(if (up != invertSwitching()) 1 else -1) }
+    }
+
+    /** A mouse is in use: the overlay opens with all its rows, as there is no Down to open them with. */
+    var mouse by remember { mutableStateOf(false) }
+    val click by rememberUpdatedState(::choose)
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onMouseMove(presses = true) { mouse = true }
+            .onPreviewKeyEvent {
+                if (panel == null) mouse = false
+                false
+            }
             .focusRequester(focus)
             .focusable()
+            .then(
+                if (panel != null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .onWheel { by ->
+                            if (by.y != 0f) peek(up = by.y < 0)
+                            live != null
+                        }
+                        .pointerInput(Unit) { detectTapGestures { click() } }
+                },
+            )
             .onKeyEvent { event ->
                 val ok = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
                 if (ok && panel == null) {
@@ -162,14 +205,7 @@ fun TvLivePlayerScreen(
                         KeyEventType.KeyDown -> okPressed = true
                         KeyEventType.KeyUp -> if (okPressed) {
                             okPressed = false
-                            if (live != null && live.confirmPeek()) {
-                                // Switched to the channel that Up / Down was showing.
-                            } else if (live != null) {
-                                panel = PANEL_NOW
-                            } else {
-                                onOpenChannelList()
-                                panel = PANEL_CHANNELS
-                            }
+                            choose()
                         }
                     }
                     return@onKeyEvent true
@@ -217,8 +253,7 @@ fun TvLivePlayerScreen(
                         if (live == null) {
                             zap(next = event.key == Key.DirectionUp)
                         } else {
-                            val up = event.key == Key.DirectionUp
-                            scope.launch { live.peekBy(if (up != invertSwitching()) 1 else -1) }
+                            peek(up = event.key == Key.DirectionUp)
                         }
                         true
                     }
@@ -313,6 +348,7 @@ fun TvLivePlayerScreen(
             )
             PANEL_NOW -> if (live != null && info != null) LiveNowOverlay(
                 info = info,
+                mouse = mouse,
                 player = (state as? PlayerUiState.Ready)?.player,
                 startOver = startOver,
                 canStartOver = canStartOver,

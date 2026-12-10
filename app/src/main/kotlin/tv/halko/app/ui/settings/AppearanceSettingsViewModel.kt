@@ -52,6 +52,9 @@ class AppearanceSettingsViewModel(
             "Featured titles",
             "${layout.featuredCount}",
             detail = "Trending titles you have come first, then new and recommended ones",
+            choices = tv.halko.app.ui.live.settingChoices(tv.halko.app.data.FeaturedPicks.COUNTS, layout.featuredCount, { "$it" }) { n ->
+                updateHome { it.copy(featuredCount = n) }
+            },
         ) { updateHome { it.copy(featuredCount = tv.halko.app.data.FeaturedPicks.nextCount(it.featuredCount)) } }
             .takeIf { layout.featured },
         SettingRow("Home screen rows", "${layout.shownRows.size} shown · choose and reorder", onClick = onOpenRows),
@@ -65,6 +68,14 @@ class AppearanceSettingsViewModel(
             },
         ) { updateHome { it.copy(continueResumes = !it.continueResumes) } }
             .takeIf { onTv },
+        SettingRow(
+            "Leave Continue watching",
+            tv.halko.app.data.ContinueAge.label(layout.continueWithinDays),
+            detail = "A title not watched for this long leaves the row, and comes back when you watch it again. Its progress is kept.",
+            choices = tv.halko.app.ui.live.settingChoices(tv.halko.app.data.ContinueAge.CHOICES, layout.continueWithinDays, tv.halko.app.data.ContinueAge::label) { days ->
+                updateHome { it.copy(continueWithinDays = days) }
+            },
+        ) { updateHome { it.copy(continueWithinDays = tv.halko.app.data.ContinueAge.next(it.continueWithinDays)) } },
     )
 
     /** Side menu sections: each one Automatic, Always show or Off, saying whether it shows now. */
@@ -176,7 +187,7 @@ class AppearanceSettingsViewModel(
         )
         val menu = listOfNotNull(
             sideMenu,
-            SettingRow("Movies and TV Shows open on", o.defaultLibrarySection.label) {
+            SettingRow("Movies and TV Shows open on", o.defaultLibrarySection.label, choices = pick(LibrarySection.entries, o.defaultLibrarySection, { it.label }) { c, v -> c.copy(defaultLibrarySection = v) }) {
                 update {
                     val all = LibrarySection.entries
                     it.copy(defaultLibrarySection = all[(it.defaultLibrarySection.ordinal + 1) % all.size])
@@ -233,7 +244,13 @@ class AppearanceSettingsViewModel(
             on: Boolean,
             set: (PosterOverlays, Boolean) -> PosterOverlays,
             sample: @androidx.compose.runtime.Composable () -> Unit,
-        ) = SettingRow(title, if (on) o.spot(badge).label else "Off", section = section, sample = sample) {
+        ) = SettingRow(
+            title, if (on) o.spot(badge).label else "Off", section = section, sample = sample,
+            // Off, then each place, as the TV's press steps through them.
+            choices = pick(listOf<tv.halko.app.data.settings.BadgeSpot?>(null) + tv.halko.app.data.settings.BadgeSpot.entries, if (on) o.spot(badge) else null, { it?.label ?: "Off" }) { cur, spot ->
+                if (spot == null) set(cur, false).moved(badge, badge.default) else set(cur, true).moved(badge, spot)
+            },
+        ) {
             update { cur ->
                 val now = cur.spot(badge)
                 when {
@@ -246,24 +263,26 @@ class AppearanceSettingsViewModel(
 
         /** Only the place, for badges whose own row picks what they show. */
         fun position(section: String, badge: tv.halko.app.data.settings.PosterBadge) =
-            SettingRow("Position", o.spot(badge).label, section = section) { update { it.moved(badge, nextSpot(it.spot(badge))) } }
+            SettingRow("Position", o.spot(badge).label, section = section, choices = pick(tv.halko.app.data.settings.BadgeSpot.entries, o.spot(badge), { it.label }) { c, v -> c.moved(badge, v) }) {
+                update { it.moved(badge, nextSpot(it.spot(badge))) }
+            }
 
         val all = "Every badge"
         val sizes = tv.halko.app.data.settings.BadgeSize.entries
         return listOf(
-            SettingRow("Badge size", o.badgeSize.label, section = all, sample = { samples.Sized("4K", o.badgeSize.sp) }) {
+            SettingRow("Badge size", o.badgeSize.label, section = all, sample = { samples.Sized("4K", o.badgeSize.sp) }, choices = pick(sizes, o.badgeSize, { it.label }) { c, v -> c.copy(badgeSize = v) }) {
                 update { it.copy(badgeSize = sizes[(it.badgeSize.ordinal + 1) % sizes.size]) }
             },
-            SettingRow("Badge style", o.badgeStyle.label, section = all, sample = { samples.Score(scoreSample, o.scoreLogo) }) {
+            SettingRow("Badge style", o.badgeStyle.label, section = all, sample = { samples.Score(scoreSample, o.scoreLogo) }, choices = pick(o.badgeStyle.declaringJavaClass.enumConstants.toList(), o.badgeStyle, { it.label }) { c, v -> c.copy(badgeStyle = v) }) {
                 update { it.copy(badgeStyle = cycle(it.badgeStyle)) }
             },
-            SettingRow("Shape", o.badgeShape.label, section = all, sample = { samples.Plain("4K") }) {
+            SettingRow("Shape", o.badgeShape.label, section = all, sample = { samples.Plain("4K") }, choices = pick(o.badgeShape.declaringJavaClass.enumConstants.toList(), o.badgeShape, { it.label }) { c, v -> c.copy(badgeShape = v) }) {
                 update { it.copy(badgeShape = cycle(it.badgeShape)) }
             },
-            SettingRow("Text weight", o.badgeWeight.label, section = all, sample = { samples.Plain("Returning") }) {
+            SettingRow("Text weight", o.badgeWeight.label, section = all, sample = { samples.Plain("Returning") }, choices = pick(o.badgeWeight.declaringJavaClass.enumConstants.toList(), o.badgeWeight, { it.label }) { c, v -> c.copy(badgeWeight = v) }) {
                 update { it.copy(badgeWeight = cycle(it.badgeWeight)) }
             },
-            SettingRow("Capitals", o.badgeCaps.label, section = all, sample = { samples.Plain("Extended") }) {
+            SettingRow("Capitals", o.badgeCaps.label, section = all, sample = { samples.Plain("Extended") }, choices = pick(o.badgeCaps.declaringJavaClass.enumConstants.toList(), o.badgeCaps, { it.label }) { c, v -> c.copy(badgeCaps = v) }) {
                 update { it.copy(badgeCaps = cycle(it.badgeCaps)) }
             },
             SettingRow("Server logos instead of words", onOff(o.logos), section = all, sample = { samples.Server("Den", "plex", tv.halko.app.data.settings.ServerBadge.TYPE, o.logos) }) {
@@ -288,7 +307,7 @@ class AppearanceSettingsViewModel(
             placed("Edition (Director's Cut…)", about, tv.halko.app.data.settings.PosterBadge.EDITION, o.edition, { c, v -> c.copy(edition = v) }) { samples.Plain("Extended") },
             placed("Show status (Returning, Ended…)", about, tv.halko.app.data.settings.PosterBadge.SHOW_STATUS, o.showStatus, { c, v -> c.copy(showStatus = v) }) { samples.Plain("Returning") },
             placed("Age rating", about, tv.halko.app.data.settings.PosterBadge.CONTENT_RATING, o.contentRating, { c, v -> c.copy(contentRating = v) }) { samples.Plain("PG-13") },
-            SettingRow("Score shown", o.score.label, section = score, sample = { samples.Score(scoreSample, o.scoreLogo) }) {
+            SettingRow("Score shown", o.score.label, section = score, sample = { samples.Score(scoreSample, o.scoreLogo) }, choices = pick(ScoreBadge.entries, o.score, { it.label }) { c, v -> c.copy(score = v) }) {
                 update { it.copy(score = ScoreBadge.entries[(it.score.ordinal + 1) % ScoreBadge.entries.size]) }
             },
             SettingRow("Logo or service name beside the score", onOff(o.scoreLogo), section = score, sample = { samples.Score(scoreSample, true) }) {
@@ -310,6 +329,7 @@ class AppearanceSettingsViewModel(
                         o.logos,
                     )
                 },
+                choices = pick(tv.halko.app.data.settings.ServerBadge.entries, o.server, { it.label }) { c, v -> c.copy(server = v) },
             ) {
                 update { it.copy(server = tv.halko.app.data.settings.ServerBadge.entries[(it.server.ordinal + 1) % tv.halko.app.data.settings.ServerBadge.entries.size]) }
             },
@@ -362,6 +382,10 @@ class AppearanceSettingsViewModel(
     fun resetTitleScores() = update {
         it.copy(titleScores = PosterOverlays.DEFAULT_TITLE_SCORES, scoreOrder = PosterOverlays.DEFAULT_SCORE_ORDER)
     }
+
+    /** [options] as a setting's choices, [current] ticked; picking one saves [set]'s change. */
+    private fun <T> pick(options: List<T>, current: T, label: (T) -> String, set: (PosterOverlays, T) -> PosterOverlays) =
+        tv.halko.app.ui.live.settingChoices(options, current, label) { v -> update { set(it, v) } }
 
     private inline fun <reified E : Enum<E>> cycle(value: E): E = enumValues<E>().let { it[(value.ordinal + 1) % it.size] }
 

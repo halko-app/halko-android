@@ -20,7 +20,11 @@ import kotlinx.coroutines.launch
  * It fades in quietly, fades out when the last page for that show goes away, and plays once.
  * Call from the main thread.
  */
-class ThemeMusic(private val context: Context) {
+class ThemeMusic(
+    private val context: Context,
+    /** Where an address of a server's is asked for now ([SecondAddresses]). */
+    private val addressInUse: (String) -> String = { it },
+) {
     private val scope = MainScope()
     private var player: ExoPlayer? = null
     private var current: String? = null
@@ -45,7 +49,7 @@ class ThemeMusic(private val context: Context) {
             val url = runCatching { resolve() }.getOrNull() ?: return@launch
             val p = player ?: build().also { player = it }
             p.volume = 0f
-            p.setMediaItem(MediaItem.fromUri(url))
+            p.setMediaItem(MediaItem.fromUri(addressInUse(url)))
             p.prepare()
             p.play()
             fade(to = VOLUME, ms = FADE_IN_MS)

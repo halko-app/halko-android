@@ -24,6 +24,7 @@ import tv.halko.app.provider.SignInExpiredException
 import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.decodeReply
+import tv.halko.app.provider.readWithin
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -252,7 +253,7 @@ class PlexSource internal constructor(
         return c.metadata.map(mapper::item)
     }
 
-    override suspend fun onDeck(): List<MediaItem> {
+    override suspend fun onDeck(nextUpSinceEpochMs: Long?): List<MediaItem> {
         val (mapper, c) = try {
             fetch("/hubs/home/continueWatching", mapOf("includeGuids" to "1"))
         } catch (e: PlexHttpException) {
@@ -260,7 +261,16 @@ class PlexSource internal constructor(
             fetch("/library/onDeck", mapOf("includeGuids" to "1"))
         }
         val metadata = c.metadata.ifEmpty { c.hubs.flatMap { it.metadata } }
-        return metadata.map(mapper::item)
+        val kept = if (nextUpSinceEpochMs == null) metadata else PlexNextUpAge.kept(metadata, lastWatchedShows(metadata), nextUpSinceEpochMs)
+        return kept.map(mapper::item)
+    }
+
+    /** When the shows of [deck]'s next episodes were last watched, by key; empty if they can't be read in time. */
+    private suspend fun lastWatchedShows(deck: List<PlexMetadata>): Map<String, Long> {
+        val shows = deck.filter(PlexNextUpAge::isNext).mapNotNull { it.grandparentRatingKey }.distinct()
+        if (shows.isEmpty()) return emptyMap()
+        val read = background.readWithin(NEXT_UP_WAIT_MS) { fetch("/library/metadata/${shows.joinToString(",")}").second.metadata }
+        return read.orEmpty().mapNotNull { show -> show.lastViewedAt?.let { show.ratingKey to it } }.toMap()
     }
 
     override suspend fun search(query: String): List<MediaItem> {
@@ -482,6 +492,9 @@ class PlexSource internal constructor(
         val ConnectionList = ListSerializer(PlexConnection.serializer())
         /** The most a start waits for the title's details from the server. */
         const val START_LIMIT_MS = 12_000L
+
+        /** How long Home waits to learn when the shows of next episodes were last watched. */
+        private const val NEXT_UP_WAIT_MS = 3_000L
     }
 }
 
