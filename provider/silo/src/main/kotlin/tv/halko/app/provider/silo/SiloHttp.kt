@@ -76,6 +76,8 @@ internal class SiloHttp(
     private val host: HostContext,
     val base: HttpUrl,
     private val credentials: SiloCredentials? = null,
+    /** Whether a refused sign-in is renewed; not while asking whether an address is the same server. */
+    private val renews: Boolean = true,
 ) {
     private val refreshLock = Mutex()
 
@@ -171,7 +173,7 @@ internal class SiloHttp(
         try {
             return execute(method, url, json, token)
         } catch (e: SiloHttpException) {
-            if (e.code != 401 || credentials == null) throw e
+            if (e.code != 401 || credentials == null || !renews) throw e
         }
         refresh(staleToken = token)
         return execute(method, url, json, credentials.accessToken)

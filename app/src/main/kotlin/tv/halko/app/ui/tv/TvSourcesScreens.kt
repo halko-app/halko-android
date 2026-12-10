@@ -57,6 +57,10 @@ fun TvSourcesScreen(
     onRemove: (SourceId) -> Unit,
     onSwitchUser: (SourceId) -> Unit,
     onRename: (SourceId, String) -> Unit = { _, _ -> },
+    /** Whether a server can have a second address, what happened to it just now, and changing it. */
+    takesSecondAddress: (SourceConfig) -> Boolean = { false },
+    secondNotes: Map<SourceId, String> = emptyMap(),
+    onSecondAddress: (SourceId, String) -> Unit = { _, _ -> },
     onPriority: () -> Unit = {},
     /** Other built-in source types as (kind, display name). */
     pluginKinds: List<Pair<String, String>> = emptyList(),
@@ -87,13 +91,22 @@ fun TvSourcesScreen(
         val custom = tv.halko.app.ui.sources.customName(source)
         settingsGroup(
             tv.halko.app.ui.sources.shownName(source),
-            listOf(
+            listOfNotNull(
                 SettingRow(
                     "Name",
                     custom ?: source.displayName,
                     edit = tv.halko.app.ui.live.TextEdit(custom.orEmpty(), "Leave blank to use \"${source.displayName}\"") { onRename(source.id, it) },
                 ),
                 librariesGroup(libraries.filter { it.library.ref.source == source.id }, onPlace),
+                SettingRow(
+                    "Second address",
+                    tv.halko.app.ui.sources.secondAddress(source) ?: "None",
+                    detail = secondNotes[source.id] ?: tv.halko.app.ui.sources.SECOND_ADDRESS_HELP,
+                    edit = tv.halko.app.ui.live.TextEdit(
+                        tv.halko.app.ui.sources.secondAddress(source).orEmpty(),
+                        "Such as https://media.example.com. Leave blank for none.",
+                    ) { onSecondAddress(source.id, it) },
+                ).takeIf { takesSecondAddress(source) },
                 SettingRow("Switch user", "Choose who's watching on this server") { onSwitchUser(source.id) },
                 SettingRow("Remove this server", if (pendingRemoval == source.id) "Press again to remove" else "") {
                     if (pendingRemoval == source.id) {

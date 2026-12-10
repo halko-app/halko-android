@@ -87,6 +87,27 @@ class JellyfinSourceFactory(internal val client: OkHttpClient, private val flavo
     override fun codeSignIn(host: HostContext): CodeSignIn? =
         if (flavour == JfFlavour.JELLYFIN) JfQuickConnect(this, host) else null
 
+    override val takesSecondAddress: Boolean = true
+
+    override suspend fun secondAddress(config: SourceConfig, entered: String, host: HostContext): String {
+        val found = findServer(mapOf(JfKeys.URL to entered), host) { config.values[JfKeys.DEVICE_ID] ?: host.clientId }
+        if (!same(config, found.info)) throw ProviderException("That's a different ${flavour.label} server.")
+        return found.base.toString()
+    }
+
+    override suspend fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = try {
+        val http = JellyfinHttp(client, host, flavour, address.toHttpUrl(), deviceId = config.values[JfKeys.DEVICE_ID] ?: host.clientId)
+        same(config, JfJson.decodeFromString(JfPublicInfo.serializer(), http.get("System/Info/Public")))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    /** The server says who it is; one that doesn't (none known does) can't be told from another. */
+    private fun same(config: SourceConfig, info: JfPublicInfo): Boolean =
+        info.id != null && info.id == config.values[JfKeys.SERVER_ID]
+
     /** A server found at what was entered: its address, HTTP signed in as nobody yet, and what it says about itself. */
     internal class FoundServer(val base: HttpUrl, val http: JellyfinHttp, val info: JfPublicInfo)
 

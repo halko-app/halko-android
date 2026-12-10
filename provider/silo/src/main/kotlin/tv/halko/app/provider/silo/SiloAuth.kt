@@ -31,25 +31,8 @@ internal class SiloAuth(
     private var http = SiloHttp(client, host, pasted)
 
     override suspend fun start(): DeviceCode {
-        // A copied browser address often has extra on the end: try it, then each shorter path down to the host.
-        var failure: ProviderException? = null
-        var answered = false
-        for (path in ServerAddress.pathsToTry(base.encodedPath)) {
-            val candidate = base.newBuilder().encodedPath(path).build()
-            val candidateHttp = SiloHttp(client, host, candidate)
-            try {
-                candidateHttp.get("/api/v2/system/info", emptyMap(), SystemInfo.serializer())
-                base = candidate
-                http = candidateHttp
-                answered = true
-                break
-            } catch (e: IOException) {
-                val error = ProviderException("Couldn't reach a Silo server at ${candidate.toString().trimEnd('/')}.", e)
-                if (ServerAddress.isUnreachable(e)) throw error
-                failure = failure ?: error
-            }
-        }
-        if (!answered) throw failure ?: ProviderException("Couldn't reach a Silo server.")
+        http = findServer(client, host, base)
+        base = http.base
         val body = SiloJson.encodeToString(
             DeviceStartBody.serializer(),
             // The approval page shows only this name, so it says which app is asking as well as where from.
@@ -116,6 +99,28 @@ internal class SiloAuth(
         fun formatUserCode(code: String): String {
             val digits = code.filter { it.isLetterOrDigit() }
             return if (digits.length == 8) "${digits.take(4)} ${digits.drop(4)}" else code
+        }
+
+        /** The Silo server at what was [entered]. Throws [ProviderException] when none answers. */
+        suspend fun findServer(client: OkHttpClient, host: HostContext, entered: String): SiloHttp =
+            findServer(client, host, parseServerUrl(entered) ?: throw ProviderException("Enter the server's address."))
+
+        /** A copied browser address often has extra on the end: tries it, then each shorter path down to the host. */
+        suspend fun findServer(client: OkHttpClient, host: HostContext, pasted: HttpUrl): SiloHttp {
+            var failure: ProviderException? = null
+            for (path in ServerAddress.pathsToTry(pasted.encodedPath)) {
+                val candidate = pasted.newBuilder().encodedPath(path).build()
+                val http = SiloHttp(client, host, candidate)
+                try {
+                    http.get("/api/v2/system/info", emptyMap(), SystemInfo.serializer())
+                    return http
+                } catch (e: IOException) {
+                    val error = ProviderException("Couldn't reach a Silo server at ${candidate.toString().trimEnd('/')}.", e)
+                    if (ServerAddress.isUnreachable(e)) throw error
+                    failure = failure ?: error
+                }
+            }
+            throw failure ?: ProviderException("Couldn't reach a Silo server.")
         }
 
         /** Accepts "nas.local", "192.168.1.5:8090" or a full URL; defaults to http and port 8090. */

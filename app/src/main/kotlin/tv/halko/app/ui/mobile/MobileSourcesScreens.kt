@@ -104,6 +104,10 @@ fun MobileSourcesScreen(
     onAdd: (kind: String) -> Unit,
     onRemove: (SourceId) -> Unit,
     onRename: (SourceId, String) -> Unit = { _, _ -> },
+    /** Whether a server can have a second address, what happened to it just now, and changing it. */
+    takesSecondAddress: (SourceConfig) -> Boolean = { false },
+    secondNotes: Map<SourceId, String> = emptyMap(),
+    onSecondAddress: (SourceId, String) -> Unit = { _, _ -> },
     onSwitchUser: (SourceId) -> Unit,
     onBack: () -> Unit,
     pluginKinds: List<Pair<String, String>> = emptyList(),
@@ -112,6 +116,7 @@ fun MobileSourcesScreen(
 ) {
     var confirmRemove by remember { mutableStateOf<SourceConfig?>(null) }
     var renaming by remember { mutableStateOf<SourceConfig?>(null) }
+    var addressing by remember { mutableStateOf<SourceConfig?>(null) }
     var choosingType by remember { mutableStateOf(false) }
 
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackTopBar("Media servers", onBack) }) { padding ->
@@ -150,7 +155,10 @@ fun MobileSourcesScreen(
                     modifier = Modifier.clickable(onClickLabel = optionsLabel) { menu = true },
                     supportingContent = {
                         val at = sources.indexOf(source) + 1
-                        Text(if (sources.size > 1) "Priority $at · ${kindLabel(source.factoryKind)}" else kindLabel(source.factoryKind))
+                        Column {
+                            Text(if (sources.size > 1) "Priority $at · ${kindLabel(source.factoryKind)}" else kindLabel(source.factoryKind))
+                            secondNotes[source.id]?.let { Text("Second address: $it") }
+                        }
                     },
                     leadingContent = {
                         if (tv.halko.app.ui.common.Integration.forKind(source.factoryKind) != null) tv.halko.app.ui.common.ServerKindLogo(source.factoryKind, 24.dp)
@@ -167,6 +175,13 @@ fun MobileSourcesScreen(
                                     leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                                     onClick = { menu = false; renaming = source },
                                 )
+                                if (takesSecondAddress(source)) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Second address") },
+                                        leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
+                                        onClick = { menu = false; addressing = source },
+                                    )
+                                }
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Switch user") },
                                     leadingIcon = { Icon(Icons.Rounded.SwitchAccount, contentDescription = null) },
@@ -211,6 +226,9 @@ fun MobileSourcesScreen(
     }
     renaming?.let { source ->
         MobileRenameDialog(source, onSave = { onRename(source.id, it) }, onDismiss = { renaming = null })
+    }
+    addressing?.let { source ->
+        SecondAddressDialog(source, onSave = { onSecondAddress(source.id, it) }, onDismiss = { addressing = null })
     }
     confirmRemove?.let { source ->
         AlertDialog(
@@ -340,6 +358,30 @@ fun MobileLinkScreen(
             }
         }
     }
+}
+
+/** Gives a server a second address, for when its own doesn't answer. Blank takes it away. */
+@Composable
+private fun SecondAddressDialog(config: SourceConfig, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(tv.halko.app.ui.sources.secondAddress(config).orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Second address") },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                placeholder = { Text("https://media.example.com") },
+                supportingText = { Text(tv.halko.app.ui.sources.SECOND_ADDRESS_HELP + " Leave blank for none.") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                ),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onSave(text); onDismiss() }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Renames a server or playlist: tapping its row. Blank goes back to its default name ([SourceConfig.displayName]). */

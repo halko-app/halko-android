@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -149,10 +150,26 @@ class AppContainer(val app: Application) {
 
     // A server that doesn't take the connection within 5 s isn't there (a live one answers in well under a second, even
     // over a slow link); one that is there but slow to answer keeps 30 s.
-    val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val plainClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    /** Sends a server's requests to its second address while the first can't be reached. */
+    val secondAddresses: tv.halko.app.data.SecondAddresses = tv.halko.app.data.SecondAddresses(
+        configs = { sourceManager.configs.value },
+        isAt = { config, address -> kotlinx.coroutines.runBlocking { sourceManager.isAt(config, address.toString()) } },
+        background = { work -> appScope.launch(Dispatchers.IO) { work() }; Unit },
+    )
+
+    val httpClient: OkHttpClient = plainClient.newBuilder().addInterceptor(secondAddresses).build()
+
+    private fun serverFactories(client: OkHttpClient) = listOf(
+        PlexSourceFactory(client),
+        SiloSourceFactory(client),
+        JellyfinSourceFactory(client, JfFlavour.JELLYFIN),
+        JellyfinSourceFactory(client, JfFlavour.EMBY),
+    )
 
     val settings = SettingsRepository(app.settingsStore)
     val profileManager = ProfileManager(app.settingsStore)
@@ -215,16 +232,13 @@ class AppContainer(val app: Application) {
     val serverReach = tv.halko.app.data.ServerReach()
     val homeAggregator = HomeAggregator(serverReach, kotlinx.coroutines.Dispatchers.Default)
 
-    val sourceManager = SourceManager(
+    val sourceManager: SourceManager = SourceManager(
         context = app,
         store = sourceStoreFor(ProfileManager.DEFAULT_ID),
         registry = sourceRegistry,
-        factories = listOf(
-            PlexSourceFactory(httpClient),
-            SiloSourceFactory(httpClient),
-            JellyfinSourceFactory(httpClient, JfFlavour.JELLYFIN),
-            JellyfinSourceFactory(httpClient, JfFlavour.EMBY),
-        ),
+        factories = serverFactories(httpClient),
+        plainFactories = serverFactories(plainClient),
+        addressInUse = { url -> url.toHttpUrlOrNull()?.let { secondAddresses.inUse(it).toString() } ?: url },
         scope = appScope,
         // Called later, once the catalogue below exists.
         catalogLookup = { source, type, ids -> catalog.find(source, type, ids) },

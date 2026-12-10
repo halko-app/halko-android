@@ -990,6 +990,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         )
                     },
                     pluginKinds = pluginMediaKinds,
+                    takesSecondAddress = vm::takesSecondAddress,
+                    secondNotes = vm.secondNotes.collectAsStateWithLifecycle().value,
+                    onSecondAddress = vm::setSecondAddress,
                     onPriority = { nav.navigate(Routes.SERVER_PRIORITY) },
                     onLibraries = { nav.navigate(Routes.LIBRARIES) },
                     onRemove = vm::remove,

@@ -5,6 +5,7 @@
 package tv.halko.app.ui
 
 import kotlinx.coroutines.async
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tv.halko.app.isTelevision
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -183,6 +184,7 @@ fun playerViewModel(ref: MediaRef): PlayerViewModel {
             seriesNotes = container.seriesNotes,
             showCopies = container.catalog::copiesOf,
             reach = container.serverReach,
+            addressInUse = { url -> url.toHttpUrlOrNull()?.let { container.secondAddresses.inUse(it).toString() } ?: url },
         )
     }
 }
