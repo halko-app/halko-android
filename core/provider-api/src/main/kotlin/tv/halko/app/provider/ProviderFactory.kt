@@ -52,6 +52,8 @@ object SourceKeys {
     const val SERVER_NAME = "serverName"
     /** The name the user gave the server in Halko; shown everywhere in place of the server's own. */
     const val CUSTOM_NAME = "customName"
+    /** Another address of the same server, used when the first can't be reached ([ProviderFactory.secondAddress]). */
+    const val SECOND_URL = "secondUrl"
 }
 
 /** A failure whose [message] is written for the user and can be shown as-is. */
@@ -67,6 +69,9 @@ interface HostContext {
 
     /** The interface's long side in pixels: 1920 on a 1080p TV, 3840 when the interface runs at 4K. */
     val screenWidthPx: Int get() = 1920
+
+    /** Where [url], an address of a server's, is asked for now: the same place on its second address while that is in use. */
+    fun addressInUse(url: String): String = url
 
     /** Persist updated secrets (e.g. rotated refresh tokens) for a source. */
     suspend fun updateSecrets(source: SourceId, values: Map<String, String>)
@@ -114,6 +119,22 @@ interface ProviderFactory<out T> {
      */
     suspend fun configure(input: Map<String, String>, host: HostContext): List<SourceConfig> =
         throw UnsupportedOperationException("$kind is set up with deviceAuth")
+
+    /** Whether a server of this kind can be given a second address; not when the service itself lists them all. */
+    val takesSecondAddress: Boolean get() = false
+
+    /**
+     * The address to save for [config]'s server when someone types [entered] as its second one, once the server has
+     * answered there. Throws [ProviderException] when nothing does, or when it is a different server.
+     */
+    suspend fun secondAddress(config: SourceConfig, entered: String, host: HostContext): String =
+        throw UnsupportedOperationException("$kind has no second address")
+
+    /**
+     * Whether [config]'s own server is at [address], asked without its sign-in. It blocks for a few seconds at most, on
+     * the caller's own thread: many requests can be waiting on the answer, holding the threads a coroutine would need.
+     */
+    fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = false
 
     /** Users or profiles the signed-in account can act as (Plex Home users, Silo household profiles). */
     suspend fun remoteProfiles(config: SourceConfig, host: HostContext): List<RemoteProfile> = emptyList()

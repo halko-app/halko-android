@@ -30,7 +30,12 @@ class SourceManager(
     factories: List<ProviderFactory<MediaSource>>,
     private val scope: CoroutineScope,
     catalogLookup: (suspend (SourceId, tv.halko.app.core.model.MediaType, tv.halko.app.core.model.ExternalIds) -> tv.halko.app.core.model.MediaRef?)? = null,
+    addressInUse: (String) -> String = { it },
+    /** The same factories asking each address itself, never a server's second one in its place. */
+    plainFactories: List<ProviderFactory<MediaSource>> = factories,
 ) {
+    private val plain = plainFactories.associateBy { it.kind }
+
     private val factories = java.util.concurrent.ConcurrentHashMap(factories.associateBy { it.kind })
 
     private val _factoryList = MutableStateFlow(factories)
@@ -44,7 +49,7 @@ class SourceManager(
         add(configs)
         return configs
     }
-    private val host = AndroidHostContext(context, ::updateValues, catalogLookup)
+    private val host = AndroidHostContext(context, ::updateValues, catalogLookup, addressInUse)
     /** For servers of a profile not in use: values they refresh are dropped, never saved over the profile in use. */
     private val detachedHost = AndroidHostContext(context, { _, _ -> })
     private val lock = Mutex()
@@ -178,6 +183,39 @@ class SourceManager(
         _configs.value = updated
     }
 
+    /** Whether the server [config] can be given a second address. */
+    fun takesSecondAddress(config: SourceConfig): Boolean = factories[config.factoryKind]?.takesSecondAddress == true
+
+    /** Whether [config]'s own server answers at [address]. */
+    fun isAt(config: SourceConfig, address: String): Boolean =
+        plain[config.factoryKind]?.isAt(config, address, host) == true
+
+    /**
+     * Gives a server a second address, for when the first can't be reached; blank takes it away. Throws
+     * [tv.halko.app.provider.ProviderException] when the server isn't found there.
+     */
+    suspend fun setSecondAddress(id: SourceId, entered: String) {
+        val key = tv.halko.app.provider.SourceKeys.SECOND_URL
+        if (_configs.value.none { it.id == id }) return
+        val typed = entered.trim()
+        // Any read renews a sign-in that has run out, which the check at the new address can't do itself.
+        if (typed.isNotEmpty()) {
+            tv.halko.app.provider.runCatchingCancellable {
+                kotlinx.coroutines.withTimeoutOrNull(RENEW_WAIT_MS) { registry[id]?.libraries() }
+            }
+        }
+        val config = _configs.value.firstOrNull { it.id == id } ?: return
+        val address = if (typed.isEmpty()) null else plain.getValue(config.factoryKind).secondAddress(config, typed, host)
+        if (address != null && address == config.values["url"]) throw tv.halko.app.provider.ProviderException("That's the address Halko already uses.")
+        lock.withLock {
+            val updated = _configs.value.map { c ->
+                if (c.id != id) c else c.copy(values = if (address == null) c.values - key else c.values + (key to address))
+            }
+            store.save(updated)
+            _configs.value = updated
+        }
+    }
+
     /** Persists values a live source refreshed itself (rotated tokens, new addresses). */
     private suspend fun updateValues(id: SourceId, values: Map<String, String>) = lock.withLock {
         // The server may have just told Halko its own name.
@@ -205,5 +243,6 @@ class SourceManager(
 
     private companion object {
         const val MAX_NAME = 40
+        const val RENEW_WAIT_MS = 8_000L
     }
 }

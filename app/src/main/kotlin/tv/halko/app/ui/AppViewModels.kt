@@ -183,6 +183,7 @@ fun playerViewModel(ref: MediaRef): PlayerViewModel {
             seriesNotes = container.seriesNotes,
             showCopies = container.catalog::copiesOf,
             reach = container.serverReach,
+            addressInUse = container::addressInUse,
         )
     }
 }

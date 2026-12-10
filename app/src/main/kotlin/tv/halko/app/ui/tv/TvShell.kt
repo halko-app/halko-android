@@ -1075,6 +1075,9 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             )
                         },
                         pluginKinds = pluginMediaKinds,
+                        takesSecondAddress = vm::takesSecondAddress,
+                        secondNotes = vm.secondNotes.collectAsStateWithLifecycle().value,
+                        onSecondAddress = vm::setSecondAddress,
                         onPriority = { nav.navigate(Routes.SERVER_PRIORITY) },
                         onRemove = vm::remove,
                         onSwitchUser = { id -> nav.navigate(Routes.serverUsers(id.value)) },

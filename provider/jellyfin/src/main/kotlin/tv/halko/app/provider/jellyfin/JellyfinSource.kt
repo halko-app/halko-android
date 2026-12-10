@@ -28,6 +28,7 @@ import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.decodeReply
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import tv.halko.app.provider.SyncIdentity
 import tv.halko.app.provider.runCatchingCancellable
 import kotlinx.serialization.builtins.ListSerializer
@@ -145,7 +146,7 @@ class JellyfinSource internal constructor(
 
     /** The server's own speed endpoint, as its web client uses it; not measured on the home network. */
     override suspend fun measureSpeedKbps(): Int? =
-        if (tv.halko.app.provider.SpeedTest.isLocal(http.base.host)) null else tv.halko.app.provider.SpeedTest.run(http::timedDownload)
+        if (tv.halko.app.provider.SpeedTest.isLocal(host.addressInUse(http.base.toString()).toHttpUrl().host)) null else tv.halko.app.provider.SpeedTest.run(http::timedDownload)
 
     override suspend fun details(ref: MediaRef): TitleDetails {
         val item = one(ref.itemId)

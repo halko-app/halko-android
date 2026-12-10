@@ -53,4 +53,23 @@ class ServerOrderTest {
         assertEquals(listOf("a", "b"), ids(ServerOrder.moved(saved, SourceId("b"), 3)))
         assertEquals(listOf("a", "b"), ids(ServerOrder.moved(saved, SourceId("x"), 1)))
     }
+
+    @Test
+    fun `signing in again keeps the second address, unless it is the one signed in at`() {
+        fun at(url: String, second: String? = null) =
+            SourceConfig(SourceId("a"), "jellyfin", "a", mapOf("url" to url) + (second?.let { mapOf("secondUrl" to it) } ?: emptyMap()))
+        val saved = listOf(at("http://192.168.1.20:8096/", "https://den.example.com/"))
+        assertEquals("https://den.example.com/", ServerOrder.merged(saved, listOf(at("http://192.168.1.20:8096/"))).single().values["secondUrl"])
+        assertEquals(null, ServerOrder.merged(saved, listOf(at("https://den.example.com/"))).single().values["secondUrl"])
+    }
+
+    @Test
+    fun `a second address is edited in full, so saving it unchanged keeps its port`() {
+        fun edited(second: String) =
+            tv.halko.app.ui.sources.savedSecondAddress(SourceConfig(SourceId("a"), "silo", "a", mapOf("secondUrl" to second)))
+        assertEquals("http://den.example.com:80", edited("http://den.example.com/"))
+        assertEquals("http://den.example.com:80/media", edited("http://den.example.com/media"))
+        assertEquals("http://192.168.1.20:8090", edited("http://192.168.1.20:8090/"))
+        assertEquals("https://den.example.com", edited("https://den.example.com/emby"))
+    }
 }

@@ -20,6 +20,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -128,6 +129,8 @@ class PlayerViewModel(
     private val showCopies: suspend (HalkoItem) -> List<HalkoItem> = { emptyList() },
     /** Which servers can't be reached: told when this one answers or can't be reached. */
     private val reach: tv.halko.app.data.ServerReach? = null,
+    /** Where an address of a server's is asked for now ([tv.halko.app.data.SecondAddresses]). */
+    private val addressInUse: (String) -> String = { it },
 ) : ViewModel() {
 
     /** Other servers' copies to try if this one can't play (server priority); set by the title page. */
@@ -383,11 +386,11 @@ class PlayerViewModel(
         _state.value = PlayerUiState.External
         scrobble(ScrobbleEvent.Action.START)
         _external.value = ExternalRequest(
-            url = s.url,
+            url = addressInUse(s.url),
             title = title,
             headers = s.headers,
             startPositionMs = s.startPositionMs,
-            subtitles = s.subtitles.mapNotNull { t -> t.url?.let { it to t.label } },
+            subtitles = s.subtitles.mapNotNull { t -> t.url?.let { addressInUse(it) to t.label } },
         )
     }
 
@@ -1427,7 +1430,12 @@ class PlayerViewModel(
             .setDefaultRequestProperties(headers)
             // A server starting a transcode (a 4K tone-map on a NAS) can take 15 s or more for its first segment.
             .setReadTimeoutMs(30_000)
-        val data = DefaultDataSource.Factory(app, http)
+        val placed = ResolvingDataSource.Factory(http) { spec ->
+            val asked = spec.uri.toString()
+            val address = addressInUse(asked)
+            if (address == asked) spec else spec.withUri(Uri.parse(address))
+        }
+        val data = DefaultDataSource.Factory(app, placed)
         return ExoPlayer.Builder(app, HalkoRenderersFactory(app, passthrough, offsets, styledSubtitles))
             .setMediaSourceFactory(if (styledSubtitles) StyledSubtitles.mediaSourceFactory(data) else DefaultMediaSourceFactory(data))
             .setLoadControl(boundedLoadControl())
