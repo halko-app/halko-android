@@ -130,8 +130,11 @@ interface ProviderFactory<out T> {
     suspend fun secondAddress(config: SourceConfig, entered: String, host: HostContext): String =
         throw UnsupportedOperationException("$kind has no second address")
 
-    /** Whether [config]'s own server is at [address], asked without its sign-in. */
-    suspend fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = false
+    /**
+     * Whether [config]'s own server is at [address], asked without its sign-in. It blocks for a few seconds at most, on
+     * the caller's own thread: many requests can be waiting on the answer, holding the threads a coroutine would need.
+     */
+    fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = false
 
     /** Users or profiles the signed-in account can act as (Plex Home users, Silo household profiles). */
     suspend fun remoteProfiles(config: SourceConfig, host: HostContext): List<RemoteProfile> = emptyList()

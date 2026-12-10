@@ -386,11 +386,11 @@ class PlayerViewModel(
         _state.value = PlayerUiState.External
         scrobble(ScrobbleEvent.Action.START)
         _external.value = ExternalRequest(
-            url = s.url,
+            url = addressInUse(s.url),
             title = title,
             headers = s.headers,
             startPositionMs = s.startPositionMs,
-            subtitles = s.subtitles.mapNotNull { t -> t.url?.let { it to t.label } },
+            subtitles = s.subtitles.mapNotNull { t -> t.url?.let { addressInUse(it) to t.label } },
         )
     }
 

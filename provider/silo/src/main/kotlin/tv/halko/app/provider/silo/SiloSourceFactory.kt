@@ -91,10 +91,9 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
         return base.toString()
     }
 
-    override suspend fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = try {
-        SiloHttp(client, host, address.toHttpUrl()).get("/api/v2/system/info", emptyMap(), SystemInfo.serializer()).apiMajor > 0
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
+    override fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = try {
+        val url = SiloHttp(client, host, address.toHttpUrl()).url("/api/v2/system/info")
+        SiloJson.decodeFromString(SystemInfo.serializer(), SiloHttp.quickRead(client, url)).apiMajor > 0
     } catch (e: Exception) {
         false
     }

@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +49,8 @@ class SourcesViewModel(private val manager: SourceManager) : ViewModel() {
         _secondNotes.update { it + (id to "Checking…") }
         viewModelScope.launch {
             val problem = try {
-                manager.setSecondAddress(id, address)
+                // Leaving the page doesn't lose it.
+                withContext(NonCancellable) { manager.setSecondAddress(id, address) }
                 null
             } catch (e: ProviderException) {
                 e.message
@@ -67,6 +70,15 @@ class SourcesViewModel(private val manager: SourceManager) : ViewModel() {
 
 /** What a server's second address is for. */
 const val SECOND_ADDRESS_HELP = "Used when this server's own address doesn't answer, such as when you're away from home."
+
+/** A server's second address in full, to change; null when it has none. */
+fun savedSecondAddress(config: SourceConfig): String? =
+    config.values[tv.halko.app.provider.SourceKeys.SECOND_URL]?.trimEnd('/')?.removeSuffix("/emby")?.let { full ->
+        // A bare http address means the server's usual port, so the web's own is said.
+        val afterScheme = full.removePrefix("http://")
+        if (afterScheme == full || Regex(":\\d+(/|$)").containsMatchIn(afterScheme)) full
+        else "http://" + afterScheme.substringBefore('/') + ":80" + afterScheme.substringAfter('/', "").let { if (it.isEmpty()) "" else "/$it" }
+    }
 
 /** A server's second address as Settings shows it, without what is usual; null when it has none. */
 fun secondAddress(config: SourceConfig): String? =

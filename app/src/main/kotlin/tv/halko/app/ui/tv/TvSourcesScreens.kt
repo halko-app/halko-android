@@ -103,7 +103,7 @@ fun TvSourcesScreen(
                     tv.halko.app.ui.sources.secondAddress(source) ?: "None",
                     detail = secondNotes[source.id] ?: tv.halko.app.ui.sources.SECOND_ADDRESS_HELP,
                     edit = tv.halko.app.ui.live.TextEdit(
-                        tv.halko.app.ui.sources.secondAddress(source).orEmpty(),
+                        tv.halko.app.ui.sources.savedSecondAddress(source).orEmpty(),
                         "Such as https://media.example.com. Leave blank for none.",
                     ) { onSecondAddress(source.id, it) },
                 ).takeIf { takesSecondAddress(source) },

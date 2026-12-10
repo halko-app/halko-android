@@ -363,7 +363,7 @@ fun MobileLinkScreen(
 /** Gives a server a second address, for when its own doesn't answer. Blank takes it away. */
 @Composable
 private fun SecondAddressDialog(config: SourceConfig, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(tv.halko.app.ui.sources.secondAddress(config).orEmpty()) }
+    var text by remember { mutableStateOf(tv.halko.app.ui.sources.savedSecondAddress(config).orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Second address") },

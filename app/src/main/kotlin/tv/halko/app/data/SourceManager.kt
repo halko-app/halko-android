@@ -187,7 +187,7 @@ class SourceManager(
     fun takesSecondAddress(config: SourceConfig): Boolean = factories[config.factoryKind]?.takesSecondAddress == true
 
     /** Whether [config]'s own server answers at [address]. */
-    suspend fun isAt(config: SourceConfig, address: String): Boolean =
+    fun isAt(config: SourceConfig, address: String): Boolean =
         plain[config.factoryKind]?.isAt(config, address, host) == true
 
     /**
@@ -196,8 +196,15 @@ class SourceManager(
      */
     suspend fun setSecondAddress(id: SourceId, entered: String) {
         val key = tv.halko.app.provider.SourceKeys.SECOND_URL
-        val config = _configs.value.firstOrNull { it.id == id } ?: return
+        if (_configs.value.none { it.id == id }) return
         val typed = entered.trim()
+        // Any read renews a sign-in that has run out, which the check at the new address can't do itself.
+        if (typed.isNotEmpty()) {
+            tv.halko.app.provider.runCatchingCancellable {
+                kotlinx.coroutines.withTimeoutOrNull(RENEW_WAIT_MS) { registry[id]?.libraries() }
+            }
+        }
+        val config = _configs.value.firstOrNull { it.id == id } ?: return
         val address = if (typed.isEmpty()) null else plain.getValue(config.factoryKind).secondAddress(config, typed, host)
         if (address != null && address == config.values["url"]) throw tv.halko.app.provider.ProviderException("That's the address Halko already uses.")
         lock.withLock {
@@ -236,5 +243,6 @@ class SourceManager(
 
     private companion object {
         const val MAX_NAME = 40
+        const val RENEW_WAIT_MS = 8_000L
     }
 }

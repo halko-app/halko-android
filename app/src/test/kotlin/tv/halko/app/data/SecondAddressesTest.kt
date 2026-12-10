@@ -15,6 +15,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.SourceConfig
@@ -116,12 +117,18 @@ class SecondAddressesTest {
     }
 
     @Test
-    fun `a second address that goes away falls back to the first`() {
+    fun `a second address that goes away falls back to the first, if the server is there`() {
         home()
         down += "192.168.1.20"
         get("http://192.168.1.20:8096/Items")
         down.clear()
         down += "den.example.com"
+        // Something else is at the home address on this network: nothing is sent to it.
+        asked.clear()
+        assertThrows(IOException::class.java) { get("http://192.168.1.20:8096/Items") }
+        assertTrue(asked.none { "192.168" in it })
+        firstBack = true
+        time += TimeUnit.SECONDS.toNanos(11)
         assertEquals(200, get("http://192.168.1.20:8096/Items"))
         asked.clear()
         get("http://192.168.1.20:8096/Items")

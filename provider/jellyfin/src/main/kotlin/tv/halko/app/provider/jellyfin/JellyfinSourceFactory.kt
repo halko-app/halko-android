@@ -95,11 +95,9 @@ class JellyfinSourceFactory(internal val client: OkHttpClient, private val flavo
         return found.base.toString()
     }
 
-    override suspend fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = try {
-        val http = JellyfinHttp(client, host, flavour, address.toHttpUrl(), deviceId = config.values[JfKeys.DEVICE_ID] ?: host.clientId)
-        same(config, JfJson.decodeFromString(JfPublicInfo.serializer(), http.get("System/Info/Public")))
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
+    override fun isAt(config: SourceConfig, address: String, host: HostContext): Boolean = try {
+        val http = JellyfinHttp(client, host, flavour, address.toHttpUrl())
+        same(config, JfJson.decodeFromString(JfPublicInfo.serializer(), JellyfinHttp.quickRead(client, http.url("System/Info/Public"))))
     } catch (e: Exception) {
         false
     }

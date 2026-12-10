@@ -30,6 +30,11 @@ XMLTV guides. It supports Android 9 and later.
 Most of `MediaSource` has a default that does nothing, so a server implements only what it supports. A
 `ProviderException` carries a message written for the user.
 
+A server's second address (`ProviderFactory.secondAddress`, for Jellyfin, Emby and Silo; Plex lists its own) is used while
+the first can't be reached. Providers always use the first: `data/SecondAddresses.kt`, on the shared HTTP client, moves
+the request, once the same server has answered there without its sign-in (`isAt`). Whatever fetches without that client,
+such as the player, asks `AppContainer.addressInUse` for the address.
+
 A server that keeps an inbox for the profile (Silo) gives its newest notices through `MediaSource.notices` and takes
 reads back through `markNoticesRead`. Each notice is put in Halko's own words; a kind Halko doesn't show is left out.
 

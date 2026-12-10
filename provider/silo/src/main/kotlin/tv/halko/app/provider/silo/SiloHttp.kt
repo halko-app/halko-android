@@ -230,6 +230,15 @@ internal class SiloHttp(
 
     companion object {
         private val JSON = "application/json".toMediaType()
+
+        /** Reads [url] on this thread, in a few seconds at most, with nothing of a sign-in; throws when it can't. */
+        fun quickRead(client: OkHttpClient, url: HttpUrl): String {
+            val quick = client.newBuilder().callTimeout(java.time.Duration.ofSeconds(5)).build()
+            return quick.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                response.body.string()
+            }
+        }
         private const val MAX_PROBLEM_BYTES = 64L * 1024
         private const val SERVER = "The Silo server"
 

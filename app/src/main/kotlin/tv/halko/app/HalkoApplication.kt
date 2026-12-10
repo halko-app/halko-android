@@ -158,11 +158,14 @@ class AppContainer(val app: Application) {
     /** Sends a server's requests to its second address while the first can't be reached. */
     val secondAddresses: tv.halko.app.data.SecondAddresses = tv.halko.app.data.SecondAddresses(
         configs = { sourceManager.configs.value },
-        isAt = { config, address -> kotlinx.coroutines.runBlocking { sourceManager.isAt(config, address.toString()) } },
+        isAt = { config, address -> sourceManager.isAt(config, address.toString()) },
         background = { work -> appScope.launch(Dispatchers.IO) { work() }; Unit },
     )
 
     val httpClient: OkHttpClient = plainClient.newBuilder().addInterceptor(secondAddresses).build()
+
+    /** Where an address of a server's is asked for now. */
+    fun addressInUse(url: String): String = url.toHttpUrlOrNull()?.let { secondAddresses.inUse(it).toString() } ?: url
 
     private fun serverFactories(client: OkHttpClient) = listOf(
         PlexSourceFactory(client),
@@ -238,7 +241,7 @@ class AppContainer(val app: Application) {
         registry = sourceRegistry,
         factories = serverFactories(httpClient),
         plainFactories = serverFactories(plainClient),
-        addressInUse = { url -> url.toHttpUrlOrNull()?.let { secondAddresses.inUse(it).toString() } ?: url },
+        addressInUse = ::addressInUse,
         scope = appScope,
         // Called later, once the catalogue below exists.
         catalogLookup = { source, type, ids -> catalog.find(source, type, ids) },
@@ -264,7 +267,7 @@ class AppContainer(val app: Application) {
         continueCopies = homeAggregator::continueCopies,
         copies = { catalog.copiesOf(it) },
     )
-    val themeMusic = tv.halko.app.data.ThemeMusic(app)
+    val themeMusic = tv.halko.app.data.ThemeMusic(app, ::addressInUse)
 
     /** The viewer's country: age ratings, Discover's services and release dates follow it. */
     val country = tv.halko.app.data.settings.CountrySetting(app.settingsStore, appScope)

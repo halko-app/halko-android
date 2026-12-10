@@ -19,7 +19,7 @@ import tv.halko.app.provider.SourceKeys
  * and keeps using it until the first answers again. Pictures, sign-ins and sockets all follow, as they share the client.
  *
  * [isAt] asks whether the server itself is at an address, without its sign-in and without this interceptor: on another
- * network, a home address can belong to something else. [background] runs that off the request's own thread.
+ * network, a home address can belong to something else. It blocks. [background] runs it off the request's own thread.
  */
 class SecondAddresses(
     /** The servers in use now. */
@@ -33,6 +33,8 @@ class SecondAddresses(
         /** Whether the second address is the one in use. */
         @Volatile var onSecond = false
         @Volatile var firstAskedAt = 0L
+        /** Whether the server was at each address, and when that was asked. */
+        val answers = HashMap<HttpUrl, Pair<Boolean, Long>>()
         val asking = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
@@ -73,8 +75,8 @@ class SecondAddresses(
             return try {
                 chain.proceed(onSecond)
             } catch (e: IOException) {
-                if (!notConnected(e) || chain.call().isCanceled()) throw e
-                // Home again, perhaps: the first address has the next word.
+                // Home again, perhaps: back to the first address, if the server is really there.
+                if (!notConnected(e) || chain.call().isCanceled() || !found(server, server.first)) throw e
                 chain.proceed(request).also { server.onSecond = false }
             }
         }
@@ -82,7 +84,7 @@ class SecondAddresses(
             chain.withConnectTimeout(FIRST_WAIT_S, TimeUnit.SECONDS).proceed(request)
         } catch (e: IOException) {
             if (!notConnected(e) || chain.call().isCanceled()) throw e
-            if (!server.onSecond && !isAt(server.config, server.second)) throw e
+            if (!server.onSecond && !found(server, server.second)) throw e
             val response = try {
                 chain.proceed(onSecond)
             } catch (second: IOException) {
@@ -101,12 +103,18 @@ class SecondAddresses(
         if (now() - server.firstAskedAt < ASK_EVERY_NS || !server.asking.compareAndSet(false, true)) return
         background {
             try {
-                if (isAt(server.config, server.first)) server.onSecond = false
+                if (found(server, server.first)) server.onSecond = false
             } finally {
                 server.firstAskedAt = now()
                 server.asking.set(false)
             }
         }
+    }
+
+    /** [isAt], asked once for requests that all want to know at the same time. */
+    private fun found(server: Server, address: HttpUrl): Boolean = synchronized(server) {
+        server.answers[address]?.takeIf { now() - it.second < ANSWER_LASTS_NS }?.first
+            ?: isAt(server.config, address).also { server.answers[address] = it to now() }
     }
 
     /** The server whose first address [url] is under; the longest such address when one sits inside another. */
@@ -118,6 +126,7 @@ class SecondAddresses(
         /** How long the first address may take to connect when there is a second to try. */
         const val FIRST_WAIT_S = 3
 
+        private val ANSWER_LASTS_NS = TimeUnit.SECONDS.toNanos(10)
         private val ASK_EVERY_NS = TimeUnit.SECONDS.toNanos(60)
 
         /** The folder a server sits in ("" at the root), without the `/emby` its API adds: streams leave that out. */
