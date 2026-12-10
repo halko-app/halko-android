@@ -91,6 +91,16 @@ internal object SplashCloudMaths {
         return t * t * (3f - 2f * t)
     }
 
+    /** How much of the launch screen is left, 1 to 0, as it fades away over [SplashGate.FADE_OUT_MS]. */
+    fun fadeOut(sinceNanos: Long): Float = 1f - smooth((sinceNanos / 1e6 / SplashGate.FADE_OUT_MS).coerceIn(0.0, 1.0).toFloat())
+
+    /** How far the logo's H has lit up, 0 to 1. */
+    fun logoLit(elapsedNanos: Long): Float =
+        smooth(((elapsedNanos / 1e6 - LOGO_LIGHTS_AFTER_MS) / LOGO_LIGHTS_FOR_MS).coerceIn(0.0, 1.0).toFloat())
+
+    private const val LOGO_LIGHTS_AFTER_MS = 700
+    private const val LOGO_LIGHTS_FOR_MS = 1_500
+
     /**
      * One layer's picture: how white each pixel is, 0 to 255, row by row. It is made of long thin soft strands
      * gathered into wisps over a faint haze. The left and right edges join up, so copies side by side show no seam, and the top and
