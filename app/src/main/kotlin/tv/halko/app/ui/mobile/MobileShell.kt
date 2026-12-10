@@ -98,6 +98,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
         onDeepLinkHandled()
     }
     val entry by nav.currentBackStackEntryAsState()
+    tv.halko.app.ui.navigation.RemoteSearchListener(nav, entry?.destination?.route)
     val current = MobileNav.firstOrNull { it.route == entry?.destination?.route }
     val hasPlaylists by appContainer().iptvManager.hasPlaylists.collectAsStateWithLifecycle()
     val updateState by appContainer().updater.state.collectAsStateWithLifecycle()
@@ -274,7 +275,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val state by vm.state.collectAsStateWithLifecycle()
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
                 MobileHomeScreen(
-                    onSearch = { nav.navigate(TopLevel.SEARCH.route) },
+                    onSearch = { nav.navigate(TopLevel.SEARCH.route) { launchSingleTop = true } },
                     onOpenSettings = { nav.navigate(TopLevel.MORE.route) { launchSingleTop = true } },
                     onSwitchProfile = if (profiles.size > 1) ({ nav.navigate(Routes.CHOOSE_PROFILE) }) else null,
                     profile = badgeProfile,
@@ -316,6 +317,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onRetry = vm::reload,
                     onOpenItem = { nav.navigate(Routes.item(it)) },
                     forYou = forYou,
+                    onSearch = { nav.navigate(TopLevel.SEARCH.route) { launchSingleTop = true } },
                 )
             }
             composable(
@@ -391,6 +393,10 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val status by vm.status.collectAsStateWithLifecycle()
                 val saving by vm.saving.collectAsStateWithLifecycle()
                 val hideMissing by vm.hideMissingApps.collectAsStateWithLifecycle()
+                androidx.compose.material3.Scaffold(
+                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+                    topBar = { BackTopBar("Discover & requests") { nav.popBackStack() } },
+                ) { inner -> androidx.compose.foundation.layout.Box(Modifier.padding(inner)) {
                 DiscoverSettingsScreen(
                     current = settings,
                     status = status,
@@ -412,6 +418,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     seerrError = vm.seerrError.collectAsStateWithLifecycle().value,
                     onSignInToSeerr = vm::startSeerrSignIn,
                 )
+                } }
                 vm.seerrSignIn.collectAsStateWithLifecycle().value?.let { prompt ->
                     tv.halko.app.ui.discover.SeerrSignInDialog(prompt, vm.signingIn.collectAsStateWithLifecycle().value, onSignIn = vm::signInToSeerr, onDismiss = vm::dismissSeerrSignIn)
                 }
@@ -446,6 +453,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onAddPlaylist = { nav.navigate(Routes.PLAYLISTS) },
                     onChannelGroups = { nav.navigate(Routes.LIVE_GROUPS) },
                     onManageChannels = { nav.navigate(Routes.CHANNEL_MANAGER) },
+                    onToggleReminder = vm::toggleReminder,
                 )
             }
             composable(TopLevel.LIBRARY.route) {
@@ -463,14 +471,21 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         vm.preset(it)
                     }
                 }
-                SearchScreen(
-                    results = results,
-                    isTelevision = false,
-                    onQuery = vm::onQuery,
-                    onOpenItem = { nav.navigate(Routes.item(it)) },
-                    onPlayChannel = { channel -> nav.navigate(Routes.live(channel.playlist.value, channel.id)) },
-                    onOpenDiscover = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
-                )
+                androidx.compose.material3.Scaffold(
+                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+                    topBar = { BackTopBar("Search") { nav.popBackStack() } },
+                ) { inner ->
+                    androidx.compose.foundation.layout.Box(Modifier.padding(inner)) {
+                        SearchScreen(
+                            results = results,
+                            isTelevision = false,
+                            onQuery = vm::onQuery,
+                            onOpenItem = { nav.navigate(Routes.item(it)) },
+                            onPlayChannel = { channel -> nav.navigate(Routes.live(channel.playlist.value, channel.id)) },
+                            onOpenDiscover = { title -> nav.navigate(Routes.discoverTitle(title.type, title.tmdbId)) },
+                        )
+                    }
+                }
             }
             composable(TopLevel.SERVICES.route) {
                 val vm = tv.halko.app.ui.servicesViewModel()

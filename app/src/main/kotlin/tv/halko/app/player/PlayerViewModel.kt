@@ -515,6 +515,9 @@ class PlayerViewModel(
     private val pictureWatch = PictureWatch()
     private var pictureJob: Job? = null
     private var reportingJob: Job? = null
+
+    /** Progress reports not yet answered; a stop goes after them ([sendStop]). Above every `init`, which may stop a session. */
+    private val reportsInFlight = ReportsInFlight()
     private var reconnectJob: Job? = null
     private val backoff = Backoff()
     /** A stream has played in this viewing, so a network error now is a lost connection rather than a bad route. */
@@ -1499,7 +1502,7 @@ class PlayerViewModel(
                 val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 }
 
                 val skip = s.markers.firstOrNull { it.type != PlaybackMarker.Type.CREDITS && it.contains(position) }
-                if (skip != null && settings.autoSkipIntro && skip !in skipped) {
+                if (skip != null && settings.introSkip.jumpsPast(skippedAlready = skip in skipped)) {
                     skipped += skip
                     p.seekTo(skip.endMs)
                     continue
@@ -1518,7 +1521,7 @@ class PlayerViewModel(
                     break
                 }
                 _overlay.value = PlayerOverlay(
-                    skip = skip?.takeIf { it !in skipped },
+                    skip = skip?.takeIf { settings.introSkip.offersButton(skippedAlready = it in skipped) },
                     upNext = next?.takeIf { inCredits },
                     countdown = countdown,
                 )
@@ -1590,7 +1593,7 @@ class PlayerViewModel(
         val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: return
         // Before the play counts as started, the server hears where it began, so a short look can't move a resume point.
         val position = if (isTrailer) 0L else watchPoints(s).reportPosition(trustedPosition() ?: return, startedFromMs)
-        appScope.launch {
+        reportsInFlight.track(appScope.launch {
             try {
                 s.reportProgress(position, duration, state)
             } catch (e: CancellationException) {
@@ -1600,7 +1603,7 @@ class PlayerViewModel(
             } catch (e: Exception) {
                 // A missed report is made up by the next one.
             }
-        }
+        })
     }
 
     /** Progress for the tracking services: 100 once finished, otherwise under the point where they'd count it watched. */
@@ -1642,9 +1645,12 @@ class PlayerViewModel(
         sendStop { s.stop(startPositionMs ?: 0L, 0) }
     }
 
-    /** Sends a session's stop without waiting for it; the next start on this server waits ([PendingStops]). */
+    /**
+     * Sends a session's stop without waiting for it; the next start on this server waits ([PendingStops]). The stop goes
+     * after any progress report still on its way, so a late report can't reach the server after it.
+     */
     private fun sendStop(stop: suspend () -> Unit) {
-        PendingStops.shared.track(ref.source.value, appScope.launch { attempt { stop() } })
+        PendingStops.shared.track(ref.source.value, appScope.launch { reportsInFlight.settle(); attempt { stop() } })
     }
 
     fun pause() {

@@ -62,6 +62,9 @@ class WebUiManager(
     private var server: WebUiServer? = null
     private val guard = PairingGuard(maxFailures = MAX_FAILURES)
 
+    /** Words typed on the page's Search box, for this device's Search while Halko is in front. */
+    val remoteSearch = RemoteSearch()
+
     val enabled: StateFlow<Boolean> = dataStore.data.map { it[ENABLED] ?: false }
         .stateIn(scope, SharingStarted.Eagerly, false)
 

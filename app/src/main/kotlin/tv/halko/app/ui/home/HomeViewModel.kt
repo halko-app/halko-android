@@ -160,6 +160,10 @@ class HomeViewModel(
         val fetched: tv.halko.app.data.HomeAggregator.Fetched?,
         /** The calendar entries behind Coming soon, so each redraw filters them against the clock as it is then. */
         val comingSoon: List<tv.halko.app.core.model.CalendarEntry>?,
+        /** What [content] was put together with, so a new day limit can put it together again from [fetched]. */
+        val hidden: Set<String>? = null,
+        val known: Set<String>? = null,
+        val continueWithinDays: Int = 0,
     )
 
     @Volatile private var lastPass: Pass? = null
@@ -210,7 +214,12 @@ class HomeViewModel(
                 val pass = lastPass ?: return@collect
                 if (_state.value !is HomeUiState.Content) return@collect
                 val pending = (_state.value as? HomeUiState.Content)?.featuredPending == true
-                arrange(pass.content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending, soonRow(pass.comingSoon))
+                // A new day limit for Continue watching: put the rows together again from what the servers sent.
+                val content = pass.fetched?.takeIf { changed.continueWithinDays != pass.continueWithinDays }?.let { fetched ->
+                    aggregator.assemble(fetched, pass.hidden, pass.known, continueWithinDays = changed.continueWithinDays)
+                        .withWatchlistEnd(saved = pass.content.rows.any { it.end == HomeRow.End.WATCHLIST })
+                } ?: pass.content
+                arrange(content, changed, pass.onNow, pass.smart, pass.online, pass.featured, pass.trending, soonRow(pass.comingSoon))
                     .takeUnless { it.isEmpty }?.let { _state.value = it.copy(featuredPending = pending && changed.featured) }
             }
         }
@@ -246,6 +255,7 @@ class HomeViewModel(
                         favouritesRow = HomeRowType.FAVOURITES in layout.shownRows,
                         serverRows = HomeRowType.SERVER_ROWS in layout.shownRows,
                         showIds = showIds,
+                        nextUpSinceEpochMs = tv.halko.app.data.ContinueAge.since(layout.continueWithinDays, System.currentTimeMillis()),
                         early = { send(Fetch(sources, layout, live, it)) },
                         skipLibraries = { knownHidden.orEmpty() },
                     ) }))
@@ -270,7 +280,7 @@ class HomeViewModel(
                     refetchedFor = fetch.fetched
                     refresh()
                 }
-                val content = aggregator.assemble(fetch.fetched, hidden, known)
+                val content = aggregator.assemble(fetch.fetched, hidden, known, continueWithinDays = layout.continueWithinDays)
                     .withWatchlistEnd(saved = syncManager?.local?.run { read(profileId) }?.entries?.isNotEmpty() == true)
                 val light = safety.light()
                 // The server rows are enough to show: the rows built from the catalogue fill in as each is ready. (An
@@ -301,7 +311,8 @@ class HomeViewModel(
                 val soon = if (light || HomeRowType.COMING_SOON !in layout.shownRows) null else guarded { comingSoon(sources) }
                 _state.value = arrange(content, layout, live, smart, onlineShown, featuredTitles, trendingShown, soonRow(soon))
                     .copy(featuredPending = featuredStillPending(layout.featured, light, placementsKnown = featuredReady))
-                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, fetched = fetch.fetched, comingSoon = soon)
+                lastPass = Pass(content, live, smart, onlineShown, featuredTitles, trendingShown, fetched = fetch.fetched, comingSoon = soon,
+                    hidden = hidden, known = known, continueWithinDays = layout.continueWithinDays)
                 // Home got through the reads that closed the app before: this start counts as good (not until Recently added is in).
                 if (!fetch.fetched.recentPending) safety.loaded()
                 val continueWatching = content.rows.firstOrNull { it.kind == HomeRow.Kind.CONTINUE_WATCHING }?.items.orEmpty()

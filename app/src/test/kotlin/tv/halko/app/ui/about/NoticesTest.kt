@@ -108,4 +108,23 @@ class NoticesTest {
         assertEquals("Title\nsecond line", parts.first())
         assertEquals(listOf(2, 15, 15, 10, 1), parts.map { it.lines().size })
     }
+
+    @Test
+    fun `what leaves this device names every place Halko connects to`() {
+        // A change here changes what Halko says it sends: the privacy notice on halko.tv/legal.html must change with it.
+        assertEquals(
+            listOf(
+                "Your servers and playlists",
+                "Plex's account service, if you add a Plex server",
+                "TMDB, if you set it up",
+                "MDBList, Trakt and Simkl, if you connect them",
+                "Overseerr or Jellyseerr, if you add one",
+                "halko.tv and GitHub",
+                "Your TV's home screen and search",
+                "Other apps",
+            ),
+            Notices.connections.map { it.who },
+        )
+        assertTrue(Notices.connections.all { it.what.endsWith(".") })
+    }
 }

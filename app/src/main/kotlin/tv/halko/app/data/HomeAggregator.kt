@@ -139,6 +139,8 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         favouritesRow: Boolean = true,
         serverRows: Boolean = true,
         showIds: suspend (Set<MediaRef>) -> Map<MediaRef, ExternalIds> = { emptyMap() },
+        /** Continue watching's day limit, for servers that can leave out next episodes of shows not watched since. */
+        nextUpSinceEpochMs: Long? = null,
         /**
          * Given everything but Recently added when that is the last to arrive, so Home can show the rest first: it needs a
          * server's whole library list before it can ask, and a slow server holds it back.
@@ -149,7 +151,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
     ): Fetched = coroutineScope {
         val skipped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val recent = async { if (recentlyAdded) recentByLibrary(sources) { skipLibraries().also(skipped::addAll) } else Gathered(emptyList(), emptySet()) to emptyList() }
-        val onDeck = async { gather(sources, Capability.ON_DECK) { it.onDeck() } }
+        val onDeck = async { gather(sources, Capability.ON_DECK) { it.onDeck(nextUpSinceEpochMs) } }
         val watchlist = async { gather(sources, Capability.WATCHLIST) { it.watchlist() } }
         val external = async {
             try {
@@ -196,10 +198,17 @@ class HomeAggregator(private val reach: ServerReach? = null) {
      * Home's rows from [fetched], with no recently-added row for the libraries in [hiddenLibraries] ("server/library").
      * Null while those aren't known yet: then there are no recently-added rows at all. With [known], only those libraries
      * have a recently-added row: the places came from a saved copy, and a library new since then isn't placed yet.
+     * Continue watching leaves out titles not watched within [continueWithinDays] (0: keeps them all; [ContinueAge]).
      */
-    fun assemble(fetched: Fetched, hiddenLibraries: Set<String>?, known: Set<String>? = null): HomeContent {
+    fun assemble(
+        fetched: Fetched,
+        hiddenLibraries: Set<String>?,
+        known: Set<String>? = null,
+        continueWithinDays: Int = 0,
+        nowMs: Long = System.currentTimeMillis(),
+    ): HomeContent {
         val own = listOf(
-            HomeRow(HomeRow.Kind.CONTINUE_WATCHING, fetched.deck.map { it.first() }),
+            HomeRow(HomeRow.Kind.CONTINUE_WATCHING, fetched.deck.filter { ContinueAge.keeps(it, continueWithinDays, nowMs) }.map { it.first() }),
             HomeRow(HomeRow.Kind.WATCHLIST, dedupe(interleave(fetched.watchlist))),
             HomeRow(HomeRow.Kind.FAVOURITES, dedupe(interleave(fetched.favourites))),
             HomeRow(HomeRow.Kind.RECOMMENDED, dedupe(interleave(fetched.recommended))),

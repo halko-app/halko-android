@@ -71,6 +71,7 @@ import tv.halko.app.ui.detail.crewLine
 import tv.halko.app.ui.detail.eyebrow
 import tv.halko.app.ui.detail.heroBadges
 import tv.halko.app.ui.detail.playLabel
+import tv.halko.app.ui.detail.resumesAt
 import tv.halko.app.core.model.episodePlayLabel
 
 /**
@@ -93,6 +94,8 @@ internal fun TvDetailHero(
     onPlayFromStart: () -> Unit = {},
     /** For a show or season: the episode Play starts ("Resume S2 E3"). */
     upNext: MediaItem? = null,
+    /** Progress on another server's copy when this one has none: Play resumes there. */
+    resumeElsewhereMs: Long? = null,
     onTrailer: (tv.halko.app.core.model.Trailer) -> Unit = {},
     /** On the watchlist or not; null hides the button (no watchlist for this title or server). */
     watchlist: Boolean? = null,
@@ -212,7 +215,7 @@ internal fun TvDetailHero(
                         Button(onClick = { onPlay(media.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(media.playLabel())
+                            Text(media.playLabel(resumeElsewhereMs))
                         }
                     }
                     if (episode != null) {
@@ -226,7 +229,7 @@ internal fun TvDetailHero(
                     onShuffle?.let { shuffle ->
                         TvActionButton(androidx.compose.material.icons.Icons.Rounded.Shuffle, "Shuffle", shuffle)
                     }
-                    if (playable && media.watchState.positionMs > 0 && !media.watchState.watched) {
+                    if (playable && media.resumesAt(resumeElsewhereMs) != null) {
                         TvActionButton(Icons.Rounded.Replay, "Play from start", {
                             onPlayFromStart()
                             onPlay(media.ref)

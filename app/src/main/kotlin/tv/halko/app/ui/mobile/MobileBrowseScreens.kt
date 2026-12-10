@@ -85,6 +85,7 @@ import tv.halko.app.ui.detail.crewLine
 import tv.halko.app.ui.detail.eyebrow
 import tv.halko.app.ui.detail.metaLine
 import tv.halko.app.ui.detail.playLabel
+import tv.halko.app.ui.detail.resumesAt
 import tv.halko.app.data.settings.LibrarySection
 import tv.halko.app.ui.library.JumpLetters
 import tv.halko.app.ui.library.LibraryFilters
@@ -448,14 +449,10 @@ private fun MobileDetailContent(
                         modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 4.dp).height(64.dp).fillMaxWidth(0.6f),
                     )
                 }
-                IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
-                }
+                BackOverArtwork(onBack, Modifier.statusBarsPadding().padding(4.dp))
                 // The title menu, as press and hold opens it on a poster.
                 menuOpener(media)?.let { open ->
-                    IconButton(onClick = open, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = MORE_OPTIONS, tint = Color.White)
-                    }
+                    OverArtworkButton(open, Icons.Rounded.MoreVert, MORE_OPTIONS, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp))
                 }
             }
         }
@@ -497,7 +494,7 @@ private fun MobileDetailContent(
                         Button(onClick = { onPlay(media.ref) }) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(media.playLabel())
+                            Text(media.playLabel(state.resumeElsewhereMs))
                         }
                     }
                     if (episode != null) {
@@ -534,7 +531,7 @@ private fun MobileDetailContent(
                 if (playable) {
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (media.watchState.positionMs > 0 && !media.watchState.watched) item {
+                        if (media.resumesAt(state.resumeElsewhereMs) != null) item {
                             FilterChip(
                                 selected = false,
                                 onClick = { onPlayFromStart(); onPlay(media.ref) },

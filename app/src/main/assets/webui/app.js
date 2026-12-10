@@ -256,6 +256,13 @@ document.addEventListener('DOMContentLoaded', () => {
       showPair();
     });
   }
+  $('#tv-search').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('#tv-search-q');
+    const q = input.value.trim();
+    if (!q) { input.focus(); return; }
+    act(e.currentTarget.querySelector('button'), () => api('POST', '/api/search', { q }), 'Searching on the TV');
+  });
   boot().catch(() => toast('Can’t reach Halko. Is web configuration still on?', true));
 });
 
@@ -1066,7 +1073,6 @@ function renderKeys(k) {
 // ---------- settings ----------
 
 const PLAYER_SETTINGS = [
-  ['autoSkipIntro', 'Skip intros automatically', 'Jump past intros and recaps without asking.'],
   ['autoPlayNext', 'Play next episode', 'Count down and play the next episode at the credits.'],
   ['matchFrameRate', 'Match frame rate', 'Switch the TV to the video’s frame rate to avoid judder.'],
 ];
@@ -1206,6 +1212,8 @@ function renderSettings(st) {
   $('#settings-general').replaceChildren(h('h2', { text: 'This device' }),
     valueChoiceRow('general', ['country', 'Country', 'Age ratings, streaming services and release dates follow it.'], o.country, st.general.country));
   $('#settings-player').replaceChildren(h('h2', { text: 'Playback' }),
+    choiceRow('player', ['introSkip', 'Skip intros and recaps', 'Show a Skip button, jump past them without asking, or leave them alone.'],
+      o.introSkip, st.player.introSkip ?? 1),
     ...PLAYER_SETTINGS.map((d) => toggleRow('player', d, st.player[d[0]])),
     choiceRow('player', ['cinemaTrailers', 'Cinema mode', 'Trailers of your other unwatched films before a film starts, where a server holds trailer videos.'],
       ['Off', '1 trailer', '2 trailers', '3 trailers'], st.player.cinemaTrailers ?? 0),

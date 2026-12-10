@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -118,7 +119,14 @@ fun TouchReorderScreen(
                             .takeIf { it.isNotEmpty() }?.let { lines -> { Text(lines.joinToString(" · ")) } },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (showToggle) Switch(checked = !entry.hidden, onCheckedChange = { onToggle(latest) })
+                                if (showToggle) {
+                                    // Named, so a screen reader says what it shows rather than only "switch, on".
+                                    Switch(
+                                        checked = !entry.hidden,
+                                        onCheckedChange = { onToggle(latest) },
+                                        modifier = Modifier.semantics { contentDescription = "Show ${entry.name}" },
+                                    )
+                                }
                                 Box(
                                     Modifier
                                         .size(48.dp)
