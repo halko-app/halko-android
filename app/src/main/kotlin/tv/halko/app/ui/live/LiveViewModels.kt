@@ -577,14 +577,17 @@ class LivePlayerViewModel(
                 when (stall.check(System.currentTimeMillis(), exo.playWhenReady, state, exo.isPlaying, exo.currentPosition)) {
                     StallDetector.Verdict.OK -> Unit
                     StallDetector.Verdict.RESTART -> restartStream()
-                    StallDetector.Verdict.GIVE_UP -> {
-                        exo.stop()
-                        _reconnecting.value = false
-                        _state.value = PlayerUiState.Failed("This channel keeps stalling. Try again later or pick another channel.")
-                    }
+                    StallDetector.Verdict.GIVE_UP -> giveUp("This channel keeps stalling. Try again later or pick another channel.")
+                    StallDetector.Verdict.NEVER_STARTED -> giveUp("This channel isn't sending anything. Try again later or pick another channel.")
                 }
             }
         }
+    }
+
+    private fun giveUp(message: String) {
+        player?.stop()
+        _reconnecting.value = false
+        _state.value = PlayerUiState.Failed(message)
     }
 
     private var reconnectAttempts = 0
