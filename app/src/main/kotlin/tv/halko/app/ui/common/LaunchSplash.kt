@@ -74,8 +74,14 @@ private fun LaunchPicture(onGone: () -> Unit) {
         }
     }
     val ready = SplashGate.ready
+    var uncovered by remember { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
+        if (!moving.coversHome()) {
+            onGone()
+            return@LaunchedEffect
+        }
+        uncovered = true
         // Home is drawn where the still copy was, then the moving picture over it fades: never the other way round, or a
         // slow first drawing of Home would hold the fade up half way.
         repeat(2) { withFrameNanos { } }
@@ -84,8 +90,8 @@ private fun LaunchPicture(onGone: () -> Unit) {
         withTimeoutOrNull(SplashGate.FADE_OUT_MS + FADE_GRACE_MS) { gone.await() }
         onGone()
     }
-    Box(Modifier.fillMaxSize().then(if (ready) Modifier else Modifier.background(LAUNCH_BLACK)), contentAlignment = Alignment.Center) {
-        if (!ready) Image(painterResource(R.drawable.splash_logo_dim), contentDescription = null, modifier = Modifier.size(SplashPainter.LOGO_DP.dp))
+    Box(Modifier.fillMaxSize().then(if (uncovered) Modifier else Modifier.background(LAUNCH_BLACK)), contentAlignment = Alignment.Center) {
+        if (!uncovered) Image(painterResource(R.drawable.splash_logo_dim), contentDescription = null, modifier = Modifier.size(SplashPainter.LOGO_DP.dp))
         AndroidView(factory = { moving }, modifier = Modifier.fillMaxSize())
     }
 }

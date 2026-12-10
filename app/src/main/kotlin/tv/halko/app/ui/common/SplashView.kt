@@ -38,6 +38,8 @@ internal class SplashView(context: Context, private val still: Boolean) : Surfac
     /** Held while drawing, so the surface is never taken away in the middle of a frame. */
     private val drawing = Any()
     private var live = false // guarded by [drawing]
+    private var drawn = false // guarded by [drawing]
+    private var closed = false // guarded by [drawing]: nothing more is drawn, whatever surface comes
 
     /** Set once, by [leave]: the fade has been asked for. */
     @Volatile private var onGone: (() -> Unit)? = null
@@ -56,7 +58,9 @@ internal class SplashView(context: Context, private val still: Boolean) : Surfac
         if (screen.widthPixels > MAX_WIDTH) holder.setFixedSize(MAX_WIDTH, MAX_WIDTH * screen.heightPixels / screen.widthPixels)
         holder.addCallback(this)
         // Off the worker, which is already drawing the logo: the clouds fade in when they are ready.
-        thread(name = "LaunchClouds", priority = Thread.NORM_PRIORITY - 1) { painter.makeClouds() }
+        thread(name = "LaunchClouds", priority = Thread.NORM_PRIORITY - 1) {
+            runCatching { painter.makeClouds() }.onFailure(::skipped)
+        }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
@@ -65,29 +69,42 @@ internal class SplashView(context: Context, private val still: Boolean) : Surfac
         synchronized(drawing) { live = true }
         val scale = if (this.width > 0) width.toFloat() / this.width else 1f
         handler.post {
-            painter.resize(width, height, resources.displayMetrics.density * scale)
+            runCatching { painter.resize(width, height, resources.displayMetrics.density * scale) }.onFailure(::skipped)
             Choreographer.getInstance().removeFrameCallback(frame)
             Choreographer.getInstance().postFrameCallback(frame)
         }
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        synchronized(drawing) { live = false }
+        synchronized(drawing) {
+            live = false
+            drawn = false
+        }
         // Nothing can be drawn any more, so there is no fade to wait for.
         finish()
+    }
+
+    /** Whether this is what the viewer sees. If it isn't by now it never will be: Home must not show and be covered again. */
+    fun coversHome(): Boolean = synchronized(drawing) {
+        if (!drawn) closed = true
+        live && drawn
     }
 
     /** Fades out, then calls [then] on the main thread, once; straight away if nothing is being drawn. */
     fun leave(then: () -> Unit) {
         onGone = then
-        val drawn = synchronized(drawing) { live }
-        if (still || !drawn) finish()
+        if (still || !coversHome()) finish()
     }
 
     /** Stops for good. */
     fun stop() {
-        synchronized(drawing) { live = false }
+        synchronized(drawing) { closed = true }
         worker.quitSafely()
+    }
+
+    /** The launch screen is decoration: what can't be drawn is left out, and never stops Halko from starting. */
+    private fun skipped(e: Throwable) {
+        Log.w("LaunchScreen", "left out: ${e.javaClass.simpleName}")
     }
 
     private fun finish() {
@@ -100,12 +117,13 @@ internal class SplashView(context: Context, private val still: Boolean) : Surfac
             if (startNanos == 0L) startNanos = frameTimeNanos
             if (onGone != null && fadeStartNanos == 0L) fadeStartNanos = frameTimeNanos
             val left = if (fadeStartNanos == 0L) 1f else SplashCloudMaths.fadeOut(frameTimeNanos - fadeStartNanos)
+            val cloudsReady = painter.cloudsReady
             val drew = draw(frameTimeNanos - startNanos, left)
             when {
                 left <= 0f -> finish()
                 !drew -> finish()
                 // A still picture is drawn again until its clouds are ready, then left alone.
-                !still || !painter.cloudsReady -> Choreographer.getInstance().postFrameCallback(this)
+                !still || !cloudsReady -> Choreographer.getInstance().postFrameCallback(this)
             }
         }
     }
@@ -113,7 +131,7 @@ internal class SplashView(context: Context, private val still: Boolean) : Surfac
     /** Draws one frame; false when there is no surface to draw on. */
     private fun draw(elapsedNanos: Long, left: Float): Boolean = synchronized(drawing) {
         val surface = holder.surface
-        if (!live || !surface.isValid) return false
+        if (!live || closed || !surface.isValid) return false
         try {
             val canvas = surface.lockHardwareCanvas()
             try {
@@ -122,10 +140,11 @@ internal class SplashView(context: Context, private val still: Boolean) : Surfac
             } finally {
                 surface.unlockCanvasAndPost(canvas)
             }
+            drawn = true
             true
         } catch (e: RuntimeException) {
-            // The launch screen is decoration: a surface that can't be drawn on must never stop Halko from starting.
-            Log.w("LaunchScreen", "couldn't draw: ${e.javaClass.simpleName}")
+            skipped(e)
+            live = false
             false
         }
     }

@@ -68,23 +68,25 @@ internal class SplashPainter(private val context: Context) {
     /** One frame, [elapsedNanos] since the first; [left] is how much of the launch screen is left as it fades, 1 to 0. */
     fun draw(canvas: Canvas, elapsedNanos: Long, left: Float, still: Boolean) {
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        canvas.drawColor(black(left))
+        // It fades as one picture: fading each part would let the logo, drawn twice, outlast the rest.
+        val whole = if (left < 1f) canvas.saveLayerAlpha(null, alpha(left)) else canvas.save()
+        canvas.drawColor(black(1f))
         clouds?.let { images ->
             if (cloudsFromNanos < 0) cloudsFromNanos = elapsedNanos
             val nanos = if (still) SplashCloudMaths.STILL_FRAME_NANOS else elapsedNanos - cloudsFromNanos
             val strength = if (still) 1f else SplashCloudMaths.fadeIn(nanos)
-            if (strength > 0f) drawClouds(canvas, images, nanos, strength * left)
+            if (strength > 0f) drawClouds(canvas, images, nanos, strength)
             // The clouds thin out towards the logo: the background's own colour, laid softly back over them.
-            clearing.alpha = alpha(left)
             canvas.drawCircle(width / 2f, height / 2f, clearingRadius, clearing)
         }
         val x = (width - logoSize) / 2f
         val y = (height - logoSize) / 2f
         val lit = if (still) 1f else SplashCloudMaths.logoLit(elapsedNanos)
-        picture.alpha = alpha(left)
+        picture.alpha = 255
         logoDim?.let { canvas.drawBitmap(it, x, y, picture) }
-        picture.alpha = alpha(left * lit)
+        picture.alpha = alpha(lit)
         if (lit > 0f) logoLit?.let { canvas.drawBitmap(it, x, y, picture) }
+        canvas.restoreToCount(whole)
     }
 
     private fun drawClouds(canvas: Canvas, images: List<Bitmap>, nanos: Long, strength: Float) {
