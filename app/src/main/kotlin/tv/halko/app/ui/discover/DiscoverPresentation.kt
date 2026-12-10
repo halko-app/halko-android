@@ -142,9 +142,9 @@ fun requestStep(
     }
 }
 
-/** The button that requests a title some servers already have: on the one server that lacks it, or on another. */
+/** The button that requests a title some servers already have: names the one server that lacks it; with several, pressing it asks which. */
 fun requestMoreLabel(places: List<tv.halko.app.data.discover.TargetState>): String =
-    places.singleOrNull()?.let { "Request on ${it.target.name}" } ?: "Request on another server"
+    places.singleOrNull()?.let { "Request on ${it.target.name}" } ?: "Request"
 
 /** The heading of the choice of where to request a title, on the TV and the phone. */
 const val REQUEST_ON_WHICH = "Request on which server?"
