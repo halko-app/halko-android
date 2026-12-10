@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
@@ -15,6 +16,8 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.MediaSource.Capability
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 data class HomeRow(
     val kind: Kind,
@@ -78,7 +81,14 @@ data class HomeContent(
  * parallel; a source that fails is reported in [HomeContent.failedSources] rather
  * than failing the whole screen, and [reach] is told which servers answered and which couldn't be reached.
  */
-class HomeAggregator(private val reach: ServerReach? = null) {
+class HomeAggregator(
+    private val reach: ServerReach? = null,
+    /**
+     * Where the servers' answers are read. They are parsed and turned into titles by whoever asks, which takes seconds
+     * on a slow box: the app asks off the main thread, so the launch screen keeps moving meanwhile.
+     */
+    private val reading: CoroutineContext = EmptyCoroutineContext,
+) {
 
     /** For each Continue watching card of the last load, the same title's entries on other servers, merged into it. */
     @Volatile
@@ -92,7 +102,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
      * repeats under the same name dropped. A server that doesn't answer is left out.
      */
     suspend fun forYou(sources: List<MediaSource>): List<HomeRow> = coroutineScope {
-        val rows = sources.map { s -> async { attempt { s.forYouRows() }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
+        val rows = sources.map { s -> async { attempt { withContext(reading) { s.forYouRows() } }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
             .map { (source, shelf) -> HomeRow(HomeRow.Kind.FOR_YOU, shelf.items, shelf.title, "${source.value}/${shelf.id}") }
         withoutRepeats(emptyList(), rows)
     }
@@ -166,7 +176,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         val favourites = async { if (favouritesRow) gather(sources, Capability.FAVOURITES) { it.favourites() } else Gathered(emptyList(), emptySet()) }
         val server = async {
             if (!serverRows) emptyList()
-            else sources.map { s -> async { tv.halko.app.data.diagnostics.StartTiming.timed({ "home: server rows ${s::class.simpleName}" }) { attempt { s.homeRows() } }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
+            else sources.map { s -> async { tv.halko.app.data.diagnostics.StartTiming.timed({ "home: server rows ${s::class.simpleName}" }) { attempt { withContext(reading) { s.homeRows() } } }.orEmpty().map { s.id to it } } }.awaitAll().flatten()
         }
 
         val d = onDeck.await()
@@ -231,9 +241,9 @@ class HomeAggregator(private val reach: ServerReach? = null) {
         val perSource = sources.map { source ->
             async {
                 try {
-                    val libraries = tv.halko.app.data.diagnostics.StartTiming.timed({ "home: libraries ${source::class.simpleName}" }) { source.libraries() }
+                    val libraries = tv.halko.app.data.diagnostics.StartTiming.timed({ "home: libraries ${source::class.simpleName}" }) { withContext(reading) { source.libraries() } }
                         .let { libs -> skip().let { hidden -> libs.filter { "${it.ref.source.value}/${it.ref.itemId}" !in hidden } } }
-                    Triple(source.id, tv.halko.app.data.diagnostics.StartTiming.timed({ "home: recently added ${source::class.simpleName}" }) { libraries.map { lib -> async { lib to runCatchingLists { source.recentlyAdded(lib) } } }.awaitAll() }, null)
+                    Triple(source.id, tv.halko.app.data.diagnostics.StartTiming.timed({ "home: recently added ${source::class.simpleName}" }) { libraries.map { lib -> async { lib to runCatchingLists { withContext(reading) { source.recentlyAdded(lib) } } } }.awaitAll() }, null)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -307,7 +317,7 @@ class HomeAggregator(private val reach: ServerReach? = null) {
             .map { source ->
                 async {
                     try {
-                        Triple(source.id, tv.halko.app.data.diagnostics.StartTiming.timed({ "home: $capability ${source::class.simpleName}" }) { fetch(source) }, null)
+                        Triple(source.id, tv.halko.app.data.diagnostics.StartTiming.timed({ "home: $capability ${source::class.simpleName}" }) { withContext(reading) { fetch(source) } }, null)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
