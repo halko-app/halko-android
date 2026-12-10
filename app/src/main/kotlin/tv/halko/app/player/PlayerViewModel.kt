@@ -79,6 +79,8 @@ data class PlayerOverlay(
     val countdown: Int? = null,
     /** One of cinema mode's trailers is playing. */
     val trailer: Boolean = false,
+    /** The next episode waits, asking whether anyone is still watching ([StillWatching]). */
+    val stillWatching: Boolean = false,
 )
 
 /** How the current stream is being delivered, for the controls' info line and quality menu. */
@@ -663,6 +665,7 @@ class PlayerViewModel(
                         _playNext.value = queued
                     } else if (next != null && !upNextDismissed && _overlay.value.countdown != null && !clock.jumped) {
                         // Not after the position leapt to the end by itself: the viewer never saw this one finish.
+                        StillWatching.shared.startedByItself()
                         _playNext.value = next.ref
                     } else {
                         _state.value = PlayerUiState.Finished
@@ -1195,6 +1198,7 @@ class PlayerViewModel(
     )
 
     init {
+        StillWatching.shared.opened()
         start(request)
         handOverNotice?.let { showNotice(null, it) }
         probe.start()
@@ -1510,10 +1514,13 @@ class PlayerViewModel(
                     ?: duration?.minus(UP_NEXT_FALLBACK_MS)
                 val inCredits = next != null && !upNextDismissed && creditsStart != null && position >= creditsStart
                 trustedPosition()
-                // After the position leapt ahead by itself, the next episode waits for the viewer.
-                val autoPlay = settings.autoPlayNext && !clock.jumped
+                // After the position leapt ahead by itself, the next episode waits for the viewer; so it does once
+                // enough episodes have started by themselves with nothing pressed.
+                val asking = settings.autoPlayNext && StillWatching.shared.asks(settings.stillWatchingAfter)
+                val autoPlay = settings.autoPlayNext && !clock.jumped && !asking
                 val countdown = upNext.tick(System.currentTimeMillis(), inCredits, autoPlay, p.isPlaying)
                 if (countdown == 0 && next != null) {
+                    StillWatching.shared.startedByItself()
                     _playNext.value = next.ref
                     break
                 }
@@ -1521,6 +1528,7 @@ class PlayerViewModel(
                     skip = skip?.takeIf { it !in skipped },
                     upNext = next?.takeIf { inCredits },
                     countdown = countdown,
+                    stillWatching = asking && inCredits && next != null,
                 )
             }
         }
@@ -1534,8 +1542,12 @@ class PlayerViewModel(
     }
 
     fun playNextNow() {
+        StillWatching.shared.viewerHere()
         nextEpisode?.let { _playNext.value = it.ref }
     }
+
+    /** A key or touch on the player screen: someone is watching ([StillWatching]). */
+    fun viewerHere() = StillWatching.shared.viewerHere()
 
     fun playPrevious() {
         previousEpisode?.let { _playNext.value = it.ref }

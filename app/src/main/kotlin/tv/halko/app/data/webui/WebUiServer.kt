@@ -370,6 +370,8 @@ internal class WebUiServer(
                             it.copy(
                                 autoSkipIntro = p.bool("autoSkipIntro") ?: it.autoSkipIntro,
                                 autoPlayNext = p.bool("autoPlayNext") ?: it.autoPlayNext,
+                                stillWatchingAfter = p.index("stillWatching", tv.halko.app.player.StillWatching.CHOICES.size)
+                                    ?.let { i -> tv.halko.app.player.StillWatching.CHOICES[i] } ?: it.stillWatchingAfter,
                                 cinemaTrailers = p.int("cinemaTrailers")?.coerceIn(0, tv.halko.app.data.settings.PlayerSettings.MAX_TRAILERS) ?: it.cinemaTrailers,
                                 matchFrameRate = p.bool("matchFrameRate") ?: it.matchFrameRate,
                                 externalMedia = p.int("externalMedia")?.let { i -> i == 1 } ?: it.externalMedia,
@@ -807,6 +809,7 @@ internal class WebUiServer(
             putJsonObject("player") {
                 put("autoSkipIntro", p.autoSkipIntro)
                 put("autoPlayNext", p.autoPlayNext)
+                put("stillWatching", tv.halko.app.player.StillWatching.CHOICES.indexOf(p.stillWatchingAfter).coerceAtLeast(0))
                 put("cinemaTrailers", p.cinemaTrailers)
                 put("matchFrameRate", p.matchFrameRate)
                 put("audioPassthrough", p.audioPassthrough.ordinal)
@@ -884,6 +887,7 @@ internal class WebUiServer(
                     }
                 }
                 put("overlayTimeoutSec", choices(LiveSettingsViewModel.OVERLAY_TIMEOUTS.map { it to if (it == 0) "Never" else "$it seconds" }))
+                put("stillWatching", buildJsonArray { tv.halko.app.player.StillWatching.CHOICES.forEach { add(tv.halko.app.player.StillWatching.label(it)) } })
                 put("subtitleSize", buildJsonArray { SUBTITLE_SIZES.forEach { add(it) } })
                 put("subtitleColour", buildJsonArray { SUBTITLE_COLOURS.forEach { add(it) } })
                 put("subtitleBackground", buildJsonArray { SUBTITLE_BACKGROUNDS.forEach { add(it) } })

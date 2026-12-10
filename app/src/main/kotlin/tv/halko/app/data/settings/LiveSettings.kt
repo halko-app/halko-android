@@ -54,6 +54,8 @@ data class PlayerSettings(
     val autoSkipIntro: Boolean = false,
     /** Count down and play the next episode at the credits. */
     val autoPlayNext: Boolean = true,
+    /** "Still watching?": after this many episodes start by themselves in a row, the next waits for the viewer; 0 never. */
+    val stillWatchingAfter: Int = 0,
     /** Cinema mode: how many trailers run before a film; 0 is off. */
     val cinemaTrailers: Int = 0,
     /** Switch the TV's refresh rate to the video's frame rate (24p, 25p, 50p…) to avoid judder. */
@@ -111,6 +113,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         return PlayerSettings(
             autoSkipIntro = p[AUTO_SKIP] ?: d.autoSkipIntro,
             autoPlayNext = p[AUTO_NEXT] ?: d.autoPlayNext,
+            stillWatchingAfter = p[STILL_WATCHING] ?: d.stillWatchingAfter,
             cinemaTrailers = p[CINEMA_TRAILERS] ?: d.cinemaTrailers,
             matchFrameRate = p[MATCH_FPS] ?: d.matchFrameRate,
             subtitleSize = p[SUB_SIZE] ?: d.subtitleSize,
@@ -147,6 +150,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[SUB_CHOICE_FROM_SERVER] = next.subtitleChoiceFromServer
             p[AUTO_SKIP] = next.autoSkipIntro
             p[AUTO_NEXT] = next.autoPlayNext
+            p[STILL_WATCHING] = next.stillWatchingAfter
             p[CINEMA_TRAILERS] = next.cinemaTrailers
             p[MATCH_FPS] = next.matchFrameRate
             p[PASSTHROUGH] = next.audioPassthrough.name
@@ -433,6 +437,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val BACKGROUND = booleanPreferencesKey("background_updates")
         val AUTO_SKIP = booleanPreferencesKey("player_auto_skip_intro")
         val AUTO_NEXT = booleanPreferencesKey("player_auto_play_next")
+        val STILL_WATCHING = androidx.datastore.preferences.core.intPreferencesKey("player_still_watching_after")
         val MATCH_FPS = booleanPreferencesKey("player_match_frame_rate")
         val SUB_SIZE = intPreferencesKey("player_subtitle_size")
         val SUB_COLOUR = intPreferencesKey("player_subtitle_colour")
