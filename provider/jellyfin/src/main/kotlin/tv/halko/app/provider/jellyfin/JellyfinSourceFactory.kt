@@ -87,6 +87,8 @@ class JellyfinSourceFactory(internal val client: OkHttpClient, private val flavo
     override fun codeSignIn(host: HostContext): CodeSignIn? =
         if (flavour == JfFlavour.JELLYFIN) JfQuickConnect(this, host) else null
 
+    override fun findServers() = JfDiscovery(flavour).find()
+
     override val takesSecondAddress: Boolean = true
 
     override suspend fun secondAddress(config: SourceConfig, entered: String, host: HostContext): String {

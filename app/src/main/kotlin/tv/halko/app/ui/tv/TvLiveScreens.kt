@@ -461,9 +461,12 @@ fun TvAddPlaylistScreen(
     help: tv.halko.app.provider.SetupHelp? = null,
     /** Offered under the address once the server there says it allows signing in with a code. */
     codeSignIn: tv.halko.app.ui.sources.CodeSignInOffer? = null,
+    /** Servers on the home network, to fill in the address. */
+    found: List<tv.halko.app.provider.FoundServer> = emptyList(),
 ) {
     val values = remember { mutableStateMapOf<String, String>() }
     val first = remember { FocusRequester() }
+    val afterAddress = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
     val addressField = fields.firstOrNull { it.kind == ConfigField.Kind.URL }
@@ -479,6 +482,17 @@ fun TvAddPlaylistScreen(
     ) {
         item { TvPageTitle(title) }
         help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it, Modifier.widthIn(max = 760.dp)) } }
+        if (addressField != null && found.isNotEmpty()) {
+            item(key = "found-title") { Text(tv.halko.app.ui.sources.FOUND_SERVERS_TITLE, style = MaterialTheme.typography.titleMedium) }
+            items(found, key = { "found:${it.address}" }) { server ->
+                TvOutlinedButton(onClick = {
+                    values[addressField.key] = server.address
+                    runCatching { afterAddress.requestFocus() }
+                }) {
+                    Text("${server.name} · ${tv.halko.app.ui.sources.shownAddress(server)}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         fields.forEach { field ->
             item(key = field.key) {
                 OutlinedTextField(
@@ -503,7 +517,9 @@ fun TvAddPlaylistScreen(
                         onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
                         onDone = { if (ready && state != AddPlaylistState.Checking) onSubmit(values.toMap()) },
                     ),
-                    modifier = Modifier.width(640.dp).then(if (field == fields.first()) Modifier.focusRequester(first) else Modifier),
+                    modifier = Modifier.width(640.dp)
+                        .then(if (field == fields.first()) Modifier.focusRequester(first) else Modifier)
+                        .then(if (field == fields.getOrNull(fields.indexOf(addressField) + 1)) Modifier.focusRequester(afterAddress) else Modifier),
                 )
             }
             if (field == addressField && codeSignIn != null && codeAllowed != null) {

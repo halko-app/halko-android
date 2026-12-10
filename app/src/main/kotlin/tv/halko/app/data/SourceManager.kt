@@ -126,6 +126,10 @@ class SourceManager(
     /** Fields to ask for before sign-in (e.g. a server address); empty when none. */
     fun configFields(kind: String): List<ConfigField> = factories[kind]?.configFields.orEmpty()
 
+    /** Servers of [kind] on the home network, as they answer. */
+    fun findServers(kind: String): kotlinx.coroutines.flow.Flow<tv.halko.app.provider.FoundServer> =
+        factories[kind]?.findServers() ?: kotlinx.coroutines.flow.emptyFlow()
+
     /**
      * The server Halko already has at [address], if any, of whatever type: checked before signing in, so adding a
      * server twice is a choice ("Sign in again") rather than a quiet replacement.

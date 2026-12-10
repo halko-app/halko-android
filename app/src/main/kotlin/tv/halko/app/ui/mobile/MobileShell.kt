@@ -778,6 +778,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     fields = vm.fields,
                     state = state,
                     codeSignIn = codeSignIn,
+                    found = tv.halko.app.ui.sources.foundServers(sources, kind),
                     onSubmit = { values -> again(values["url"]) { vm.submit(values) } },
                     onDone = { with(tv.halko.app.ui.setup.SetupNav) { nav.afterAdded(container) } },
                     onBack = { nav.popBackStack() },
