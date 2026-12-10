@@ -64,6 +64,11 @@ fun SeerrSignInDialog(prompt: SeerrPrompt, busy: Boolean, onSignIn: (user: Strin
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Where the password goes: an address set from a paired browser could be someone else's machine.
+                prompt.address?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Seerr at $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = user,

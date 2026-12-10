@@ -788,7 +788,7 @@ class DiscoverRepository(
 
     private suspend fun signInQuietly(seerr: SeerrServer, accounts: SeerrAccounts, id: String, prompt: Boolean): tv.halko.app.discover.SeerrSession {
         // Nothing is sent to sign in unless the viewer asked: the address may have been set from the web page.
-        if (!prompt) throw SeerrSignInNeeded(SeerrPrompt("", email = false, seerrId = seerr.id))
+        if (!prompt) throw SeerrSignInNeeded(SeerrPrompt("", email = false, seerrId = seerr.id, address = SeerrClient.place(seerr.url)))
         val logins = loginsAt(seerr.url)
         val servers = profileServers()
         val how = SeerrAccounts.signInFor(logins, servers, seerr.server)
@@ -798,13 +798,13 @@ class DiscoverRepository(
                 return SeerrClient(client, seerr.url).signInWithPlex(how.token).also { accounts.save(seerr.id, id, it) }
             } catch (e: ProviderException) {
                 // Seerr may still take an account made in Seerr itself.
-                if (logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message, seerrId = seerr.id, serves = serves))
+                if (logins.localLogin) throw SeerrSignInNeeded(SeerrPrompt("", email = true, error = e.message, seerrId = seerr.id, serves = serves, address = SeerrClient.place(seerr.url)))
                 throw e
             }
         }
         return when (how) {
             is SeerrSignIn.Password -> throw SeerrSignInNeeded(
-                SeerrPrompt(how.user.orEmpty(), how.email, seerrId = seerr.id, serves = serves, emailToo = logins.localLogin && !how.email),
+                SeerrPrompt(how.user.orEmpty(), how.email, seerrId = seerr.id, serves = serves, emailToo = logins.localLogin && !how.email, address = SeerrClient.place(seerr.url)),
             )
             is SeerrSignIn.Unavailable -> throw ProviderException(how.why)
             is SeerrSignIn.Plex -> throw ProviderException("Seerr didn't let this Plex account in.")

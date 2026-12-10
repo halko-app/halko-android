@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import tv.halko.app.ui.theme.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,7 +105,6 @@ fun DiscoverSettingsScreen(
     val first = remember { FocusRequester() }
 
     LazyColumn(Modifier.fillMaxSize().widthIn(max = 720.dp), contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { Text("Discover & requests", style = MaterialTheme.typography.headlineMedium) }
         item {
             Text(
                 "Discover uses The Movie Database (TMDB). Create a free account at themoviedb.org, then copy the API key " +
@@ -124,17 +124,22 @@ fun DiscoverSettingsScreen(
             )
         }
         item {
-            TextButton(onClick = onCountry) { Text("Country: ${tv.halko.app.data.settings.countryName(current.region)}. Change it in Settings › Country.") }
-        }
-        if (onServices != null && current.configured) {
-            item { TextButton(onClick = onServices) { Text("Streaming services: the ones on Discover and on titles") } }
-            item { TextButton(onClick = onServiceUses) { Text("Where services show: title pages and the Services page, apart") } }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Hide services whose app isn't installed", modifier = Modifier.weight(1f))
-                    androidx.compose.material3.Switch(checked = hideMissingApps, onCheckedChange = { onToggleHideMissingApps() })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = { onSave(current.copy(tmdbKey = tmdb.ifEmpty { current.tmdbKey })) },
+                    enabled = !saving && tmdb.isNotEmpty(),
+                ) { Text(if (saving) "Checking…" else "Save key") }
+                status?.let {
+                    Spacer(Modifier.width(16.dp))
+                    Text(it, color = MaterialTheme.colorScheme.primary)
                 }
             }
+        }
+        item { LinkRow("Country", "Titles and services available where you are", tv.halko.app.data.settings.countryName(current.region), onCountry) }
+        if (onServices != null && current.configured) {
+            item { LinkRow("Streaming services", "The ones on Discover and on titles", null, onServices) }
+            item { LinkRow("Where services show", "Title pages and the Services page, apart", null, onServiceUses) }
+            item { SwitchRow("Hide services whose app isn't installed", null, hideMissingApps) { onToggleHideMissingApps() } }
         }
         item { Text("Watchlist", style = MaterialTheme.typography.titleMedium) }
         item {
@@ -145,18 +150,6 @@ fun DiscoverSettingsScreen(
             ) { onToggleLeaveWhenWatched() }
         }
         if (onNotifyOnPhone != null) item { OutNotificationsRow(watchlistOptions.notifyOnPhone, onNotifyOnPhone) }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = { onSave(current.copy(tmdbKey = tmdb.ifEmpty { current.tmdbKey })) },
-                    enabled = !saving && tmdb.isNotEmpty(),
-                ) { Text(if (saving) "Checking…" else "Save") }
-                status?.let {
-                    Spacer(Modifier.width(16.dp))
-                    Text(it, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
         item { Text(tv.halko.app.ui.tv.SEERR_SECTION, style = MaterialTheme.typography.titleMedium) }
         items(seerrs, key = { it.seerr.id }) { entry ->
             SeerrCard(
@@ -224,9 +217,7 @@ private fun SeerrCard(
                 }
             }
             if (entry.choices.isNotEmpty()) {
-                TextButton(onClick = { picking = true }) {
-                    Text("${tv.halko.app.ui.tv.SEERR_SERVES_TITLE}: ${entry.serves ?: tv.halko.app.ui.tv.SEERR_SERVES_CHOOSE}")
-                }
+                LinkRow(tv.halko.app.ui.tv.SEERR_SERVES_TITLE, null, entry.serves ?: tv.halko.app.ui.tv.SEERR_SERVES_CHOOSE) { picking = true }
                 if (picking) {
                     SeerrServesSheet(entry, onPick = { key -> picking = false; onTie(key) }, onDismiss = { picking = false })
                 }
@@ -242,16 +233,25 @@ private fun SeerrCard(
                 )
             }
             if (entry.account != null) {
-                TextButton(onClick = { if (confirm == "out:$id") onSignOut() else onConfirm("out:$id") }) {
+                TextButton(onClick = { if (confirm == "out:$id") onSignOut() else onConfirm("out:$id") }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (confirm == "out:$id") "Tap again to sign out" else "Sign out")
                 }
             } else {
-                TextButton(onClick = onSignIn) { Text(seerrSignInTitle(entry.serves, false)) }
+                TextButton(onClick = onSignIn, modifier = Modifier.heightIn(min = 48.dp)) { Text(seerrSignInTitle(entry.serves, false)) }
             }
-            TextButton(onClick = { if (confirm == "remove:$id") onRemove() else onConfirm("remove:$id") }) {
-                Text(if (confirm == "remove:$id") "Tap again to remove" else tv.halko.app.ui.tv.SEERR_REMOVE_TITLE)
+            TextButton(onClick = { onConfirm("remove:$id") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(tv.halko.app.ui.tv.SEERR_REMOVE_TITLE, color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+    if (confirm == "remove:$id") {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { onConfirm(null) },
+            title = { Text("Remove ${entry.title}?") },
+            text = { Text(tv.halko.app.ui.tv.SEERR_REMOVE_DETAIL + ".") },
+            confirmButton = { TextButton(onClick = onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { onConfirm(null) }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -313,6 +313,30 @@ fun MobileDiscoverScreen(
     onOpenItem: (MediaRef) -> Unit = {},
     /** The servers' taste rows: under TMDB's rows, the set-up prompt or the message. */
     forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
+    /** Opens Search, which finds titles on TMDB as well as on the servers; null leaves the button out. */
+    onSearch: (() -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxSize()) {
+        if (onSearch != null) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Discover", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                androidx.compose.material3.IconButton(onClick = onSearch) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Search, contentDescription = "Search")
+                }
+            }
+        }
+        MobileDiscoverBody(state, onOpen, onConfigure, onRetry, onOpenItem, forYou)
+    }
+}
+
+@Composable
+private fun MobileDiscoverBody(
+    state: DiscoverState,
+    onOpen: (DiscoverTitle) -> Unit,
+    onConfigure: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenItem: (MediaRef) -> Unit,
+    forYou: List<tv.halko.app.data.HomeRow>,
 ) {
     val bottom = 16.dp + tv.halko.app.ui.common.LocalBottomBarInset.current
     when (state) {
@@ -424,9 +448,7 @@ fun MobileDiscoverDetailScreen(
                                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 4.dp).height(64.dp).fillMaxWidth(0.6f),
                             )
                         }
-                        androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = androidx.compose.ui.graphics.Color.White)
-                        }
+                        tv.halko.app.ui.mobile.BackOverArtwork(onBack, Modifier.statusBarsPadding().padding(4.dp))
                     }
                 }
                 item {
@@ -723,6 +745,21 @@ fun MobileWatchlistScreen(
                 }
             }
         }
+    }
+}
+
+/** A setting that opens a page or a chooser: the title, a line saying what it holds, its value and ›; the whole row opens it. */
+@Composable
+private fun LinkRow(title: String, detail: String?, value: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Text(listOfNotNull(value, "›").joinToString("  "), color = MaterialTheme.colorScheme.primary)
     }
 }
 

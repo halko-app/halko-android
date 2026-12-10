@@ -53,12 +53,14 @@ data class HomeRowPref(val type: HomeRowType, val shown: Boolean = true, val lis
 /**
  * Which home rows show, in what order, and whether a featured title sits at the top (and how many take turns).
  * [continueResumes]: OK on a Continue watching card resumes it, rather than opening the title page (TV).
+ * [continueWithinDays]: titles not watched for that many days leave Continue watching; 0 keeps them (ContinueAge).
  */
 data class HomeLayout(
     val featured: Boolean = true,
     val featuredCount: Int = tv.halko.app.data.FeaturedPicks.DEFAULT_COUNT,
     val rows: List<HomeRowPref> = DEFAULT_ROWS,
     val continueResumes: Boolean = false,
+    val continueWithinDays: Int = 0,
 ) {
     val shownRows: List<HomeRowType> get() = rows.filter { it.shown }.map { it.type }
 

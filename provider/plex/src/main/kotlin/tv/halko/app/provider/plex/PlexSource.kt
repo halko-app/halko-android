@@ -252,7 +252,7 @@ class PlexSource internal constructor(
         return c.metadata.map(mapper::item)
     }
 
-    override suspend fun onDeck(): List<MediaItem> {
+    override suspend fun onDeck(nextUpSinceEpochMs: Long?): List<MediaItem> {
         val (mapper, c) = try {
             fetch("/hubs/home/continueWatching", mapOf("includeGuids" to "1"))
         } catch (e: PlexHttpException) {

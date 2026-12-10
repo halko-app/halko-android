@@ -90,20 +90,72 @@ class CopyChoiceTest {
     }
 
     @Test
-    fun `an opened copy without progress still resumes where another server has it`() {
+    fun `an opened copy without progress plays itself, from where another server has it`() {
+        // The page shows this copy ticked, so Resume plays it, at the position watched on the other server.
         val opened = copy("two")
         val copies = listOf(copy("one", position = 1_100_000, at = 9), copy("two"))
-        assertEquals("one", CopyChoice.refsFor(opened, copies, priority, fromStart = false, keepOpened = false).first().source.value)
+        assertEquals(listOf("two", "one"), CopyChoice.refsFor(opened, copies, priority, fromStart = false, keepOpened = false).map { it.source.value })
+        assertEquals(1_100_000L, CopyChoice.resumePosition(opened, copies, priority))
     }
 
     @Test
-    fun `a watched opened copy doesn't hold Resume`() {
+    fun `Start over plays the opened copy too, when there is progress to start over from`() {
+        val elsewhere = listOf(copy("one", resolution = "4K", position = 1_100_000, at = 9), copy("two"))
+        assertEquals("two", CopyChoice.refsFor(copy("two"), elsewhere, priority, fromStart = true, keepOpened = false).first().source.value)
+        val own = copy("two", position = 441_000, at = 1)
+        assertEquals("two", CopyChoice.refsFor(own, listOf(copy("one", resolution = "4K"), copy("two")), priority, fromStart = true, keepOpened = false).first().source.value)
+    }
+
+    @Test
+    fun `a fresh play with no progress anywhere still takes the best version`() {
+        val copies = listOf(copy("one", resolution = "4K"), copy("two"))
+        assertEquals("one", CopyChoice.refsFor(copy("two"), copies, priority, fromStart = true, keepOpened = false).first().source.value)
+    }
+
+    @Test
+    fun `a short copy's progress never makes it the one that plays`() {
+        val full = copy("one", runtimeMin = 110)
+        val sample = copy("two", position = 30_000, at = 9, runtimeMin = 4)
+        assertEquals("one", CopyChoice.refsFor(full, listOf(full, sample), priority, fromStart = false, keepOpened = false).first().source.value)
+        assertEquals("one", CopyChoice.forPlay(listOf(full, sample), priority, fromStart = false).first().ref.source.value)
+    }
+
+    @Test
+    fun `the newest progress elsewhere sets the position`() {
+        val opened = copy("three")
+        val copies = listOf(copy("one", position = 60_000, at = 5), copy("two", position = 90_000, at = 9), copy("three"))
+        assertEquals(90_000L, CopyChoice.resumePosition(opened, copies, priority))
+    }
+
+    @Test
+    fun `the opened copy's own position comes first`() {
+        val opened = copy("two", position = 441_000, at = 1)
+        val copies = listOf(copy("one", position = 1_100_000, at = 9), copy("two"))
+        assertEquals(441_000L, CopyChoice.resumePosition(opened, copies, priority))
+    }
+
+    @Test
+    fun `no progress anywhere has no position`() {
+        assertEquals(null, CopyChoice.resumePosition(copy("one"), listOf(copy("one"), copy("two")), priority))
+    }
+
+    @Test
+    fun `a watched opened copy resumes at another server's progress, still on itself`() {
         val opened = MediaItem(
             MediaRef(SourceId("two"), "1"), MediaType.MOVIE, "Film",
             watchState = WatchState(positionMs = 441_000, watched = true, lastWatchedAtEpochMs = 1),
         )
         val copies = listOf(copy("one", position = 1_100_000, at = 9), copy("two"))
-        assertEquals("one", CopyChoice.refsFor(opened, copies, priority, fromStart = false, keepOpened = false).first().source.value)
+        assertEquals("two", CopyChoice.refsFor(opened, copies, priority, fromStart = false, keepOpened = false).first().source.value)
+        assertEquals(1_100_000L, CopyChoice.resumePosition(opened, copies, priority))
+    }
+
+    @Test
+    fun `a short copy opened on its own page never takes another server's resume`() {
+        val short = copy("one", runtimeMin = 2)
+        val full = copy("two", position = 1_100_000, at = 9, runtimeMin = 110)
+        assertEquals("two", CopyChoice.refsFor(short, listOf(short, full), priority, fromStart = false, keepOpened = false).first().source.value)
+        assertEquals(null, CopyChoice.resumePosition(short, listOf(short, full), priority))
     }
 
     @Test

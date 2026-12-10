@@ -309,7 +309,7 @@ for a network you trust.
 
 ## Building
 
-Requires JDK 17 or later and the Android SDK (compileSdk 37), or Android Studio.
+Requires JDK 17 or later and the Android SDK (compileSdk 37.1), or Android Studio.
 
 ```sh
 ./gradlew :app:assembleDebug     # debug APKs

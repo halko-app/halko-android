@@ -184,15 +184,45 @@ class JellyfinSource internal constructor(
         items(routes.items(), cards(mapOf("ParentId" to ref.itemId, "SortBy" to "ParentIndexNumber,IndexNumber,SortName")))
             .items.filter { it.type != "Folder" }.map(mapper::item)
 
-    override suspend fun onDeck(): List<MediaItem> {
+    override suspend fun onDeck(nextUpSinceEpochMs: Long?): List<MediaItem> {
         val resume = items(routes.resume(), cards(mapOf("Limit" to 30, "MediaTypes" to "Video", "IncludeItemTypes" to "Movie,Episode")))
             .items
+        // Jellyfin (10.8 and later) leaves out shows not watched since the cutoff; an older one ignores it and sends all.
+        // Emby doesn't document it, so it isn't sent there.
+        val cutoff = nextUpSinceEpochMs?.takeIf { http.flavour == JfFlavour.JELLYFIN }
+            ?.let { mapOf("NextUpDateCutoff" to java.time.Instant.ofEpochMilli(it).toString()) }.orEmpty()
         val next = runCatchingCancellable {
-            items(routes.nextUp(), cards(mapOf("Limit" to 30, "EnableResumable" to false, "EnableRewatching" to false))).items
+            items(routes.nextUp(), cards(mapOf("Limit" to 30, "EnableResumable" to false, "EnableRewatching" to false) + cutoff)).items
         }.getOrDefault(emptyList())
+        val recent = if (http.flavour == JfFlavour.EMBY && nextUpSinceEpochMs != null && next.isNotEmpty()) {
+            embyRecentNextUp(next, nextUpSinceEpochMs)
+        } else {
+            next
+        }
         // Next-up episodes of shows already in progress are left out: the in-progress one is enough.
         val inProgressShows = resume.mapNotNull { it.seriesId }.toSet()
-        return (resume + next.filter { it.seriesId !in inProgressShows }).distinctBy { it.id }.map(mapper::item)
+        return (resume + recent.filter { it.seriesId !in inProgressShows }).distinctBy { it.id }.map(mapper::item)
+    }
+
+    /** Emby's next episodes of shows played since [sinceEpochMs] ([EmbyNextUpAge]); all of them if the plays can't be read. */
+    private suspend fun embyRecentNextUp(next: List<JfItem>, sinceEpochMs: Long): List<JfItem> {
+        val played = runCatchingCancellable {
+            items(
+                routes.items(),
+                mapOf(
+                    "Recursive" to true,
+                    "IncludeItemTypes" to "Episode",
+                    "Filters" to "IsPlayed",
+                    "SortBy" to "DatePlayed",
+                    "SortOrder" to "Descending",
+                    "Limit" to EmbyNextUpAge.PAGE,
+                    "Fields" to "ProviderIds$userDataFields",
+                    "EnableUserData" to true,
+                    "EnableImages" to false,
+                ),
+            ).items
+        }.getOrNull() ?: return next
+        return EmbyNextUpAge.kept(next, played, EmbyNextUpAge.PAGE, sinceEpochMs)
     }
 
     override suspend fun search(query: String): List<MediaItem> = items(

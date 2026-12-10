@@ -113,6 +113,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
         onDeepLinkHandled()
     }
     val entry by nav.currentBackStackEntryAsState()
+    tv.halko.app.ui.navigation.RemoteSearchListener(nav, entry?.destination?.route)
     val container = appContainer()
     // The rail: the fixed entries plus the library sections that have libraries (or are set to always show).
     val sections by container.librarySections.visible.collectAsStateWithLifecycle(emptyList())

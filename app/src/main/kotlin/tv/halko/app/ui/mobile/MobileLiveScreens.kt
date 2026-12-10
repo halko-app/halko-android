@@ -10,7 +10,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +39,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -90,6 +99,7 @@ fun MobileLiveTvScreen(
     onAddPlaylist: () -> Unit,
     onChannelGroups: () -> Unit = {},
     onManageChannels: () -> Unit = {},
+    onToggleReminder: (Channel, tv.halko.app.core.model.Programme) -> Unit = { _, _ -> },
 ) {
     if (!state.hasPlaylists) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -102,6 +112,8 @@ fun MobileLiveTvScreen(
         return
     }
     val now = System.currentTimeMillis()
+    // The list or the guide: the same channels and groups, the guide with what is on later along a timeline.
+    var guide by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LazyRow(
@@ -112,6 +124,10 @@ fun MobileLiveTvScreen(
                 items(state.groups, key = { it.key }) { group ->
                     FilterChip(selected = group.key == state.selected.key, onClick = { onSelectGroup(group) }, label = { Text(group.title) })
                 }
+            }
+            IconButton(onClick = { guide = !guide }) {
+                if (guide) Icon(Icons.AutoMirrored.Rounded.List, contentDescription = "Show the channel list")
+                else Icon(Icons.Rounded.DateRange, contentDescription = "Show the guide")
             }
             // The pages that arrange channels, one tap from the list rather than deep in Settings.
             var arrange by remember { mutableStateOf(false) }
@@ -125,17 +141,24 @@ fun MobileLiveTvScreen(
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
+        if (guide) MobileLiveGuide(state, onPlay, onToggleFavourite, onToggleReminder)
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = tv.halko.app.ui.common.LocalBottomBarInset.current)) {
             items(state.rows, key = { "${it.channel.playlist.value}/${it.channel.id}" }) { row ->
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .combinedClickable(onClick = { onPlay(row.channel) }, onLongClick = { onToggleFavourite(row.channel) })
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        // The star at the end is the way to a favourite; press and hold stays as a shortcut.
+                        .combinedClickable(
+                            onClick = { onPlay(row.channel) },
+                            onLongClickLabel = if (row.favourite) "Remove from favourites" else "Add to favourites",
+                            onLongClick = { onToggleFavourite(row.channel) },
+                        )
+                        .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        Modifier.size(width = 56.dp, height = 36.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)),
+                        // A dark tile in every theme, so white logos show on a light theme as coloured ones do.
+                        Modifier.size(width = 56.dp, height = 36.dp).background(tv.halko.app.ui.theme.HalkoColors.LogoTile, RoundedCornerShape(4.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         AsyncImage(model = row.channel.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.padding(3.dp))
@@ -146,7 +169,6 @@ fun MobileLiveTvScreen(
                             listOfNotNull(
                                 row.channel.number?.toString()?.takeIf { state.settings.showChannelNumbers },
                                 row.channel.name,
-                                "★".takeIf { row.favourite },
                             ).joinToString("  "),
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 1,
@@ -163,6 +185,13 @@ fun MobileLiveTvScreen(
                             Spacer(Modifier.height(4.dp))
                             LinearProgressIndicator(progress = { it.progressAt(now) }, modifier = Modifier.fillMaxWidth().height(2.dp))
                         }
+                    }
+                    IconButton(onClick = { onToggleFavourite(row.channel) }) {
+                        Icon(
+                            if (row.favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            contentDescription = if (row.favourite) "Remove ${row.channel.name} from favourites" else "Add ${row.channel.name} to favourites",
+                            tint = if (row.favourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -197,6 +226,11 @@ fun MobilePlaylistsScreen(
     var renaming by remember { mutableStateOf<SourceConfig?>(null) }
     var editing by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
     editing?.let { row -> row.edit?.let { tv.halko.app.ui.live.SettingTextDialog(row.title, it) { editing = null } } }
+    // A setting with several values lists them, the one in use ticked, rather than stepping on each tap.
+    var picking by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
+    picking?.let { row -> SettingPickerSheet(row) { picking = null } }
+    var asking by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
+    asking?.let { row -> SettingConfirmDialog(row) { asking = null } }
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = { BackBar("Playlists", onBack) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item {
@@ -235,7 +269,14 @@ fun MobilePlaylistsScreen(
                     ListItem(
                         headlineContent = { Text(row.title) },
                         supportingContent = row.value.takeIf { it.isNotEmpty() }?.let { v -> { Text(v) } },
-                        modifier = Modifier.clickable { if (row.edit != null) editing = row else row.onClick() },
+                        modifier = Modifier.clickable {
+                            when {
+                                row.edit != null -> editing = row
+                                row.choices != null -> picking = row
+                                row.confirm != null -> asking = row
+                                else -> row.onClick()
+                            }
+                        },
                     )
                 }
             }
@@ -309,6 +350,8 @@ fun MobileAddPlaylistScreen(
                                 else -> KeyboardType.Text
                             },
                             autoCorrectEnabled = false,
+                            // The keyboard's key moves on to the next field; the last one closes the keyboard.
+                            imeAction = if (field == fields.last()) ImeAction.Done else ImeAction.Next,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -340,7 +383,8 @@ private fun MobileCodeSignInOffer(offer: tv.halko.app.ui.sources.CodeSignInOffer
         return
     }
     Column {
-        androidx.compose.material3.OutlinedButton(onClick = { offer.onStart(address) }, modifier = Modifier.fillMaxWidth()) {
+        // Not a stop for the keyboard's Next, which goes from the address to the next field; a tap still opens it.
+        androidx.compose.material3.OutlinedButton(onClick = { offer.onStart(address) }, modifier = Modifier.fillMaxWidth().focusProperties { canFocus = false }) {
             Text(tv.halko.app.ui.sources.CodeSignInOffer.LABEL)
         }
         Spacer(Modifier.height(4.dp))
@@ -349,6 +393,55 @@ private fun MobileCodeSignInOffer(offer: tv.halko.app.ui.sources.CodeSignInOffer
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * On the phone, a setting that is only on or off (or shown or hidden) is drawn as a switch: true or false for those,
+ * null for a row with other values, a sub-page or a text field, which keeps its value as text.
+ */
+internal fun switchState(row: tv.halko.app.ui.live.SettingRow): Boolean? =
+    if (row.children != null || row.edit != null || row.choices != null || row.confirm != null || row.opens) null
+    else when (row.value) {
+        "On", "Shown" -> true
+        "Off", "Hidden" -> false
+        else -> null
+    }
+
+/** Asks [row]'s question before it acts; Cancel leaves everything as it was. */
+@Composable
+private fun SettingConfirmDialog(row: tv.halko.app.ui.live.SettingRow, onDone: () -> Unit) {
+    val ask = row.confirm ?: return
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(ask.question) },
+        text = { Text(ask.detail) },
+        confirmButton = { TextButton(onClick = { onDone(); row.onClick() }) { Text(ask.action, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingPickerSheet(row: tv.halko.app.ui.live.SettingRow, onDone: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDone) {
+        Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        androidx.compose.foundation.lazy.LazyColumn {
+            items(row.choices.orEmpty().size) { i ->
+                val choice = row.choices.orEmpty()[i]
+                ListItem(
+                    headlineContent = { Text(choice.label) },
+                    trailingContent = {
+                        if (choice.chosen) Icon(androidx.compose.material.icons.Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    modifier = Modifier.selectable(selected = choice.chosen, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                        choice.pick()
+                        onDone()
+                    },
+                )
+            }
+            item { androidx.compose.foundation.layout.Spacer(Modifier.height(24.dp)) }
+        }
     }
 }
 
@@ -369,6 +462,11 @@ fun MobileLiveSettingsScreen(
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
     editing?.let { row -> row.edit?.let { tv.halko.app.ui.live.SettingTextDialog(row.title, it) { editing = null } } }
+    // A setting with several values lists them, the one in use ticked, rather than stepping on each tap.
+    var picking by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
+    picking?.let { row -> SettingPickerSheet(row) { picking = null } }
+    var asking by remember { mutableStateOf<tv.halko.app.ui.live.SettingRow?>(null) }
+    asking?.let { row -> SettingConfirmDialog(row) { asking = null } }
     // Group rows open their rows in place; Back (or the bar's arrow) closes the innermost.
     var path by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialPath.joinToString("\n")) }
     val opened = tv.halko.app.ui.live.openedGroups(rows, path.split('\n').filter { it.isNotEmpty() })
@@ -415,18 +513,40 @@ fun MobileLiveSettingsScreen(
                         modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                     )
                 }
+                val on = switchState(row)
+                val shownValue = if (row.children != null || row.opens) "${row.value}  ›".trim() else row.value
+                val below = on == null && valueBelowTitle(androidx.compose.ui.platform.LocalDensity.current.fontScale, shownValue)
                 ListItem(
                     headlineContent = { Text(row.title) },
-                    // The line under the title says what the value means, as on the TV.
-                    supportingContent = row.detail?.let { d -> { Text(d, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                    // The line under the title says what the value means, as on the TV; with large text the value
+                    // goes there too, so it never squeezes the title into a column of letters.
+                    supportingContent = if (below || row.detail != null) {
+                        {
+                            Column {
+                                if (below) Text(shownValue, color = MaterialTheme.colorScheme.primary)
+                                row.detail?.let { d -> Text(d, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     leadingContent = row.sample,
                     trailingContent = {
-                        Text(if (row.children != null) "${row.value}  ›".trim() else row.value, color = MaterialTheme.colorScheme.primary)
+                        // The row is the switch: a tap anywhere on it flips the value, as the TV's press does.
+                        if (on != null) androidx.compose.material3.Switch(checked = on, onCheckedChange = null)
+                        else if (!below) Text(shownValue, color = MaterialTheme.colorScheme.primary)
                     },
-                    modifier = Modifier.clickable {
+                    modifier = on?.let { checked ->
+                        Modifier.toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch) {
+                            row.onClick()
+                            if (row.back) leave()
+                        }
+                    } ?: Modifier.clickable {
                         when {
                             row.children != null -> path = (opened + row).joinToString("\n") { it.key }
                             row.edit != null -> editing = row
+                            row.choices != null -> picking = row
+                            row.confirm != null -> asking = row
                             else -> {
                                 row.onClick()
                                 if (row.back) leave()
@@ -475,3 +595,9 @@ private fun ChoiceCard(row: tv.halko.app.ui.live.SettingRow, modifier: Modifier,
         row.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+/** The text size from which a settings row shows its value under the title rather than beside it. */
+internal const val VALUE_BELOW_FROM_SCALE = 1.5f
+
+/** Whether a settings row's [value] goes under its title: with large system text, where beside it would crowd the title. */
+internal fun valueBelowTitle(fontScale: Float, value: String): Boolean = fontScale >= VALUE_BELOW_FROM_SCALE && value.isNotEmpty()

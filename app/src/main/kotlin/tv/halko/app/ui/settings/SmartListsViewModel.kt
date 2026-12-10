@@ -18,6 +18,7 @@ import tv.halko.app.data.smart.TitleRule
 import tv.halko.app.data.smart.WatchRule
 import tv.halko.app.ui.live.SettingRow
 import tv.halko.app.ui.live.TextEdit
+import tv.halko.app.ui.live.settingChoices
 import tv.halko.app.ui.live.settingsGroup
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,8 +90,12 @@ class SmartListsViewModel(
         val onHome = layout.rows.firstOrNull { it.key == key }?.shown ?: true
         val found = s.matches[id]
 
-        fun <T> choice(title: String, section: String, shown: String, choices: List<T>, current: T, set: (SmartList, T) -> SmartList) =
-            SettingRow(title, shown, section = section) { edit(id) { set(it, choices[(choices.indexOf(current) + 1) % choices.size]) } }
+        /** The TV steps to the next of [choices] with OK; the phone lists them, each named by [label]. */
+        fun <T> choice(title: String, section: String, choices: List<T>, current: T, label: (T) -> String, set: (SmartList, T) -> SmartList) =
+            SettingRow(
+                title, label(current), section = section,
+                choices = settingChoices(choices, current, label) { v -> edit(id) { set(it, v) } },
+            ) { edit(id) { set(it, choices[(choices.indexOf(current) + 1) % choices.size]) } }
 
         fun toggle(title: String, section: String, on: Boolean, set: (SmartList, Boolean) -> SmartList) =
             SettingRow(title, if (on) "Yes" else "Any", section = section) { edit(id) { set(it, !on) } }
@@ -143,34 +148,34 @@ class SmartListsViewModel(
                     children = found?.takeIf { it.isNotEmpty() }?.map { SettingRow(it, "", key = "match:$it") },
                 ),
             )
-            add(choice("Films or shows", what, list.titles.label, TitleRule.entries, list.titles) { l, v -> l.copy(titles = v) })
-            add(choice("Watched", what, list.watch.label, WatchRule.entries, list.watch) { l, v -> l.copy(watch = v) })
+            add(choice("Films or shows", what, TitleRule.entries, list.titles, { it.label }) { l, v -> l.copy(titles = v) })
+            add(choice("Watched", what, WatchRule.entries, list.watch, { it.label }) { l, v -> l.copy(watch = v) })
             add(several("Genres (any of)", what, s.genres, list.genres, "Any") { l, v -> l.copy(genres = v) })
             add(several("Leave out genres", what, s.genres, list.excludedGenres, "None") { l, v -> l.copy(excludedGenres = v) })
-            add(choice("Decade", what, list.decade?.let { "${it}s" } ?: "Any", decades, list.decade) { l, v -> l.copy(decade = v) })
+            add(choice("Decade", what, decades, list.decade, { d -> d?.let { "${it}s" } ?: "Any" }) { l, v -> l.copy(decade = v) })
             add(
-                choice("Released", what, releasedLabel(list.releasedWithinYears), SmartList.RELEASE_YEARS, list.releasedWithinYears) { l, v ->
+                choice("Released", what, SmartList.RELEASE_YEARS, list.releasedWithinYears, ::releasedLabel) { l, v ->
                     l.copy(releasedWithinYears = v)
                 },
             )
-            add(choice("Lowest score", what, list.minScore?.let { "$it out of 10" } ?: "Any", SmartList.SCORES, list.minScore) { l, v -> l.copy(minScore = v) })
+            add(choice("Lowest score", what, SmartList.SCORES, list.minScore, { n -> n?.let { "$it out of 10" } ?: "Any" }) { l, v -> l.copy(minScore = v) })
             add(several("Age ratings", what, s.contentRatings, list.contentRatings, "Any") { l, v -> l.copy(contentRatings = v) })
             add(
-                choice("Longest film", what, list.maxMinutes?.let { "$it minutes" } ?: "Any", SmartList.LENGTHS, list.maxMinutes) { l, v ->
+                choice("Longest film", what, SmartList.LENGTHS, list.maxMinutes, { n -> n?.let { "$it minutes" } ?: "Any" }) { l, v ->
                     l.copy(maxMinutes = v)
                 },
             )
-            add(choice("Added", what, addedLabel(list.addedWithinDays), SmartList.ADDED_DAYS, list.addedWithinDays) { l, v -> l.copy(addedWithinDays = v) })
+            add(choice("Added", what, SmartList.ADDED_DAYS, list.addedWithinDays, ::addedLabel) { l, v -> l.copy(addedWithinDays = v) })
             if (s.servers.size > 1 || list.server != null) {
-                val name = list.server?.let { chosen -> s.servers.firstOrNull { it.first == chosen }?.second ?: "A removed server" } ?: "All"
-                add(choice("Server", what, name, serverIds, list.server) { l, v -> l.copy(server = v) })
+                val name = { server: String? -> server?.let { chosen -> s.servers.firstOrNull { it.first == chosen }?.second ?: "A removed server" } ?: "All" }
+                add(choice("Server", what, serverIds, list.server, name) { l, v -> l.copy(server = v) })
             }
-            add(choice("Resolution", file, list.quality.label, QualityRule.entries, list.quality) { l, v -> l.copy(quality = v) })
-            add(choice("HDR", file, list.picture.label, PictureRule.entries, list.picture) { l, v -> l.copy(picture = v) })
+            add(choice("Resolution", file, QualityRule.entries, list.quality, { it.label }) { l, v -> l.copy(quality = v) })
+            add(choice("HDR", file, PictureRule.entries, list.picture, { it.label }) { l, v -> l.copy(picture = v) })
             add(toggle("Dolby Atmos only", file, list.atmos) { l, v -> l.copy(atmos = v) })
             add(toggle("With subtitles only", file, list.subtitles) { l, v -> l.copy(subtitles = v) })
-            add(choice("Sorted by", order, list.sort.label, SmartSort.entries, list.sort) { l, v -> l.copy(sort = v) })
-            add(choice("Titles in the row", order, "Up to ${list.limit}", SmartList.LIMITS, list.limit) { l, v -> l.copy(limit = v) })
+            add(choice("Sorted by", order, SmartSort.entries, list.sort, { it.label }) { l, v -> l.copy(sort = v) })
+            add(choice("Titles in the row", order, SmartList.LIMITS, list.limit, { "Up to $it" }) { l, v -> l.copy(limit = v) })
             add(
                 SettingRow(
                     "Delete this list", "", section = " ",

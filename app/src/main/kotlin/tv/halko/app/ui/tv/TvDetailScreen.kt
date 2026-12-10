@@ -170,6 +170,7 @@ private fun TvDetailContent(
                     details = details,
                     servers = state.servers,
                     primaryAction = primaryAction,
+                    resumeElsewhereMs = state.resumeElsewhereMs,
                     onPlay = onPlay,
                     onToggleWatched = onToggleWatched,
                     onOpenItem = onOpenItem,

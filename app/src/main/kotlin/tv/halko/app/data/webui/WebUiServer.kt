@@ -356,6 +356,15 @@ internal class WebUiServer(
                     if (leave != null) c.syncManager.local.changeOptions(c.profileManager.active.value) { it.copy(leaveWhenWatched = leave) }
                     ok(keys())
                 }
+                // Typed on the phone, searched on the TV: only while Halko is on screen there and nothing is playing.
+                path == "/api/search" && method == Method.POST -> {
+                    val typed = (body(s)["q"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    when (manager.remoteSearch.send(typed)) {
+                        RemoteSearch.Sent.YES -> ok(buildJsonObject { put("sent", true) })
+                        RemoteSearch.Sent.EMPTY -> throw HttpError(Response.Status.BAD_REQUEST, "Type something to search for.")
+                        RemoteSearch.Sent.NOT_SHOWING -> throw HttpError(Response.Status.CONFLICT, "Halko can't search right now. Open it on the TV, stop anything playing, then search again.")
+                    }
+                }
                 path == "/api/sync/now" && method == Method.POST -> {
                     c.syncManager.syncNow()
                     ok(keys())
@@ -368,7 +377,8 @@ internal class WebUiServer(
                     b["player"]?.jsonObject?.let { p ->
                         c.settings.updatePlayer {
                             it.copy(
-                                autoSkipIntro = p.bool("autoSkipIntro") ?: it.autoSkipIntro,
+                                introSkip = p.index("introSkip", tv.halko.app.data.settings.IntroSkip.entries.size)
+                                    ?.let { i -> tv.halko.app.data.settings.IntroSkip.entries[i] } ?: it.introSkip,
                                 autoPlayNext = p.bool("autoPlayNext") ?: it.autoPlayNext,
                                 cinemaTrailers = p.int("cinemaTrailers")?.coerceIn(0, tv.halko.app.data.settings.PlayerSettings.MAX_TRAILERS) ?: it.cinemaTrailers,
                                 matchFrameRate = p.bool("matchFrameRate") ?: it.matchFrameRate,
@@ -805,7 +815,7 @@ internal class WebUiServer(
         return buildJsonObject {
             putJsonObject("general") { put("country", c.country.code.value) }
             putJsonObject("player") {
-                put("autoSkipIntro", p.autoSkipIntro)
+                put("introSkip", p.introSkip.ordinal)
                 put("autoPlayNext", p.autoPlayNext)
                 put("cinemaTrailers", p.cinemaTrailers)
                 put("matchFrameRate", p.matchFrameRate)
@@ -884,6 +894,7 @@ internal class WebUiServer(
                     }
                 }
                 put("overlayTimeoutSec", choices(LiveSettingsViewModel.OVERLAY_TIMEOUTS.map { it to if (it == 0) "Never" else "$it seconds" }))
+                put("introSkip", buildJsonArray { tv.halko.app.data.settings.IntroSkip.entries.forEach { add(it.label) } })
                 put("subtitleSize", buildJsonArray { SUBTITLE_SIZES.forEach { add(it) } })
                 put("subtitleColour", buildJsonArray { SUBTITLE_COLOURS.forEach { add(it) } })
                 put("subtitleBackground", buildJsonArray { SUBTITLE_BACKGROUNDS.forEach { add(it) } })

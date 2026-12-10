@@ -136,7 +136,7 @@ class SiloSource internal constructor(
         }.let(::remember)
     }
 
-    override suspend fun onDeck(): List<MediaItem> {
+    override suspend fun onDeck(nextUpSinceEpochMs: Long?): List<MediaItem> {
         val continueWatching = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }
         return remember(continueWatching.flatMap { it.items }.map(mapper::item))
     }

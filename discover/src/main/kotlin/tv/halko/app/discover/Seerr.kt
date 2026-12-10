@@ -375,6 +375,11 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
             return SeerrTitle(name, text("posterPath")?.let { "https://image.tmdb.org/t/p/w342$it" })
         }
 
+        /** The address as a person would read it in the sign-in dialog: host, and the port when it isn't the scheme's own. */
+        fun place(input: String): String? = normalize(input)?.let { u ->
+            if (u.port == HttpUrl.defaultPort(u.scheme)) u.host else "${u.host}:${u.port}"
+        }
+
         fun normalize(input: String): HttpUrl? {
             val trimmed = input.trim().trimEnd('/')
             if (trimmed.isEmpty()) return null

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -94,8 +95,16 @@ fun SearchScreen(
                     text = it
                     onQuery(it)
                 },
-                placeholder = { Text("Movies, shows, channels, programmes…") },
+                placeholder = { Text(if (isTelevision) "Movies, shows, channels, programmes…" else "Titles, channels, programmes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                // On the phone, one tap empties the field; the TV's remote has no use for it.
+                trailingIcon = if (!isTelevision && text.isNotEmpty()) {
+                    {
+                        androidx.compose.material3.IconButton(onClick = { text = ""; onQuery("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                        }
+                    }
+                } else null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {

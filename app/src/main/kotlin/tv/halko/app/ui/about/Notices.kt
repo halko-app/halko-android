@@ -41,6 +41,62 @@ object Notices {
     /** The short credit that travels with every offer of a streaming service (title pages, "Play from…", dialogs). */
     const val JUSTWATCH_SHORT = "Streaming availability from JustWatch."
 
+    /** One place Halko connects to, and what it receives there. */
+    data class Connection(val who: String, val what: String)
+
+    /**
+     * Credits and notices › What leaves this device: every place Halko connects to, in the privacy notice's words
+     * (halko.tv/legal.html). The release checks keep the two in step.
+     */
+    const val LEAVES_INTRO =
+        "Halko has no accounts of its own, no advertising and no analytics, and sends no crash reports. It connects only to these."
+
+    val connections = listOf(
+        Connection(
+            "Your servers and playlists",
+            "Sign-in details, this device's name and the video, sound and HDR formats it and your TV can play, what you browse, " +
+                "search and play, and your watch progress. Whoever runs a server can see this. Playlist providers, and the hosts " +
+                "of their channel logos and guides, see your network address and requests.",
+        ),
+        Connection(
+            "Plex's account service, if you add a Plex server",
+            "Your Plex sign-in and this device's name, to find your Plex servers and their addresses and, with Plex Home, " +
+                "its users. Plex runs this service.",
+        ),
+        Connection(
+            "TMDB, if you set it up",
+            "Searches, the titles Halko looks up, and images. For watchlist alerts, the release dates of those titles a few times " +
+                "a day. Posters in notifications come from TMDB's image server even if you haven't set TMDB up.",
+        ),
+        Connection(
+            "MDBList, Trakt and Simkl, if you connect them",
+            "Your sign-in or key, the titles you look up and, for the features you turn on, watch history, watchlists, ratings " +
+                "and what you're playing.",
+        ),
+        Connection(
+            "Overseerr or Jellyseerr, if you add one",
+            "Each profile's sign-in: with a Plex server, the profile's Plex sign-in when you first request or sign in; otherwise " +
+                "the user name and password you type once, which Halko doesn't keep. Also the titles whose pages you open, your " +
+                "requests and, while Halko is open, a check of your own requests every 15 minutes for notifications.",
+        ),
+        Connection(
+            "halko.tv and GitHub",
+            "Update checks and downloads. Like any website, halko.tv sees your network address; Halko sends nothing else. " +
+                "Automatic checks can be turned off in Settings › About & updates.",
+        ),
+        Connection(
+            "Your TV's home screen and search",
+            "On TVs that support it: titles and artwork for Continue Watching, watchlist titles that are out or on your server, " +
+                "and search results.",
+        ),
+        Connection(
+            "Other apps",
+            "A YouTube trailer or an external player opens in that app, with the address it needs.",
+        ),
+    )
+
+    const val LEAVES_END = "Each of these handles what it receives under its own privacy policy. The full privacy notice is on the legal page."
+
     data class Credit(val name: String, val use: String)
 
     val credits = listOf(

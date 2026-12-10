@@ -6,6 +6,7 @@ package tv.halko.app.ui.mobile
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +25,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +57,31 @@ import tv.halko.app.provider.SourceConfig
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.ui.sources.LinkState
 import tv.halko.app.ui.sources.kindLabel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BackOverArtwork(onBack: () -> Unit, modifier: Modifier = Modifier) =
+    OverArtworkButton(onBack, Icons.AutoMirrored.Rounded.ArrowBack, "Back", modifier)
+
+/** A button drawn over artwork, on a dark circle so it shows on light pictures too. */
+@Composable
+internal fun OverArtworkButton(
+    onClick: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier,
+        colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
+            containerColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f),
+            contentColor = androidx.compose.ui.graphics.Color.White,
+        ),
+    ) {
+        Icon(icon, contentDescription = label)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,9 +137,17 @@ fun MobileSourcesScreen(
                 }
             }
             items(sources, key = { it.id.value }) { source ->
+                // One menu for what can be done to a server: a tap on the row or on ⋮ opens it, so renaming is found and
+                // Remove no longer sits a thumb's width from Switch user.
+                var menu by remember { mutableStateOf(false) }
+                val name = tv.halko.app.ui.sources.shownName(source)
+                val optionsLabel = serverOptionsLabel(
+                    sources.map { tv.halko.app.ui.sources.shownName(it) to kindLabel(it.factoryKind) },
+                    sources.indexOf(source),
+                )
                 ListItem(
-                    headlineContent = { Text(tv.halko.app.ui.sources.shownName(source)) },
-                    modifier = Modifier.clickable { renaming = source },
+                    headlineContent = { Text(name) },
+                    modifier = Modifier.clickable(onClickLabel = optionsLabel) { menu = true },
                     supportingContent = {
                         val at = sources.indexOf(source) + 1
                         Text(if (sources.size > 1) "Priority $at · ${kindLabel(source.factoryKind)}" else kindLabel(source.factoryKind))
@@ -121,12 +157,27 @@ fun MobileSourcesScreen(
                         else Icon(Icons.Rounded.Dns, contentDescription = null)
                     },
                     trailingContent = {
-                        Row {
-                            IconButton(onClick = { onSwitchUser(source.id) }) {
-                                Icon(Icons.Rounded.SwitchAccount, contentDescription = "Switch user on ${tv.halko.app.ui.sources.shownName(source)}")
+                        Box {
+                            IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = optionsLabel)
                             }
-                            IconButton(onClick = { confirmRemove = source }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Remove ${tv.halko.app.ui.sources.shownName(source)}")
+                            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Rename") },
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                    onClick = { menu = false; renaming = source },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Switch user") },
+                                    leadingIcon = { Icon(Icons.Rounded.SwitchAccount, contentDescription = null) },
+                                    onClick = { menu = false; onSwitchUser(source.id) },
+                                )
+                                androidx.compose.material3.HorizontalDivider()
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { menu = false; confirmRemove = source },
+                                )
                             }
                         }
                     },
@@ -177,6 +228,18 @@ fun MobileSourcesScreen(
     }
 }
 
+/** Copies a sign-in code, to paste on a page opened on this phone; it says "Copied" once it has. */
+@Composable
+private fun CopyCodeButton(code: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var copied by remember(code) { mutableStateOf(false) }
+    TextButton(onClick = {
+        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Sign-in code", code))
+        copied = true
+    }) { Text(if (copied) "Copied" else "Copy code") }
+}
+
 @Composable
 fun MobileLinkScreen(
     kind: String,
@@ -203,6 +266,8 @@ fun MobileLinkScreen(
                     Text(state.instructions, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     Text(state.code, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
+                    Spacer(Modifier.height(8.dp))
+                    CopyCodeButton(state.code)
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "This screen updates automatically once the code is approved.",
@@ -214,7 +279,10 @@ fun MobileLinkScreen(
                     Text("Go to ${state.url.removePrefix("https://").removePrefix("http://")} and enter", textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     Text(state.code, fontSize = 48.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(8.dp))
+                    // On the same phone, the code is pasted into the page the button below opens.
+                    CopyCodeButton(state.code)
+                    Spacer(Modifier.height(16.dp))
                     Button(onClick = { uriHandler.openUri(state.url) }) { Text("Open ${state.url.removePrefix("https://").removePrefix("http://")}") }
                     Spacer(Modifier.height(16.dp))
                     Text(
@@ -293,4 +361,13 @@ fun MobileRenameDialog(config: tv.halko.app.provider.SourceConfig, onSave: (Stri
         confirmButton = { TextButton(onClick = { onSave(text); onDismiss() }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/**
+ * What a screen reader says for the options of server [index] in [servers] (shown name to kind, in priority order): its
+ * name, with its kind and priority added when another server has the same name.
+ */
+internal fun serverOptionsLabel(servers: List<Pair<String, String>>, index: Int): String {
+    val (name, kind) = servers[index]
+    return if (servers.count { it.first == name } > 1) "Options for $name ($kind, priority ${index + 1})" else "Options for $name"
 }

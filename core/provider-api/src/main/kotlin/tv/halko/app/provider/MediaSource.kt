@@ -56,7 +56,11 @@ interface MediaSource {
     /** Seasons of a show, episodes of a season. */
     suspend fun children(ref: MediaRef): List<MediaItem>
 
-    suspend fun onDeck(): List<MediaItem> = emptyList()
+    /**
+     * Continue watching: titles in progress, then the next episode of shows being watched. With [nextUpSinceEpochMs],
+     * a server that can filter by it leaves out next episodes of shows not watched since then; others send them all.
+     */
+    suspend fun onDeck(nextUpSinceEpochMs: Long? = null): List<MediaItem> = emptyList()
     suspend fun watchlist(): List<MediaItem> = emptyList()
     suspend fun recommended(): List<MediaItem> = emptyList()
 

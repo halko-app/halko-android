@@ -51,6 +51,8 @@ sealed interface DetailState {
         val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
         /** Where a film or show can still be requested: places that serve a server without it. Empty hides the button. */
         val requestPlaces: List<tv.halko.app.data.discover.TargetState> = emptyList(),
+        /** Progress on another server's copy when this one has none: Play resumes this copy there. */
+        val resumeElsewhereMs: Long? = null,
     ) : DetailState
 }
 
@@ -117,24 +119,32 @@ class DetailViewModel(
     @Volatile private var copies: List<MediaItem> = emptyList()
 
     /**
-     * What Play on this page starts for [target]: for the page's own title, the copy chosen across servers (resume
-     * where it was being watched, else the best version, then server priority), with the rest kept as fallbacks.
+     * What Play on this page starts for [target]: for the page's own title, the copy this page shows (resuming where
+     * it, or else another server's copy, was being watched), or with no progress anywhere the best version, then server
+     * priority; the rest are kept as fallbacks.
      */
     fun playTarget(target: MediaRef): MediaRef {
         val item = (_state.value as? DetailState.Loaded)?.item ?: return target
         if (target != ref || copies.isEmpty()) return target
         val store = tv.halko.app.player.PlayOptionsStore
         val fromStart = store.isStartOver(ref)
+        val priority = registry.sources.value.map { it.id }
         val order = tv.halko.app.data.catalog.CopyChoice.refsFor(
             opened = item,
             copies = copies,
-            priority = registry.sources.value.map { it.id },
+            priority = priority,
             fromStart = fromStart,
             keepOpened = !store[ref].isDefault,
             allow4k = allow4k,
         )
         val chosen = order.first()
         tv.halko.app.player.PlayFallbacks[chosen] = order.drop(1)
+        val elsewhere = elsewhereResume(item).takeIf { !fromStart && chosen == ref }
+        if (elsewhere != null) {
+            // This copy starts where another server's copy was being watched, and counts as a resume.
+            tv.halko.app.player.PlayFallbacks.handOver(chosen, elsewhere, notice = null, resuming = true)
+            return chosen
+        }
         // A resume: the player asks before moving to another server, and starts that one here.
         val chosenCopy = if (chosen == ref) item else copies.firstOrNull { it.ref == chosen }
         tv.halko.app.player.PlayFallbacks.resumeAt(
@@ -189,6 +199,8 @@ class DetailViewModel(
                 here = previous?.here,
                 offers = previous?.offers.orEmpty(),
                 requestPlaces = previous?.requestPlaces.orEmpty(),
+                // From the copies the last load found, so the button doesn't flick to "Play" while they're read again.
+                resumeElsewhereMs = elsewhereResume(item),
             )
             when (item.type) {
                 MediaType.SHOW -> {
@@ -281,10 +293,19 @@ class DetailViewModel(
         }
     }
 
+    /** Another server's progress that Play on this page resumes [item] at; null when it has its own or there is none. */
+    private fun elsewhereResume(item: MediaItem): Long? {
+        if (item.type != MediaType.MOVIE || (item.watchState.positionMs > 0 && !item.watchState.watched)) return null
+        return tv.halko.app.data.catalog.CopyChoice.resumePosition(item, copies, registry.sources.value.map { it.id })
+    }
+
+    private fun showElsewhereResume() = step { it.copy(resumeElsewhereMs = elsewhereResume(it.item)) }
+
     private suspend fun serversFor(item: MediaItem): List<ServerCopy> {
         if (item.type != MediaType.MOVIE && item.type != MediaType.SHOW) return emptyList()
         val found = catalog?.let { attempt { it.copiesOf(item) } }.orEmpty()
         copies = found
+        showElsewhereResume()
         if (item.type == MediaType.SHOW && !tv.halko.app.data.series.ChosenServer.isChosen(ref)) {
             val home = attempt { seriesServer(item) }
             found.firstOrNull { it.ref.source == home && it.ref != ref }?.let { _redirect.value = it.ref }
@@ -303,6 +324,7 @@ class DetailViewModel(
                     }.awaitAll()
                 }
                 copies = live
+                showElsewhereResume()
             }
         }
         return serverCopies(ref, found, serverName, serverKind)
@@ -367,11 +389,13 @@ fun formatRuntime(ms: Long): String {
     return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 }
 
-/** Label for the primary action: resume where partially watched, otherwise play. */
-fun MediaItem.playLabel(): String {
-    val position = watchState.positionMs
-    return if (position > 0 && !watchState.watched) "Resume from ${formatTimestamp(position)}" else "Play"
-}
+/** Where Play resumes this copy: its own progress, else [elsewhereMs] (another server's copy); null to play from the start. */
+fun MediaItem.resumesAt(elsewhereMs: Long? = null): Long? =
+    watchState.positionMs.takeIf { it > 0 && !watchState.watched } ?: elsewhereMs?.takeIf { it > 0 }
+
+/** Label for the primary action: resume where partially watched (here or, given [elsewhereMs], on another server), otherwise play. */
+fun MediaItem.playLabel(elsewhereMs: Long? = null): String =
+    resumesAt(elsewhereMs)?.let { "Resume from ${formatTimestamp(it)}" } ?: "Play"
 
 fun formatTimestamp(ms: Long): String {
     val total = ms / 1000

@@ -66,7 +66,7 @@ class HomeAggregatorTest {
         override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page<MediaItem>(emptyList())
         override suspend fun item(ref: MediaRef): MediaItem = error("unused")
         override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
-        override suspend fun onDeck(): List<MediaItem> {
+        override suspend fun onDeck(nextUpSinceEpochMs: Long?): List<MediaItem> {
             requests++
             (unreachable ?: deckFailure)?.let { throw it }
             return if (fail) error("offline") else deck
@@ -382,6 +382,19 @@ class HomeAggregatorTest {
         val silo = FakeSource("silo", forYou = listOf(Shelf("foryou:1", "Because you watched Trinity", listOf(item("silo", "x")))))
         assertTrue(HomeAggregator().load(listOf(silo)).rows.none { it.kind == HomeRow.Kind.FOR_YOU })
         assertEquals(1, HomeAggregator().forYou(listOf(silo)).size)
+    }
+
+    @Test
+    fun continueWatchingLeavesOutTitlesPastTheDayLimit() = runTest {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 1_000 * day
+        val plex = FakeSource("plex", deck = listOf(item("plex", "old", watchedAt = now - 400 * day), item("plex", "recent", watchedAt = now - 2 * day)))
+        val aggregator = HomeAggregator()
+        val fetched = aggregator.fetch(listOf(plex))
+        fun row(days: Int) = aggregator.assemble(fetched, emptySet(), continueWithinDays = days, nowMs = now).rows
+            .first { it.kind == HomeRow.Kind.CONTINUE_WATCHING }.items.map { it.title }
+        assertEquals(listOf("old", "recent"), row(0).sorted())
+        assertEquals(listOf("recent"), row(30))
     }
 }
 

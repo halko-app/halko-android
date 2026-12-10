@@ -55,7 +55,7 @@ class ChannelManagerViewModel(private val manager: IptvManager) : ViewModel() {
     }
 
     fun channelRows(channels: List<Pair<Channel, Boolean>>, onOpen: (Channel) -> Unit): List<SettingRow> = channels.map { (c, hidden) ->
-        SettingRow(listOfNotNull(c.number?.toString(), c.name).joinToString("  "), if (hidden) "Hidden" else "Shown") { onOpen(c) }
+        SettingRow(listOfNotNull(c.number?.toString(), c.name).joinToString("  "), if (hidden) "Hidden" else "Shown", opens = true) { onOpen(c) }
     }
 
     fun editorRows(playlist: SourceId, id: String, pref: ChannelPref): List<SettingRow> = listOf(
@@ -74,7 +74,16 @@ class ChannelManagerViewModel(private val manager: IptvManager) : ViewModel() {
         SettingRow("Show in lists and the guide", if (pref.hidden) "Hidden" else "Shown") {
             set { manager.setChannelHidden(playlist, id, !pref.hidden) }
         },
-        SettingRow("Reset to the playlist's name and number", resetSummary(pref)) { set { manager.resetChannel(playlist, id) } },
+        SettingRow(
+            "Reset to the playlist's name and number",
+            resetSummary(pref),
+            // Only a channel with changes asks: a reset with nothing to undo does nothing.
+            confirm = tv.halko.app.ui.live.SettingConfirm(
+                "Reset ${pref.name}?",
+                "Its name, number and whether it shows go back to the playlist's. Your changes to it are lost.",
+                "Reset",
+            ).takeIf { resetSummary(pref) != NO_CHANGES },
+        ) { set { manager.resetChannel(playlist, id) } },
     )
 
     private fun set(block: () -> Unit) {
@@ -85,13 +94,15 @@ class ChannelManagerViewModel(private val manager: IptvManager) : ViewModel() {
         fun groupSummary(g: ManagedGroup): String =
             "${g.channels} channel${if (g.channels == 1) "" else "s"}" + if (g.hidden > 0) " · ${g.hidden} hidden" else ""
 
+        const val NO_CHANGES = "No changes"
+
         fun resetSummary(p: ChannelPref): String {
             val changes = listOfNotNull(
                 "renamed".takeIf { p.name != p.originalName },
                 "renumbered".takeIf { p.number != p.originalNumber },
                 "hidden".takeIf { p.hidden },
             )
-            return if (changes.isEmpty()) "No changes" else changes.joinToString(", ").replaceFirstChar { it.uppercase() }
+            return if (changes.isEmpty()) NO_CHANGES else changes.joinToString(", ").replaceFirstChar { it.uppercase() }
         }
 
         /** Wraps the parsed number so "blank = use the playlist's" (null) differs from "invalid" (no result). */

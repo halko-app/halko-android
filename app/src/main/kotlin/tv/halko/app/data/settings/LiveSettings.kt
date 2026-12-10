@@ -50,8 +50,8 @@ data class LiveSettings(
 
 /** Player preferences. */
 data class PlayerSettings(
-    /** Jump past intros and recaps without asking. */
-    val autoSkipIntro: Boolean = false,
+    /** Intros and recaps: a Skip button, jumped past without asking, or left alone. */
+    val introSkip: IntroSkip = IntroSkip.ASK,
     /** Count down and play the next episode at the credits. */
     val autoPlayNext: Boolean = true,
     /** Cinema mode: how many trailers run before a film; 0 is off. */
@@ -109,7 +109,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     private fun readPlayer(p: Preferences): PlayerSettings {
         val d = PlayerSettings()
         return PlayerSettings(
-            autoSkipIntro = p[AUTO_SKIP] ?: d.autoSkipIntro,
+            introSkip = IntroSkip.read(p[INTRO_SKIP], p[AUTO_SKIP]),
             autoPlayNext = p[AUTO_NEXT] ?: d.autoPlayNext,
             cinemaTrailers = p[CINEMA_TRAILERS] ?: d.cinemaTrailers,
             matchFrameRate = p[MATCH_FPS] ?: d.matchFrameRate,
@@ -145,7 +145,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[SUB_ASS_AS_AUTHORED] = next.subtitleAssAsAuthored
             p[SUB_FROM_SERVER] = next.subtitleFromServer
             p[SUB_CHOICE_FROM_SERVER] = next.subtitleChoiceFromServer
-            p[AUTO_SKIP] = next.autoSkipIntro
+            p[INTRO_SKIP] = next.introSkip.name
+            p.remove(AUTO_SKIP)
             p[AUTO_NEXT] = next.autoPlayNext
             p[CINEMA_TRAILERS] = next.cinemaTrailers
             p[MATCH_FPS] = next.matchFrameRate
@@ -231,6 +232,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[HOME_FEATURED] = next.featured
             p[HOME_FEATURED_COUNT] = next.featuredCount
             p[HOME_CONTINUE_RESUMES] = next.continueResumes
+            p[HOME_CONTINUE_DAYS] = next.continueWithinDays
             p[HOME_ROWS] = HomeLayout.encode(next.keepingAbsentLists(HomeLayout.decode(p[HOME_ROWS])))
         }
     }
@@ -252,7 +254,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             featured = p[HOME_FEATURED] ?: true,
             featuredCount = p[HOME_FEATURED_COUNT] ?: tv.halko.app.data.FeaturedPicks.DEFAULT_COUNT,
             rows = HomeLayout.decode(p[HOME_ROWS]),
-            continueResumes = p[HOME_CONTINUE_RESUMES] ?: false)
+            continueResumes = p[HOME_CONTINUE_RESUMES] ?: false,
+            continueWithinDays = p[HOME_CONTINUE_DAYS] ?: 0)
             .withLists(SmartList.decode(p[SMART_LISTS]).map { it.id }, tv.halko.app.data.lists.OnlineList.decode(p[ONLINE_LISTS]).map { it.id })
 
     /** The viewer's own Home rows made from rules. */
@@ -370,6 +373,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val LARGE_TOLD = booleanPreferencesKey("large_libraries_told")
         val HOME_FEATURED_COUNT = androidx.datastore.preferences.core.intPreferencesKey("home_featured_count")
         val HOME_CONTINUE_RESUMES = booleanPreferencesKey("home_continue_resumes")
+        val HOME_CONTINUE_DAYS = androidx.datastore.preferences.core.intPreferencesKey("home_continue_within_days")
         val SMART_LISTS = SMART_LISTS_KEY
         val ONLINE_LISTS = androidx.datastore.preferences.core.stringPreferencesKey("online_lists")
         val HOME_ROWS = HOME_ROWS_KEY
@@ -431,7 +435,9 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val RESUME_LAST = booleanPreferencesKey("live_resume_last_channel")
         val ALL_RECENT_GROUPS = booleanPreferencesKey("live_groups_all_recent")
         val BACKGROUND = booleanPreferencesKey("background_updates")
+        /** Before Never was a choice: on for Automatically. Read once, then replaced by [INTRO_SKIP]. */
         val AUTO_SKIP = booleanPreferencesKey("player_auto_skip_intro")
+        val INTRO_SKIP = androidx.datastore.preferences.core.stringPreferencesKey("player_intro_skip")
         val AUTO_NEXT = booleanPreferencesKey("player_auto_play_next")
         val MATCH_FPS = booleanPreferencesKey("player_match_frame_rate")
         val SUB_SIZE = intPreferencesKey("player_subtitle_size")
