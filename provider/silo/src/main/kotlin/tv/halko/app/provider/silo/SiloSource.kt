@@ -137,9 +137,18 @@ class SiloSource internal constructor(
     }
 
     override suspend fun onDeck(nextUpSinceEpochMs: Long?): List<MediaItem> {
-        val continueWatching = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }
-        return remember(continueWatching.flatMap { it.items }.map(mapper::item))
+        val cards = homeSections().filter { it.sectionType in ON_DECK_SECTIONS }.flatMap { s -> s.items.map { s.sectionType to it } }
+        val history = nextUpSinceEpochMs?.takeIf { cards.any { (section, card) -> isNextUp(section, card) } }?.let {
+            runCatchingCancellable { http.get("/api/v2/history", mapOf("limit" to SiloNextUpAge.PAGE.toString()), HistoryPage.serializer()) }.getOrNull()
+        }
+        val kept = if (history == null) cards else cards.filter { (section, card) ->
+            !isNextUp(section, card) || SiloNextUpAge.keeps(card, history, nextUpSinceEpochMs)
+        }
+        return remember(kept.map { (_, card) -> mapper.item(card) })
     }
+
+    /** A next episode, on a row of its own or (the server's default) inside Continue watching: the card's source says. */
+    private fun isNextUp(sectionType: String, card: CatalogItem) = sectionType == NEXT_UP || card.itemSource == NEXT_UP
 
     override suspend fun subtitleAppearance(): tv.halko.app.provider.SubtitleAppearance? =
         SiloAppearance.parse(

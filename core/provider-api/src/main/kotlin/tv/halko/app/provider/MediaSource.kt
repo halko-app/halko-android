@@ -58,7 +58,7 @@ interface MediaSource {
 
     /**
      * Continue watching: titles in progress, then the next episode of shows being watched. With [nextUpSinceEpochMs],
-     * a server that can filter by it leaves out next episodes of shows not watched since then; others send them all.
+     * next episodes of shows not watched since then are left out, where the server can say; the rest stay.
      */
     suspend fun onDeck(nextUpSinceEpochMs: Long? = null): List<MediaItem> = emptyList()
     suspend fun watchlist(): List<MediaItem> = emptyList()

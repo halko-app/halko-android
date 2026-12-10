@@ -24,6 +24,7 @@ import tv.halko.app.provider.SignInExpiredException
 import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.decodeReply
+import tv.halko.app.provider.runCatchingCancellable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -260,7 +261,16 @@ class PlexSource internal constructor(
             fetch("/library/onDeck", mapOf("includeGuids" to "1"))
         }
         val metadata = c.metadata.ifEmpty { c.hubs.flatMap { it.metadata } }
-        return metadata.map(mapper::item)
+        val kept = if (nextUpSinceEpochMs == null) metadata else PlexNextUpAge.kept(metadata, lastWatchedShows(metadata), nextUpSinceEpochMs)
+        return kept.map(mapper::item)
+    }
+
+    /** When the shows of [deck]'s next episodes were last watched, by key; empty if they can't be read. */
+    private suspend fun lastWatchedShows(deck: List<PlexMetadata>): Map<String, Long> {
+        val shows = deck.filter(PlexNextUpAge::isNext).mapNotNull { it.grandparentRatingKey }.distinct()
+        if (shows.isEmpty()) return emptyMap()
+        val read = runCatchingCancellable { fetch("/library/metadata/${shows.joinToString(",")}").second.metadata }.getOrDefault(emptyList())
+        return read.mapNotNull { show -> show.lastViewedAt?.let { show.ratingKey to it } }.toMap()
     }
 
     override suspend fun search(query: String): List<MediaItem> {
