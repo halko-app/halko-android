@@ -16,6 +16,9 @@ import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.ServerAddress
 import okhttp3.HttpUrl
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -87,7 +90,10 @@ class JellyfinSourceFactory(internal val client: OkHttpClient, private val flavo
     override fun codeSignIn(host: HostContext): CodeSignIn? =
         if (flavour == JfFlavour.JELLYFIN) JfQuickConnect(this, host) else null
 
-    override fun findServers() = JfDiscovery(flavour).find()
+    override fun findServers(have: List<SourceConfig>): Flow<tv.halko.app.provider.FoundServer> {
+        val known = have.mapNotNullTo(HashSet()) { it.values[JfKeys.SERVER_ID] }
+        return JfDiscovery(flavour).find().filter { it.id !in known }.map { it.server }
+    }
 
     override val takesSecondAddress: Boolean = true
 

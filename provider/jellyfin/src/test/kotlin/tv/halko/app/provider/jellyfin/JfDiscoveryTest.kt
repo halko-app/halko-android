@@ -19,7 +19,7 @@ import tv.halko.app.provider.FoundServer
 class JfDiscoveryTest {
     private val sender = InetAddress.getByName("192.168.1.20")
 
-    private fun read(text: String) = JfDiscovery.read(text, sender)
+    private fun read(text: String) = JfDiscovery.read(text, sender)?.server
 
     @Test
     fun anAnswerGivesTheServersNameAndAddress() {
@@ -50,13 +50,13 @@ class JfDiscoveryTest {
 
     @Test
     fun aNameIsMadeSafeToShow() {
-        assertEquals("Den", read("""{"Address":"http://192.168.1.20:8096","Name":" D\u0000en\n"}""")?.name)
+        assertEquals("Den", read("""{"Address":"http://192.168.1.20:8096","Name":" D\u0000e\u202En\n"}""")?.name)
         assertEquals(40, read("""{"Address":"http://192.168.1.20:8096","Name":"${"x".repeat(500)}"}""")?.name?.length)
         assertEquals("192.168.1.20", read("""{"Address":"http://192.168.1.20:8096"}""")?.name)
         assertEquals("http://192.168.1.20:8096/", read("""{"Address":"http://a:b@192.168.1.20:8096/?x=1#y","Name":"Den"}""")?.address)
     }
 
-    /** A server on this machine that answers the question it is asked, twice each time. */
+    /** A server on this machine that answers the question it is asked, from two addresses. */
     private fun <T> withServer(flavour: JfFlavour, block: (JfDiscovery) -> T): T {
         val here = InetAddress.getLoopbackAddress()
         return DatagramSocket(0, here).use { server ->
@@ -65,8 +65,11 @@ class JfDiscoveryTest {
                     while (true) {
                         val asked = DatagramPacket(ByteArray(100), 100).also { server.receive(it) }
                         if (String(asked.data, 0, asked.length) != "Who is JellyfinServer?") continue
-                        val answer = """{"Address":"http://192.0.2.5:8096","Name":"Den"}""".toByteArray()
-                        repeat(2) { server.send(DatagramPacket(answer, answer.size, asked.socketAddress)) }
+                        // The same server, at two addresses.
+                        for (port in listOf(8096, 8097)) {
+                            val answer = """{"Address":"http://192.0.2.5:$port","Name":"Den","Id":"abc"}""".toByteArray()
+                            server.send(DatagramPacket(answer, answer.size, asked.socketAddress))
+                        }
                     }
                 }
             }
@@ -77,16 +80,16 @@ class JfDiscoveryTest {
     @Test
     fun aServerThatAnswersIsFoundOnce() = withServer(JfFlavour.JELLYFIN) { discovery ->
         val found = runBlocking { discovery.find().toList() }
-        assertEquals(listOf("Den" to "http://127.0.0.1:8096/"), found.map { it.name to it.address })
+        assertEquals(listOf("Den" to "http://127.0.0.1:8096/"), found.map { it.server.name to it.server.address })
     }
 
     @Test
     fun theOtherKindOfServerIsntAsked() = withServer(JfFlavour.EMBY) { discovery ->
-        assertEquals(emptyList<FoundServer>(), runBlocking { discovery.find().toList() })
+        assertEquals(emptyList<JfDiscovery.Found>(), runBlocking { discovery.find().toList() })
     }
 
     @Test
     fun leavingThePageStopsTheSearch() = withServer(JfFlavour.JELLYFIN) { discovery ->
-        assertEquals("Den", runBlocking { discovery.find().first() }.name)
+        assertEquals("Den", runBlocking { discovery.find().first() }.server.name)
     }
 }

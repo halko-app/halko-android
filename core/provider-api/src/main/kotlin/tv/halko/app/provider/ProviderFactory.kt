@@ -125,8 +125,8 @@ interface ProviderFactory<out T> {
     suspend fun configure(input: Map<String, String>, host: HostContext): List<SourceConfig> =
         throw UnsupportedOperationException("$kind is set up with deviceAuth")
 
-    /** Servers of this kind on the home network, as they answer; none when the kind can't be looked for. */
-    fun findServers(): Flow<FoundServer> = emptyFlow()
+    /** Servers of this kind on the home network that aren't among [have], as they answer; none when the kind can't be looked for. */
+    fun findServers(have: List<SourceConfig>): Flow<FoundServer> = emptyFlow()
 
     /** Whether a server of this kind can be given a second address; not when the service itself lists them all. */
     val takesSecondAddress: Boolean get() = false

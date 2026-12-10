@@ -126,9 +126,9 @@ class SourceManager(
     /** Fields to ask for before sign-in (e.g. a server address); empty when none. */
     fun configFields(kind: String): List<ConfigField> = factories[kind]?.configFields.orEmpty()
 
-    /** Servers of [kind] on the home network, as they answer. */
+    /** Servers of [kind] on the home network that Halko doesn't have, as they answer. */
     fun findServers(kind: String): kotlinx.coroutines.flow.Flow<tv.halko.app.provider.FoundServer> =
-        factories[kind]?.findServers() ?: kotlinx.coroutines.flow.emptyFlow()
+        factories[kind]?.findServers(_configs.value) ?: kotlinx.coroutines.flow.emptyFlow()
 
     /**
      * The server Halko already has at [address], if any, of whatever type: checked before signing in, so adding a
@@ -136,7 +136,8 @@ class SourceManager(
      */
     fun alreadyAt(address: String?): SourceConfig? {
         val typed = address?.takeIf { it.isNotBlank() } ?: return null
-        return _configs.value.firstOrNull { c -> c.values["url"]?.let { tv.halko.app.provider.ServerAddress.same(typed, it) } == true }
+        return _configs.value.firstOrNull { c -> // Emby's is saved with its API's folder on the end.
+            c.values["url"]?.trimEnd('/')?.removeSuffix("/emby")?.let { tv.halko.app.provider.ServerAddress.same(typed, it) } == true }
     }
 
     /** Adds or replaces sources (matched by id). */

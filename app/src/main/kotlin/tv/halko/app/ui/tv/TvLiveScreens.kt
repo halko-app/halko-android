@@ -467,6 +467,8 @@ fun TvAddPlaylistScreen(
     val values = remember { mutableStateMapOf<String, String>() }
     val first = remember { FocusRequester() }
     val afterAddress = remember { FocusRequester() }
+    // How many times a found server was chosen: the row goes, so the focus moves on to the next field.
+    var picked by remember { mutableStateOf(0) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val ready = fields.filter { it.required }.all { !values[it.key].isNullOrBlank() }
     val addressField = fields.firstOrNull { it.kind == ConfigField.Kind.URL }
@@ -474,6 +476,7 @@ fun TvAddPlaylistScreen(
     val codeAllowed = tv.halko.app.ui.sources.codeSignInAllowed(codeSignIn, address) { values.toMap() }
 
     LaunchedEffect(state) { if (state == AddPlaylistState.Added) onDone() }
+    LaunchedEffect(picked) { if (picked > 0) focusSoon(afterAddress) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -482,17 +485,6 @@ fun TvAddPlaylistScreen(
     ) {
         item { TvPageTitle(title) }
         help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it, Modifier.widthIn(max = 760.dp)) } }
-        if (addressField != null && found.isNotEmpty()) {
-            item(key = "found-title") { Text(tv.halko.app.ui.sources.FOUND_SERVERS_TITLE, style = MaterialTheme.typography.titleMedium) }
-            items(found, key = { "found:${it.address}" }) { server ->
-                TvOutlinedButton(onClick = {
-                    values[addressField.key] = server.address.trimEnd('/')
-                    runCatching { afterAddress.requestFocus() }
-                }) {
-                    Text("${server.name} · ${tv.halko.app.ui.sources.shownAddress(server)}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
         fields.forEach { field ->
             item(key = field.key) {
                 OutlinedTextField(
@@ -521,6 +513,22 @@ fun TvAddPlaylistScreen(
                         .then(if (field == fields.first()) Modifier.focusRequester(first) else Modifier)
                         .then(if (field == fields.getOrNull(fields.indexOf(addressField) + 1)) Modifier.focusRequester(afterAddress) else Modifier),
                 )
+            }
+            // Under the address, so they never move it, and only until there is one.
+            if (field == addressField && address.isEmpty() && found.isNotEmpty()) {
+                item(key = "found-title") { Text(tv.halko.app.ui.sources.FOUND_SERVERS_TITLE, style = MaterialTheme.typography.titleMedium) }
+                items(found, key = { "found:${it.address}" }) { server ->
+                    ListItem(
+                        selected = false,
+                        onClick = {
+                            values[field.key] = server.address.trimEnd('/')
+                            picked++
+                        },
+                        headlineContent = { Text(server.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(tv.halko.app.ui.sources.shownAddress(server)) },
+                        modifier = Modifier.width(640.dp),
+                    )
+                }
             }
             if (field == addressField && codeSignIn != null && codeAllowed != null) {
                 item(key = "code-sign-in") { TvCodeSignInOffer(codeSignIn, codeAllowed, address) }

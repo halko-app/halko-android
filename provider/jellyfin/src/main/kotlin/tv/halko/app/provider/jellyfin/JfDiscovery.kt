@@ -35,10 +35,13 @@ internal class JfDiscovery(
     private val listenMs: Long = LISTEN_MS,
 ) {
     @Serializable
-    private data class Answer(@SerialName("Address") val address: String? = null, @SerialName("Name") val name: String? = null)
+    private data class Answer(@SerialName("Address") val address: String? = null, @SerialName("Name") val name: String? = null, @SerialName("Id") val id: String? = null)
+
+    /** A server's answer: which server it says it is, and what to offer. */
+    data class Found(val id: String?, val server: FoundServer)
 
     /** The servers that answer, each once, as they do. It ends by itself after a few seconds. */
-    fun find(): Flow<FoundServer> = flow {
+    fun find(): Flow<Found> = flow {
         DatagramSocket().use { socket ->
             socket.broadcast = true
             socket.soTimeout = TURN_MS
@@ -68,10 +71,14 @@ internal class JfDiscovery(
                     continue
                 }
                 val found = read(String(packet.data, 0, packet.length), packet.address) ?: continue
-                if (seen.add(found.address)) emit(found)
+                // One on two networks answers from both.
+                if (seen.add(found.id ?: found.server.address)) emit(found)
             }
         }
-    }.catch { e -> if (e !is IOException) throw e }.flowOn(Dispatchers.IO)
+    }.catch { e ->
+        // Some devices refuse to list their networks; the address can always be typed.
+        if (e !is Exception) throw e
+    }.flowOn(Dispatchers.IO)
 
     companion object {
         private const val PORT = 7359
@@ -97,7 +104,7 @@ internal class JfDiscovery(
         }.toList()
 
         /** What [text], from [sender], says; null when it isn't a server's answer. */
-        fun read(text: String, sender: InetAddress): FoundServer? {
+        fun read(text: String, sender: InetAddress): Found? {
             val answer = try {
                 JfJson.decodeFromString(Answer.serializer(), text)
             } catch (e: SerializationException) {
@@ -109,8 +116,8 @@ internal class JfDiscovery(
             val isNumber = said.host == "localhost" || ':' in said.host || said.host.all { it.isDigit() || it == '.' }
             val address = (if (isNumber && here != null) said.newBuilder().host(here) else said.newBuilder())
                 .username("").password("").query(null).fragment(null).build()
-            val name = answer.name.orEmpty().filterNot { it.isISOControl() }.trim().take(MAX_NAME)
-            return FoundServer(name.ifEmpty { address.host }, address.toString())
+            val name = answer.name.orEmpty().filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim().take(MAX_NAME)
+            return Found(answer.id?.takeIf { it.isNotBlank() }, FoundServer(name.ifEmpty { address.host }, address.toString()))
         }
     }
 }

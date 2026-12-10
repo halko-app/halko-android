@@ -343,20 +343,6 @@ fun MobileAddPlaylistScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             help?.let { item { tv.halko.app.ui.common.SetupHelpSteps(it) } }
-            if (addressField != null && found.isNotEmpty()) {
-                item(key = "found") {
-                    Column {
-                        Text(tv.halko.app.ui.sources.FOUND_SERVERS_TITLE, style = MaterialTheme.typography.titleSmall)
-                        found.forEach { server ->
-                            ListItem(
-                                headlineContent = { Text(server.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = { Text(tv.halko.app.ui.sources.shownAddress(server)) },
-                                modifier = Modifier.clickable(onClickLabel = "Use this server") { values[addressField.key] = server.address.trimEnd('/') },
-                            )
-                        }
-                    }
-                }
-            }
             fields.forEach { field ->
                 item(key = field.key) {
                     OutlinedTextField(
@@ -379,6 +365,21 @@ fun MobileAddPlaylistScreen(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+                // Under the address, so they never move it, and only until there is one.
+                if (field == addressField && address.isEmpty() && found.isNotEmpty()) {
+                    item(key = "found") {
+                        Column {
+                            Text(tv.halko.app.ui.sources.FOUND_SERVERS_TITLE, style = MaterialTheme.typography.titleSmall)
+                            found.forEach { server ->
+                                ListItem(
+                                    headlineContent = { Text(server.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = { Text(tv.halko.app.ui.sources.shownAddress(server)) },
+                                    modifier = Modifier.clickable(onClickLabel = "Use this server") { values[field.key] = server.address.trimEnd('/') },
+                                )
+                            }
+                        }
+                    }
                 }
                 if (field == addressField && codeSignIn != null && codeAllowed != null) {
                     item(key = "code-sign-in") { MobileCodeSignInOffer(codeSignIn, codeAllowed, address) }
