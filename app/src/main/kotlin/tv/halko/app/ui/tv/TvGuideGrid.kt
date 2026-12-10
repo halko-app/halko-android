@@ -65,6 +65,7 @@ import tv.halko.app.ui.theme.TvSurface
 import tv.halko.app.ui.theme.onMenuKey
 import java.text.DateFormat
 import java.util.Date
+import tv.halko.app.ui.theme.onMouseMove
 import tv.halko.app.ui.theme.onWheel
 
 private const val MINUTE = 60_000L
@@ -483,7 +484,9 @@ private fun ProgrammeCell(
             .width(width)
             .fillMaxHeight()
             .padding(end = 3.dp)
-            .onFocusChanged { if (it.isFocused) onFocus() },
+            .onFocusChanged { if (it.isFocused) onFocus() }
+            // The panel above describes the programme under a mouse too, so it can be read without a click.
+            .onMouseMove(onFocus),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (catchup) {

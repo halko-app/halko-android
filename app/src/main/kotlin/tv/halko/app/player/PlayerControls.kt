@@ -104,6 +104,7 @@ import androidx.media3.common.util.UnstableApi
 import tv.halko.app.provider.PlaybackMarker
 import tv.halko.app.ui.theme.HalkoColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import tv.halko.app.ui.theme.onMouseMove
 
@@ -173,6 +174,7 @@ fun PlayerControls(
     var picture by remember { mutableStateOf<String?>(null) }
     var speed by remember { mutableStateOf(1f) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val playFocus = remember { FocusRequester() }
     val panelFocus = remember { PANEL_BUTTONS.associateWith { FocusRequester() } }
     /** The panel last opened: its button gets focus back when the panel closes, until the controls hide. */
@@ -249,7 +251,19 @@ fun PlayerControls(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || visible) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (visible) {
+                    // A mouse leaves the buttons unable to take focus until a key is pressed, so a remote that follows it
+                    // would find the player area focused, where the arrows do nothing.
+                    val arrow = event.key == Key.DirectionUp || event.key == Key.DirectionDown ||
+                        event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+                    val stuck = arrow && areaFocused && dialog == null && !focusHeld
+                    if (stuck) {
+                        poke()
+                        scope.launch { focusControl() }
+                    }
+                    return@onPreviewKeyEvent stuck
+                }
                 when (event.key) {
                     Key.DirectionLeft -> { seekBy(-SEEK_MS); true }
                     Key.DirectionRight -> { seekBy(SEEK_MS); true }
