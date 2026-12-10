@@ -105,6 +105,7 @@ import tv.halko.app.provider.PlaybackMarker
 import tv.halko.app.ui.theme.HalkoColors
 import kotlinx.coroutines.delay
 import java.util.Locale
+import tv.halko.app.ui.theme.onMouseMove
 
 /** One selectable audio or subtitle track. */
 data class TrackChoice(val label: String, val selected: Boolean, val select: (Player) -> Unit)
@@ -265,6 +266,7 @@ fun PlayerControls(
                     else -> false
                 }
             }
+            .onMouseMove { poke() }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                 if (visible) visible = false else poke()
             },
@@ -496,7 +498,7 @@ private fun SeekBar(
     onInteract: () -> Unit,
     previews: SeekPreviewLoader? = null,
     chapters: List<tv.halko.app.provider.Chapter> = emptyList(),
-    /** A touch screen: tap or drag the bar to seek, in a 48 dp band around it. */
+    /** A touch screen: the band that a tap or drag seeks in is 48 dp high. */
     touch: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -535,41 +537,34 @@ private fun SeekBar(
                     Spacer(Modifier.height(6.dp))
                 }
             }
-            // The time label, the bar and (on touch) room below it make one band: a finger anywhere in it seeks,
+            // The time label, the bar and (on touch) room below it make one band: a finger or a mouse anywhere in it seeks,
             // and a screen reader hears it as one slider.
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (touch) {
-                            Modifier
-                                .pointerInput(Unit) {
-                                    detectTapGestures { offset ->
-                                        interact()
-                                        seekTo(seekTargetAt(offset.x, size.width.toFloat(), currentDuration))
-                                    }
-                                }
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { offset ->
-                                            interact()
-                                            dragTarget = seekTargetAt(offset.x, size.width.toFloat(), currentDuration)
-                                        },
-                                        onDragEnd = {
-                                            dragTarget?.let(seekTo)
-                                            dragTarget = null
-                                        },
-                                        onDragCancel = { dragTarget = null },
-                                    ) { change, _ ->
-                                        change.consume()
-                                        interact()
-                                        dragTarget = seekTargetAt(change.position.x, size.width.toFloat(), currentDuration)
-                                    }
-                                }
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            interact()
+                            seekTo(seekTargetAt(offset.x, size.width.toFloat(), currentDuration))
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                interact()
+                                dragTarget = seekTargetAt(offset.x, size.width.toFloat(), currentDuration)
+                            },
+                            onDragEnd = {
+                                dragTarget?.let(seekTo)
+                                dragTarget = null
+                            },
+                            onDragCancel = { dragTarget = null },
+                        ) { change, _ ->
+                            change.consume()
+                            interact()
+                            dragTarget = seekTargetAt(change.position.x, size.width.toFloat(), currentDuration)
+                        }
+                    }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "Position"
                         if (duration > 0) {
@@ -729,6 +724,7 @@ private fun ControlButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    tv.halko.app.ui.theme.HoverLooksFocused(interaction)
     Box(contentAlignment = Alignment.TopCenter) {
         IconButton(
             onClick = onClick,
@@ -921,6 +917,7 @@ private fun ChaptersPanel(
             itemsIndexed(chapters) { i, chapter ->
                 val interaction = remember { MutableInteractionSource() }
                 val focused by interaction.collectIsFocusedAsState()
+                tv.halko.app.ui.theme.HoverLooksFocused(interaction)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier

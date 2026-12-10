@@ -53,10 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaItem
@@ -73,6 +71,8 @@ import tv.halko.app.ui.detail.heroBadges
 import tv.halko.app.ui.detail.playLabel
 import tv.halko.app.ui.detail.resumesAt
 import tv.halko.app.core.model.episodePlayLabel
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 /**
  * The top of a title page: poster and everything about the title, anchored to the bottom of the first screen over
@@ -218,14 +218,14 @@ internal fun TvDetailHero(
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (playable) {
-                        Button(onClick = { onPlay(media.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
+                        TvButton(onClick = { onPlay(media.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(media.playLabel(resumeElsewhereMs))
                         }
                     }
                     if (episode != null) {
-                        Button(onClick = { onPlay(episode.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
+                        TvButton(onClick = { onPlay(episode.ref) }, modifier = Modifier.focusRequester(primaryAction)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(episode.episodePlayLabel())
@@ -337,7 +337,7 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
     if (!cut) {
         body()
     } else {
-        androidx.tv.material3.Surface(
+        tv.halko.app.ui.theme.TvSurface(
             onClick = { open = true },
             shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
@@ -373,7 +373,7 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
                         modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     )
                     Spacer(Modifier.height(20.dp))
-                    Button(onClick = { open = false }, modifier = Modifier.focusRequester(close)) { Text("Close") }
+                    TvButton(onClick = { open = false }, modifier = Modifier.focusRequester(close)) { Text("Close") }
                 }
             }
             androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
@@ -452,7 +452,7 @@ private fun TvPrePlayOptions(menus: List<PrePlayMenu>, onChange: ((PlayOptions) 
 
 @Composable
 private fun OptionChip(title: String, value: String, onClick: () -> Unit) {
-    androidx.tv.material3.Surface(
+    tv.halko.app.ui.theme.TvSurface(
         onClick = onClick,
         shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.04f),

@@ -27,9 +27,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import tv.halko.app.ui.theme.TvButton
 
 /** Asks for a server address before sign-in (Silo and other self-hosted servers). */
 @Composable
@@ -74,7 +74,7 @@ fun TvSetupScreen(
                 .focusRequester(field),
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = submit, enabled = value.isNotBlank()) { Text("Continue") }
+        TvButton(onClick = submit, enabled = value.isNotBlank()) { Text("Continue") }
     }
     LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
 }

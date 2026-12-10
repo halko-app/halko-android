@@ -50,9 +50,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import tv.halko.app.ui.theme.ListItem
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
+import tv.halko.app.ui.theme.TvSurface
 import tv.halko.app.ui.theme.listRowFocus
 import tv.halko.app.ui.theme.listRowSecondary
 import tv.halko.app.ui.theme.listRowSurfaceBorder
@@ -60,8 +62,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.text.font.FontWeight
 import tv.halko.app.ui.theme.onMenuKey
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
-import androidx.tv.material3.Surface
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -317,7 +317,7 @@ private fun TvChannelRow(row: LiveChannelRow, now: Long, showNumber: Boolean, on
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     // A list row: the shared focused-row look, without the grow, since the row spans the screen.
-    Surface(
+    TvSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
@@ -512,7 +512,7 @@ fun TvAddPlaylistScreen(
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { onSubmit(values.toMap()) }, enabled = ready && state != AddPlaylistState.Checking) {
+                TvButton(onClick = { onSubmit(values.toMap()) }, enabled = ready && state != AddPlaylistState.Checking) {
                     Text(if (state == AddPlaylistState.Checking) "Checking…" else submitLabel)
                 }
                 if (state is AddPlaylistState.Failed) {
@@ -533,7 +533,7 @@ private fun TvCodeSignInOffer(offer: tv.halko.app.ui.sources.CodeSignInOffer, al
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.tv.material3.OutlinedButton(onClick = { offer.onStart(address) }) {
+        tv.halko.app.ui.theme.TvOutlinedButton(onClick = { offer.onStart(address) }) {
             Text(tv.halko.app.ui.sources.CodeSignInOffer.LABEL)
         }
         Spacer(Modifier.width(16.dp))

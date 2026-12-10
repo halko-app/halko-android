@@ -48,11 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvButton
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaItem
@@ -62,6 +61,7 @@ import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.ui.detail.DetailState
 import tv.halko.app.ui.detail.ServerCopy
 import tv.halko.app.ui.detail.playLabel
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 @Composable
 fun TvDetailScreen(

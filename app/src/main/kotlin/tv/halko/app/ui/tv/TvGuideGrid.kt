@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.Channel
@@ -62,9 +61,11 @@ import tv.halko.app.ui.live.archiveHas
 import tv.halko.app.ui.live.guideKeyHint
 import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvSurface
 import tv.halko.app.ui.theme.onMenuKey
 import java.text.DateFormat
 import java.util.Date
+import tv.halko.app.ui.theme.onWheel
 
 private const val MINUTE = 60_000L
 private const val HALF_HOUR = 30 * MINUTE
@@ -143,12 +144,21 @@ fun TvGuideGrid(
     }
     val viewEnd = viewStart + VISIBLE_MINUTES * MINUTE
 
+    fun scrollTime(deltaMs: Long) {
+        viewStart = (viewStart + deltaMs).coerceIn(floorHalfHour(minOf(earliestMs, now)), now + 10 * 60 * MINUTE)
+    }
+
     Column(Modifier.fillMaxSize()) {
         InfoPanel(focused, now, reminders, viewStart)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val dpPerMinute = (maxWidth - CHANNEL_WIDTH) / VISIBLE_MINUTES
             Column {
-                TimeRuler(viewStart, now, dpPerMinute, groupTitle, onOpenGroups)
+                Box(
+                    Modifier.onWheel { by ->
+                        if (by.y != 0f) scrollTime(if (by.y > 0) HALF_HOUR else -HALF_HOUR)
+                        by.y != 0f
+                    },
+                ) { TimeRuler(viewStart, now, dpPerMinute, groupTitle, onOpenGroups) }
                 LazyColumn(state = listState, contentPadding = PaddingValues(bottom = TvSafeVertical)) {
                     itemsIndexed(rows, key = { _, it -> "${it.channel.playlist.value}/${it.channel.id}" }) { index, row ->
                         GuideRow(
@@ -169,9 +179,7 @@ fun TvGuideGrid(
                             } else {
                                 nowStart
                             },
-                            onScroll = { deltaMs ->
-                                viewStart = (viewStart + deltaMs).coerceIn(floorHalfHour(minOf(earliestMs, now)), now + 10 * 60 * MINUTE)
-                            },
+                            onScroll = ::scrollTime,
                             onLeftEdge = { onOpenGroups?.invoke() },
                             onClick = { programme ->
                                 when {
@@ -286,7 +294,7 @@ private fun TimeRuler(viewStart: Long, now: Long, dpPerMinute: Dp, groupTitle: S
     Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.CenterStart) {
         if (groupTitle != null && onOpenGroups != null) {
             // The groups, folded away so the guide gets the width; Up from the first row reaches this too.
-            Surface(
+            TvSurface(
                 onClick = onOpenGroups,
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(13.dp)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -455,7 +463,7 @@ private fun ProgrammeCell(
     reminder: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    TvSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         shape = ClickableSurfaceDefaults.shape(CELL_SHAPE),

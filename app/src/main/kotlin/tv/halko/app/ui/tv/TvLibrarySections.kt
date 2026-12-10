@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaGroup
@@ -56,6 +55,7 @@ import tv.halko.app.ui.library.GroupState
 import tv.halko.app.ui.library.groupItemKey
 import tv.halko.app.ui.library.LibraryUiState
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvSurface
 
 /** Callbacks for the Recommended / Browse / Collections / Playlists / Categories views. */
 data class LibrarySectionActions(
@@ -82,7 +82,7 @@ internal fun SectionHeader(title: String, selected: LibrarySection, onSelect: (L
 /** A text tab: the current one is bright with an accent underline; focus fills it with the accent. */
 @Composable
 private fun SectionTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
+    TvSurface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -323,7 +323,7 @@ fun TvGroupScreen(
                 .count { it.type == tv.halko.app.core.model.MediaType.MOVIE || it.type == tv.halko.app.core.model.MediaType.EPISODE }
             if (onShuffle != null && playable > 1) {
                 Spacer(Modifier.width(20.dp))
-                androidx.tv.material3.OutlinedButton(onClick = onShuffle, scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f)) {
+                tv.halko.app.ui.theme.TvOutlinedButton(onClick = onShuffle, scale = androidx.tv.material3.ButtonDefaults.scale(focusedScale = 1f)) {
                     androidx.tv.material3.Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Shuffle")

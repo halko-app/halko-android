@@ -7,8 +7,10 @@ package tv.halko.app.ui.theme
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,9 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,19 +57,23 @@ import androidx.tv.material3.LocalContentColor as TvLocalContentColor
 import androidx.tv.material3.LocalTextStyle as TvLocalTextStyle
 
 /**
- * One focus language for the whole app: anything focusable with the D-pad gets a bright accent ring and a slight lift.
+ * One focus language for the whole app: anything focusable with the D-pad gets a bright accent ring and a slight lift,
+ * and the same under a mouse.
  * Material3 (phone) components only show a faint overlay on focus, which was unreadable from the sofa.
  */
 fun Modifier.focusRing(shape: Shape = RoundedCornerShape(50), lift: Float = 1.05f): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) lift else 1f, label = "focusLift")
+    val pointer = remember { MutableInteractionSource() }
+    val hovered by pointer.collectIsHoveredAsState()
+    val scale by animateFloatAsState(if (focused || hovered) lift else 1f, label = "focusLift")
     this
         .onFocusChanged { focused = it.hasFocus }
+        .hoverable(pointer)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
         }
-        .then(if (focused) Modifier.border(FocusStyle.ring, HalkoColors.Focus, shape) else Modifier)
+        .then(if (focused || hovered) Modifier.border(FocusStyle.ring, HalkoColors.Focus, shape) else Modifier)
 }
 
 /** Clickable tv Surface border: accent ring when focused. Pair with [ClickableSurfaceDefaults.colors]. */
@@ -190,24 +193,6 @@ fun Modifier.listRowFocus(focused: Boolean, grow: Boolean = true): Modifier = co
         )
 }
 
-/**
- * Taps for a tv-material surface. Its clickable surfaces answer the remote's OK and accessibility only, so on a touch screen
- * a tap on them does nothing. This adds tap and press-and-hold without making a second focus target, so the remote is
- * unchanged.
- */
-fun Modifier.touchClicks(enabled: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier =
-    if (!enabled) this else composed {
-        val click by rememberUpdatedState(onClick)
-        val longClick by rememberUpdatedState(onLongClick)
-        val hasLongClick = onLongClick != null
-        pointerInput(hasLongClick) {
-            detectTapGestures(
-                onTap = { click() },
-                onLongPress = if (hasLongClick) ({ longClick?.invoke() }) else null,
-            )
-        }
-    }
-
 /** A list row's surface border: the focus ring only where the theme's rows keep it (Strong); elsewhere the bar shows focus. */
 @Composable
 fun listRowSurfaceBorder(shape: Shape = RoundedCornerShape(Radius.medium)): ClickableSurfaceBorder =
@@ -294,7 +279,7 @@ fun ListItem(
     // which vanishes on Paper's ink focus fill.
     val leading: (@Composable BoxScope.() -> Unit)? = leadingContent?.let { lead -> { InRowColour { lead() } } }
     val trailingInRow: (@Composable () -> Unit)? = trailing?.let { end -> { InRowColour(end) } }
-    val rowModifier = modifier.listRowFocus(focused).touchClicks(enabled, onClick, onLongClick)
+    val rowModifier = modifier.listRowFocus(focused).pointerClicks(interactionSource, enabled, onClick, onLongClick)
     CompositionLocalProvider(LocalListRowFocused provides focused) {
         if (dense) {
             androidx.tv.material3.DenseListItem(

@@ -39,11 +39,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 /** Shapes a loading screen takes, matching the page that will replace it. */
 enum class TvSkeleton {
@@ -195,8 +195,8 @@ fun TvMessage(
         if (action != null && onAction != null) {
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onAction, modifier = Modifier.focusRequester(focus)) { Text(action) }
-                if (secondary != null && onSecondary != null) OutlinedButton(onClick = onSecondary) { Text(secondary) }
+                TvButton(onClick = onAction, modifier = Modifier.focusRequester(focus)) { Text(action) }
+                if (secondary != null && onSecondary != null) TvOutlinedButton(onClick = onSecondary) { Text(secondary) }
             }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         }
@@ -210,7 +210,7 @@ fun TvInlineMessage(text: String, modifier: Modifier = Modifier, action: String?
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 640.dp))
         if (action != null && onAction != null) {
             Spacer(Modifier.height(14.dp))
-            Button(onClick = onAction) { Text(action) }
+            TvButton(onClick = onAction) { Text(action) }
         }
     }
 }

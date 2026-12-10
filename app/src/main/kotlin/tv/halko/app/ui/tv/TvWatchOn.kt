@@ -36,11 +36,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
@@ -50,6 +48,9 @@ import tv.halko.app.data.discover.WatchOnOption
 import tv.halko.app.ui.about.Notices
 import tv.halko.app.ui.detail.ServerCopy
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
+import tv.halko.app.ui.theme.TvSurface
 
 /**
  * "Available on": the servers first (logo and name, as always), a thin divider, then the viewer's streaming services.
@@ -132,7 +133,7 @@ internal fun TvServiceChip(option: WatchOnOption, onClick: () -> Unit, modifier:
     }
     val muted = !option.installed
     val brand = look?.takeIf { !muted }
-    Surface(
+    TvSurface(
         onClick = onClick,
         modifier = modifier.height(ChipHeight),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
@@ -207,14 +208,14 @@ private fun TvNotInstalledDialog(option: WatchOnOption, playFrom: String?, onPla
                 Text("${option.name} isn't installed on this TV", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onDismiss, modifier = Modifier.focusRequester(close)) { Text("Close") }
+                    TvButton(onClick = onDismiss, modifier = Modifier.focusRequester(close)) { Text("Close") }
                     if (store && app != null) {
-                        OutlinedButton(onClick = {
+                        TvOutlinedButton(onClick = {
                             onDismiss()
                             ServiceApps.openStore(context, app, tv = true)
                         }) { Text("Open Google Play") }
                     }
-                    playFrom?.let { OutlinedButton(onClick = onPlayServer) { Text("Play from $it") } }
+                    playFrom?.let { TvOutlinedButton(onClick = onPlayServer) { Text("Play from $it") } }
                 }
                 Spacer(Modifier.height(14.dp))
                 TvJustWatchLine()

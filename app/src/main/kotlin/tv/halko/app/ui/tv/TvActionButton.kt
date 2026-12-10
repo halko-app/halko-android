@@ -30,9 +30,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvSurface
 
 /**
  * A round icon button whose label slides out when it has focus, so a row of actions stays compact. [active] tints
@@ -55,7 +55,7 @@ fun TvActionButton(
     val focused by interaction.collectIsFocusedAsState()
     val shownLabel = if (focused) focusedLabel ?: label else label
     val shownIcon = if (focused) focusedIcon ?: icon else icon
-    Surface(
+    TvSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.height(ActionHeight).animateContentSize(),
@@ -102,7 +102,7 @@ fun TvChip(
     /** A server type whose logo goes before the label (library tabs, "Available on"). */
     serverKind: String? = null,
 ) {
-    Surface(
+    TvSurface(
         onClick = onClick,
         modifier = modifier.height(ChipHeight),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
@@ -142,7 +142,7 @@ private val ChipHeight = 32.dp
  */
 @Composable
 fun TvLibraryTab(title: String, server: String?, kind: String?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
+    TvSurface(
         onClick = onClick,
         modifier = modifier.height(LibraryTabHeight),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),

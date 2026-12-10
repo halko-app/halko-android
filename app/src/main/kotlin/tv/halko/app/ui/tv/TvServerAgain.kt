@@ -24,14 +24,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import tv.halko.app.data.SourceManager
 import tv.halko.app.ui.sources.ServerAgain
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 /**
  * Before signing in at an address Halko already has a server for, asks first: Cancel is focused, so an extra OK never
@@ -71,8 +71,8 @@ private fun TvServerAgainDialog(name: String, onAgain: () -> Unit, onCancel: () 
                 )
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onCancel, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") }
-                    OutlinedButton(onClick = onAgain) { Text(ServerAgain.ACTION) }
+                    TvButton(onClick = onCancel, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") }
+                    TvOutlinedButton(onClick = onAgain) { Text(ServerAgain.ACTION) }
                 }
             }
         }

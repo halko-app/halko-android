@@ -28,12 +28,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
 
 /** What Back does in the TV shell once no screen, menu, dialog or text field has taken it. */
 internal enum class ShellBack {
@@ -102,8 +102,8 @@ private fun TvLeaveDialog(onLeave: () -> Unit, onCancel: () -> Unit) {
                 Text("Leave Halko?", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onCancel, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") }
-                    OutlinedButton(onClick = onLeave) { Text("Leave") }
+                    TvButton(onClick = onCancel, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") }
+                    TvOutlinedButton(onClick = onLeave) { Text("Leave") }
                 }
             }
         }

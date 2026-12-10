@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.data.settings.LibrarySection
@@ -52,6 +51,7 @@ import tv.halko.app.ui.library.LibraryFilters
 import tv.halko.app.ui.library.LibrarySort
 import tv.halko.app.ui.library.LibraryUiState
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvSurface
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -242,7 +242,7 @@ private fun JumpBar(present: Set<Char>, onPreview: (Char) -> Unit, onJump: (Char
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         items(letters) { letter ->
-            Surface(
+            TvSurface(
                 onClick = { onJump(letter) },
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(tv.halko.app.ui.theme.Radius.small)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),

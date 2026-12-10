@@ -47,11 +47,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvButton
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaRef
@@ -68,6 +67,7 @@ import tv.halko.app.ui.discover.discoverAction
 import tv.halko.app.ui.discover.discoverStatus
 import tv.halko.app.ui.discover.eyebrow
 import tv.halko.app.ui.common.PosterOverlayLayer
+import tv.halko.app.ui.theme.TvOutlinedButton
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -251,8 +251,8 @@ private fun TvDiscoverNotice(
                 Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onAction, modifier = Modifier.focusRequester(button)) { Text(action) }
-                    secondary?.let { OutlinedButton(onClick = onSecondary) { Text(it) } }
+                    TvButton(onClick = onAction, modifier = Modifier.focusRequester(button)) { Text(action) }
+                    secondary?.let { TvOutlinedButton(onClick = onSecondary) { Text(it) } }
                 }
             }
         }
@@ -276,7 +276,7 @@ private fun TvDiscoverSetupPrompt(onConfigure: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onConfigure, modifier = Modifier.focusRequester(button)) { Text("Set up Discover") }
+        TvButton(onClick = onConfigure, modifier = Modifier.focusRequester(button)) { Text("Set up Discover") }
     }
     LaunchedEffect(Unit) { runCatching { button.requestFocus() } }
 }
@@ -451,14 +451,14 @@ private fun TvDiscoverDetail(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 when (action) {
                                     DiscoverAction.PLAY -> {
-                                        Button(onClick = { onPlay(local!!) }, modifier = Modifier.focusRequester(primary)) {
+                                        TvButton(onClick = { onPlay(local!!) }, modifier = Modifier.focusRequester(primary)) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Text("Play")
                                         }
                                         TvActionButton(Icons.Rounded.Info, "Title page", { onOpenLocal(local!!) })
                                     }
-                                    DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }, modifier = Modifier.focusRequester(primary)) {
+                                    DiscoverAction.OPEN -> TvButton(onClick = { onOpenLocal(local!!) }, modifier = Modifier.focusRequester(primary)) {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text("Watch on your server")
@@ -475,7 +475,7 @@ private fun TvDiscoverDetail(
                                     // Logos off: the service's own colour at rest; focus looks as on every other button.
                                     val brand = tv.halko.app.ui.common.serviceLook(option.name)
                                         ?.takeIf { !tv.halko.app.data.settings.LocalPosterOverlays.current.serviceLogos && option.installed }
-                                    Button(
+                                    TvButton(
                                         onClick = { onService(option) },
                                         modifier = Modifier.focusRequester(primary),
                                         colors = if (brand == null) androidx.tv.material3.ButtonDefaults.colors()
@@ -500,7 +500,7 @@ private fun TvDiscoverDetail(
                                 }
                                 if (action == DiscoverAction.REQUEST) {
                                     if (watchOn == null) {
-                                        Button(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
+                                        TvButton(onClick = onRequest, modifier = Modifier.focusRequester(primary)) {
                                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Text("Request")

@@ -43,7 +43,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.halko.app.ui.theme.TvButton
 import tv.halko.app.ui.theme.TvCard
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -65,12 +65,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.tv.material3.OutlinedButton
 import tv.halko.app.ui.home.HomeSection
 import tv.halko.app.ui.home.rowContext
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Explore
 import tv.halko.app.ui.home.OnNowCard
+import tv.halko.app.ui.theme.TvOutlinedButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -426,14 +426,14 @@ private fun TvFeatured(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (item.type == tv.halko.app.core.model.MediaType.MOVIE) {
-                    Button(onClick = { onPlay(item.ref) }, modifier = Modifier.focusRequester(primary)) {
+                    TvButton(onClick = { onPlay(item.ref) }, modifier = Modifier.focusRequester(primary)) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (item.watchState.positionMs > 0) "Resume" else "Play")
                     }
-                    OutlinedButton(onClick = { onOpenItem(item.ref) }) { Text("More info") }
+                    TvOutlinedButton(onClick = { onOpenItem(item.ref) }) { Text("More info") }
                 } else {
-                    Button(onClick = { onOpenItem(item.ref) }, modifier = Modifier.focusRequester(primary)) {
+                    TvButton(onClick = { onOpenItem(item.ref) }, modifier = Modifier.focusRequester(primary)) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Watch")
@@ -737,13 +737,13 @@ private fun TvWelcome(onAddSource: () -> Unit, onAddPlaylist: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(32.dp))
-        Button(onClick = onAddSource, modifier = Modifier.focusRequester(button)) {
+        TvButton(onClick = onAddSource, modifier = Modifier.focusRequester(button)) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("Set up Halko")
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onAddPlaylist) { Text("Add an IPTV playlist") }
+        TvOutlinedButton(onClick = onAddPlaylist) { Text("Add an IPTV playlist") }
         Spacer(Modifier.height(24.dp))
         Text(
             tv.halko.app.ui.about.Notices.ADD_SOURCE,

@@ -115,6 +115,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // A mouse click on nothing in particular would otherwise take the remote's focus off the screen.
+        if (tv) {
+            (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as? androidx.compose.ui.platform.ComposeView)
+                ?.autoClearFocusBehavior = androidx.compose.ui.platform.AutoClearFocusBehavior.None
+        }
     }
 }
 
