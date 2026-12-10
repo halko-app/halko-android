@@ -351,7 +351,7 @@ fun MobileAddPlaylistScreen(
                             ListItem(
                                 headlineContent = { Text(server.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = { Text(tv.halko.app.ui.sources.shownAddress(server)) },
-                                modifier = Modifier.clickable(onClickLabel = "Use this server") { values[addressField.key] = server.address },
+                                modifier = Modifier.clickable(onClickLabel = "Use this server") { values[addressField.key] = server.address.trimEnd('/') },
                             )
                         }
                     }

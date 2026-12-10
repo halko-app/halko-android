@@ -486,7 +486,7 @@ fun TvAddPlaylistScreen(
             item(key = "found-title") { Text(tv.halko.app.ui.sources.FOUND_SERVERS_TITLE, style = MaterialTheme.typography.titleMedium) }
             items(found, key = { "found:${it.address}" }) { server ->
                 TvOutlinedButton(onClick = {
-                    values[addressField.key] = server.address
+                    values[addressField.key] = server.address.trimEnd('/')
                     runCatching { afterAddress.requestFocus() }
                 }) {
                     Text("${server.name} · ${tv.halko.app.ui.sources.shownAddress(server)}", maxLines = 1, overflow = TextOverflow.Ellipsis)
