@@ -374,15 +374,17 @@ fun availableOn(
     return entries.map { if ((it.serverName to it.kind) in duplicated) it.copy(serverName = "${it.serverName} (${it.ref.source.value.take(6)})") else it }
 }
 
-/** "2019 · PG-13 · 2h 11m" style metadata line. */
-fun MediaItem.metaLine(country: String? = null): String = listOfNotNull(
-    when {
-        type == MediaType.EPISODE && seasonNumber != null && episodeNumber != null -> "S$seasonNumber · E$episodeNumber"
-        else -> year?.toString()
-    },
-    tv.halko.app.ui.common.displayRating(contentRating, country),
-    runtimeMs?.takeIf { it > 0 && type != MediaType.SHOW && type != MediaType.SEASON }?.let(::formatRuntime),
-).joinToString("  ·  ")
+/** The facts in the line under a title's name: the year (or the episode), the age rating and the runtime. */
+fun MediaItem.metaFacts(country: String? = null): List<TitleFact> = listOfNotNull(
+    plainFact(
+        when {
+            type == MediaType.EPISODE && seasonNumber != null && episodeNumber != null -> "S$seasonNumber · E$episodeNumber"
+            else -> year?.toString()
+        },
+    ),
+    ratedFact(contentRating, country),
+    plainFact(runtimeMs?.takeIf { it > 0 && type != MediaType.SHOW && type != MediaType.SEASON }?.let(::formatRuntime)),
+)
 
 fun formatRuntime(ms: Long): String {
     val minutes = ms / 60_000

@@ -411,13 +411,13 @@ private fun TvFeatured(
         ) {
             FeaturedTitle(item)
             Spacer(Modifier.height(8.dp))
-            val meta = listOfNotNull(
-                item.year?.toString(),
-                tv.halko.app.ui.common.displayRating(item.contentRating, tv.halko.app.ui.common.LocalCountry.current),
-                item.genres.take(3).joinToString(" · ").takeIf { it.isNotEmpty() },
-            ).joinToString("  ·  ")
-            if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val facts = listOfNotNull(
+                tv.halko.app.ui.detail.plainFact(item.year?.toString()),
+                tv.halko.app.ui.detail.ratedFact(item.contentRating, tv.halko.app.ui.common.LocalCountry.current),
+                tv.halko.app.ui.detail.plainFact(item.genres.take(3).joinToString(" · ")),
+            )
+            if (facts.isNotEmpty()) {
+                tv.halko.app.ui.detail.TitleFactsLine(facts, MaterialTheme.typography.labelLarge, MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
             }
             item.overview?.takeIf { it.isNotBlank() }?.let {
@@ -688,14 +688,34 @@ internal fun posterTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
     shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f), blurRadius = 4f),
 )
 
-/** The line under a poster's title: the year (or episode) on the left, the content rating on the right. */
+/**
+ * The line under a poster's title: the year (or episode) on the left, the age rating's badge on the right. On a card too
+ * narrow for both, the badge is left out; the title's own page has it.
+ */
 @Composable
 internal fun PosterDetailLine(detail: String?, contentRating: String?, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color) {
-    val rating = tv.halko.app.ui.common.displayRating(contentRating, tv.halko.app.ui.common.LocalCountry.current)
+    val rating = tv.halko.app.ui.common.readRating(contentRating, tv.halko.app.ui.common.LocalCountry.current)
     if (detail == null && rating == null) return
-    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
-        Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        rating?.let { Text(it, style = style, color = color, maxLines = 1, modifier = Modifier.padding(start = 6.dp)) }
+    androidx.compose.ui.layout.Layout(
+        content = {
+            Text(detail.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            rating?.let { tv.halko.app.ui.common.AgeRatingBadge(it, style, color, look = tv.halko.app.ui.common.AgeRatingLook.QUIET) }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val any = androidx.compose.ui.unit.Constraints.Infinity
+        val gap = 6.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val captionWidth = if (detail.isNullOrEmpty()) 0 else measurables[0].maxIntrinsicWidth(any)
+        val badge = measurables.getOrNull(1)
+            ?.takeIf { tv.halko.app.ui.common.ratingFits(captionWidth, it.maxIntrinsicWidth(any), gap, constraints.maxWidth) }
+            ?.measure(loose)
+        val caption = measurables[0].measure(loose)
+        val height = maxOf(caption.height, badge?.height ?: 0)
+        layout(constraints.maxWidth, height) {
+            caption.placeRelative(0, (height - caption.height) / 2)
+            badge?.placeRelative(constraints.maxWidth - badge.width, (height - badge.height) / 2)
+        }
     }
 }
 
