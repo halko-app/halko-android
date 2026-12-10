@@ -22,6 +22,7 @@ import tv.halko.app.core.model.VideoRange
 import tv.halko.app.core.model.WatchState
 import tv.halko.app.core.model.audioBadge
 import tv.halko.app.core.model.hdrBadge
+import tv.halko.app.core.model.plainText
 import tv.halko.app.provider.ArtworkSizes
 import okhttp3.HttpUrl
 import java.time.Instant
@@ -64,7 +65,7 @@ internal class JellyfinMapper(
             type = type,
             title = i.name ?: "Untitled",
             year = i.year,
-            overview = i.overview?.takeIf { it.isNotBlank() },
+            overview = plainText(i.overview)?.takeIf { it.isNotBlank() },
             artwork = artwork(i),
             externalIds = ids(i.providerIds),
             watchState = WatchState(
@@ -97,7 +98,7 @@ internal class JellyfinMapper(
         ratings = ratings(i),
         genres = i.genres,
         studio = i.studios.firstNotNullOfOrNull { it.name },
-        tagline = i.taglines.firstOrNull { it.isNotBlank() },
+        tagline = plainText(i.taglines.firstOrNull { it.isNotBlank() }),
         releaseDate = i.premiereDate?.take(10),
         directors = i.people.filter { it.type == "Director" }.mapNotNull { it.name },
         writers = i.people.filter { it.type == "Writer" }.mapNotNull { it.name },
