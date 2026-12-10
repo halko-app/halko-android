@@ -58,6 +58,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Whether the app's theme is a light one. */
+    private var lightTheme = false
+
+    /** Dark status and navigation bar icons on a light theme, white ones otherwise. */
+    private fun showBarIcons() {
+        val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = lightTheme
+        bars.isAppearanceLightNavigationBars = lightTheme
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -68,7 +78,11 @@ class MainActivity : ComponentActivity() {
         // The system launch screen fades into Home instead of cutting (Android 12 and later).
         splash.setOnExitAnimationListener { view ->
             view.view.animate().alpha(0f).setDuration(tv.halko.app.ui.common.SplashGate.FADE_OUT_MS.toLong())
-                .withEndAction { view.remove() }.start()
+                .withEndAction {
+                    view.remove()
+                    // Removing it puts back the window theme's own white icons, whatever the app's theme.
+                    showBarIcons()
+                }.start()
         }
         // The system launch screen (phones) is held by this gate, and it ends at the cap. The TV's own timer starts after its
         // first frame; this one is a last resort in case that frame never gets the window's focus.
@@ -84,11 +98,9 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(PosterOverlays())
             val palette = HalkoPalettes.byId(overlays.themeId)
             // The status and navigation bars follow the app's theme, not the device's dark mode: dark icons on a light theme.
-            val view = androidx.compose.ui.platform.LocalView.current
             androidx.compose.runtime.SideEffect {
-                val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-                bars.isAppearanceLightStatusBars = palette.isLight
-                bars.isAppearanceLightNavigationBars = palette.isLight
+                lightTheme = palette.isLight
+                showBarIcons()
             }
             HalkoTheme(palette) {
                 val country by (application as HalkoApplication).container.country.code.collectAsStateWithLifecycle()

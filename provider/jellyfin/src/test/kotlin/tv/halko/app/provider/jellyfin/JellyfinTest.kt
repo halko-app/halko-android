@@ -148,6 +148,11 @@ class JellyfinTest {
         assertEquals("23.976", v.frameRate)
     }
 
+    @Test fun `a synopsis loses its HTML entities`() {
+        val mapper = JellyfinMapper(SourceId("s"), "http://h/".toHttpUrl(), ArtworkSizes())
+        assertEquals("Salt & pepper", mapper.item(JfItem("1", "Film", type = "Movie", overview = "Salt &amp; pepper")).overview)
+    }
+
     @Test fun `libraries are films and shows only`() {
         val mapper = JellyfinMapper(SourceId("s"), "http://h/".toHttpUrl(), ArtworkSizes())
         assertEquals(MediaType.MOVIE, mapper.library(JfItem("1", "Films", collectionType = "movies"))!!.type)

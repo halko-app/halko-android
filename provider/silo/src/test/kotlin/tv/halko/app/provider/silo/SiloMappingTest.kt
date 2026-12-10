@@ -85,6 +85,12 @@ class SiloMappingTest {
     }
 
     @Test
+    fun aSynopsisLosesItsHtmlEntities() {
+        val json = """{"content_id":"m1","type":"movie","title":"Film","overview":"Salt &amp; pepper"}"""
+        assertEquals("Salt & pepper", mapper.item(SiloJson.decodeFromString(CatalogItem.serializer(), json)).overview)
+    }
+
+    @Test
     fun seriesCarryStatusAndEpisodesLeft() {
         val json = """{"content_id":"s1","type":"series","title":"Show","show_status":"returning","user_state":{"played":false,"unplayed_count":4}}"""
         val item = mapper.item(SiloJson.decodeFromString(CatalogItem.serializer(), json))

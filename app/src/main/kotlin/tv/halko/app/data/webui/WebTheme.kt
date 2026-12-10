@@ -5,7 +5,6 @@
 package tv.halko.app.data.webui
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -33,20 +32,12 @@ object WebTheme {
         "--muted" to hex(p.OnSurfaceVariant),
         "--accent" to hex(p.Accent),
         "--accent-2" to hex(darker(p.Accent)),
-        "--on-accent" to hex(onAccent(p)),
+        "--on-accent" to hex(p.OnAccent),
         "--live" to hex(p.Primary),
         "--ok" to hex(p.Tick),
         "--danger" to hex(p.Error),
         "--field" to rgba(p.Background, if (p.isLight) 0.9f else 0.7f),
     )
-
-    /** Text on a purple button: white or the theme's dark ink, whichever reads better on this theme's purple. */
-    internal fun onAccent(p: HalkoPalette): Color {
-        val dark = p.OnPrimary
-        val white = Color.White
-        fun ratio(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
-        return if (ratio(dark, p.Accent) >= ratio(white, p.Accent)) dark else white
-    }
 
     private fun darker(c: Color) = Color(c.red * 0.78f, c.green * 0.78f, c.blue * 0.78f)
 

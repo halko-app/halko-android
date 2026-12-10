@@ -7,6 +7,7 @@ package tv.halko.app.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor as M3LocalContentColor
 import androidx.compose.material3.MaterialTheme as M3Theme
@@ -41,7 +42,7 @@ data class HalkoPalette(
      */
     val Primary: Color,
     val OnPrimary: Color,
-    /** Purple, for what is on or chosen: toggles, selected chips and rows, links. */
+    /** Purple, for what is on or chosen: toggles, selected chips and rows, links. As a fill it is paired with [OnAccent]. */
     val Accent: Color,
     val PrimaryContainer: Color,
     val OnPrimaryContainer: Color,
@@ -78,6 +79,12 @@ data class HalkoPalette(
         bar = if (RowFocusRing) null else FocusBar,
         ring = RowFocusRing,
     )
+
+    /** Text and icons on the [Accent] fill: white or the theme's dark ink, whichever reads better on its purple. */
+    val OnAccent: Color get() {
+        fun contrast(on: Color) = (maxOf(on.luminance(), Accent.luminance()) + 0.05f) / (minOf(on.luminance(), Accent.luminance()) + 0.05f)
+        return if (contrast(OnPrimary) >= contrast(Color.White)) OnPrimary else Color.White
+    }
 
     /** The floating menus (TV side menu, phone bottom bar): a step off the page in this theme's own ramp, so they stand out. */
     val Menu: Color get() = if (isLight) SurfaceHigh else SurfaceVariant
@@ -246,11 +253,11 @@ fun HalkoTheme(palette: HalkoPalette = HalkoPalettes.default, content: @Composab
     // Every role is set below, so the dark builder serves light themes too.
     val m3 = m3DarkColorScheme(
         primary = c.Accent,
-        onPrimary = c.OnPrimary,
+        onPrimary = c.OnAccent,
         primaryContainer = c.PrimaryContainer,
         onPrimaryContainer = c.OnPrimaryContainer,
         secondary = c.Accent,
-        onSecondary = c.OnPrimary,
+        onSecondary = c.OnAccent,
         secondaryContainer = c.PrimaryContainer,
         onSecondaryContainer = c.OnPrimaryContainer,
         tertiary = c.Primary,
@@ -277,11 +284,11 @@ fun HalkoTheme(palette: HalkoPalette = HalkoPalettes.default, content: @Composab
     )
     val tv = tvDarkColorScheme(
         primary = c.Accent,
-        onPrimary = c.OnPrimary,
+        onPrimary = c.OnAccent,
         primaryContainer = c.PrimaryContainer,
         onPrimaryContainer = c.OnPrimaryContainer,
         secondary = c.Accent,
-        onSecondary = c.OnPrimary,
+        onSecondary = c.OnAccent,
         secondaryContainer = c.PrimaryContainer,
         onSecondaryContainer = c.OnPrimaryContainer,
         tertiary = c.Primary,

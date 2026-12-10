@@ -62,6 +62,7 @@ class HalkoPalettesTest {
             assertTrue("$name text on the focus fill", contrast(p.OnFocus, p.Focus) >= 4.5)
             assertTrue("$name text on a focused row", contrast(p.OnFocusContainer, p.FocusContainer) >= 4.5)
             assertTrue("$name text on gold", contrast(p.OnPrimary, p.Primary) >= 4.5)
+            assertTrue("$name text on purple", contrast(p.OnAccent, p.Accent) >= 4.5)
             assertTrue("$name text on the update badge", contrast(p.OnUpdate, p.Update) >= 4.5)
             assertTrue("$name text on a chosen item", contrast(p.OnPrimaryContainer, p.PrimaryContainer) >= 4.5)
             assertTrue("$name menu stands out from the page", contrast(p.Menu, p.Background) >= 1.12)

@@ -12,6 +12,7 @@ import tv.halko.app.core.model.Rating
 import tv.halko.app.core.model.SubtitleInfo
 import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.core.model.VideoRange
+import tv.halko.app.core.model.plainText
 
 /** Builds the title page details from Plex metadata. */
 internal object PlexDetails {
@@ -20,7 +21,7 @@ internal object PlexDetails {
         ratings = ratings(m),
         genres = m.genres.map { it.tag }.filter { it.isNotBlank() },
         studio = m.studio,
-        tagline = m.tagline,
+        tagline = plainText(m.tagline),
         releaseDate = m.originallyAvailableAt,
         directors = m.directors.map { it.tag },
         writers = m.writers.map { it.tag },

@@ -103,7 +103,7 @@ class DiscoverPresentationTest {
         assertEquals(listOf("Den"), places.map { it.target.name })
         assertEquals("Request on Den", requestMoreLabel(places))
         assertEquals(emptyList<String>(), requestPlaces(states, haveIt = setOf(SourceId("Silo"), SourceId("Den"))).map { it.target.name })
-        assertEquals("Request on another server", requestMoreLabel(states))
+        assertEquals("Request", requestMoreLabel(states))
     }
 
     @Test

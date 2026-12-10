@@ -7,6 +7,7 @@ package tv.halko.app.discover
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.ListedTitle
 import tv.halko.app.core.model.MediaType
+import tv.halko.app.core.model.plainText
 import tv.halko.app.provider.ProviderException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -347,7 +348,7 @@ class TmdbClient(
                 link = regional?.link,
             ),
             logo = pickLogo(json),
-            tagline = json["tagline"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+            tagline = plainText(json["tagline"]?.jsonPrimitive?.contentOrNull)?.takeIf { it.isNotBlank() },
             cast = cast(json),
             directors = directors(json, type),
             recommendations = (json["recommendations"] as? JsonObject)?.get("results")
@@ -477,7 +478,7 @@ class TmdbClient(
                 type = type,
                 title = title ?: name ?: return null,
                 year = date?.take(4)?.toIntOrNull(),
-                overview = overview?.takeIf { it.isNotBlank() },
+                overview = plainText(overview)?.takeIf { it.isNotBlank() },
                 poster = posterPath?.let { "${IMAGE_BASE}w342$it" },
                 backdrop = backdropPath?.let { "${IMAGE_BASE}w1280$it" },
                 rating = voteAverage?.takeIf { it > 0 },
@@ -519,7 +520,7 @@ class TmdbClient(
                 id = json["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0,
                 name = json["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 photo = json["profile_path"]?.jsonPrimitive?.contentOrNull?.let { "${IMAGE_BASE}h632$it" },
-                biography = json["biography"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+                biography = plainText(json["biography"]?.jsonPrimitive?.contentOrNull)?.takeIf { it.isNotBlank() },
                 knownFor = json["known_for_department"]?.jsonPrimitive?.contentOrNull,
                 credits = titles,
             )
