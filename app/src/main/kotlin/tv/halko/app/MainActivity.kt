@@ -61,14 +61,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        val created = android.os.SystemClock.uptimeMillis()
         val television = isTelevision()
         splash.setKeepOnScreenCondition {
-            tv.halko.app.ui.common.SplashGate.holdsFirstFrame(
-                television,
-                tv.halko.app.ui.common.SplashGate.ready,
-                android.os.SystemClock.uptimeMillis() - created,
-            )
+            tv.halko.app.ui.common.SplashGate.holdsFirstFrame(television, tv.halko.app.ui.common.SplashGate.ready)
         }
         // The system launch screen fades into Home instead of cutting (Android 12 and later).
         splash.setOnExitAnimationListener { view ->

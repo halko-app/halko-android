@@ -11,16 +11,11 @@ import androidx.compose.runtime.setValue
 /**
  * Keeps the launch screen up until the first screen is drawn, so Home appears finished rather than filling in. It is
  * released when Home has its content and the first pictures are in the cache (or it knows it has none), when the profile
- * picker shows, or after [MAX_WAIT_MS] so a slow server never leaves the app on the logo. The launch screen hides a slow
- * load: its minimum time runs alongside the loading, never after it. Once seen it lasts [MIN_SHOW_MS] at least, so it runs
- * the same time each start unless Home is slow.
+ * picker shows, or after [MAX_WAIT_MS] so a slow server never leaves the app on the logo. It stays only as long as the
+ * loading takes, with no minimum of its own: on a quick start the logo fades before the H has finished lighting, and Halko
+ * is ready that much sooner.
  */
 object SplashGate {
-    /**
-     * The least time the launch screen stays once it can be seen: long enough to read the logo and see the H light up.
-     * The TV's H finishes lighting at 2.2 s (splash_logo_tv: 0.7 s in, 1.5 s long); this leaves the lit logo a moment.
-     */
-    const val MIN_SHOW_MS = 2_800L
     /** How long the launch screen takes to fade away into Home, rather than cutting. */
     const val FADE_OUT_MS = 600
     /** The longest Home may take before the launch screen goes anyway: it hides a slow load, but never traps the app. */
@@ -33,11 +28,9 @@ object SplashGate {
      * Whether the system launch screen keeps the window's first frame back. Never on a TV: the app draws its own launch
      * screen over Home there, and a window that has not drawn cannot take focus. The timer that ends the wait starts
      * only once the window has focus, so holding the frame left a slow Home on a black screen, where every key press
-     * ended in "not responding". On a phone the system screen is the launch screen: it stays until the gate is released
-     * and the minimum has passed, less the time the fade takes.
+     * ended in "not responding". On a phone the system screen is the launch screen: it stays until the gate is released.
      */
-    fun holdsFirstFrame(television: Boolean, ready: Boolean, sinceCreatedMs: Long): Boolean =
-        !television && (!ready || sinceCreatedMs < MIN_SHOW_MS - FADE_OUT_MS)
+    fun holdsFirstFrame(television: Boolean, ready: Boolean): Boolean = !television && !ready
 
     /** When each step of the launch happened, in ms since the process started; the smoke test reads these lines. */
     fun mark(what: String) {
