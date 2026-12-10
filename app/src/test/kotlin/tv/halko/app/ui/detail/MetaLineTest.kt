@@ -47,4 +47,10 @@ class MetaLineTest {
         assertEquals(RatingBoard.BBFC, board("GB"))
         assertEquals(RatingBoard.MPA, board("US"))
     }
+
+    @Test
+    fun `a screen reader hears the facts as one line`() {
+        assertEquals("2019, rated MA 15+, 1h 30m", titleFactsDescription(film("au/MA15+").copy(runtimeMs = 90 * 60_000L).metaFacts()))
+        assertEquals("2019", titleFactsDescription(film(null).metaFacts()))
+    }
 }

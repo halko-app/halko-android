@@ -15,15 +15,18 @@ class AgeRatingBadgeTest {
     private fun read(raw: String, country: String? = null) = AgeRatings.read(raw, country)!!
 
     @Test
-    fun `a screen reader hears the rating and whose it is`() {
-        assertEquals("Rated MA 15+, Australia", ageRatingDescription(read("au/MA15+")))
-        assertEquals("Rated 12A, United Kingdom", ageRatingDescription(read("12A")))
-        assertEquals("Rated TV-MA, United States, television", ageRatingDescription(read("TV-MA")))
+    fun `a screen reader hears the rating and no guess at whose it is`() {
+        assertEquals("Rated MA 15+", ageRatingDescription(read("au/MA15+")))
+        assertEquals("Rated FSK 16", ageRatingDescription(read("DE-16")))
+        // A bare "18" could be British, German or Irish.
+        assertEquals("Rated 18", ageRatingDescription(read("18", "US")))
     }
 
     @Test
-    fun `a rating from any other board is read as it stands`() {
-        assertEquals("Rated FSK 16", ageRatingDescription(read("DE-16")))
+    fun `a poster's caption keeps its room before the rating`() {
+        assertTrue(ratingFits(captionWidth = 40, badgeWidth = 30, gap = 6, width = 76))
+        assertFalse(ratingFits(captionWidth = 40, badgeWidth = 31, gap = 6, width = 76))
+        assertTrue("no caption to crowd out", ratingFits(captionWidth = 0, badgeWidth = 90, gap = 6, width = 76))
     }
 
     @Test

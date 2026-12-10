@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import tv.halko.app.core.model.AgeRating
@@ -32,9 +33,12 @@ enum class AgeRatingLook {
     QUIET,
 }
 
-/** The badge as a screen reader says it: the rating, and whose it is when Halko knows the board. */
-internal fun ageRatingDescription(rating: AgeRating): String =
-    listOf("Rated ${rating.label}", rating.board.displayName).filter { it.isNotEmpty() }.joinToString(", ")
+/** The badge as a screen reader says it. It names no country: a bare "18" belongs to several, and Halko's reading is a guess. */
+internal fun ageRatingDescription(rating: AgeRating): String = "Rated ${rating.label}"
+
+/** Whether a poster's line has room for its rating beside its caption. The caption (a year or an air date) comes first. */
+internal fun ratingFits(captionWidth: Int, badgeWidth: Int, gap: Int, width: Int): Boolean =
+    if (captionWidth == 0) true else captionWidth + gap + badgeWidth <= width
 
 /** Ratings from the boards Halko knows are filled in; any other is outlined, so it reads as the server's own text. */
 internal fun ageRatingFilled(rating: AgeRating): Boolean = rating.board != RatingBoard.OTHER
@@ -68,8 +72,9 @@ fun AgeRatingBadge(
             fontSize = if (quiet) style.fontSize * 0.9f else style.fontSize,
             letterSpacing = 0.02.em,
         ),
-        maxLines = 1,
-        softWrap = false,
+        // Most are a few letters, but a server may send a sentence: it wraps on a title page and is cut short in a list.
+        maxLines = if (quiet) 1 else Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .semantics { contentDescription = ageRatingDescription(rating) }
             .then(ground)
