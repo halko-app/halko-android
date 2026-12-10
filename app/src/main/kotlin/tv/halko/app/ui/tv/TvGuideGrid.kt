@@ -59,6 +59,7 @@ import tv.halko.app.core.model.Programme
 import tv.halko.app.ui.live.LiveChannelRow
 import tv.halko.app.ui.live.archiveHas
 import tv.halko.app.ui.live.guideKeyHint
+import tv.halko.app.ui.live.startTime
 import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
 import tv.halko.app.ui.theme.TvSurface
@@ -78,6 +79,9 @@ private val CELL_SHAPE = RoundedCornerShape(tv.halko.app.ui.theme.Radius.small)
 private const val DAY = 24 * 60 * MINUTE
 /** Cells narrower than this show only the title. */
 private val TWO_LINE_MIN = 72.dp
+
+/** The narrowest cell that fits a programme's start and end times in full. */
+private val TIME_RANGE_MIN = 132.dp
 
 /** What the info panel above the grid describes. */
 private data class Focused(val channel: Channel, val programme: Programme?)
@@ -454,6 +458,7 @@ private fun GuideRow(
                 ProgrammeCell(
                     title = p.title,
                     time = p.timeRange(),
+                    startTime = p.startTime(),
                     width = (dpPerMinute * ((end - start) / MINUTE).toInt()).coerceAtLeast(6.dp),
                     live = live,
                     past = p.endEpochMs <= now,
@@ -485,6 +490,8 @@ private fun GuideRow(
 private fun ProgrammeCell(
     title: String,
     time: String?,
+    /** Shown instead of [time] when the cell is too narrow for both ends. */
+    startTime: String? = null,
     width: Dp,
     live: Boolean,
     past: Boolean,
@@ -534,7 +541,7 @@ private fun ProgrammeCell(
                 Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (time != null && width >= TWO_LINE_MIN) {
                     Text(
-                        time,
+                        if (width >= TIME_RANGE_MIN + (if (catchup) 16.dp else 0.dp) + (if (reminder) 16.dp else 0.dp)) time else startTime ?: time,
                         style = MaterialTheme.typography.labelSmall,
                         color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f),
                         maxLines = 1,

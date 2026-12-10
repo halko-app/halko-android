@@ -178,7 +178,7 @@ private fun ServicesPage(
             state = list,
             contentPadding = PaddingValues(vertical = TvSafeVertical),
             verticalArrangement = Arrangement.spacedBy(24.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(backToTop(list, first.takeIf { mine.isNotEmpty() }, enabled = carry == null)),
         ) {
             item(key = "title") {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = TvSafeHorizontal)) {

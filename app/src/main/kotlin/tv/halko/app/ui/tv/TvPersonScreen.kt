@@ -67,6 +67,7 @@ private fun TvPerson(
     val p = state.person
     val colors = MaterialTheme.colorScheme
     val first = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val onServer = state.onServer
     val elsewhere = state.elsewhere
     val upcoming = state.upcoming
@@ -75,13 +76,14 @@ private fun TvPerson(
             ?.let { "${state.sort.label} $it" }
     }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(top = TvSafeVertical, bottom = TvSafeVertical),
-        verticalArrangement = Arrangement.spacedBy(32.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier.fillMaxSize().background(colors.background),
     ) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(32.dp), modifier = Modifier.padding(horizontal = TvSafeHorizontal)) {
-                Box(Modifier.size(160.dp).clip(CircleShape).background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(120.dp).clip(CircleShape).background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
                     if (p.photo != null) {
                         AsyncImage(model = p.photo, contentDescription = p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     } else {
@@ -94,7 +96,7 @@ private fun TvPerson(
                     Text(p.name, style = MaterialTheme.typography.displaySmall, color = colors.onBackground)
                     p.biography?.let {
                         Spacer(Modifier.height(12.dp))
-                        TvOverview(p.name, it, maxLines = 6)
+                        TvOverview(p.name, it, maxLines = 3)
                     }
                 }
             }
@@ -127,7 +129,14 @@ private fun TvPerson(
             CreditRow("More from ${p.name}", elsewhere, first.takeIf { onServer.isEmpty() && upcoming.isEmpty() }, owned = false, caption = caption, onClick = onOpenTitle)
         }
     }
-    LaunchedEffect(p.id) { runCatching { first.requestFocus() } }
+    val focusMemory = currentFocusMemory()
+    LaunchedEffect(p.id) {
+        // Coming back to the page: the card the viewer left from takes focus again, and the page keeps its place.
+        if (focusMemory.awaitRestore()) return@LaunchedEffect
+        runCatching { first.requestFocus() }
+        // Focusing the first title must not scroll the person's name off the page.
+        listState.scrollToItem(0)
+    }
 }
 
 @Composable

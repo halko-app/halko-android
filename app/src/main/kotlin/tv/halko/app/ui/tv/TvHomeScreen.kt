@@ -170,7 +170,7 @@ private fun TvHomeRows(
         state = listState,
         contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(RowGap),
-        modifier = Modifier.fillMaxSize().onPreviewKeyEvent {
+        modifier = Modifier.fillMaxSize().then(backToTop(listState, first)).onPreviewKeyEvent {
             if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) firstFocusDone[0] = true
             false
         },
@@ -458,7 +458,8 @@ private fun TvFeatured(
 @Composable
 private fun FeaturedTitle(item: MediaItem) {
     var logoFailed by remember(item.artwork.logo) { mutableStateOf(false) }
-    val logo = item.artwork.logo?.takeUnless { logoFailed }
+    // Most logos are white, which a light theme's pale page would hide.
+    val logo = item.artwork.logo?.takeUnless { logoFailed || tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight }
     if (logo != null) {
         AsyncImage(
             model = logo,
@@ -575,8 +576,8 @@ private fun TvOnNowCard(card: OnNowCard, onClick: () -> Unit, modifier: Modifier
     }
 }
 
-/** About 60% of the screen, so the first row shows on arrival. */
-private val FeaturedHeight = 324.dp
+/** Just over half the screen, so the whole first row shows on arrival: its cards, their names and the line under them. */
+private val FeaturedHeight = 296.dp
 private val ContinueCardWidth = 256.dp
 
 /** Gap between rows on Home and in libraries. */
@@ -656,6 +657,7 @@ fun TvPosterCard(
         if (item == null) {
             // The two title lines and the detail line, empty, so the row keeps its height.
             Text("", style = posterTitleStyle(), minLines = 2, maxLines = 2)
+            Spacer(Modifier.height(PosterTextGap))
             Text("", style = MaterialTheme.typography.bodySmall, maxLines = 1)
             return@Column
         }
@@ -676,9 +678,13 @@ fun TvPosterCard(
             minLines = 2,
             maxLines = 2,
         )
+        Spacer(Modifier.height(PosterTextGap))
         PosterDetailLine(subtitle, item.contentRating, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Between a poster's title and the year under it, so a two-line title doesn't run into it. */
+internal val PosterTextGap = 3.dp
 
 /** A poster's title, set close so its two lines read as one name. */
 @Composable

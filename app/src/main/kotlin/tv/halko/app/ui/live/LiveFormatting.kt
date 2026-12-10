@@ -33,5 +33,7 @@ fun Programme.timeRange(): String {
     return "${format.format(Date(startEpochMs))} – ${format.format(Date(endEpochMs))}"
 }
 
+fun Programme.startTime(): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(startEpochMs))
+
 fun Programme.progressAt(nowMs: Long): Float =
     ((nowMs - startEpochMs).toFloat() / (endEpochMs - startEpochMs).coerceAtLeast(1)).coerceIn(0f, 1f)

@@ -36,8 +36,47 @@ fun MediaVersion.infoLines(): List<Pair<String, String>> = listOfNotNull(
     bitrateKbps?.let { "Bitrate" to "%,d kbps".format(it) },
     sizeBytes?.let { "File size" to formatSize(it) },
     audio.takeIf { it.isNotEmpty() }?.let { "Audio" to it.joinToString("\n") { a -> a.label } },
-    subtitles.takeIf { it.isNotEmpty() }?.let { "Subtitles" to it.joinToString("\n") { s -> s.label } },
+    subtitles.takeIf { it.isNotEmpty() }?.let { "Subtitles" to subtitleLines(it).joinToString("\n") },
 )
+
+/**
+ * A file's subtitles, one line a kind: "English, French · SRT". A file can carry dozens, and the same language several
+ * times, so each language is named once a line.
+ */
+fun subtitleLines(subtitles: List<tv.halko.app.core.model.SubtitleInfo>): List<String> = subtitles
+    .groupBy { Triple(it.codec?.let(::subtitleFormat), it.forced, it.external) }
+    .map { (kind, tracks) ->
+        val (format, forced, external) = kind
+        listOfNotNull(
+            tracks.map { languageName(it.language) }.distinct().joinToString(", "),
+            format,
+            "Forced".takeIf { forced },
+            "External".takeIf { external },
+        ).joinToString(" · ")
+    }
+
+/** "en" and "eng" as "English"; a name a server already wrote out stays as it is. */
+internal fun languageName(language: String?): String {
+    val raw = language?.trim().orEmpty()
+    if (raw.isEmpty() || raw.equals("und", ignoreCase = true)) return "Unknown"
+    if (!raw.matches(LANGUAGE_CODE)) return raw
+    val locale = java.util.Locale.forLanguageTag(raw.replace('_', '-'))
+    // Three-letter codes Java doesn't know come back as they were.
+    return locale.getDisplayName().takeIf { it.isNotBlank() && !it.equals(raw, ignoreCase = true) } ?: raw
+}
+
+private val LANGUAGE_CODE = Regex("[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*")
+
+/** Subtitle formats as people know them. */
+internal fun subtitleFormat(codec: String): String = when (codec.lowercase()) {
+    "subrip", "srt" -> "SRT"
+    "hdmv_pgs_subtitle", "pgssub", "pgs" -> "PGS"
+    "dvd_subtitle", "dvdsub", "vobsub" -> "VobSub"
+    "dvb_subtitle", "dvbsub" -> "DVB"
+    "webvtt", "vtt" -> "WebVTT"
+    "mov_text", "tx3g" -> "Timed text"
+    else -> codec.uppercase()
+}
 
 fun formatSize(bytes: Long): String = when {
     bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())

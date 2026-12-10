@@ -71,6 +71,8 @@ import tv.halko.app.ui.theme.TvOutlinedButton
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -99,7 +101,7 @@ fun TvDiscoverScreen(
             TvDiscoverNotice("Discover", state.message, "Try again", onRetry, "Discover settings", onConfigure, forYou, onOpenItem)
         }
         // Streaming services have their own page in the side menu (Services).
-        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem, forYou) { _ ->
+        is DiscoverState.Ready -> TvDiscoverRows(state, onOpen, onOpenItem, forYou, backGoesToTop = true) { _ ->
             item(key = "title") { TvPageTitle("Discover", Modifier.padding(start = TvSafeHorizontal)) }
         }
     }
@@ -163,13 +165,21 @@ private fun TvDiscoverRows(
     onOpen: (DiscoverTitle) -> Unit,
     onOpenItem: (MediaRef) -> Unit = {},
     forYou: List<tv.halko.app.data.HomeRow> = emptyList(),
+    /** One of the side menu's own pages: Back on a lower row goes to the top before the menu. */
+    backGoesToTop: Boolean = false,
     header: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
 ) {
     val first = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var moved by remember { androidx.compose.runtime.mutableStateOf(false) }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(vertical = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(backToTop(listState, first, enabled = backGoesToTop)).onPreviewKeyEvent {
+            if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) moved = true
+            false
+        },
     ) {
         header(first)
         items(state.rows, key = { it.title }) { row ->
@@ -198,7 +208,20 @@ private fun TvDiscoverRows(
         // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
         tvForYouRows(forYou, onOpenItem)
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    // The first row can change while the page opens (the watchlist's arrives after TMDB's): the list would keep its place on
+    // the row that was first and open part-scrolled. Until the viewer presses a key, the page stays at its top.
+    val focusMemory = currentFocusMemory()
+    LaunchedEffect(state.rows.firstOrNull()?.title) {
+        if (moved) return@LaunchedEffect
+        // Coming back to the page: the card the viewer left from takes focus again, and the page keeps its place.
+        if (focusMemory.awaitRestore()) {
+            moved = true
+            return@LaunchedEffect
+        }
+        listState.scrollToItem(0)
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { first.requestFocus() }
+    }
 }
 
 /** The servers' taste rows as rows of library posters, each opening the title's own page. */
@@ -312,6 +335,7 @@ internal fun TvDiscoverCard(
         Spacer(Modifier.height(8.dp))
         TitleName(title.title, title.asPosterItem(), posterTitleStyle(), MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2)
         title.year?.let {
+            Spacer(Modifier.height(PosterTextGap))
             Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -578,7 +602,8 @@ private fun TvDiscoverDetail(
 @Composable
 private fun DiscoverTitleOrLogo(d: tv.halko.app.discover.TitleDetail) {
     var failed by remember(d.logo) { androidx.compose.runtime.mutableStateOf(false) }
-    val logo = d.logo?.takeUnless { failed }
+    // Most logos are white, which a light theme's pale page would hide.
+    val logo = d.logo?.takeUnless { failed || tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight }
     if (logo != null) {
         AsyncImage(
             model = logo,
@@ -628,10 +653,11 @@ private fun TvCastCard(person: tv.halko.app.discover.CastCredit, onClick: () -> 
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(person.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        person.character?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
+        tv.halko.app.ui.common.NameAndRole(MaterialTheme.typography.bodySmall, MaterialTheme.typography.labelSmall, name = {
+            Text(person.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }, role = person.character?.let { role -> {
+            Text(role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        } })
     }
 }
 

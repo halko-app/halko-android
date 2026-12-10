@@ -67,10 +67,11 @@ fun LazyListScope.tvDetailSections(details: TitleDetails, onOpenPerson: (String)
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Text(member.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                            member.role?.let {
-                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                            }
+                            tv.halko.app.ui.common.NameAndRole(MaterialTheme.typography.labelMedium, MaterialTheme.typography.labelSmall, name = {
+                                Text(member.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            }, role = member.role?.let { role -> {
+                                Text(role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            } })
                         }
                     }
                 }
@@ -82,7 +83,12 @@ fun LazyListScope.tvDetailSections(details: TitleDetails, onOpenPerson: (String)
             Column(Modifier.padding(horizontal = TvSafeHorizontal).widthIn(max = 900.dp)) {
                 SectionTitle(if (details.versions.size > 1) "Media info · version ${index + 1}" else "Media info", inset = false)
                 // Focusable so a remote can scroll down to it.
-                Card(onClick = {}, colors = CardDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(
+                    onClick = {},
+                    colors = CardDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                    // It is nearly the page's width: growing would cover its own heading.
+                    scale = CardDefaults.scale(focusedScale = 1f),
+                ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         version.infoLines().forEach { (label, value) ->
                             Row {
