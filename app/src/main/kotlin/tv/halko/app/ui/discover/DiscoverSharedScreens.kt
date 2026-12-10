@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.discover
 
+import androidx.compose.animation.animateContentSize
 import tv.halko.app.isTelevision
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -12,7 +13,6 @@ import androidx.compose.ui.draw.clip
 import tv.halko.app.ui.common.PosterOverlayLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +35,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.ui.draw.alpha
 import tv.halko.app.ui.theme.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,18 +84,23 @@ fun DiscoverSettingsScreen(
     onToggleLeaveWhenWatched: () -> Unit = {},
     /** Turns notifications on or off; null leaves the switch out (the TV). */
     onNotifyOnPhone: ((Boolean) -> Unit)? = null,
-    /** The name this profile is signed in to Seerr as, or null. */
-    seerrAccount: String? = null,
-    onSignOutOfSeerr: () -> Unit = {},
-    /** Seerr ended the profile's sign-in. */
-    seerrEnded: Boolean = false,
-    /** Why signing in couldn't start; null when it could. */
-    seerrError: String? = null,
-    onSignInToSeerr: () -> Unit = {},
+    /** The household's Seerr servers, with this profile's sign-in to each. */
+    seerrs: List<SeerrEntry> = emptyList(),
+    onAddSeerr: (String) -> Unit = {},
+    onTieSeerr: (id: String, server: String?) -> Unit = { _, _ -> },
+    onRemoveSeerr: (String) -> Unit = {},
+    onSignOutOfSeerr: (String) -> Unit = {},
+    /** Why signing in to a Seerr couldn't start, with that Seerr's id; null when it could. */
+    seerrError: Pair<String, String>? = null,
+    onSignInToSeerr: (String) -> Unit = {},
 ) {
     var tmdb by rememberSaveable { mutableStateOf("") }
-    var seerrUrl by rememberSaveable(current.seerrUrl) { mutableStateOf(current.seerrUrl.orEmpty()) }
-    var confirmSignOut by remember(seerrAccount) { mutableStateOf(false) }
+    var seerrUrl by rememberSaveable { mutableStateOf("") }
+    // Signing out and removing ask for a second tap: "out:<id>" or "remove:<id>".
+    // A change of sign-in or of the list disarms it, so a later single tap never acts.
+    var confirm by remember(seerrs.map { it.seerr.id to it.account }) { mutableStateOf<String?>(null) }
+    // The address typed stays until the Seerr is in the list, so a failed add can be corrected.
+    LaunchedEffect(seerrs.size) { if (seerrs.isNotEmpty()) seerrUrl = "" }
     val first = remember { FocusRequester() }
 
     LazyColumn(Modifier.fillMaxSize().widthIn(max = 720.dp), contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -138,56 +146,10 @@ fun DiscoverSettingsScreen(
         }
         if (onNotifyOnPhone != null) item { OutNotificationsRow(watchlistOptions.notifyOnPhone, onNotifyOnPhone) }
         item {
-            Text(
-                "Optional: Overseerr or Jellyseerr, to request titles you don't have.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = seerrUrl,
-                onValueChange = { seerrUrl = it },
-                label = { Text("Seerr address, e.g. http://192.168.1.20:5055") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (current.canRequest) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${tv.halko.app.ui.tv.SEERR_ACCOUNT_TITLE}: ${seerrAccount ?: if (seerrEnded) "your sign-in has ended" else "not signed in"}")
-                        if (seerrAccount == null) {
-                            Text(
-                                seerrError ?: if (seerrEnded) "Sign in again to request, and to hear how your requests are going." else tv.halko.app.ui.tv.SEERR_ACCOUNT_NONE + ".",
-                                color = if (seerrError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    if (seerrAccount != null) {
-                        TextButton(onClick = { if (confirmSignOut) onSignOutOfSeerr() else confirmSignOut = true }) {
-                            Text(if (confirmSignOut) "Tap again to sign out" else "Sign out")
-                        }
-                    } else {
-                        TextButton(onClick = onSignInToSeerr) { Text("Sign in") }
-                    }
-                }
-            }
-        }
-        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
-                    onClick = {
-                        onSave(
-                            DiscoverSettings(
-                                tmdbKey = tmdb.ifEmpty { current.tmdbKey },
-                                seerrUrl = seerrUrl.ifBlank { null },
-                            ),
-                        )
-                    },
-                    enabled = !saving && (tmdb.isNotEmpty() || current.configured),
+                    onClick = { onSave(current.copy(tmdbKey = tmdb.ifEmpty { current.tmdbKey })) },
+                    enabled = !saving && tmdb.isNotEmpty(),
                 ) { Text(if (saving) "Checking…" else "Save") }
                 status?.let {
                     Spacer(Modifier.width(16.dp))
@@ -195,10 +157,149 @@ fun DiscoverSettingsScreen(
                 }
             }
         }
+        item { Text(tv.halko.app.ui.tv.SEERR_SECTION, style = MaterialTheme.typography.titleMedium) }
+        items(seerrs, key = { it.seerr.id }) { entry ->
+            SeerrCard(
+                entry,
+                confirm = confirm,
+                error = seerrError?.takeIf { it.first == entry.seerr.id }?.second,
+                onConfirm = { confirm = it },
+                onTie = { onTieSeerr(entry.seerr.id, it) },
+                onRemove = { confirm = null; onRemoveSeerr(entry.seerr.id) },
+                onSignIn = { onSignInToSeerr(entry.seerr.id) },
+                onSignOut = { confirm = null; onSignOutOfSeerr(entry.seerr.id) },
+            )
+        }
+        item {
+            Text(
+                if (seerrs.isEmpty()) tv.halko.app.ui.tv.SEERR_ADD_FIRST + "." else tv.halko.app.ui.tv.SEERR_ADD_MORE + ".",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = seerrUrl,
+                    onValueChange = { seerrUrl = it },
+                    label = { Text("Seerr address, e.g. http://192.168.1.20:5055") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(12.dp))
+                Button(
+                    onClick = { onAddSeerr(seerrUrl.trim()) },
+                    enabled = !saving && seerrUrl.isNotBlank(),
+                ) { Text("Add") }
+            }
+        }
     }
     // The remote needs a starting point; on a touch screen, focus on the key field would raise the keyboard unasked.
     val television = androidx.compose.ui.platform.LocalContext.current.isTelevision()
     LaunchedEffect(Unit) { if (television) runCatching { first.requestFocus() } }
+}
+
+/** One Seerr on the phone's settings page: what it serves, this profile's account, and taking it away. */
+@Composable
+private fun SeerrCard(
+    entry: SeerrEntry,
+    confirm: String?,
+    error: String?,
+    onConfirm: (String?) -> Unit,
+    onTie: (String?) -> Unit,
+    onRemove: () -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val id = entry.seerr.id
+    var picking by remember { mutableStateOf(false) }
+    androidx.compose.material3.OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                tv.halko.app.ui.live.logoOf(tv.halko.app.ui.common.Integration.SEERR)()
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                    Text(entry.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (entry.choices.isNotEmpty()) {
+                TextButton(onClick = { picking = true }) {
+                    Text("${tv.halko.app.ui.tv.SEERR_SERVES_TITLE}: ${entry.serves ?: tv.halko.app.ui.tv.SEERR_SERVES_CHOOSE}")
+                }
+                if (picking) {
+                    SeerrServesSheet(entry, onPick = { key -> picking = false; onTie(key) }, onDismiss = { picking = false })
+                }
+            }
+            // The account text takes the card's width, with its button underneath: side by side, a long button name
+            // squeezed the text onto three lines.
+            Text(tv.halko.app.ui.tv.seerrAccountLine(entry), style = MaterialTheme.typography.bodyMedium)
+            if (entry.account == null) {
+                Text(
+                    error ?: if (entry.ended) "Sign in again to request, and to hear how your requests are going." else tv.halko.app.ui.tv.SEERR_ACCOUNT_NONE + ".",
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (entry.account != null) {
+                TextButton(onClick = { if (confirm == "out:$id") onSignOut() else onConfirm("out:$id") }) {
+                    Text(if (confirm == "out:$id") "Tap again to sign out" else "Sign out")
+                }
+            } else {
+                TextButton(onClick = onSignIn) { Text(seerrSignInTitle(entry.serves, false)) }
+            }
+            TextButton(onClick = { if (confirm == "remove:$id") onRemove() else onConfirm("remove:$id") }) {
+                Text(if (confirm == "remove:$id") "Tap again to remove" else tv.halko.app.ui.tv.SEERR_REMOVE_TITLE)
+            }
+        }
+    }
+}
+
+/** Which server a Seerr serves, as a sheet like the request chooser's, with the one in use ticked. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SeerrServesSheet(entry: SeerrEntry, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
+            Text(
+                tv.halko.app.ui.tv.SEERR_SERVES_TITLE,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+            )
+            val rows = entry.choices.map { it.key to it.name } + (null to tv.halko.app.ui.tv.SEERR_SERVES_ANY)
+            rows.forEach { (key, name) ->
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(name) },
+                    trailingContent = { if (key == entry.seerr.server) Icon(Icons.Rounded.Check, contentDescription = "In use") },
+                    modifier = Modifier.clickable { onPick(key) },
+                )
+            }
+        }
+    }
+}
+
+/** The phone's choice of where to request a title, when it can be requested on more than one server. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun MobileRequestChoice(
+    states: List<tv.halko.app.data.discover.TargetState>,
+    onPick: (tv.halko.app.data.discover.RequestTarget) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
+            Text(REQUEST_ON_WHICH, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+            states.forEach { state ->
+                val open = state.status?.blocksRequest != true
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(state.target.name) },
+                    supportingContent = requestChoiceLabel(state).removePrefix(state.target.name).removePrefix(" · ").takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+                    leadingContent = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                    modifier = Modifier.clickable(enabled = open) { onPick(state.target) }.alpha(if (open) 1f else 0.5f),
+                )
+            }
+        }
+    }
 }
 
 /** Phone Discover rows. */
@@ -352,7 +453,9 @@ fun MobileDiscoverDetailScreen(
                                 scores.forEach { tv.halko.app.ui.common.ScoreChip(it, MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelLarge) }
                             }
                         }
-                        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Wraps on a narrow screen: a row that scrolls sideways hides its last buttons with nothing to say so.
+                        // The request button comes once Seerr has answered: the row grows smoothly, so what is below slides rather than jumps.
+                        androidx.compose.foundation.layout.FlowRow(Modifier.animateContentSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val local = state.local
                             when (action) {
                                 DiscoverAction.PLAY -> {
@@ -361,6 +464,12 @@ fun MobileDiscoverDetailScreen(
                                 }
                                 DiscoverAction.OPEN -> Button(onClick = { onOpenLocal(local!!) }) { Text("Watch on your server") }
                                 DiscoverAction.REQUEST, DiscoverAction.REQUESTED, DiscoverAction.NONE -> Unit
+                            }
+                            // On some servers already: it can still be asked for on one that lacks it.
+                            if (local != null && canRequest) {
+                                state.requestPlaces.takeIf { p -> p.any { it.status?.blocksRequest != true } }?.let { places ->
+                                    OutlinedButton(onClick = onRequest) { Text(requestMoreLabel(places)) }
+                                }
                             }
                             watchOn?.let { option ->
                                 // Logos off: the service's own colour.

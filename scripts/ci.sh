@@ -6,5 +6,5 @@ python3 -I scripts/licence_headers.py self-test
 python3 -I scripts/licence_headers.py check
 python3 -I scripts/third_party.py self-test
 python3 -I scripts/third_party.py check
-./gradlew test :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:checkNoticeVersions test :app:testDebugUnitTest :app:assembleDebug
 echo "CI checks passed."

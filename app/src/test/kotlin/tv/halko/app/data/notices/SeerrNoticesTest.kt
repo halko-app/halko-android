@@ -20,6 +20,7 @@ class SeerrNoticesTest {
     private val now = 1_000_000_000L
 
     private class FakeSeerr(var requests: List<SeerrRequest>) : SeerrReader {
+        override val seerrId = "s1"
         override val server = "http://192.168.1.20:5055/"
         override val userId = 7L
         var pageSize = 20
@@ -47,7 +48,7 @@ class SeerrNoticesTest {
         assertTrue(first.isEmpty())
         seerr.requests = listOf(movie(1, status = 5, media = 5))
         val n = SeerrNotices.check(watch, seerr, now + 1).second.single()
-        assertEquals("request:1:request_ready", n.id)
+        assertEquals("request:s1:1:request_ready", n.id)
         assertEquals(NoticeKind.REQUEST_READY, n.kind)
         assertEquals("Title 601", n.title)
         assertEquals("https://image.tmdb.org/t/p/w342/601.jpg", n.poster)
@@ -65,7 +66,7 @@ class SeerrNoticesTest {
         seerr.requests = listOf(movie(1, status = 2, media = 5), movie(2, status = 1), movie(3, status = 1))
         val told = SeerrNotices.check(watch, seerr, now + 1).second
         assertEquals(listOf(1L), seerr.looked)
-        assertEquals(listOf("request:1:request_ready"), told.map { it.id })
+        assertEquals(listOf("request:s1:1:request_ready"), told.map { it.id })
     }
 
     @Test
@@ -93,10 +94,10 @@ class SeerrNoticesTest {
         seerr.requests = listOf(movie(1, status = 5, media = 5), movie(2, status = 3))
         seerr.broken += 601
         val (held, told) = SeerrNotices.check(watch, seerr, now + 1)
-        assertEquals(listOf("request:2:request_declined"), told.map { it.id })
+        assertEquals(listOf("request:s1:2:request_declined"), told.map { it.id })
         seerr.broken.clear()
         val (_, later) = SeerrNotices.check(held, seerr, now + 2)
-        assertEquals(listOf("request:1:request_ready"), later.map { it.id })
+        assertEquals(listOf("request:s1:1:request_ready"), later.map { it.id })
     }
 
     @Test
@@ -108,6 +109,6 @@ class SeerrNoticesTest {
         val (held, told) = SeerrNotices.check(watch, seerr, now + 1)
         assertTrue(told.isEmpty())
         seerr.broken.clear()
-        assertEquals(listOf("request:2:request_ready"), SeerrNotices.check(held, seerr, now + 2).second.map { it.id })
+        assertEquals(listOf("request:s1:2:request_ready"), SeerrNotices.check(held, seerr, now + 2).second.map { it.id })
     }
 }

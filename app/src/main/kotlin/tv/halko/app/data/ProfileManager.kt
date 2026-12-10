@@ -8,6 +8,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import tv.halko.app.core.model.Profile
@@ -61,11 +62,13 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
 
     fun checkPin(profile: Profile, pin: String): Boolean = profile.pinHash == null || profile.pinHash == hash(profile.id, pin)
 
-    suspend fun activate(id: String) {
-        if (profile(id) == null) return
+    /** Makes [id] the profile in use; false, changing nothing, when it is no longer a profile. */
+    suspend fun activate(id: String): Boolean {
+        if (profile(id) == null) return false
         _active.value = id
         _chosen.value = true
         dataStore.edit { it[ACTIVE] = id }
+        return true
     }
 
     /** A new profile wearing [icon], or one generated unlike the other profiles' when it's null. */
@@ -132,11 +135,16 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
      */
     fun settledIds(): Set<String>? = if (_loaded.value && fromSaved) _profiles.value.map { it.id }.toSet() else null
 
-    /** Whether data left by profiles removed before removal cleared everything has been swept away. */
-    suspend fun leftoversSwept(): Boolean = dataStore.data.first()[LEFTOVERS_SWEPT] == true
+    /**
+     * Whether data left by profiles removed before removal cleared everything has been swept away by sweep [version]
+     * or a later one. The first sweep was noted as a plain yes, which counts as version 1.
+     */
+    suspend fun leftoversSwept(version: Int): Boolean = dataStore.data.first().let { p ->
+        (p[LEFTOVERS_SWEPT_VERSION] ?: if (p[LEFTOVERS_SWEPT] == true) 1 else 0) >= version
+    }
 
-    suspend fun markLeftoversSwept() {
-        dataStore.edit { it[LEFTOVERS_SWEPT] = true }
+    suspend fun markLeftoversSwept(version: Int) {
+        dataStore.edit { it[LEFTOVERS_SWEPT_VERSION] = version }
     }
 
     private suspend fun save(list: List<Profile>) {
@@ -167,6 +175,7 @@ class ProfileManager(private val dataStore: DataStore<Preferences>) {
         }
 
         private val LEFTOVERS_SWEPT = booleanPreferencesKey("profiles_leftovers_swept")
+        private val LEFTOVERS_SWEPT_VERSION = intPreferencesKey("profiles_leftovers_swept_version")
 
         private val PROFILES = stringPreferencesKey("profiles")
         private val ACTIVE = stringPreferencesKey("active_profile")

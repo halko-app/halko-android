@@ -4,7 +4,8 @@
 
 package tv.halko.app.ui.mobile
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Theaters
 import tv.halko.app.ui.common.PosterOverlayLayer
 import androidx.compose.foundation.background
@@ -50,6 +51,8 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
@@ -342,9 +345,11 @@ private fun MobileGridPosterWaiting() {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileGridPoster(media: MediaItem, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
+    val openMenu = menuOpener(media)
+    Column(Modifier.combinedClickable(onClick = onClick, onLongClick = openMenu, onLongClickLabel = openMenu?.let { MORE_OPTIONS })) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -377,6 +382,8 @@ fun MobileDetailScreen(
     onPlayFromStart: () -> Unit = {},
     onSelectSeason: (MediaRef) -> Unit = {},
     onOpenPerson: (String) -> Unit = {},
+    /** Opens the title in Discover to request it on a server that lacks it; shown only when there's somewhere to ask. */
+    onRequest: () -> Unit = {},
 ) {
     when (state) {
         DetailState.Loading -> Box(Modifier.fillMaxSize())
@@ -391,6 +398,7 @@ fun MobileDetailScreen(
         }
         is DetailState.Loaded -> MobileDetailContent(
             state, onBack, onPlay, onOpenItem, onToggleWatched, playOptions, onPlayOptions, onPlayFromStart, onSelectSeason, onOpenPerson,
+            onRequest,
         )
     }
 }
@@ -407,6 +415,7 @@ private fun MobileDetailContent(
     onPlayFromStart: () -> Unit,
     onSelectSeason: (MediaRef) -> Unit,
     onOpenPerson: (String) -> Unit,
+    onRequest: () -> Unit,
 ) {
     val media = state.item
     val children = state.children
@@ -442,6 +451,12 @@ private fun MobileDetailContent(
                 IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(4.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
+                // The title menu, as press and hold opens it on a poster.
+                menuOpener(media)?.let { open ->
+                    IconButton(onClick = open, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp)) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = MORE_OPTIONS, tint = Color.White)
+                    }
+                }
             }
         }
         item {
@@ -475,10 +490,9 @@ private fun MobileDetailContent(
                 }
                 Spacer(Modifier.height(16.dp))
                 val openTrailer = tv.halko.app.ui.common.rememberTrailerOpener(onPlay)
-                Row(
-                    Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                // Wraps on a narrow screen, as on a Discover title page.
+                // The request button comes once Seerr has answered: the row grows smoothly, so what is below slides rather than jumps.
+                androidx.compose.foundation.layout.FlowRow(Modifier.animateContentSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (playable) {
                         Button(onClick = { onPlay(media.ref) }) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -507,6 +521,13 @@ private fun MobileDetailContent(
                             Icon(Icons.Rounded.Theaters, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Trailer")
+                        }
+                    }
+                    state.requestPlaces.takeIf { p -> p.any { it.status?.blocksRequest != true } }?.let { places ->
+                        OutlinedButton(onClick = onRequest) {
+                            Icon(androidx.compose.material.icons.Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tv.halko.app.ui.discover.requestMoreLabel(places))
                         }
                     }
                 }
@@ -615,13 +636,15 @@ private fun MobileDetailContent(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun MobileEpisodeRow(episode: MediaItem, onClick: () -> Unit) {
+    val openMenu = menuOpener(episode)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .combinedClickable(onClick = onClick, onLongClick = openMenu, onLongClickLabel = openMenu?.let { MORE_OPTIONS })
+            .padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -664,6 +687,10 @@ private fun MobileEpisodeRow(episode: MediaItem, onClick: () -> Unit) {
         }
         if (episode.watchState.watched) {
             Icon(Icons.Rounded.CheckCircle, contentDescription = "Watched", tint = MaterialTheme.colorScheme.primary)
+        }
+        // The menu without knowing the gesture.
+        openMenu?.let { open ->
+            IconButton(onClick = open) { Icon(Icons.Rounded.MoreVert, contentDescription = MORE_OPTIONS) }
         }
     }
 }

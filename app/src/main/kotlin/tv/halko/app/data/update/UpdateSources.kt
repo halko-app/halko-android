@@ -89,7 +89,7 @@ internal object UpdateSources {
             ?.let { (release, apk, sum) ->
                 AvailableUpdate(
                     version = release.tag.removePrefix("v"),
-                    notes = UpdateNotes.plain(release.notes).take(MAX_NOTES_CHARS),
+                    notes = UpdateNotes.plainShort(release.notes),
                     prerelease = isPrerelease(release.tag, release.prerelease),
                     apkUrl = hostUrl(release.tag, apk.name) ?: return@let null,
                     apkSize = apk.size,

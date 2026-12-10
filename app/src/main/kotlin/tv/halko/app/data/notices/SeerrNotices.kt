@@ -12,6 +12,8 @@ import tv.halko.app.discover.SeerrTitle
 
 /** A profile's way into its Seerr, signed in as its own Seerr user. */
 interface SeerrReader {
+    /** Which of the household's Seerr servers it is. */
+    val seerrId: String
     /** The Seerr's address. */
     val server: String
     /** The profile's Seerr user. */
@@ -60,7 +62,8 @@ object SeerrNotices {
                 return@mapNotNull null
             }
             Notice(
-                id = "request:${c.request.id}:${c.kind.name.lowercase()}",
+                // Two Seerr servers number their requests alike, so the Seerr is part of the id.
+                id = "request:${reader.seerrId}:${c.request.id}:${c.kind.name.lowercase()}",
                 kind = c.kind,
                 title = title.name,
                 poster = title.poster,

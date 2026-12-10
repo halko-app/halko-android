@@ -129,7 +129,11 @@ object Routes {
     const val NOTICES = "settings/about/notices"
     const val WEB_CONFIG = "settings/web"
     const val DISCOVER_SETTINGS = "settings/discover"
-    const val DISCOVER_TITLE = "discover/{type}/{id}"
+    /**
+     * A title in Discover. [ask] (from a library title page a server lacks) opens its request straight away: the key of the
+     * place the button named, or "any" for the choice of where.
+     */
+    const val DISCOVER_TITLE = "discover/{type}/{id}?ask={ask}"
     /** One streaming service's page in Discover. Not under `discover/`, which [DISCOVER_TITLE] matches. */
     const val DISCOVER_SERVICE = "discover-service/{id}"
     fun discoverService(id: Int) = "discover-service/$id"
@@ -143,7 +147,8 @@ object Routes {
     /** A cast member's page; [tmdb] when known (Discover), otherwise looked up by name (server cast lists). */
     const val PERSON = "person?name={name}&tmdb={tmdb}"
     fun person(name: String, tmdbId: Long? = null) = "person?name=${android.net.Uri.encode(name)}&tmdb=${tmdbId ?: -1}"
-    fun discoverTitle(type: tv.halko.app.core.model.MediaType, tmdbId: Long) = "discover/${type.name}/$tmdbId"
+    fun discoverTitle(type: tv.halko.app.core.model.MediaType, tmdbId: Long, ask: String? = null) =
+        "discover/${type.name}/$tmdbId" + if (ask != null) "?ask=${Uri.encode(ask)}" else ""
     const val PLAYER_SETTINGS = "settings/player"
     const val COUNTRY_SETTINGS = "settings/country"
     const val APPEARANCE_SETTINGS = "settings/appearance"

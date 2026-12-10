@@ -23,6 +23,13 @@ internal object UpdateNotes {
 
     private class Block(val lines: MutableList<String>, val headed: Boolean)
 
+    /**
+     * [plain], at most [UpdateSources.MAX_NOTES_CHARS] long. The text is cut before it is cleaned, with room to spare for
+     * the markup taken out, so a very long answer isn't read through in full.
+     */
+    fun plainShort(markdown: String): String =
+        plain(markdown.take(UpdateSources.MAX_NOTES_CHARS * 2)).take(UpdateSources.MAX_NOTES_CHARS)
+
     fun plain(markdown: String): String {
         val blocks = mutableListOf<Block>()
         var current: Block? = null

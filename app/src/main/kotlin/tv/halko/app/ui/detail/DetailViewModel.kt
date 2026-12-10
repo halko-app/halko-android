@@ -49,6 +49,8 @@ sealed interface DetailState {
         val here: ServerCopy? = null,
         /** The viewer's streaming services that carry a film or show, in their order; empty unless they chose them. */
         val offers: List<tv.halko.app.discover.ServiceOffer> = emptyList(),
+        /** Where a film or show can still be requested: places that serve a server without it. Empty hides the button. */
+        val requestPlaces: List<tv.halko.app.data.discover.TargetState> = emptyList(),
     ) : DetailState
 }
 
@@ -77,6 +79,8 @@ class DetailViewModel(
     private val setWatched: suspend (MediaItem, Boolean) -> Unit = { item, watched ->
         registry[item.ref.source]?.setWatched(item.ref, watched)
     },
+    /** Where a title (by TMDB id) can be requested for a server that lacks it, given the servers that have it. */
+    private val requestPlacesLookup: suspend (MediaType, Long, Set<SourceId>) -> List<tv.halko.app.data.discover.TargetState> = { _, _, _ -> emptyList() },
 ) : ViewModel() {
 
     /** The latest value of [allow4kFlow]; read when Play picks a copy. */
@@ -184,6 +188,7 @@ class DetailViewModel(
                 collections = previous?.collections.orEmpty(),
                 here = previous?.here,
                 offers = previous?.offers.orEmpty(),
+                requestPlaces = previous?.requestPlaces.orEmpty(),
             )
             when (item.type) {
                 MediaType.SHOW -> {
@@ -217,6 +222,10 @@ class DetailViewModel(
                 item.externalIds.tmdb?.let { tmdb ->
                     val offers = attempt { offersLookup(item.type, tmdb) }.orEmpty()
                     step { it.copy(offers = offers) }
+                    // A server that lacks it can be asked for it (Seerr, or a server that takes requests).
+                    val have = servers.map { it.ref.source }.toSet() + ref.source
+                    // Its own step, so a slow Seerr never holds back the details below; a failed lookup keeps the last answer.
+                    launch { attempt { requestPlacesLookup(item.type, tmdb, have) }?.let { places -> step { it.copy(requestPlaces = places) } } }
                 }
             }
             var details = withTrailer(item, attempt { source.details(ref) } ?: previous?.details, previous?.details?.trailer)

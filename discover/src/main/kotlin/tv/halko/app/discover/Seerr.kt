@@ -45,6 +45,8 @@ data class SeerrLogins(
     val mediaServerLogin: Boolean = true,
     /** Sign-in with accounts made in Seerr itself (an email address and a password). */
     val localLogin: Boolean = false,
+    /** The address Seerr's admin gave for its Jellyfin or Emby server, when they gave one. */
+    val externalHost: String? = null,
 ) {
     companion object {
         const val PLEX = 1
@@ -81,7 +83,10 @@ data class SeerrTitle(val name: String, val poster: String?)
  * Requests through Overseerr / Jellyseerr ("Seerr"), which forward to Radarr and Sonarr. Each Halko profile signs in as
  * its own Seerr user, so its requests carry its name and follow its permissions and limits.
  */
-class SeerrClient(private val client: OkHttpClient, serverUrl: String, private val session: SeerrSession? = null) {
+class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: SeerrSession? = null) {
+
+    // Never follows a redirect: the session cookie, and on a 307 or 308 the sign-in itself, would go on to wherever it names.
+    private val client: OkHttpClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     private val base: HttpUrl = normalize(serverUrl) ?: throw ProviderException("Enter the Seerr address, e.g. http://192.168.1.20:5055.")
 
@@ -126,7 +131,8 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
             put("mediaId", tmdbId)
             if (type != MediaType.MOVIE) put("seasons", "all")
         }.toString()
-        call("POST", "api/v1/request", body)
+        // A 202 is Seerr saying it made no request: every season is already requested or on a server.
+        if (call("POST", "api/v1/request", body).code == 202) throw ProviderException(NOTHING_LEFT)
     }
 
     /** Where a title stands in Seerr: not requested, requested, downloading, or (partly) on the server. */
@@ -156,7 +162,7 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
     suspend fun title(type: MediaType, tmdbId: Long): SeerrTitle? =
         parseTitle(call("GET", "api/v1/${if (type == MediaType.MOVIE) "movie" else "tv"}/$tmdbId", null).body)
 
-    private class Reply(val body: String, val cookies: List<String>)
+    private class Reply(val body: String, val cookies: List<String>, val code: Int = 200)
 
     /** The cookie and header a Seerr with CSRF protection on wants with each change; null until one asks. */
     @Volatile private var csrf: Pair<String, String>? = null
@@ -211,13 +217,14 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
             try {
                 client.newCall(request).execute().use { response ->
                     when {
-                        response.isSuccessful -> Reply(response.body.string(), response.headers("Set-Cookie"))
+                        response.isSuccessful -> Reply(response.body.string(), response.headers("Set-Cookie"), response.code)
                         response.code == 401 -> throw SeerrSignedOut()
                         response.code == 403 && signingIn -> throw Refused(SeerrSignedOut())
                         response.code == 403 -> throw Refused(ProviderException("Your Seerr account isn't allowed to do that."))
                         response.code == 404 && !signingIn -> throw SeerrNotFound()
                         response.code == 409 -> throw ProviderException("This has already been requested.")
                         signingIn && response.code == 500 -> throw ProviderException("That way of signing in is turned off in Seerr.")
+                        response.code in 300..399 -> throw ProviderException(redirected(base, request.url, response.header("Location")))
                         else -> throw ProviderException("Seerr returned an error (HTTP ${response.code}).")
                     }
                 }
@@ -234,6 +241,24 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
     companion object {
         private const val PLEX_REFUSED = "Seerr didn't let this Plex account in. Ask whoever runs Seerr to add it."
         private const val PASSWORD_REFUSED = "Seerr didn't accept that user name and password."
+
+        /** A request Seerr didn't make, because there was nothing left to ask for. */
+        const val NOTHING_LEFT = "There's nothing left to request: every season is already requested or on a server."
+
+        /** A redirect Halko didn't follow, to anywhere but the same machine over https. */
+        const val MOVED = "Seerr sent Halko to another address. Check the Seerr address in Settings › Discover & requests."
+
+        /**
+         * What to say when Seerr answers [from] with a redirect to [location]. Only a move from http to https on the same
+         * machine names the address to use instead ([saved] with the new scheme and port): any other target could be
+         * someone else's, so it is never suggested, and the sign-in never follows it.
+         */
+        fun redirected(saved: HttpUrl, from: HttpUrl, location: String?): String {
+            val to = location?.let { from.resolve(it) } ?: return MOVED
+            if (from.scheme != "http" || to.scheme != "https" || to.host != from.host) return MOVED
+            val use = saved.newBuilder().scheme("https").port(to.port).build()
+            return "This Seerr answers at $use instead. Change its address in Settings › Discover & requests."
+        }
 
         /** The name of Seerr's session cookie. */
         const val COOKIE = "connect.sid"
@@ -266,6 +291,8 @@ class SeerrClient(private val client: OkHttpClient, serverUrl: String, private v
                 mediaServer = type ?: SeerrLogins.PLEX,
                 mediaServerLogin = flag("mediaServerLogin") ?: true,
                 localLogin = flag("localLogin") ?: false,
+                externalHost = (o["jellyfinExternalHost"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
 

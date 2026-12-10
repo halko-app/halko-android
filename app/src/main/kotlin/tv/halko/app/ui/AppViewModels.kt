@@ -144,6 +144,16 @@ fun detailViewModel(ref: MediaRef): DetailViewModel {
             seriesServer = { show -> container.seriesNotes.find(show)?.let { tv.halko.app.core.model.SourceId(it.source) } },
             allow4kFlow = container.settings.player.map { it.allow4k },
             setWatched = container.mediaActions::setWatched,
+            requestPlacesLookup = { type, tmdb, have ->
+                val discover = container.discover
+                // Only the places serving a server without it are asked, so a title every server has costs nothing.
+                val targets = if (discover.canRequest) {
+                    discover.requestTargets().filter { t -> t.deliversTo.isNotEmpty() && t.deliversTo.none { it in have } }
+                } else {
+                    emptyList()
+                }
+                if (targets.isEmpty()) emptyList() else tv.halko.app.ui.discover.requestPlaces(discover.requestStates(type, tmdb, targets), have)
+            },
         )
     }
 }

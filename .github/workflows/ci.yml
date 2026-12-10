@@ -35,6 +35,9 @@ jobs:
           python3 scripts/third_party.py self-test
           python3 scripts/third_party.py check
 
+      - name: Check the notices list every library the release ships, at its version
+        run: ./gradlew :app:checkNoticeVersions --stacktrace
+
       - name: Unit tests
         run: ./gradlew test :app:testDebugUnitTest --stacktrace
 

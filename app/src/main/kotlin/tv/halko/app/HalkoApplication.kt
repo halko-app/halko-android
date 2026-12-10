@@ -94,6 +94,14 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
         })
+        // The image cache reads its whole index the first time a picture is asked for, and every picture waits for it:
+        // more than a second at start-up on a busy device. Read it now, alongside the servers, so Home's first pictures
+        // (which the launch screen waits for) don't.
+        container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            tv.halko.app.data.diagnostics.StartTiming.timed({ "start: image cache" }) {
+                runCatching { coil3.SingletonImageLoader.get(this@HalkoApplication).diskCache?.size }
+            }
+        }
         container.appScope.launch {
             // Profiles first: which servers and sync account load depends on the active profile.
             val timing = tv.halko.app.data.diagnostics.StartTiming
@@ -155,14 +163,17 @@ class AppContainer(val app: Application) {
 
     fun sourceStoreFor(profileId: String) = SourceStore(app.settingsStore, keyName = "sources" + ProfileManager.scope(profileId))
 
-    /** Switches the whole app to another Halko profile. */
-    suspend fun switchProfile(profileId: String) {
-        // Old servers out first: while the switch is under way there are no servers rather than the wrong ones.
-        sourceManager.withdraw()
-        profileManager.activate(profileId)
-        sourceManager.switchStore(sourceStoreFor(profileId))
-        iptvManager.profileChanged()
+    private val profileSwitch by lazy {
+        tv.halko.app.data.ProfileSwitch(
+            profileManager,
+            withdraw = { sourceManager.withdraw() },
+            useServersOf = { sourceManager.switchStore(sourceStoreFor(it)) },
+            changed = { iptvManager.profileChanged() },
+        )
     }
+
+    /** Switches the whole app to another Halko profile; false when it was removed meanwhile, and nothing changes. */
+    suspend fun switchProfile(profileId: String): Boolean = profileSwitch.to(profileId)
 
     /**
      * Removes a profile not in use, with its servers (signed out), sync sign-ins, favourites, watch history, side menu
@@ -180,7 +191,7 @@ class AppContainer(val app: Application) {
                 { id -> kotlinx.coroutines.withContext(Dispatchers.IO) { history.forget(id) } },
                 { id -> libraryPlaces.forget(id) },
                 { id -> seriesNotes.forget(id) },
-                { id -> seerrAccounts.forget(id) },
+                { id -> discover.endSeerrSessionsOf(id); seerrAccounts.forget(id) },
                 { id -> notices.forget(id) },
             ),
             keepOnly = listOf<suspend (() -> Set<String>) -> Unit>(
@@ -188,6 +199,7 @@ class AppContainer(val app: Application) {
                 { ids -> libraryPlaces.keepOnly(ids) },
                 { ids -> seriesNotes.keepOnly(ids) },
                 { ids -> notices.keepOnly(ids) },
+                { ids -> seerrAccounts.keepOnly(ids) },
             ),
             log = { what, e ->
                 runCatching { android.util.Log.w("Halko", "Failed $what: " + tv.halko.app.data.diagnostics.CrashScrubber.scrub(android.util.Log.getStackTraceString(e))) }
@@ -254,6 +266,7 @@ class AppContainer(val app: Application) {
         seerrAccounts = seerrAccounts,
         profileId = { profileManager.active.value },
         profileServers = { sourceStoreFor(profileManager.active.value).load() },
+        householdServers = { profileManager.profiles.value.flatMap { p -> runCatching { sourceStoreFor(p.id).load() }.getOrDefault(emptyList()) } },
     ) { type, ids -> catalog.owned(type, ids) }
 
     /** Watchlist titles that came out or reached a server: a note in Halko, Watch Next cards on a TV, a notification on a phone if wanted. */
@@ -280,8 +293,8 @@ class AppContainer(val app: Application) {
             sources = { sourceRegistry.sources.value },
             savedServers = { id -> runCatching { sourceStoreFor(id).load().map { it.id.value }.toSet() }.getOrNull() },
             scope = appScope,
-            seerr = { id -> discover.seerrReader(id) },
-            seerrRefused = { id, signIn -> discover.seerrSignInRefused(id, signIn) },
+            seerr = { id -> discover.seerrReaders(id) },
+            seerrRefused = { id, seerrId, signIn -> discover.seerrSignInRefused(id, seerrId, signIn) },
         )
     }
 

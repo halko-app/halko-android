@@ -84,13 +84,15 @@ fun TvDetailScreen(
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
     favourite: Boolean? = null,
     onToggleFavourite: () -> Unit = {},
+    /** Opens the title in Discover to request it on a server that lacks it; shown only when there's somewhere to ask. */
+    onRequest: () -> Unit = {},
 ) {
     when (state) {
         DetailState.Loading -> TvLoading(TvSkeleton.HERO)
         is DetailState.Failed -> TvMessage("Couldn't open this title", state.message, action = "Try again", onAction = onRetry)
         is DetailState.Loaded -> TvDetailContent(
             state, onPlay, onOpenItem, onToggleWatched, playOptions, onPlayOptions, onPlayFromStart, onSelectSeason, onOpenPerson,
-            watchlist, onToggleWatchlist, rating, onRate, onShuffle, onOpenGroup, favourite, onToggleFavourite,
+            watchlist, onToggleWatchlist, rating, onRate, onShuffle, onOpenGroup, favourite, onToggleFavourite, onRequest,
         )
     }
 }
@@ -114,6 +116,7 @@ private fun TvDetailContent(
     onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit,
     favourite: Boolean?,
     onToggleFavourite: () -> Unit,
+    onRequest: () -> Unit,
 ) {
     val media = state.item
     val children = state.children
@@ -177,6 +180,9 @@ private fun TvDetailContent(
                     rating = rating,
                     onRate = onRate,
                     onShuffle = onShuffle,
+                    requestLabel = state.requestPlaces.takeIf { p -> p.any { it.status?.blocksRequest != true } }
+                        ?.let { tv.halko.app.ui.discover.requestMoreLabel(it) },
+                    onRequest = onRequest,
                     // At least a screen tall, growing when a title has many choices so nothing is cut off.
                     // Coming back up to the actions must show the whole hero (logo and title), not just the buttons.
                     modifier = Modifier

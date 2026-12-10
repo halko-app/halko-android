@@ -39,10 +39,10 @@ class NoticeCentre(
     /** The ids of a profile's saved servers; null when they can't be read just now. */
     private val savedServers: suspend (profileId: String) -> Set<String>?,
     private val scope: CoroutineScope,
-    /** How to read a profile's Seerr requests; null, or a null reader, leaves Seerr out. */
-    private val seerr: (suspend (profileId: String) -> SeerrReader?)? = null,
-    /** Seerr refused the profile's sign-in ([SeerrReader.signIn]) while its requests were read. */
-    private val seerrRefused: suspend (profileId: String, signIn: String) -> Unit = { _, _ -> },
+    /** How to read a profile's requests on each Seerr it is signed in to; null, or none, leaves Seerr out. */
+    private val seerr: (suspend (profileId: String) -> List<SeerrReader>)? = null,
+    /** A Seerr refused the profile's sign-in ([SeerrReader.signIn]) while its requests were read. */
+    private val seerrRefused: suspend (profileId: String, seerrId: String, signIn: String) -> Unit = { _, _, _ -> },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private fun key(profileId: String) = stringPreferencesKey(KEY + ProfileManager.scope(profileId))
@@ -79,23 +79,32 @@ class NoticeCentre(
                 async { runCatchingCancellable { s.notices(NoticeMerge.MAX_ITEMS) ?: emptyList() }.getOrNull()?.let { s.id.value to it } }
             }.awaitAll().filterNotNull()
         }
-        val fromSeerr = seerr?.let { reader -> checkSeerr(profileId, reader) }
+        val fromSeerr = seerr?.let { readers -> checkSeerr(profileId, readers) }.orEmpty()
         val saved = savedServers(profileId)
         val now = clock()
         change(profileId) { d ->
             val merged = fetched.fold(d) { acc, (origin, list) -> NoticeMerge.merge(acc, origin, list, now) }
             val kept = saved?.let { NoticeMerge.keepOrigins(merged, it) } ?: merged
-            val told = fromSeerr?.let { (watch, notices) -> NoticeMerge.add(kept.copy(seerr = watch), NoticeMerge.SEERR, notices, now) } ?: kept
+            val told = fromSeerr.fold(kept) { acc, (watch, notices) ->
+                val watches = acc.seerrWatches.filter { it.server != watch.server } + watch
+                // The one watch of before is carried into the list the first time its Seerr is read.
+                val old = acc.seerr?.takeIf { it.server != watch.server && watches.none { w -> w.server == it.server } }
+                NoticeMerge.add(acc.copy(seerr = null, seerrWatches = watches + listOfNotNull(old)), NoticeMerge.SEERR, notices, now)
+            }
             NoticeMerge.spreadReads(NoticeMerge.ageOut(told, now))
         }
     }
 
-    /** What the profile's Seerr requests tell since the last check; null when there's no reading them now. */
-    private suspend fun checkSeerr(profileId: String, open: suspend (String) -> SeerrReader?): Pair<SeerrWatch, List<tv.halko.app.core.model.Notice>>? {
-        val reader = runCatchingCancellable { open(profileId) }.getOrNull() ?: return null
-        return runCatchingCancellable { SeerrNotices.check(read(profileId).seerr, reader, clock()) }
-            .onFailure { if (it is tv.halko.app.discover.SeerrSignedOut) runCatchingCancellable { seerrRefused(profileId, reader.signIn) } }
-            .getOrNull()
+    /** What the profile's requests on each Seerr tell since the last check; a Seerr that can't be read now is left out. */
+    private suspend fun checkSeerr(profileId: String, open: suspend (String) -> List<SeerrReader>): List<Pair<SeerrWatch, List<tv.halko.app.core.model.Notice>>> {
+        val readers = runCatchingCancellable { open(profileId) }.getOrNull().orEmpty()
+        if (readers.isEmpty()) return emptyList()
+        val data = read(profileId)
+        return readers.mapNotNull { reader ->
+            runCatchingCancellable { SeerrNotices.check(data.seerrWatch(reader.server), reader, clock()) }
+                .onFailure { if (it is tv.halko.app.discover.SeerrSignedOut) runCatchingCancellable { seerrRefused(profileId, reader.seerrId, reader.signIn) } }
+                .getOrNull()
+        }
     }
 
     /** Marks these read, here at once and on their servers as soon as they answer. */

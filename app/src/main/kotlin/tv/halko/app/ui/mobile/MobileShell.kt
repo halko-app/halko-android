@@ -4,6 +4,7 @@
 
 package tv.halko.app.ui.mobile
 
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.setValue
@@ -222,7 +223,41 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             }
         },
     ) { padding ->
-        androidx.compose.runtime.CompositionLocalProvider(LocalBottomBarInset provides padding.calculateBottomPadding()) {
+        // Press and hold on a title (or its page's ⋮): the same title menu as the TV's, as a sheet.
+        val mediaMenu = remember { tv.halko.app.ui.tv.MediaMenuController() }
+        val menuContext = androidx.compose.ui.platform.LocalContext.current
+        val menuConfigs by container.sourceManager.configs.collectAsStateWithLifecycle()
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalBottomBarInset provides padding.calculateBottomPadding(),
+            tv.halko.app.ui.tv.LocalMediaMenu provides mediaMenu,
+        ) {
+        tv.halko.app.ui.mobile.MobileMediaMenuHost(
+            controller = mediaMenu,
+            actions = container.mediaActions,
+            handlers = tv.halko.app.ui.common.MediaMenuHandlers(
+                onOpenItem = { nav.navigate(Routes.item(it)) },
+                // No queue left over from a shuffle, and a second quick press doesn't open a second player.
+                onPlay = { ref ->
+                    tv.halko.app.player.PlayQueue.clear()
+                    nav.navigate(Routes.play(ref)) { launchSingleTop = true }
+                },
+                copiesOf = { container.catalog.copiesOf(it) },
+                servicesOf = { item ->
+                    val offers = item.externalIds.tmdb?.let { container.discover.offers(item.type, it) }.orEmpty()
+                    tv.halko.app.data.discover.WatchOn.forMenu(
+                        tv.halko.app.data.discover.WatchOn.options(
+                            offers,
+                            tv = false,
+                            installed = { tv.halko.app.data.discover.ServiceApps.isInstalled(menuContext, it, tv = false) },
+                            hideMissing = container.discover.hideMissingApps.value,
+                        ),
+                    )
+                },
+                onWatchOn = { tv.halko.app.ui.common.openService(menuContext, it) },
+            ),
+            serverName = { id -> menuConfigs.firstOrNull { it.id == id }?.let { tv.halko.app.ui.sources.shownName(it) } ?: id.value },
+            serverKind = { id -> menuConfigs.firstOrNull { it.id == id }?.factoryKind },
+        )
         NavHost(
             navController = nav,
             startDestination = TopLevel.HOME.route,
@@ -288,10 +323,20 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 arguments = listOf(
                     navArgument("type") { type = NavType.StringType },
                     navArgument("id") { type = NavType.LongType },
+                    navArgument("ask") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { entry ->
                 val type = runCatching { MediaType.valueOf(entry.arguments?.getString("type").orEmpty()) }.getOrDefault(MediaType.MOVIE)
                 val vm = discoverDetailViewModel(type, entry.arguments?.getLong("id") ?: 0L)
+                // Request pressed on a library title page: ask once, not again on coming back to this page.
+                var asked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    val ask = entry.arguments?.getString("ask")
+                    if (ask != null && !asked) {
+                        asked = true
+                        vm.askWhenLoaded(ask.takeIf { it != tv.halko.app.ui.discover.REQUEST_ANY })
+                    }
+                }
                 val state by vm.state.collectAsStateWithLifecycle()
                 val message by vm.message.collectAsStateWithLifecycle()
                 MobileDiscoverDetailScreen(
@@ -310,6 +355,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val signingIn by vm.signingIn.collectAsStateWithLifecycle()
                 seerrSignIn?.let { prompt ->
                     tv.halko.app.ui.discover.SeerrSignInDialog(prompt, signingIn, onSignIn = vm::signInToSeerr, onDismiss = vm::dismissSeerrSignIn)
+                }
+                vm.choosing.collectAsStateWithLifecycle().value?.let { states ->
+                    tv.halko.app.ui.discover.MobileRequestChoice(states, onPick = vm::requestOn, onDismiss = vm::dismissChoosing)
                 }
             }
             composable(
@@ -356,9 +404,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     watchlistOptions = vm.watchlistOptions.collectAsStateWithLifecycle().value,
                     onToggleLeaveWhenWatched = vm::toggleLeaveWhenWatched,
                     onNotifyOnPhone = vm::setNotifyOnPhone,
-                    seerrAccount = vm.seerrAccount.collectAsStateWithLifecycle().value,
+                    seerrs = vm.seerrs.collectAsStateWithLifecycle().value,
+                    onAddSeerr = vm::addSeerr,
+                    onTieSeerr = vm::tieSeerr,
+                    onRemoveSeerr = vm::removeSeerr,
                     onSignOutOfSeerr = vm::signOutOfSeerr,
-                    seerrEnded = vm.seerrEnded.collectAsStateWithLifecycle().value,
                     seerrError = vm.seerrError.collectAsStateWithLifecycle().value,
                     onSignInToSeerr = vm::startSeerrSignIn,
                 )
@@ -1038,6 +1088,11 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onPlayFromStart = vm::playFromStart,
                     onSelectSeason = vm::selectSeason,
                     onOpenPerson = { name -> nav.navigate(Routes.person(name)) },
+                    onRequest = {
+                        (state as? tv.halko.app.ui.detail.DetailState.Loaded)?.item?.let { item ->
+                            item.externalIds.tmdb?.let { nav.navigate(Routes.discoverTitle(item.type, it, ask = tv.halko.app.ui.discover.requestAskKey((state as tv.halko.app.ui.detail.DetailState.Loaded).requestPlaces))) }
+                        }
+                    },
                 )
             }
             composable(

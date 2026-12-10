@@ -26,9 +26,15 @@ data class NoticeData(
     val removed: Map<String, Set<String>> = emptyMap(),
     /** When the list was last opened: anything that arrived after it, unread, is new. */
     val openedAt: Long = 0,
-    /** What was last seen of the profile's Seerr requests; null before the first read. */
+    /** What was last seen of the profile's Seerr requests when there could be one Seerr; read once, into [seerrWatches]. */
     val seerr: SeerrWatch? = null,
+    /** What was last seen of the profile's requests on each Seerr, one watch per Seerr address. */
+    val seerrWatches: List<SeerrWatch> = emptyList(),
 ) {
+    /** The watch kept for the Seerr at [server]; null before its first read. */
+    fun seerrWatch(server: String): SeerrWatch? =
+        seerrWatches.firstOrNull { it.server == server } ?: seerr?.takeIf { it.server == server }
+
     /** The list as shown: one row for one title told ready by more than one place. */
     val rows: List<NoticeRow> by lazy { NoticeRow.of(items) }
 

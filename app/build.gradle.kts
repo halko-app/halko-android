@@ -186,3 +186,41 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.sqlite.jdbc)
 }
+
+// THIRD-PARTY-NOTICES.txt lists the exact version of every library the release ships. Compared with what Gradle resolves,
+// so a library added or moved by an update can't slip past the notices (`./gradlew :app:checkNoticeVersions`, run by CI).
+// The release classpath exists only once the Android plugin has made its variants: looked up when the task needs it.
+val noticeVersionsRoot = provider { configurations.getByName("releaseRuntimeClasspath") }.flatMap { it.incoming.resolutionResult.rootComponent }
+val noticesFile = rootProject.layout.projectDirectory.file("THIRD-PARTY-NOTICES.txt")
+tasks.register("checkNoticeVersions") {
+    description = "Checks THIRD-PARTY-NOTICES.txt's exact versions against the release's resolved libraries."
+    inputs.file(noticesFile)
+    val root = noticeVersionsRoot
+    val notices = noticesFile
+    doLast {
+        val shipped = sortedSetOf<String>()
+        val seen = mutableSetOf<org.gradle.api.artifacts.result.ResolvedComponentResult>()
+        val queue = ArrayDeque(listOf(root.get()))
+        while (queue.isNotEmpty()) {
+            val c = queue.removeFirst()
+            if (!seen.add(c)) continue
+            (c.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)
+                // NextLib has its own entry with its native libraries; `scripts/third_party.py check` checks its version.
+                ?.takeUnless { it.group == "io.github.anilbeesetti" }
+                ?.let { shipped += "${it.group}:${it.module}:${it.version}" }
+            c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { queue += it.selected }
+        }
+        val line = Regex("""^  ([\w.-]+:[\w.-]+:[\w.+-]+)$""")
+        val listed = notices.asFile.readText().substringAfter("\nExact versions\n").lineSequence()
+            .mapNotNull { line.find(it)?.groupValues?.get(1) }.toSortedSet()
+        val missing = shipped - listed
+        val stale = listed - shipped
+        if (missing.isNotEmpty() || stale.isNotEmpty()) {
+            throw GradleException(
+                "THIRD-PARTY-NOTICES.txt › Exact versions doesn't match the release:\n" +
+                    missing.joinToString("") { "  shipped, not listed: $it\n" } +
+                    stale.joinToString("") { "  listed, not shipped: $it\n" },
+            )
+        }
+    }
+}

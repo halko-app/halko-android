@@ -40,6 +40,15 @@ class SeerrSignInTest {
     }
 
     @Test
+    fun `the address its admin gave for the media server comes with it, when there is one`() {
+        assertEquals(
+            "http://192.168.1.20:8096",
+            SeerrClient.parseLogins("""{"localLogin":false,"mediaServerType":2,"jellyfinExternalHost":" http://192.168.1.20:8096 "}""")?.externalHost,
+        )
+        assertNull(SeerrClient.parseLogins("""{"localLogin":false,"mediaServerType":2,"jellyfinExternalHost":""}""")?.externalHost)
+    }
+
+    @Test
     fun `an older Plex-only Seerr leaves out the media server`() {
         assertEquals(
             SeerrLogins(mediaServer = SeerrLogins.PLEX, mediaServerLogin = true, localLogin = true),

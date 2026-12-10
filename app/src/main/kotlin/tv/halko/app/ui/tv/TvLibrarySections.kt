@@ -180,7 +180,7 @@ internal fun CalendarRows(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit)
         state.calendar.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
         state.calendar.isEmpty() -> SectionMessage(
             "Nothing airing in the next few weeks. Silo, Jellyfin and Emby list their shows' air dates; for Plex, " +
-                "add a TMDB key under Settings › Discover.",
+                "add a TMDB key under Settings › Discover & requests.",
         )
         else -> LazyColumn(
             contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
