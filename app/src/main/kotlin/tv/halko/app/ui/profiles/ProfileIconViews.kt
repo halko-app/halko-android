@@ -326,8 +326,8 @@ fun ProfileIconsDialog(profiles: List<Profile>, start: String?, onSave: (Profile
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // The TV's own buttons: focus fills them, so it can be seen from the sofa.
-                androidx.tv.material3.OutlinedButton(onClick = onDismiss) { androidx.tv.material3.Text("Cancel") }
-                androidx.tv.material3.Button(
+                tv.halko.app.ui.theme.TvOutlinedButton(onClick = onDismiss) { androidx.tv.material3.Text("Cancel") }
+                tv.halko.app.ui.theme.TvButton(
                     onClick = {
                         profiles.forEach { p -> picks[p.id]?.let { onSave(p, it) } }
                         onDismiss()

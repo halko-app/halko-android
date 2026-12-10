@@ -6,6 +6,7 @@ package tv.halko.app.ui.tv
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -37,15 +38,17 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import tv.halko.app.ui.theme.HalkoColors
+import tv.halko.app.ui.theme.TvButton
+import tv.halko.app.ui.theme.TvOutlinedButton
+import tv.halko.app.ui.theme.onWheel
 
 /** A 1–10 rating as stars: "3½ stars". */
 fun starsLabel(rating: Int): String {
@@ -54,6 +57,10 @@ fun starsLabel(rating: Int): String {
     val count = (if (whole > 0) whole.toString() else "") + if (half) "½" else ""
     return if (rating <= 2) "$count star" else "$count stars"
 }
+
+/** The rating (1–10) at [x] across stars [width] wide: the left half of a star is its half. */
+internal fun ratingAt(x: Float, width: Float): Int =
+    if (width <= 0f) 1 else (x / width * 10).toInt().plus(1).coerceIn(1, 10)
 
 /** Five stars filled to [rating] (1–10, halves allowed). */
 @Composable
@@ -93,6 +100,10 @@ fun TvRatingDialog(current: Int?, onSave: (Int?) -> Unit, onDismiss: () -> Unit)
                     Modifier
                         .focusRequester(stars)
                         .focusable(interactionSource = interaction)
+                        .onWheel { by ->
+                            if (by.y != 0f) value = (value + if (by.y < 0) 1 else -1).coerceIn(1, 10)
+                            true
+                        }
                         .onPreviewKeyEvent { e ->
                             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (e.key) {
@@ -102,7 +113,8 @@ fun TvRatingDialog(current: Int?, onSave: (Int?) -> Unit, onDismiss: () -> Unit)
                             }
                         }
                         .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(10.dp)) else Modifier)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .pointerInput(Unit) { detectTapGestures { value = ratingAt(it.x, size.width.toFloat()) } },
                 ) {
                     RatingStars(value, size = 40.dp)
                 }
@@ -114,9 +126,9 @@ fun TvRatingDialog(current: Int?, onSave: (Int?) -> Unit, onDismiss: () -> Unit)
                 )
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { onSave(value) }) { Text("Save") }
-                    if (current != null) OutlinedButton(onClick = { onSave(null) }) { Text("Remove rating") }
-                    OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+                    TvButton(onClick = { onSave(value) }) { Text("Save") }
+                    if (current != null) TvOutlinedButton(onClick = { onSave(null) }) { Text("Remove rating") }
+                    TvOutlinedButton(onClick = onDismiss) { Text("Cancel") }
                 }
             }
         }
