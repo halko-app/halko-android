@@ -49,6 +49,7 @@ class MediaInfoTest {
     @Test
     fun `a codec's long name is not a track's title`() {
         assertEquals("English · Dolby Digital+ 5.1", AudioInfo("English", "eac3", 6, "ATSC A/52B (AC-3, E-AC-3)").label)
+        assertEquals("English · Dolby Digital+ 7.1", AudioInfo("English", "eac3", 8, "Dolby Digital Plus / 7.1 / 48 kHz / 1024 kbps").label)
         assertEquals("Commentary · AAC Stereo", AudioInfo("English", "aac", 2, "Commentary").label)
     }
 }

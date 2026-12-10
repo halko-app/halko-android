@@ -10,7 +10,7 @@ import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.core.model.channelLayout
 import tv.halko.app.core.model.codecName
 
-/** Short chips for the main version: "4K", "Dolby Vision", "HEVC", "TrueHD 7.1", "58 Mbps", "45.2 GB". */
+/** Short chips for the main version: "4K", "Dolby Vision", "HEVC", "TrueHD 7.1". The rest is in the media information. */
 fun MediaVersion.chips(): List<String> = listOfNotNull(
     resolutionLabel,
     videoRange.label,
@@ -18,8 +18,6 @@ fun MediaVersion.chips(): List<String> = listOfNotNull(
     audio.firstOrNull()?.let { a ->
         listOfNotNull(a.codec?.let(::codecName), a.channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() }
     },
-    bitrateKbps?.let { if (it >= 1000) "%.0f Mbps".format(it / 1000.0) else "$it kbps" },
-    sizeBytes?.let(::formatSize),
 )
 
 /** Full lines for the media information section. */

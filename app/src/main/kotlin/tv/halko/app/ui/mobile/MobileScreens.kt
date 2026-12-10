@@ -445,7 +445,9 @@ internal fun MobilePosterCard(item: MediaItem, onClick: () -> Unit, caption: Str
             }
         }
         Spacer(Modifier.height(6.dp))
-        TitleName(item.showTitle ?: item.title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground)
+        // Two lines, so a long name isn't cut after a word; one above a caption. Kept for short names, so a row stays one height.
+        val lines = if (caption == null) 2 else 1
+        TitleName(item.showTitle ?: item.title, item, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground, minLines = lines, maxLines = lines)
         caption?.let {
             Text(
                 it,

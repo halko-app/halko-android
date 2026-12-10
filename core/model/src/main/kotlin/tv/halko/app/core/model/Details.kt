@@ -123,8 +123,8 @@ data class AudioInfo(val language: String? = null, val codec: String? = null, va
     /** "English · EAC3 5.1" */
     val label: String
         get() = listOfNotNull(
-            // Some files carry the codec's own long name as the track's title ("ATSC A/52B (AC-3, E-AC-3)"): not a name.
-            title?.takeUnless { it.startsWith("ATSC A/52") } ?: language,
+            // Some files carry the codec's own long name as the track's title ("ATSC A/52B (AC-3, E-AC-3)"), or its rates ("7.1 / 48 kHz / 1024 kbps"): not a name.
+            title?.takeUnless { it.startsWith("ATSC A/52") || it.contains("kbps") } ?: language,
             listOfNotNull(codec?.let(::codecName), channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() },
         ).joinToString(" · ").ifEmpty { "Audio" }
 }

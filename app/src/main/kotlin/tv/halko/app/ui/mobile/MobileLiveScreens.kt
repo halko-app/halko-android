@@ -183,7 +183,15 @@ fun MobileLiveTvScreen(
                         )
                         row.now?.let {
                             Spacer(Modifier.height(4.dp))
-                            LinearProgressIndicator(progress = { it.progressAt(now) }, modifier = Modifier.fillMaxWidth().height(2.dp))
+                            LinearProgressIndicator(
+                                progress = { it.progressAt(now) },
+                                modifier = Modifier.fillMaxWidth().height(2.dp),
+                                // The gold of every other progress bar, as one plain line.
+                                color = tv.halko.app.ui.theme.HalkoColors.Primary,
+                                trackColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f),
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                            )
                         }
                     }
                     IconButton(onClick = { onToggleFavourite(row.channel) }) {

@@ -434,12 +434,14 @@ fun MobileDiscoverDetailScreen(
             val watchOn = tv.halko.app.data.discover.WatchOn.main(services, onServer = state.local != null)
             val onService = tv.halko.app.ui.mobile.rememberMobileServiceAction()
             val context = androidx.compose.ui.platform.LocalContext.current
+            // Most logos are white, which a light theme's pale page would hide: the title in text instead.
+            val logo = d.logo?.takeUnless { tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                         AsyncImage(model = d.title.backdrop ?: d.title.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to androidx.compose.ui.graphics.Color.Transparent, 1f to background)))
-                        d.logo?.let {
+                        logo?.let {
                             AsyncImage(
                                 model = it,
                                 contentDescription = d.title.title,
@@ -454,7 +456,7 @@ fun MobileDiscoverDetailScreen(
                 item {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(d.eyebrow(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (d.logo == null) Text(d.title.title, style = MaterialTheme.typography.headlineSmall)
+                        if (logo == null) Text(d.title.title, style = MaterialTheme.typography.headlineSmall)
                         d.tagline?.let { Text(it, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(
                             listOfNotNull(
@@ -602,7 +604,7 @@ internal fun MobileDiscoverCard(title: DiscoverTitle, owned: Boolean, onClick: (
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(title.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title.title, style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
