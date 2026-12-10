@@ -4,7 +4,7 @@
 
 package tv.halko.app.provider.plex
 
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -69,26 +69,26 @@ class PlexNextUpAgeTest {
         source(deck.joinToString(","), shows?.joinToString(",")).onDeck(if (limit) since * 1000 else null)
 
     @Test
-    fun aShowWatchedSinceTheLimitStaysAndOneWatchedBeforeItGoes() = runTest {
+    fun aShowWatchedSinceTheLimitStaysAndOneWatchedBeforeItGoes() = runBlocking {
         val kept = onDeck(listOf(episode("1", "10"), episode("2", "20")), listOf(show("10", after), show("20", before)))
         assertEquals(listOf("1"), kept.map { it.ref.itemId })
     }
 
     @Test
-    fun theShowsAreReadInOneRequest() = runTest {
+    fun theShowsAreReadInOneRequest() = runBlocking {
         onDeck(listOf(episode("1", "10"), episode("2", "20"), episode("3", "10")), listOf(show("10", after), show("20", after)))
         assertEquals(listOf("/hubs/home/continueWatching", "/library/metadata/10,20"), asked)
     }
 
     @Test
-    fun nothingMoreIsAskedWithoutALimitOrWithoutANextEpisode() = runTest {
+    fun nothingMoreIsAskedWithoutALimitOrWithoutANextEpisode() = runBlocking {
         onDeck(listOf(episode("1", "10")), listOf(show("10", before)), limit = false)
         onDeck(listOf(episode("1", "10", viewed = before, offset = 5_000)), listOf(show("10", after)))
         assertEquals(listOf("/hubs/home/continueWatching", "/hubs/home/continueWatching"), asked)
     }
 
     @Test
-    fun aTitleInProgressIsLeftAsItIs() = runTest {
+    fun aTitleInProgressIsLeftAsItIs() = runBlocking {
         val kept = onDeck(
             listOf(episode("1", "10", viewed = before, offset = 5_000), episode("2", "20")),
             listOf(show("10", after), show("20", after)),
@@ -96,21 +96,22 @@ class PlexNextUpAgeTest {
         assertEquals(listOf(before * 1000, null), kept.map { it.watchState.lastWatchedAtEpochMs })
     }
 
-    // Watching a show again: the next episode still carries the day it was seen the first time.
+    // Watching a show again: the next episode still carries the day it was first seen. It stays, without that date (Home
+    // would drop it) or its show's (it would come before another server's copy that is part-way through).
     @Test
-    fun anEpisodeSeenLongAgoTakesItsShowsDate() = runTest {
+    fun anEpisodeSeenLongAgoStaysWithoutADate() = runBlocking {
         val kept = onDeck(listOf(episode("1", "10", viewed = before)), listOf(show("10", after)))
-        assertEquals(listOf(after * 1000), kept.map { it.watchState.lastWatchedAtEpochMs })
+        assertEquals(listOf("1" to null), kept.map { it.ref.itemId to it.watchState.lastWatchedAtEpochMs })
     }
 
     @Test
-    fun aShowWithNoDateStaysAndIsNotJudgedByTheEpisode() = runTest {
+    fun aShowWithNoDateStaysAndIsNotJudgedByTheEpisode() = runBlocking {
         val kept = onDeck(listOf(episode("1", "10", viewed = before), episode("2", "20")), listOf(show("10", null)))
         assertEquals(listOf("1" to null, "2" to null), kept.map { it.ref.itemId to it.watchState.lastWatchedAtEpochMs })
     }
 
     @Test
-    fun everythingStaysWhenTheShowsCannotBeRead() = runTest {
+    fun everythingStaysWhenTheShowsCannotBeRead() = runBlocking {
         val kept = onDeck(listOf(episode("1", "10", viewed = before), episode("2", "20")), null)
         assertEquals(listOf("1" to null, "2" to null), kept.map { it.ref.itemId to it.watchState.lastWatchedAtEpochMs })
     }

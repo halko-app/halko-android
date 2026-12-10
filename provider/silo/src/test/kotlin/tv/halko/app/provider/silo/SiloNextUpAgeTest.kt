@@ -4,7 +4,7 @@
 
 package tv.halko.app.provider.silo
 
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -68,49 +68,49 @@ class SiloNextUpAgeTest {
         source(cards, history, more, separate).onDeck(if (limit) since else null).map { it.ref.itemId }
 
     @Test
-    fun aShowWatchedSinceTheLimitStaysAndOneWatchedBeforeItGoes() = runTest {
+    fun aShowWatchedSinceTheLimitStaysAndOneWatchedBeforeItGoes() = runBlocking {
         assertEquals(listOf("next-a"), kept(listOf(next("a"), next("b")), listOf(watched("a", after), watched("b", before))))
     }
 
     @Test
-    fun theRowOfNextEpisodesOnItsOwnIsDatedToo() = runTest {
+    fun theRowOfNextEpisodesOnItsOwnIsDatedToo() = runBlocking {
         val card = next("b").replace(""""item_source":"next_up",""", "")
         assertEquals(emptyList<String>(), kept(listOf(card), listOf(watched("b", before)), separate = true))
     }
 
     @Test
-    fun aTitleInProgressIsLeftAsItIs() = runTest {
+    fun aTitleInProgressIsLeftAsItIs() = runBlocking {
         assertEquals(listOf("m1", "next-a"), kept(listOf(film, next("a"), next("b")), listOf(watched("a", after), watched("b", before))))
     }
 
     @Test
-    fun aShowMissingFromHistoryThatAlreadyReachesPastTheLimitGoes() = runTest {
+    fun aShowMissingFromHistoryThatAlreadyReachesPastTheLimitGoes() = runBlocking {
         assertEquals(listOf("next-a"), kept(listOf(next("a"), next("z")), listOf(watched("a", after), watched("c", before)), more = true))
     }
 
     @Test
-    fun aShowMissingFromHistoryThatDoesNotReachTheLimitStays() = runTest {
+    fun aShowMissingFromHistoryThatDoesNotReachTheLimitStays() = runBlocking {
         assertEquals(listOf("next-z"), kept(listOf(next("z")), listOf(watched("a", after)), more = true))
     }
 
     // All of the history was read and the show isn't in it, so nothing says when it was watched.
     @Test
-    fun aShowTheWholeHistoryLeavesOutStays() = runTest {
+    fun aShowTheWholeHistoryLeavesOutStays() = runBlocking {
         assertEquals(listOf("next-z"), kept(listOf(next("z")), listOf(watched("c", before)), more = false))
     }
 
     @Test
-    fun aShowWhoseWatchHasNoDateStays() = runTest {
+    fun aShowWhoseWatchHasNoDateStays() = runBlocking {
         assertEquals(listOf("next-a"), kept(listOf(next("a")), listOf(watched("a", ""), watched("c", before)), more = true))
     }
 
     @Test
-    fun everythingStaysWhenHistoryCannotBeRead() = runTest {
+    fun everythingStaysWhenHistoryCannotBeRead() = runBlocking {
         assertEquals(listOf("next-a"), kept(listOf(next("a")), null))
     }
 
     @Test
-    fun historyIsReadOnceAndOnlyWithALimitAndANextEpisode() = runTest {
+    fun historyIsReadOnceAndOnlyWithALimitAndANextEpisode() = runBlocking {
         kept(listOf(next("a")), emptyList(), limit = false)
         kept(listOf(film), emptyList())
         assertEquals(0, asked.count { it.encodedPath == "/api/v2/history" })
