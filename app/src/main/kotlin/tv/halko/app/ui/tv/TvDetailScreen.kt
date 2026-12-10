@@ -61,7 +61,6 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.ui.detail.DetailState
 import tv.halko.app.ui.detail.ServerCopy
-import tv.halko.app.ui.detail.metaLine
 import tv.halko.app.ui.detail.playLabel
 
 @Composable

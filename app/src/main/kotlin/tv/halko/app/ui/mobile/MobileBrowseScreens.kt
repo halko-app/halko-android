@@ -83,7 +83,7 @@ import tv.halko.app.core.model.episodePlayLabel
 import tv.halko.app.ui.detail.DetailState
 import tv.halko.app.ui.detail.crewLine
 import tv.halko.app.ui.detail.eyebrow
-import tv.halko.app.ui.detail.metaLine
+import tv.halko.app.ui.detail.metaFacts
 import tv.halko.app.ui.detail.playLabel
 import tv.halko.app.ui.detail.resumesAt
 import tv.halko.app.data.settings.LibrarySection
@@ -478,7 +478,11 @@ private fun MobileDetailContent(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(media.metaLine(tv.halko.app.ui.common.LocalCountry.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                tv.halko.app.ui.detail.TitleFactsLine(
+                    media.metaFacts(tv.halko.app.ui.common.LocalCountry.current),
+                    MaterialTheme.typography.bodyMedium,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 details?.let { MobileRatingsAndMedia(it) }
                 val genres = details?.genres.orEmpty().ifEmpty { media.genres }.take(4)
                 listOfNotNull(details?.crewLine(), genres.joinToString().takeIf { it.isNotEmpty() }).forEach {

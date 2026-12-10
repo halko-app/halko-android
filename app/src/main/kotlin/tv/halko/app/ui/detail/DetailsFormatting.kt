@@ -66,22 +66,40 @@ fun tv.halko.app.core.model.MediaItem.eyebrow(details: TitleDetails?): String {
     return listOfNotNull(kind.takeIf { it.isNotEmpty() }, studio).joinToString(" · ").uppercase()
 }
 
+/** One fact about a title in the line under its name. An age rating is drawn as its own badge, so it is kept apart. */
+sealed interface TitleFact {
+    val text: String
+
+    data class Plain(override val text: String) : TitleFact
+
+    data class Rated(val rating: tv.halko.app.core.model.AgeRating) : TitleFact {
+        override val text get() = rating.label
+    }
+}
+
+internal fun plainFact(text: String?): TitleFact? = text?.takeIf { it.isNotBlank() }?.let { TitleFact.Plain(it) }
+
+internal fun ratedFact(raw: String?, country: String?): TitleFact? =
+    tv.halko.app.ui.common.readRating(raw, country)?.let { TitleFact.Rated(it) }
+
 /** Facts under the title, each shown as a small badge: year, age rating, runtime, then the main file's picture and sound. */
-fun heroBadges(item: tv.halko.app.core.model.MediaItem, details: TitleDetails?, country: String? = null): List<String> {
+fun heroBadges(item: tv.halko.app.core.model.MediaItem, details: TitleDetails?, country: String? = null): List<TitleFact> {
     val version = details?.versions?.firstOrNull()
     val audio = version?.audio?.firstOrNull()?.let { a ->
         listOfNotNull(a.codec?.let(::codecName), a.channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() }
     }
     return listOfNotNull(
-        item.year?.toString(),
-        tv.halko.app.ui.common.displayRating(item.contentRating, country),
-        item.runtimeMs?.takeIf {
-            it > 0 && item.type != tv.halko.app.core.model.MediaType.SHOW && item.type != tv.halko.app.core.model.MediaType.SEASON
-        }?.let(::formatRuntime),
-        version?.resolutionLabel,
-        version?.videoRange?.label,
-        audio,
-        details?.versions?.size?.takeIf { it > 1 }?.let { "$it versions" },
+        plainFact(item.year?.toString()),
+        ratedFact(item.contentRating, country),
+        plainFact(
+            item.runtimeMs?.takeIf {
+                it > 0 && item.type != tv.halko.app.core.model.MediaType.SHOW && item.type != tv.halko.app.core.model.MediaType.SEASON
+            }?.let(::formatRuntime),
+        ),
+        plainFact(version?.resolutionLabel),
+        plainFact(version?.videoRange?.label),
+        plainFact(audio),
+        plainFact(details?.versions?.size?.takeIf { it > 1 }?.let { "$it versions" }),
     )
 }
 

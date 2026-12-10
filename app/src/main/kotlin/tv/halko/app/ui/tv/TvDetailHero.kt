@@ -173,7 +173,13 @@ internal fun TvDetailHero(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    heroBadges(media, details, tv.halko.app.ui.common.LocalCountry.current).forEach { HeroBadge(it) }
+                    heroBadges(media, details, tv.halko.app.ui.common.LocalCountry.current).forEach { fact ->
+                        when (fact) {
+                            is tv.halko.app.ui.detail.TitleFact.Rated ->
+                                tv.halko.app.ui.common.AgeRatingBadge(fact.rating, MaterialTheme.typography.labelMedium, colors.onBackground)
+                            is tv.halko.app.ui.detail.TitleFact.Plain -> HeroBadge(fact.text)
+                        }
+                    }
                 }
                 // Scores have their own line under the details, so neither line wraps into the other.
                 val scores = tv.halko.app.data.settings.LocalPosterOverlays.current.titlePageScores(details?.ratings.orEmpty())
