@@ -325,7 +325,6 @@ private fun LogoButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val light = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
     val marked = current || open
     val second = tv.halko.app.ui.common.NoticeWords.railLine(updatePending, newNotices, seerrEnded)
     Surface(
@@ -349,9 +348,7 @@ private fun LogoButton(
                 Box(
                     modifier = Modifier
                         .size(LogoTile)
-                        .background(tv.halko.app.ui.theme.HalkoColors.LogoGround, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
-                        // On a light theme the focused row is ink too: an edge keeps the tile's shape.
-                        .then(if (light) Modifier.border(1.dp, tv.halko.app.ui.theme.HalkoColors.Border, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)) else Modifier),
+                        .background(tv.halko.app.ui.theme.HalkoColors.LogoGround, RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium)),
                     contentAlignment = Alignment.Center,
                 ) {
                     // The adaptive-icon foreground keeps the mark in its central 66dp of 108dp.
