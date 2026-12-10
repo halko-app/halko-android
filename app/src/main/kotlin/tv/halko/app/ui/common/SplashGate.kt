@@ -10,7 +10,7 @@ import androidx.compose.runtime.setValue
 
 /**
  * Keeps the launch screen up until the first screen is drawn, so Home appears finished rather than filling in. It is
- * released when Home has its content and the first pictures are in the cache (or it knows it has none), when the profile
+ * released when Home has its first rows, its featured title and their pictures (or it knows it has none), when the profile
  * picker shows, or after [MAX_WAIT_MS] so a slow server never leaves the app on the logo. It stays only as long as the
  * loading takes, with no minimum of its own: on a quick start the logo fades before the H has finished lighting, and Halko
  * is ready that much sooner.
