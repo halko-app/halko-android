@@ -173,7 +173,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Servers and libraries
 
 - 🧪 **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
-- ⬜ **Find your servers, and a second address for each**: Halko finds media servers on your home network when you add one, and tries another address, such as one for outside the home, when the first doesn't answer.
+- 🔄 **Find your servers, and a second address for each**: Halko finds media servers on your home network when you add one, and tries another address, such as one for outside the home, when the first doesn't answer.
 
 #### Playback
 
