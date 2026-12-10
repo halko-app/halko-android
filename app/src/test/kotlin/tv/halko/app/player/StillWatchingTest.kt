@@ -52,6 +52,39 @@ class StillWatchingTest {
     }
 
     @Test
+    fun `one episode counted from the countdown and from its end counts once`() {
+        val watch = StillWatching()
+        watch.autoPlayed()
+        watch.startedByItself("S1 E3") // The countdown ran out...
+        watch.startedByItself("S1 E3") // ...and the episode ended before the next screen opened.
+        watch.opened()
+        assertFalse(watch.asks(after = 3))
+        watch.autoPlayed()
+        assertTrue(watch.asks(after = 3))
+    }
+
+    @Test
+    fun `the same episode moving to another server keeps the count`() {
+        val watch = StillWatching()
+        repeat(2) { watch.autoPlayed() }
+        watch.autoPlayed()
+        watch.handedOver() // That server couldn't play it; another copy opens.
+        watch.opened()
+        assertTrue(watch.asks(after = 3))
+    }
+
+    @Test
+    fun `a start that never opened a player is forgotten`() {
+        var now = 1_000_000L
+        val watch = StillWatching { now }
+        repeat(3) { watch.autoPlayed() }
+        watch.startedByItself() // The viewer pressed Home before the next episode's screen opened.
+        now += 60_000
+        watch.opened() // Later, from a title page.
+        assertFalse(watch.asks(after = 1))
+    }
+
+    @Test
     fun `the setting's choices start with never`() {
         assertEquals(0, StillWatching.CHOICES.first())
         assertEquals("Never", StillWatching.label(0))

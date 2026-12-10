@@ -665,7 +665,7 @@ class PlayerViewModel(
                         _playNext.value = queued
                     } else if (next != null && !upNextDismissed && _overlay.value.countdown != null && !clock.jumped) {
                         // Not after the position leapt to the end by itself: the viewer never saw this one finish.
-                        StillWatching.shared.startedByItself()
+                        StillWatching.shared.startedByItself(next.ref)
                         _playNext.value = next.ref
                     } else {
                         _state.value = PlayerUiState.Finished
@@ -974,6 +974,7 @@ class PlayerViewModel(
             is tv.halko.app.data.series.EpisodeRoute.Move -> {
                 PlayFallbacks[route.ref] = listOf(ref)
                 PlayFallbacks.handOver(route.ref, null, "Playing from $thereName, where you're watching this show")
+                StillWatching.shared.handedOver()
                 _playNext.value = route.ref
             }
             is tv.halko.app.data.series.EpisodeRoute.Lower -> {
@@ -1050,6 +1051,7 @@ class PlayerViewModel(
         endSession()
         PlayFallbacks[next] = rest
         PlayFallbacks.handOver(next, positionMs, PlaybackProblem.movedTo(because, serverName(next.source)), resuming = resuming())
+        StillWatching.shared.handedOver()
         _playNext.value = next
     }
 
@@ -1520,7 +1522,7 @@ class PlayerViewModel(
                 val autoPlay = settings.autoPlayNext && !clock.jumped && !asking
                 val countdown = upNext.tick(System.currentTimeMillis(), inCredits, autoPlay, p.isPlaying)
                 if (countdown == 0 && next != null) {
-                    StillWatching.shared.startedByItself()
+                    StillWatching.shared.startedByItself(next.ref)
                     _playNext.value = next.ref
                     break
                 }
