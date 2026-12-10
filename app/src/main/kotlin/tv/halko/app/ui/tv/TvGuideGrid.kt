@@ -59,6 +59,7 @@ import tv.halko.app.core.model.Programme
 import tv.halko.app.ui.live.LiveChannelRow
 import tv.halko.app.ui.live.archiveHas
 import tv.halko.app.ui.live.guideKeyHint
+import tv.halko.app.ui.live.startTime
 import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
 import tv.halko.app.ui.theme.TvSurface
@@ -454,6 +455,7 @@ private fun GuideRow(
                 ProgrammeCell(
                     title = p.title,
                     time = p.timeRange(),
+                    startTime = p.startTime(),
                     width = (dpPerMinute * ((end - start) / MINUTE).toInt()).coerceAtLeast(6.dp),
                     live = live,
                     past = p.endEpochMs <= now,
@@ -485,6 +487,8 @@ private fun GuideRow(
 private fun ProgrammeCell(
     title: String,
     time: String?,
+    /** Shown instead of [time] when the cell is too narrow for both ends. */
+    startTime: String? = null,
     width: Dp,
     live: Boolean,
     past: Boolean,
@@ -533,12 +537,14 @@ private fun ProgrammeCell(
             Column {
                 Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (time != null && width >= TWO_LINE_MIN) {
+                    var cut by remember(time, width, catchup, reminder) { mutableStateOf(false) }
                     Text(
-                        time,
+                        if (cut && startTime != null) startTime else time,
                         style = MaterialTheme.typography.labelSmall,
                         color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
+                        onTextLayout = { if (it.hasVisualOverflow) cut = true },
                     )
                 }
             }

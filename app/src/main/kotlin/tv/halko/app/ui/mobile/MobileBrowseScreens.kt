@@ -69,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -342,7 +343,7 @@ private fun MobileGridPosterWaiting() {
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
         )
         Spacer(Modifier.height(6.dp))
-        Text("", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        Text("", style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2)
     }
 }
 
@@ -355,7 +356,8 @@ internal fun MobileGridPoster(media: MediaItem, onClick: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             AsyncImage(
                 model = media.artwork.poster,
@@ -366,7 +368,7 @@ internal fun MobileGridPoster(media: MediaItem, onClick: () -> Unit) {
             PosterOverlayLayer(media, compact = true)
         }
         Spacer(Modifier.height(6.dp))
-        Text(media.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        tv.halko.app.ui.common.TitleName(media.title, media, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2)
     }
 }
 
@@ -427,7 +429,9 @@ private fun MobileDetailContent(
     val related = state.related
     val episode = state.upNext?.takeIf { media.type == MediaType.SHOW || media.type == MediaType.SEASON }
     val background = MaterialTheme.colorScheme.background
-    val logo = media.artwork.logo?.takeIf { media.type != MediaType.EPISODE }
+    // Most logos are white, which a light theme's pale page would hide: the title in text instead.
+    val light = tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight
+    val logo = media.artwork.logo?.takeIf { media.type != MediaType.EPISODE && !light }
     val playable = media.type == MediaType.MOVIE || media.type == MediaType.EPISODE
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {

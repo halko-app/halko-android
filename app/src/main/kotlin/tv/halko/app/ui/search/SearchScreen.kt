@@ -80,12 +80,12 @@ fun SearchScreen(
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val pad = if (isTelevision) 48.dp else 16.dp
+    val pad = if (isTelevision) tv.halko.app.ui.tv.TvSafeHorizontal else 16.dp
     val poster = if (isTelevision) 140.dp else 104.dp
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = if (isTelevision) 27.dp else 12.dp),
+        contentPadding = PaddingValues(vertical = if (isTelevision) tv.halko.app.ui.tv.TvSafeVertical else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (isTelevision) 16.dp else 20.dp),
     ) {
         item {
@@ -236,6 +236,7 @@ private fun PosterCard(image: String?, title: String, subtitle: String?, width: 
                 } else {
                     Text(title, style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                Spacer(Modifier.height(2.dp))
                 tv.halko.app.ui.tv.PosterDetailLine(subtitle, contentRating, MaterialTheme.typography.labelSmall, MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

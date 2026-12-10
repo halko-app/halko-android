@@ -88,7 +88,8 @@ private fun BackdropLayer(backdrop: FocusBackdrop) {
                 )
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.horizontalGradient(0f to background, 0.3f to background.copy(alpha = 0.92f), 0.75f to background.copy(alpha = 0.35f), 1f to Color.Transparent),
+                        // Solid to where the picture starts, so a bright one has no hard left edge.
+                        Brush.horizontalGradient(0f to background, 0.28f to background, 0.75f to background.copy(alpha = 0.35f), 1f to Color.Transparent),
                     ),
                 )
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.8f to background)))

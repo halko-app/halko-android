@@ -90,10 +90,11 @@ fun LazyListScope.mobileDetailSections(details: TitleDetails, onOpenPerson: (Str
                             }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text(member.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                        member.role?.let {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                        }
+                        tv.halko.app.ui.common.NameAndRole(MaterialTheme.typography.labelSmall, MaterialTheme.typography.labelSmall, name = {
+                            Text(member.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        }, role = member.role?.let { role -> {
+                            Text(role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        } })
                     }
                 }
             }

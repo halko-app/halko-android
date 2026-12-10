@@ -191,7 +191,7 @@ private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onShowing
             ),
             horizontalArrangement = Arrangement.spacedBy(PosterGap),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier.weight(1f).fillMaxHeight().then(backToTop(grid)),
         ) {
             items(content.size, key = { content.key(it) }) { index ->
                 if (content.spine == null && index >= content.size - PREFETCH_DISTANCE) {

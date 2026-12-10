@@ -115,7 +115,7 @@ fun TvLiveSettingsScreen(
                     heading,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, top = if (index == 0) 4.dp else 14.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 12.dp, top = if (index == 0) 10.dp else 14.dp, bottom = 4.dp),
                 )
             }
             // Dense rows: the setting on the left, its value on the right in the accent colour.
@@ -137,8 +137,8 @@ fun TvLiveSettingsScreen(
                 },
                 headlineContent = { Text(row.title) },
                 headlineStyle = MaterialTheme.typography.labelLarge,
-                supportingContent = row.detail?.let { detail -> { Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1) } },
-                leadingContent = row.sample?.let { sample -> { androidx.compose.foundation.layout.Box(Modifier.widthIn(min = 56.dp), contentAlignment = Alignment.CenterStart) { sample() } } },
+                supportingContent = row.detail?.let { detail -> { Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } },
+                leadingContent = row.sample?.let { sample -> { androidx.compose.foundation.layout.Box(Modifier.widthIn(min = 28.dp), contentAlignment = Alignment.CenterStart) { sample() } } },
                 trailingContent = {
                     Text(
                         if (row.children != null) listOf(row.value, "›").filter { it.isNotEmpty() }.joinToString("  ") else row.value,

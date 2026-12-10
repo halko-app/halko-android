@@ -326,7 +326,9 @@ fun PlayerControls(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-                        .padding(horizontal = tv.halko.app.ui.tv.TvSafeHorizontal, vertical = 24.dp),
+                        // The remote's focused button has its name under it: keep that inside the safe area too.
+                        .padding(horizontal = tv.halko.app.ui.tv.TvSafeHorizontal)
+                        .padding(top = 24.dp, bottom = if (onClose == null) 40.dp else 24.dp),
                 ) {
                     SeekBar(
                         position, buffered, duration, markers,

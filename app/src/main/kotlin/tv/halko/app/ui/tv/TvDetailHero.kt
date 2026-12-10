@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -279,15 +280,15 @@ internal fun TvDetailHero(
                         TvActionButton(androidx.compose.material.icons.Icons.Rounded.Download, label, onRequest)
                     }
                 }
-                if (playable) {
-                    Spacer(Modifier.height(14.dp))
-                    TvPrePlayOptions(prePlayMenus(details, playOptions), onPlayOptions)
-                }
                 media.watchState.progress?.takeIf { playable && it > 0f && !media.watchState.watched }?.let { progress ->
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.width(240.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.onBackground.copy(alpha = 0.25f))) {
-                        Box(Modifier.fillMaxWidth(progress).height(3.dp).background(colors.primary))
+                        Box(Modifier.fillMaxWidth(progress).height(3.dp).background(tv.halko.app.ui.theme.HalkoColors.Primary))
                     }
+                }
+                if (playable) {
+                    Spacer(Modifier.height(14.dp))
+                    TvPrePlayOptions(prePlayMenus(details, playOptions), onPlayOptions)
                 }
                 if (episode != null) {
                     Spacer(Modifier.height(12.dp))
@@ -301,7 +302,7 @@ internal fun TvDetailHero(
                     episode.watchState.progress?.takeIf { it > 0f && !episode.watchState.watched }?.let { progress ->
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.width(240.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.onBackground.copy(alpha = 0.25f))) {
-                            Box(Modifier.fillMaxWidth(progress).height(3.dp).background(colors.primary))
+                            Box(Modifier.fillMaxWidth(progress).height(3.dp).background(tv.halko.app.ui.theme.HalkoColors.Primary))
                         }
                     }
                 }
@@ -347,7 +348,8 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
                 focusedContainerColor = colors.onBackground.copy(alpha = 0.12f),
                 focusedContentColor = colors.onBackground,
             ),
-            modifier = Modifier.padding(start = 0.dp),
+            // Pulled out by its own padding, so its text lines up with everything above and below.
+            modifier = Modifier.offset(x = (-8).dp),
         ) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 body()
@@ -381,11 +383,14 @@ internal fun TvOverview(title: String, text: String, maxLines: Int = 3) {
     }
 }
 
-/** The title's logo when the server has one (falling back to text if it fails to load), otherwise large text. */
+/**
+ * The title's logo when the server has one (falling back to text if it fails to load), otherwise large text. Light themes
+ * use text: most logos are white, which their pale page would hide.
+ */
 @Composable
 private fun TitleOrLogo(media: MediaItem) {
     var logoFailed by remember(media.artwork.logo) { mutableStateOf(false) }
-    val logo = media.artwork.logo?.takeUnless { logoFailed || media.type == MediaType.EPISODE }
+    val logo = media.artwork.logo?.takeUnless { logoFailed || media.type == MediaType.EPISODE || tv.halko.app.ui.theme.LocalHalkoPalette.current.isLight }
     if (logo != null) {
         AsyncImage(
             model = logo,

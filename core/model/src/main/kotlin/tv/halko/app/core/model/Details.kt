@@ -123,7 +123,7 @@ data class AudioInfo(val language: String? = null, val codec: String? = null, va
     /** "English · EAC3 5.1" */
     val label: String
         get() = listOfNotNull(
-            title ?: language,
+            title?.let(::trackName) ?: language?.let(::languageName),
             listOfNotNull(codec?.let(::codecName), channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() },
         ).joinToString(" · ").ifEmpty { "Audio" }
 }
@@ -131,7 +131,7 @@ data class AudioInfo(val language: String? = null, val codec: String? = null, va
 @Serializable
 data class SubtitleInfo(val language: String? = null, val codec: String? = null, val forced: Boolean = false, val external: Boolean = false) {
     val label: String
-        get() = listOfNotNull(language ?: "Unknown", codec?.uppercase(), "Forced".takeIf { forced }, "External".takeIf { external })
+        get() = listOfNotNull(languageName(language), codec?.let(::subtitleFormat), "Forced".takeIf { forced }, "External".takeIf { external })
             .joinToString(" · ")
 }
 
@@ -161,3 +161,51 @@ fun channelLayout(channels: Int): String = when (channels) {
     8 -> "7.1"
     else -> "$channels ch"
 }
+
+/** "en" and "eng" as "English"; a name a server already wrote out stays as it is. */
+fun languageName(language: String?): String {
+    val raw = language?.trim().orEmpty()
+    if (raw.isEmpty() || raw.equals("und", ignoreCase = true)) return "Unknown"
+    if (!raw.matches(LANGUAGE_CODE)) return raw
+    val code = raw.replace('_', '-')
+    val base = code.substringBefore('-').lowercase()
+    val locale = java.util.Locale.forLanguageTag(BIBLIOGRAPHIC[base]?.let { it + code.substring(base.length) } ?: code)
+    // Three-letter codes Java doesn't know come back as they were.
+    return locale.getDisplayName().takeIf { it.isNotBlank() && !it.equals(raw, ignoreCase = true) } ?: raw
+}
+
+/** The older three-letter codes video files use, which Java doesn't know. */
+private val BIBLIOGRAPHIC = mapOf(
+    "alb" to "sq", "arm" to "hy", "baq" to "eu", "bur" to "my", "chi" to "zh", "cze" to "cs", "dut" to "nl", "fre" to "fr",
+    "geo" to "ka", "ger" to "de", "gre" to "el", "ice" to "is", "mac" to "mk", "mao" to "mi", "may" to "ms", "per" to "fa",
+    "rum" to "ro", "slo" to "sk", "tib" to "bo", "wel" to "cy",
+)
+
+private val LANGUAGE_CODE = Regex("[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*")
+
+/** Subtitle formats as people know them. */
+fun subtitleFormat(codec: String): String = when (codec.lowercase()) {
+    "subrip", "srt" -> "SRT"
+    "hdmv_pgs_subtitle", "pgssub", "pgs" -> "PGS"
+    "dvd_subtitle", "dvdsub", "vobsub" -> "VobSub"
+    "dvb_subtitle", "dvbsub" -> "DVB"
+    "webvtt", "vtt" -> "WebVTT"
+    "mov_text", "tx3g" -> "Timed text"
+    else -> codec.uppercase()
+}
+
+/**
+ * What an audio track's title says beyond its format. Some files carry the codec's own long name there
+ * ("ATSC A/52B (AC-3, E-AC-3)"), or its rates after a name or alone ("Commentary / Dolby Digital / 2.0 / 48 kHz / 192 kbps").
+ */
+internal fun trackName(title: String): String? {
+    if (title.startsWith("ATSC A/52")) return null
+    if (!title.contains("kbps")) return title
+    return title.split(" / ").filterNot { it.trim().matches(FORMAT_PART) }.joinToString(" / ").ifBlank { null }
+}
+
+private val FORMAT_PART = Regex(
+    "(dolby|dts|true ?hd|e-?ac-?3|ac-?3|l?pcm|aac|flac|opus|mp3|mono|stereo).*|\\d\\.\\d( ?ch.*)?|\\d+ ?(ch|channels)|" +
+        "[\\d.]+ ?k?hz|\\d+ ?kbps|\\d+[- ]bit|dn ?-?\\d+ ?db|.*\\d+ ?kbps\\)?",
+    RegexOption.IGNORE_CASE,
+)

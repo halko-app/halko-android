@@ -71,7 +71,7 @@ class AppearanceSettingsViewModel(
         SettingRow(
             "Leave Continue watching",
             tv.halko.app.data.ContinueAge.label(layout.continueWithinDays),
-            detail = "A title not watched for this long leaves the row. Its progress stays on the server, and it comes back when you watch it again.",
+            detail = "A title not watched for this long leaves the row, and comes back when you watch it again. Its progress is kept.",
             choices = tv.halko.app.ui.live.settingChoices(tv.halko.app.data.ContinueAge.CHOICES, layout.continueWithinDays, tv.halko.app.data.ContinueAge::label) { days ->
                 updateHome { it.copy(continueWithinDays = days) }
             },

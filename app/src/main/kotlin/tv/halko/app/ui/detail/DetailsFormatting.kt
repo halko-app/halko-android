@@ -9,8 +9,10 @@ import tv.halko.app.core.model.MediaVersion
 import tv.halko.app.core.model.TitleDetails
 import tv.halko.app.core.model.channelLayout
 import tv.halko.app.core.model.codecName
+import tv.halko.app.core.model.languageName
+import tv.halko.app.core.model.subtitleFormat
 
-/** Short chips for the main version: "4K", "Dolby Vision", "HEVC", "TrueHD 7.1", "58 Mbps", "45.2 GB". */
+/** Short chips for the main version: "4K", "Dolby Vision", "HEVC", "TrueHD 7.1". The rest is in the media information. */
 fun MediaVersion.chips(): List<String> = listOfNotNull(
     resolutionLabel,
     videoRange.label,
@@ -18,8 +20,6 @@ fun MediaVersion.chips(): List<String> = listOfNotNull(
     audio.firstOrNull()?.let { a ->
         listOfNotNull(a.codec?.let(::codecName), a.channels?.let(::channelLayout)).joinToString(" ").takeIf { it.isNotEmpty() }
     },
-    bitrateKbps?.let { if (it >= 1000) "%.0f Mbps".format(it / 1000.0) else "$it kbps" },
-    sizeBytes?.let(::formatSize),
 )
 
 /** Full lines for the media information section. */
@@ -36,8 +36,25 @@ fun MediaVersion.infoLines(): List<Pair<String, String>> = listOfNotNull(
     bitrateKbps?.let { "Bitrate" to "%,d kbps".format(it) },
     sizeBytes?.let { "File size" to formatSize(it) },
     audio.takeIf { it.isNotEmpty() }?.let { "Audio" to it.joinToString("\n") { a -> a.label } },
-    subtitles.takeIf { it.isNotEmpty() }?.let { "Subtitles" to it.joinToString("\n") { s -> s.label } },
+    subtitles.takeIf { it.isNotEmpty() }?.let { "Subtitles" to subtitleLines(it).joinToString("\n") },
 )
+
+/**
+ * A file's subtitles, one line a kind: "English, French · SRT". A file can carry dozens, and the same language several
+ * times, so each language is named once a line.
+ */
+fun subtitleLines(subtitles: List<tv.halko.app.core.model.SubtitleInfo>): List<String> = subtitles
+    .groupBy { Triple(it.codec?.let(::subtitleFormat), it.forced, it.external) }
+    .map { (kind, tracks) ->
+        val (format, forced, external) = kind
+        listOfNotNull(
+            tracks.map { languageName(it.language) }.distinct().joinToString(", "),
+            format,
+            "Forced".takeIf { forced },
+            "External".takeIf { external },
+        ).joinToString(" · ")
+    }
+
 
 fun formatSize(bytes: Long): String = when {
     bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
