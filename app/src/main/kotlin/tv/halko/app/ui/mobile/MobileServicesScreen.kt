@@ -261,10 +261,12 @@ private fun ServiceRow(
         ) {
             ServiceLogo(service, 32.dp)
             Spacer(Modifier.width(10.dp))
-            Text(service.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            service.countryTag?.let {
-                Spacer(Modifier.width(6.dp))
-                CountryTag(it)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Text(service.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                service.countryTag?.let {
+                    Spacer(Modifier.width(6.dp))
+                    CountryTag(it)
+                }
             }
             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

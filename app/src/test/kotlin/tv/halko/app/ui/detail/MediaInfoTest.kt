@@ -11,6 +11,7 @@ import org.junit.Before
 import org.junit.Test
 import tv.halko.app.core.model.AudioInfo
 import tv.halko.app.core.model.SubtitleInfo
+import tv.halko.app.core.model.languageName
 
 /** A title page's media information: languages by name, each once, and formats as people know them. */
 class MediaInfoTest {
@@ -47,9 +48,16 @@ class MediaInfoTest {
     }
 
     @Test
+    fun `the older three-letter codes are known`() {
+        assertEquals(listOf("French, German, Chinese · SRT"), subtitleLines(listOf("fre", "ger", "fr", "chi").map { SubtitleInfo(it, "srt") }))
+        assertEquals("English · Dolby TrueHD 7.1", AudioInfo("eng", "truehd", 8).label)
+    }
+
+    @Test
     fun `a codec's long name is not a track's title`() {
         assertEquals("English · Dolby Digital+ 5.1", AudioInfo("English", "eac3", 6, "ATSC A/52B (AC-3, E-AC-3)").label)
         assertEquals("English · Dolby Digital+ 7.1", AudioInfo("English", "eac3", 8, "Dolby Digital Plus / 7.1 / 48 kHz / 1024 kbps").label)
+        assertEquals("Director's Commentary · Dolby Digital Stereo", AudioInfo("eng", "ac3", 2, "Director's Commentary / Dolby Digital / 2.0 / 48 kHz / 192 kbps").label)
         assertEquals("Commentary · AAC Stereo", AudioInfo("English", "aac", 2, "Commentary").label)
     }
 }

@@ -1555,6 +1555,6 @@ private fun androidx.navigation.NavGraphBuilder.menuPage(
     focusRail: () -> Unit,
     content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit,
 ) = composable(route) { entry ->
-    BackHandler(enabled = !railFocused.value, onBack = focusRail)
+    BackHandler(enabled = !railFocused.value && pageInFront(), onBack = focusRail)
     content(entry)
 }

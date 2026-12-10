@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -179,6 +180,14 @@ private fun TvDiscoverRows(
         modifier = Modifier.fillMaxSize().then(backToTop(listState, first, enabled = backGoesToTop)).onPreviewKeyEvent {
             if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) moved = true
             false
+        }.pointerInput(Unit) {
+            // A mouse's wheel or click counts too, without taking it from the cards.
+            awaitPointerEventScope {
+                while (!moved) {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Scroll || event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) moved = true
+                }
+            }
         },
     ) {
         header(first)
@@ -208,16 +217,17 @@ private fun TvDiscoverRows(
         // The servers' taste rows ("Because you watched …") after TMDB's: titles to play now, as library posters.
         tvForYouRows(forYou, onOpenItem)
     }
-    // The first row can change while the page opens (the watchlist's arrives after TMDB's): the list would keep its place on
-    // the row that was first and open part-scrolled. Until the viewer presses a key, the page stays at its top.
+    // The first row can change while the page opens (the viewer's requests arrive after TMDB's rows): the list would keep its place on
+    // the row that was first and open part-scrolled. Until the viewer moves, the page stays at its top.
     val focusMemory = currentFocusMemory()
-    LaunchedEffect(state.rows.firstOrNull()?.title) {
-        if (moved) return@LaunchedEffect
+    var settled by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(Unit) {
         // Coming back to the page: the card the viewer left from takes focus again, and the page keeps its place.
-        if (focusMemory.awaitRestore()) {
-            moved = true
-            return@LaunchedEffect
-        }
+        if (focusMemory.awaitRestore()) moved = true
+        settled = true
+    }
+    LaunchedEffect(settled, state.rows.firstOrNull()?.title) {
+        if (!settled || moved) return@LaunchedEffect
         listState.scrollToItem(0)
         androidx.compose.runtime.withFrameNanos { }
         runCatching { first.requestFocus() }

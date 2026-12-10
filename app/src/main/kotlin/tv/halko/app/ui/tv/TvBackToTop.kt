@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,13 @@ internal fun backToTop(list: LazyListState, first: FocusRequester? = null, enabl
 internal fun backToTop(grid: LazyGridState): Modifier =
     backToTop(true, scrolled = { grid.firstVisibleItemIndex > 0 }, scroll = { grid.scrollToItem(0) }, first = null)
 
+/** Whether this page is the one in front: one fading out under the next stays on screen a moment, and mustn't take Back. */
+@Composable
+internal fun pageInFront(): Boolean {
+    val state by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    return state.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+}
+
 @Composable
 private fun backToTop(enabled: Boolean, scrolled: () -> Boolean, scroll: suspend () -> Unit, first: FocusRequester?): Modifier {
     val scope = rememberCoroutineScope()
@@ -41,12 +49,13 @@ private fun backToTop(enabled: Boolean, scrolled: () -> Boolean, scroll: suspend
     var inList by remember { mutableStateOf(false) }
     val down by remember { derivedStateOf { scrolled() } }
     // With focus elsewhere (the side menu, a page's tabs) Back keeps its own meaning.
-    BackHandler(enabled = enabled && down && inList) {
+    BackHandler(enabled = enabled && down && inList && pageInFront()) {
         scope.launch {
             scroll()
             // The top's cards are attached a frame or two after the scroll.
             androidx.compose.runtime.withFrameNanos { }
-            focusSoon(first ?: own)
+            // A first row scrolled sideways doesn't have its first card on screen: then what is there takes focus.
+            if (first == null || !focusSoon(first)) focusSoon(own)
         }
     }
     return Modifier.onFocusChanged { inList = it.hasFocus }.focusRequester(own)

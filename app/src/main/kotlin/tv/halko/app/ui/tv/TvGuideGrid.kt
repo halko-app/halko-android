@@ -80,9 +80,6 @@ private const val DAY = 24 * 60 * MINUTE
 /** Cells narrower than this show only the title. */
 private val TWO_LINE_MIN = 72.dp
 
-/** The narrowest cell that fits a programme's start and end times in full. */
-private val TIME_RANGE_MIN = 132.dp
-
 /** What the info panel above the grid describes. */
 private data class Focused(val channel: Channel, val programme: Programme?)
 
@@ -540,12 +537,14 @@ private fun ProgrammeCell(
             Column {
                 Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (time != null && width >= TWO_LINE_MIN) {
+                    var cut by remember(time, width, catchup, reminder) { mutableStateOf(false) }
                     Text(
-                        if (width >= TIME_RANGE_MIN + (if (catchup) 16.dp else 0.dp) + (if (reminder) 16.dp else 0.dp)) time else startTime ?: time,
+                        if (cut && startTime != null) startTime else time,
                         style = MaterialTheme.typography.labelSmall,
                         color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
+                        onTextLayout = { if (it.hasVisualOverflow) cut = true },
                     )
                 }
             }
