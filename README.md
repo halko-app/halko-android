@@ -202,7 +202,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **Age ratings and country**: One country setting, with age ratings shown in your country's system.
 - 🧪 **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
 - ⬜ **Consistency pass over every screen**: Spacing, wording and controls made the same on TV, phone and browser.
-- ⬜ **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
+- 🧪 **Tidy layouts where text and details spill onto the next line**: Every screen checked for details, text and buttons that wrap into the line below or crowd each other, with long titles and many items, and tidied.
 - ✅ **Settings from the logo on phones**: On phones, tap the Halko logo at the top of Home for Settings, and press and hold it to switch profile. The bar at the bottom keeps room for what you watch.
 - 🧪 **Settings from the logo on TV**: On the TV, select the Halko logo for Settings and to switch profile. A gold dot on the logo means an update is ready, and the bottom of the side menu shows a short status line, such as "Den is offline", only when there is something to say.
 - ✅ **Profile pictures**: Each profile gets its own picture and colour, so the right one is easy to pick. Change it any time.
