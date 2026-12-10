@@ -213,7 +213,7 @@ class AppContainer(val app: Application) {
     val sourceRegistry = SourceRegistry()
     /** Which servers can't be reached just now, for the side menu's status line and the player's notices. */
     val serverReach = tv.halko.app.data.ServerReach()
-    val homeAggregator = HomeAggregator(serverReach)
+    val homeAggregator = HomeAggregator(serverReach, kotlinx.coroutines.Dispatchers.Default)
 
     val sourceManager = SourceManager(
         context = app,

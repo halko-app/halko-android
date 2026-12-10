@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The launch logo before the H lights up: the whole ring, the H dim. Same artwork as ic_launcher_foreground; the
-     TV shows this in the window while the app starts, then splash_logo_tv lights the H. Keep the three in step. -->
+     TV shows this in the window while the app starts, then SplashPainter lights the H by laying ic_launcher_foreground over it. Keep the three in step. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"

@@ -139,4 +139,24 @@ class SplashCloudMathsTest {
         // The nearer a layer, the quicker it goes.
         assertEquals(maths.layers.map { it.speed }, maths.layers.map { it.speed }.sorted())
     }
+
+    @Test
+    fun `the launch screen fades from whole to nothing and stays gone`() {
+        fun left(ms: Long) = SplashCloudMaths.fadeOut(ms * 1_000_000)
+        assertEquals(1f, left(0), 0.001f)
+        assertEquals(0.5f, left(SplashGate.FADE_OUT_MS / 2L), 0.001f)
+        assertEquals(0f, left(SplashGate.FADE_OUT_MS.toLong()), 0f)
+        assertEquals(0f, left(60_000), 0f)
+        assertTrue((0L..600L step 20).map(::left).zipWithNext().all { (a, b) -> b <= a })
+    }
+
+    @Test
+    fun `the logo starts dim and ends lit`() {
+        fun lit(ms: Long) = SplashCloudMaths.logoLit(ms * 1_000_000)
+        assertEquals(0f, lit(0), 0f)
+        assertEquals(0f, lit(700), 0f)
+        assertEquals(1f, lit(2_200), 0f)
+        assertEquals(1f, lit(60_000), 0f)
+        assertTrue((0L..3_000L step 50).map(::lit).zipWithNext().all { (a, b) -> b >= a })
+    }
 }

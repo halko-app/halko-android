@@ -204,8 +204,8 @@ class LiveSettingsViewModel(
                 section = heading,
                 edit = TextEdit(
                     s.userAgent,
-                    "How Halko identifies itself to your IPTV provider. If a playlist is refused, enter the one your " +
-                        "provider asks for. Leave empty to use Halko's own.",
+                    "The player Halko says it is to your IPTV provider: VLC, since some providers only answer players they " +
+                        "know. If a playlist is refused, enter the one your provider asks for. Leave empty for VLC.",
                 ) { value ->
                     update { it.copy(userAgent = value.trim().ifEmpty { IptvUserAgents.DEFAULT }) }
                 },
