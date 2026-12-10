@@ -31,13 +31,13 @@ import tv.halko.app.R
 /**
  * The launch screen on the TV, drawn by the app: Android TV does not show the system launch screen, so the black
  * window would go straight to a half-drawn Home. It uses the default theme's black and the animated logo, stays
- * until [SplashGate] is released (and at least [SplashGate.MIN_SHOW_MS], so the animation can finish), then fades out. The window
+ * until [SplashGate] is released, then fades out, even if the H is still lighting up. A window made again once Home is
+ * ready (the process still running) shows no launch screen at all. The window
  * behind it (splash_window) already shows the dim logo while the app starts. A faint stream of clouds ([SplashClouds])
  * fades in behind the logo; it takes no part in the timing.
  */
 @Composable
 fun LaunchSplash(content: @Composable () -> Unit) {
-    var minimumPassed by remember { mutableStateOf(false) }
     var logo by remember { mutableStateOf<ImageView?>(null) }
     // Time counts from when the window is actually on screen and focused, not from when the app started: a slow
     // start (or the system's own window animation) must not use the splash up before anyone can see it.
@@ -47,8 +47,6 @@ fun LaunchSplash(content: @Composable () -> Unit) {
         withFrameNanos { }
         // The H lights up now, while it can be seen (until then the logo sits dim, as in the window behind).
         (logo?.drawable as? Animatable)?.start()
-        delay(SplashGate.MIN_SHOW_MS)
-        minimumPassed = true
     }
     LaunchedEffect(onScreen) {
         if (!onScreen) return@LaunchedEffect
@@ -58,11 +56,17 @@ fun LaunchSplash(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         content()
         AnimatedVisibility(
-            visible = !(SplashGate.ready && minimumPassed),
+            visible = !SplashGate.ready,
             exit = fadeOut(tween(SplashGate.FADE_OUT_MS)),
         ) {
             // Keys are held back from Home until the fade has finished (MainActivity reads this).
-            androidx.compose.runtime.DisposableEffect(Unit) { SplashGate.showing = true; onDispose { SplashGate.showing = false } }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                SplashGate.showing = true
+                onDispose {
+                    SplashGate.showing = false
+                    SplashGate.mark("launch screen gone") // Home is fully in view from here
+                }
+            }
             Box(Modifier.fillMaxSize().background(LAUNCH_BLACK), contentAlignment = Alignment.Center) {
                 SplashClouds(LAUNCH_BLACK, Modifier.fillMaxSize())
                 // Same size and place as the logo in the window behind, so the hand-over does not jump.

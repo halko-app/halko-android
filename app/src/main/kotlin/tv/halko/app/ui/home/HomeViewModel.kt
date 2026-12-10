@@ -124,6 +124,8 @@ class HomeViewModel(
     /** The servers' calendars between two days, for Coming soon. */
     private val calendar: suspend (java.time.LocalDate, java.time.LocalDate) -> List<tv.halko.app.core.model.CalendarEntry> = { _, _ -> emptyList() },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The launch screen waits for the featured title: on a TV, where Home starts. A phone holds its place instead. */
+    private val launchWaitsForFeatured: Boolean = true,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -201,8 +203,7 @@ class HomeViewModel(
             val first = _state.first { s -> s !is HomeUiState.Loading }
             tv.halko.app.ui.common.SplashGate.mark("home has content")
             if (first is HomeUiState.Content) {
-                // The pictures arrive after the rows do; give the first screenful a moment to load so nothing pops in.
-                kotlinx.coroutines.withTimeoutOrNull(WARM_IMAGES_MS) { warmImages(firstScreenImages(first)) }
+                awaitFirstScreen(_state, first, FIRST_SCREEN_MS, launchWaitsForFeatured) { warmImages(firstScreenImages(it)) }
             }
             kotlinx.coroutines.delay(150)
             tv.halko.app.ui.common.SplashGate.release()
@@ -379,8 +380,8 @@ class HomeViewModel(
         private const val CATALOGUE_SETTLE_MS = 3_000L
         /** The longest Home waits for the watchlist to be matched against the servers before it shows the rest. */
         private const val WATCHLIST_WAIT_MS = 3_000L
-        /** The longest the launch screen waits for the first pictures once the rows are there. */
-        private const val WARM_IMAGES_MS = 2_000L
+        /** The longest the launch screen waits for the rest of the first screen once the first rows are there. */
+        private const val FIRST_SCREEN_MS = 2_000L
 
         /** Fewer matches than this and there is no Trending now row. */
         private const val TRENDING_MINIMUM = 6
@@ -398,6 +399,27 @@ class HomeViewModel(
          */
         fun featuredStillPending(featuredOn: Boolean, light: Boolean, placementsKnown: Boolean): Boolean =
             featuredOn && !light && !placementsKnown
+
+        /**
+         * Waits for the rest of the first screen once Home has its first rows ([first]), so nothing drops in or moves as
+         * the launch screen goes: the featured title ([featured]), which comes after the rows and pushes them down, and
+         * the pictures.
+         * [limitMs] at most for all of it, so a slow server doesn't hold the launch screen.
+         */
+        internal suspend fun awaitFirstScreen(
+            state: Flow<HomeUiState>,
+            first: HomeUiState.Content,
+            limitMs: Long,
+            featured: Boolean = true,
+            warm: suspend (HomeUiState.Content) -> Unit,
+        ) {
+            kotlinx.coroutines.withTimeoutOrNull(limitMs) {
+                launch { warm(first) }
+                if (!featured) return@withTimeoutOrNull
+                val whole = state.first { it !is HomeUiState.Content || !it.featuredPending }
+                if (whole is HomeUiState.Content && whole != first) warm(whole)
+            }
+        }
 
         /** Puts the loaded rows in the user's order, leaving out hidden and empty ones. */
         fun arrange(

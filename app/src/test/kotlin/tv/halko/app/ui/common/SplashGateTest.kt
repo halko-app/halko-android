@@ -14,23 +14,19 @@ class SplashGateTest {
     @Test
     fun aTvNeverHoldsTheFirstFrame() {
         // Not while Home is loading, not at the start, not for a long time: a window that has not drawn cannot take focus.
-        for (since in listOf(0L, 1_000L, 12_000L, 600_000L)) {
-            assertFalse(SplashGate.holdsFirstFrame(television = true, ready = false, sinceCreatedMs = since))
-            assertFalse(SplashGate.holdsFirstFrame(television = true, ready = true, sinceCreatedMs = since))
-        }
+        assertFalse(SplashGate.holdsFirstFrame(television = true, ready = false))
+        assertFalse(SplashGate.holdsFirstFrame(television = true, ready = true))
     }
 
     @Test
     fun aPhoneHoldsUntilTheGateIsReleased() {
-        assertTrue(SplashGate.holdsFirstFrame(television = false, ready = false, sinceCreatedMs = 0))
-        assertTrue(SplashGate.holdsFirstFrame(television = false, ready = false, sinceCreatedMs = 60_000))
+        assertTrue(SplashGate.holdsFirstFrame(television = false, ready = false))
     }
 
     @Test
-    fun aPhoneHoldsForTheMinimumLessTheFade() {
-        val minimum = SplashGate.MIN_SHOW_MS - SplashGate.FADE_OUT_MS
-        assertTrue(SplashGate.holdsFirstFrame(television = false, ready = true, sinceCreatedMs = minimum - 1))
-        assertFalse(SplashGate.holdsFirstFrame(television = false, ready = true, sinceCreatedMs = minimum))
+    fun aPhoneLetsGoAsSoonAsTheGateIsReleased() {
+        // No minimum of its own: the launch screen lasts as long as the loading, so a quick start is quick.
+        assertFalse(SplashGate.holdsFirstFrame(television = false, ready = true))
     }
 
     @Test
