@@ -33,7 +33,7 @@ data class LogoMarks(
 /**
  * One bell on the logo tile's top-right corner in this box when anything is waiting ([LogoMarks.any]), whatever it is:
  * the logo's menu (Settings on a phone) lists each kind on its own row. [size] across, standing out from the tile's
- * corner by [outset], edged in the tile's near-black so it reads on every theme's page.
+ * corner by [outset], edged in the tile's own colour so it reads on every theme's page.
  */
 @Composable
 fun BoxScope.LogoBadges(marks: LogoMarks, size: Dp, outset: Dp) {
@@ -43,11 +43,11 @@ fun BoxScope.LogoBadges(marks: LogoMarks, size: Dp, outset: Dp) {
             .align(Alignment.TopEnd)
             .offset(outset, -outset)
             .size(size)
-            .background(HalkoColors.LogoTile, CircleShape)
+            .background(HalkoColors.LogoGround, CircleShape)
             .padding(size * 0.1f)
             .background(HalkoColors.Update, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Image(Icons.Rounded.Notifications, contentDescription = null, colorFilter = ColorFilter.tint(HalkoColors.LogoTile), modifier = Modifier.size(size * 0.62f))
+        Image(Icons.Rounded.Notifications, contentDescription = null, colorFilter = ColorFilter.tint(HalkoColors.LogoGround), modifier = Modifier.size(size * 0.62f))
     }
 }

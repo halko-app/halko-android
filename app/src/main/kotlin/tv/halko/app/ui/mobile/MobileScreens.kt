@@ -133,7 +133,7 @@ private fun HalkoMark(onOpenSettings: () -> Unit, onSwitchProfile: (() -> Unit)?
     ) {
         Box(
             Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tv.halko.app.ui.theme.Radius.medium))
-                .background(tv.halko.app.ui.theme.HalkoColors.LogoTile),
+                .background(tv.halko.app.ui.theme.HalkoColors.LogoGround),
             contentAlignment = Alignment.Center,
         ) {
             // The drawable is the adaptive-icon layer, with a wide margin round the mark: drawn larger and cropped.

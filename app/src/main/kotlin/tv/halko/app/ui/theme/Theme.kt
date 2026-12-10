@@ -68,6 +68,8 @@ data class HalkoPalette(
     val FocusRing: androidx.compose.ui.unit.Dp = 2.dp,
     /** A focused list row keeps the focus ring instead of the bar: the high-contrast theme, whose rows were already solid. */
     val RowFocusRing: Boolean = false,
+    /** Behind the logo, where the near-black tile doesn't suit the page; null keeps the near-black. */
+    val LogoGround: Color? = null,
 ) {
     /** How a focused list row looks in this theme. */
     val RowFocus: RowFocusLook get() = RowFocusLook(
@@ -156,6 +158,8 @@ object HalkoPalettes {
         FocusBar = Color(0xFFF2C14E),
         Update = Color(0xFFF2C14E), OnUpdate = Color(0xFF1A1400),
         Tick = Color(0xFF2E7D32), OnTick = Color(0xFFFBF8F0),
+        // The theme's own deep purple: near-black is a hole in a cream page, and the logo's pale lines vanish on anything light.
+        LogoGround = Color(0xFF2A1470),
     )
 
     val Amethyst = HalkoPalette(
@@ -228,9 +232,12 @@ object HalkoColors {
     val Tick: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.Tick
     val OnTick: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.OnTick
 
-    /** The logo tile's near-black, the same in every theme: behind the logo, and the edge that keeps gold marks readable. */
+    /** Near-black, the same in every theme: behind channel logos and gold marks, so they always read. The logo itself sits on [LogoGround]. */
     val LogoTile: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() =
         androidx.compose.ui.res.colorResource(tv.halko.app.R.color.ic_launcher_background)
+
+    /** The logo's background, and the edge of whatever sits on the logo: near-black, or the theme's own ([HalkoPalette.LogoGround]). */
+    val LogoGround: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = LocalHalkoPalette.current.LogoGround ?: LogoTile
 }
 
 @Composable
