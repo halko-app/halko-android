@@ -182,7 +182,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
 - ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 - ⬜ **Faster start-up and play**: Halko opens sooner, and Play starts sooner because a title page gets playback ready as it opens.
-- ⬜ **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
+- 🔄 **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
 - ✅ **Sensible watched points**: A title counts as watched only near its real end, and as started only after a real play.
 
 #### Tracking and Discover
@@ -197,7 +197,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Look and feel
 
 - 🧪 **Row menu on Home**: Move, hide or edit a Home row without opening Settings.
-- 🧪 **More play choices in a title's menu**: Play from start, the next episode, Shuffle, and a choice of copy with its picture and sound shown, from the menu on any title. The remote's Menu key opens it too.
+- ✅ **More play choices in a title's menu**: Play from start, the next episode, Shuffle, and a choice of copy with its picture and sound shown, from the menu on any title. The remote's Menu key opens it too.
 - 🧪 **Play from Continue watching**: Resume a Continue watching card with the remote's Play key or a play button, and choose what OK does there.
 - 🔄 **Age ratings and country**: One country setting, with age ratings shown in your country's system.
 - 🧪 **One style for review scores**: Every score on a title page shown the same way: a short label and the score in the service's own colour, with no logos or icons.
@@ -213,10 +213,10 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Set-up and privacy
 
 - 🔄 **Warn before adding a server Halko already has**: Adding a server that is already in Halko says so first, and offers to sign in to it again instead.
-- ⬜ **What leaves this device**: One page in Settings listing every place Halko connects to, and why.
-- ⬜ **Type on your phone**: Search the TV from your phone's browser, with no app to install and nothing in the cloud.
+- ✅ **What leaves this device**: One page in Settings listing every place Halko connects to, and why.
+- ✅ **Type on your phone**: Search the TV from your phone's browser, with no app to install and nothing in the cloud.
 - ⬜ **Check my set-up**: One page that checks each server and playlist, and what your TV says it can play, with one plain thing to do for anything wrong. Open it from Settings or from any "couldn't play" message.
-- ⬜ **Updates from halko.tv too**: Halko can fetch releases and updates from halko.tv as well as GitHub, and checks that each update is signed by Halko before installing it.
+- ✅ **Updates from halko.tv too**: Halko can fetch releases and updates from halko.tv as well as GitHub, and checks that each update is signed by Halko before installing it.
 
 ### 0.9: live TV ⬜
 
