@@ -61,14 +61,14 @@ import androidx.tv.material3.LocalTextStyle as TvLocalTextStyle
  * and the same under a mouse.
  * Material3 (phone) components only show a faint overlay on focus, which was unreadable from the sofa.
  */
-fun Modifier.focusRing(shape: Shape = RoundedCornerShape(50), lift: Float = 1.05f): Modifier = composed {
+fun Modifier.focusRing(shape: Shape = RoundedCornerShape(50), lift: Float = 1.05f, enabled: Boolean = true): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val pointer = remember { MutableInteractionSource() }
     val hovered by pointer.collectIsHoveredAsState()
     val scale by animateFloatAsState(if (focused || hovered) lift else 1f, label = "focusLift")
     this
         .onFocusChanged { focused = it.hasFocus }
-        .hoverable(pointer)
+        .hoverable(pointer, enabled)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -95,7 +95,7 @@ fun Button(
     content: @Composable RowScope.() -> Unit,
 ) = androidx.compose.material3.Button(
     onClick = onClick,
-    modifier = modifier.focusRing(),
+    modifier = modifier.focusRing(enabled = enabled),
     enabled = enabled,
     colors = colors,
     contentPadding = contentPadding,
@@ -112,7 +112,7 @@ fun OutlinedButton(
     content: @Composable RowScope.() -> Unit,
 ) = androidx.compose.material3.OutlinedButton(
     onClick = onClick,
-    modifier = modifier.focusRing(),
+    modifier = modifier.focusRing(enabled = enabled),
     enabled = enabled,
     colors = colors,
     contentPadding = contentPadding,
@@ -129,7 +129,7 @@ fun TextButton(
     content: @Composable RowScope.() -> Unit,
 ) = androidx.compose.material3.TextButton(
     onClick = onClick,
-    modifier = modifier.focusRing(),
+    modifier = modifier.focusRing(enabled = enabled),
     enabled = enabled,
     colors = colors,
     contentPadding = contentPadding,
@@ -145,7 +145,7 @@ fun IconButton(
     content: @Composable () -> Unit,
 ) = androidx.compose.material3.IconButton(
     onClick = onClick,
-    modifier = modifier.focusRing(CircleShape, lift = 1.1f),
+    modifier = modifier.focusRing(CircleShape, lift = 1.1f, enabled = enabled),
     enabled = enabled,
     colors = colors,
     content = content,

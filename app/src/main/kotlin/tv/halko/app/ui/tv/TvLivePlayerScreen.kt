@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +62,7 @@ import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.halko.app.ui.theme.onMouseMove
 import tv.halko.app.ui.theme.onWheel
 
 /**
@@ -170,11 +172,18 @@ fun TvLivePlayerScreen(
         if (live != null) scope.launch { live.peekBy(if (up != invertSwitching()) 1 else -1) }
     }
 
+    /** A mouse is in use: the overlay opens with all its rows, as there is no Down to open them with. */
+    var mouse by remember { mutableStateOf(false) }
     val click by rememberUpdatedState(::choose)
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onMouseMove(presses = true) { mouse = true }
+            .onPreviewKeyEvent {
+                if (panel == null) mouse = false
+                false
+            }
             .focusRequester(focus)
             .focusable()
             .then(
@@ -339,6 +348,7 @@ fun TvLivePlayerScreen(
             )
             PANEL_NOW -> if (live != null && info != null) LiveNowOverlay(
                 info = info,
+                mouse = mouse,
                 player = (state as? PlayerUiState.Ready)?.player,
                 startOver = startOver,
                 canStartOver = canStartOver,

@@ -111,6 +111,8 @@ fun LiveNowOverlay(
     onScrub: (Long) -> Unit = {},
     onDismiss: () -> Unit = {},
     timeoutMs: Long = 0,
+    /** A mouse is in use. */
+    mouse: Boolean = false,
 ) {
     val seekFocus = remember { FocusRequester() }
     val guideFocus = remember { FocusRequester() }
@@ -133,8 +135,9 @@ fun LiveNowOverlay(
             false
         }
     }
-    // A mouse has no Down: once one moves over the overlay, both rows stay in view.
-    var mouse by remember { mutableStateOf(false) }
+    // A mouse has no Down: with one in use, both rows stay in view until the overlay closes.
+    var allRows by remember { mutableStateOf(mouse) }
+    if (mouse) allRows = true
     var moreOpen by remember { mutableStateOf(false) }
     var moreHadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(moreOpen) {
@@ -178,10 +181,7 @@ fun LiveNowOverlay(
                 activity++
                 false
             }
-            .onMouseMove {
-                activity++
-                mouse = true
-            }
+            .onMouseMove(presses = true) { activity++ }
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.95f))))
             .padding(horizontal = TvSafeHorizontal, vertical = 20.dp),
     ) {
@@ -285,7 +285,7 @@ fun LiveNowOverlay(
             TvActionButton(Icons.Rounded.Refresh, "Restart", onClick = { onAction(LiveAction.RESTART) }, modifier = Modifier.focusRequester(restartFocus))
         }
 
-        if ((recentsOpen || mouse) && recents.isNotEmpty()) {
+        if ((recentsOpen || allRows) && recents.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             Text("Recent channels", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.75f))
             Spacer(Modifier.height(6.dp))
@@ -299,7 +299,7 @@ fun LiveNowOverlay(
         }
 
         // The rest of the actions, each an icon with its name, shown on Down from the row above.
-        if (moreOpen || mouse) {
+        if (moreOpen || allRows) {
             Spacer(Modifier.height(14.dp))
             val actions = buildList {
                 add(Triple(LiveAction.GUIDE, Icons.Rounded.DateRange, "EPG"))

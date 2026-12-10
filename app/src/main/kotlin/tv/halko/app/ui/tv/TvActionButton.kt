@@ -10,23 +10,31 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -52,13 +60,15 @@ fun TvActionButton(
     focusedIcon: ImageVector? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    // Real focus only: a mouse lights the button up as focus does, but a button that grew under it would push the next one away.
+    var focused by remember { mutableStateOf(false) }
+    val hovered by interaction.collectIsHoveredAsState()
     val shownLabel = if (focused) focusedLabel ?: label else label
     val shownIcon = if (focused) focusedIcon ?: icon else icon
     TvSurface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = modifier.height(ActionHeight).animateContentSize(),
+        modifier = modifier.onFocusChanged { focused = it.isFocused }.height(ActionHeight).animateContentSize(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
@@ -74,6 +84,7 @@ fun TvActionButton(
         ) {
             // With its label always in view, the label is what a screen reader says.
             Icon(shownIcon, contentDescription = if (labelAtRest) null else shownLabel, modifier = Modifier.size(20.dp))
+            if (hovered && !focused && !labelAtRest) NameBelow(label)
             AnimatedVisibility(
                 visible = focused || labelAtRest,
                 enter = fadeIn() + expandHorizontally(),
@@ -82,6 +93,23 @@ fun TvActionButton(
                 Text(shownLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
             }
         }
+    }
+}
+
+/** An icon button's name under a mouse, drawn below it without moving anything. */
+@Composable
+private fun NameBelow(label: String) {
+    val below = with(LocalDensity.current) { (ActionHeight + 4.dp).roundToPx() }
+    Popup(alignment = Alignment.TopCenter, offset = IntOffset(0, below), properties = PopupProperties(focusable = false)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(tv.halko.app.ui.theme.Radius.small))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 

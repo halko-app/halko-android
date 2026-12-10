@@ -125,8 +125,11 @@ fun Modifier.onWheel(onWheel: (Offset) -> Boolean): Modifier = composed {
     }
 }
 
-/** A mouse moving over this, for controls that show while the viewer is doing something. Touch doesn't count. */
-fun Modifier.onMouseMove(onMove: () -> Unit): Modifier = composed {
+/**
+ * A mouse moving over this, for controls that show while the viewer is doing something; with [presses], its buttons and
+ * wheel too. Touch doesn't count.
+ */
+fun Modifier.onMouseMove(presses: Boolean = false, onMove: () -> Unit): Modifier = composed {
     val act by rememberUpdatedState(onMove)
     pointerInput(Unit) {
         awaitPointerEventScope {
@@ -138,7 +141,12 @@ fun Modifier.onMouseMove(onMove: () -> Unit): Modifier = composed {
                 val mouse = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
                 val moved = last != null && mouse.position != last
                 last = mouse.position
-                if (moved && event.type == PointerEventType.Move) act()
+                val used = when (event.type) {
+                    PointerEventType.Move -> moved
+                    PointerEventType.Press, PointerEventType.Scroll -> presses
+                    else -> false
+                }
+                if (used) act()
             }
         }
     }

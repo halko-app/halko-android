@@ -181,8 +181,14 @@ fun PlayerControls(
     var lastPanel by remember { mutableStateOf<String?>(null) }
     /** The player area itself holds focus rather than a control: right while the controls are hidden. */
     var areaFocused by remember { mutableStateOf(false) }
+    /** It or one of its controls holds focus, rather than something drawn over it (Skip intro). */
+    var areaHasFocus by remember { mutableStateOf(false) }
 
-    fun poke() {
+    /** A mouse brought the controls up: the remote's focus stays where it is (Skip intro, say). */
+    var shownByMouse by remember { mutableStateOf(false) }
+
+    fun poke(mouse: Boolean = false) {
+        if (!visible || !mouse) shownByMouse = mouse
         visible = true
         interaction++
     }
@@ -210,7 +216,8 @@ fun PlayerControls(
     LaunchedEffect(visible) {
         if (focusHeld || visible) return@LaunchedEffect
         lastPanel = null
-        runCatching { rootFocus.requestFocus() }
+        // Controls that only a mouse brought up leave the remote where it was.
+        if (!shownByMouse || areaHasFocus) runCatching { rootFocus.requestFocus() }
     }
     // While the controls show with no panel open, a control holds the remote: Play / Pause when they appear, the
     // panel's button when a panel closes, and either when something else (an overlay leaving, a return to the app)
@@ -221,7 +228,7 @@ fun PlayerControls(
         if (target !== playFocus) focusWhenLaidOut(playFocus)
     }
     LaunchedEffect(visible, dialog) {
-        if (visible && dialog == null && !focusHeld) focusControl()
+        if (visible && dialog == null && !focusHeld && (!shownByMouse || areaFocused || lastPanel != null)) focusControl()
     }
     LaunchedEffect(areaFocused) {
         if (areaFocused && visible && dialog == null && !focusHeld) focusControl()
@@ -247,7 +254,10 @@ fun PlayerControls(
     Box(
         Modifier
             .fillMaxSize()
-            .onFocusChanged { areaFocused = it.isFocused }
+            .onFocusChanged {
+                areaFocused = it.isFocused
+                areaHasFocus = it.hasFocus
+            }
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -280,7 +290,7 @@ fun PlayerControls(
                     else -> false
                 }
             }
-            .onMouseMove { poke() }
+            .onMouseMove { if (!focusHeld) poke(mouse = true) }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                 if (visible) visible = false else poke()
             },
@@ -559,14 +569,15 @@ private fun SeekBar(
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
                             interact()
-                            seekTo(seekTargetAt(offset.x, size.width.toFloat(), currentDuration))
+                            // Until the length is known, every place on the bar would be the start.
+                            if (currentDuration > 0) seekTo(seekTargetAt(offset.x, size.width.toFloat(), currentDuration))
                         }
                     }
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
                                 interact()
-                                dragTarget = seekTargetAt(offset.x, size.width.toFloat(), currentDuration)
+                                if (currentDuration > 0) dragTarget = seekTargetAt(offset.x, size.width.toFloat(), currentDuration)
                             },
                             onDragEnd = {
                                 dragTarget?.let(seekTo)
@@ -576,7 +587,7 @@ private fun SeekBar(
                         ) { change, _ ->
                             change.consume()
                             interact()
-                            dragTarget = seekTargetAt(change.position.x, size.width.toFloat(), currentDuration)
+                            if (currentDuration > 0) dragTarget = seekTargetAt(change.position.x, size.width.toFloat(), currentDuration)
                         }
                     }
                     .semantics(mergeDescendants = true) {

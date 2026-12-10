@@ -63,10 +63,10 @@ import tv.halko.app.ui.live.timeRange
 import tv.halko.app.ui.theme.HalkoColors
 import tv.halko.app.ui.theme.TvSurface
 import tv.halko.app.ui.theme.onMenuKey
-import java.text.DateFormat
-import java.util.Date
 import tv.halko.app.ui.theme.onMouseMove
 import tv.halko.app.ui.theme.onWheel
+import java.text.DateFormat
+import java.util.Date
 
 private const val MINUTE = 60_000L
 private const val HALF_HOUR = 30 * MINUTE
@@ -145,6 +145,20 @@ fun TvGuideGrid(
     }
     val viewEnd = viewStart + VISIBLE_MINUTES * MINUTE
 
+    // The wheel moves time without the remote: a programme it scrolls away takes the focus with it, so the row's next one
+    // takes over, or the remote would start again from the side rail.
+    var gridFocused by remember { mutableStateOf(false) }
+    var remoteIndex by remember { mutableStateOf(-1) }
+    val remoteFocus = remember { FocusRequester() }
+    var wheeled by remember { mutableStateOf(0) }
+    LaunchedEffect(wheeled) {
+        if (wheeled == 0) return@LaunchedEffect
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        if (!gridFocused && listState.layoutInfo.visibleItemsInfo.any { it.index == remoteIndex }) {
+            runCatching { (if (remoteIndex == focusIndex) initialFocus else remoteFocus).requestFocus() }
+        }
+    }
+
     fun scrollTime(deltaMs: Long) {
         viewStart = (viewStart + deltaMs).coerceIn(floorHalfHour(minOf(earliestMs, now)), now + 10 * 60 * MINUTE)
     }
@@ -156,11 +170,19 @@ fun TvGuideGrid(
             Column {
                 Box(
                     Modifier.onWheel { by ->
-                        if (by.y != 0f) scrollTime(if (by.y > 0) HALF_HOUR else -HALF_HOUR)
+                        if (by.y != 0f) {
+                            val held = gridFocused
+                            scrollTime(if (by.y > 0) HALF_HOUR else -HALF_HOUR)
+                            if (held) wheeled++
+                        }
                         by.y != 0f
                     },
                 ) { TimeRuler(viewStart, now, dpPerMinute, groupTitle, onOpenGroups) }
-                LazyColumn(state = listState, contentPadding = PaddingValues(bottom = TvSafeVertical)) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = TvSafeVertical),
+                    modifier = Modifier.onFocusChanged { gridFocused = it.hasFocus },
+                ) {
                     itemsIndexed(rows, key = { _, it -> "${it.channel.playlist.value}/${it.channel.id}" }) { index, row ->
                         GuideRow(
                             row = row,
@@ -169,11 +191,17 @@ fun TvGuideGrid(
                             viewEnd = viewEnd,
                             now = now,
                             dpPerMinute = dpPerMinute,
-                            focusRequester = if (index == focusIndex) initialFocus else null,
+                            focusRequester = when (index) {
+                                focusIndex -> initialFocus
+                                remoteIndex -> remoteFocus
+                                else -> null
+                            },
                             onFocus = {
                                 focused = Focused(row.channel, it)
                                 focusPending = false
+                                remoteIndex = index
                             },
+                            onHover = { focused = Focused(row.channel, it) },
                             // Only channels with an archive scroll back past now; elsewhere Left goes to the groups.
                             earliest = if (row.channel.catchupDays > 0) {
                                 floorHalfHour(maxOf(earliestMs, now - row.channel.catchupDays * DAY))
@@ -345,6 +373,8 @@ private fun GuideRow(
     focusRequester: FocusRequester?,
     earliest: Long,
     onFocus: (Programme?) -> Unit,
+    /** A mouse is over the programme; it has no focus. */
+    onHover: (Programme?) -> Unit,
     onScroll: (Long) -> Unit,
     onLeftEdge: () -> Unit,
     onClick: (Programme?) -> Unit,
@@ -399,6 +429,7 @@ private fun GuideRow(
                         }
                     },
                 onFocus = { onFocus(null) },
+                onHover = { onHover(null) },
                 onClick = { onClick(null) },
                 onLongClick = { onLongClick(null) },
             )
@@ -440,6 +471,7 @@ private fun GuideRow(
                         }
                     },
                     onFocus = { onFocus(p) },
+                    onHover = { onHover(p) },
                     onClick = { onClick(p) },
                     onLongClick = { onLongClick(p) },
                     reminder = tv.halko.app.ui.live.reminderKey(row.channel, p.startEpochMs) in reminders,
@@ -459,6 +491,7 @@ private fun ProgrammeCell(
     catchup: Boolean,
     modifier: Modifier,
     onFocus: () -> Unit,
+    onHover: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     reminder: Boolean = false,
@@ -486,7 +519,7 @@ private fun ProgrammeCell(
             .padding(end = 3.dp)
             .onFocusChanged { if (it.isFocused) onFocus() }
             // The panel above describes the programme under a mouse too, so it can be read without a click.
-            .onMouseMove(onFocus),
+            .onMouseMove(onMove = onHover),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (catchup) {
