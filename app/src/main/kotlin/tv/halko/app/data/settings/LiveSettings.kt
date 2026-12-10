@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import tv.halko.app.provider.iptv.IptvUserAgents
 
 /** Live TV and guide preferences. */
 data class LiveSettings(
@@ -39,7 +40,7 @@ data class LiveSettings(
     /** Seconds before the OK overlay closes by itself when nothing is pressed; 0 = it stays open. */
     val overlayTimeoutSec: Int = 10,
     /** Sent with playlist, guide and stream requests unless a playlist sets its own. */
-    val userAgent: String = tv.halko.app.provider.iptv.IptvUserAgents.DEFAULT,
+    val userAgent: String = IptvUserAgents.DEFAULT,
     /** Choosing Live TV goes straight back to the last channel watched (Back shows the guide). */
     val resumeLastChannel: Boolean = true,
     /** The guide's and browser's categories include Recent and All channels (off: just your groups). */
@@ -177,7 +178,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferSoftwareDecoder = p[SOFTWARE] ?: d.preferSoftwareDecoder,
             aspectMode = p[ASPECT] ?: d.aspectMode,
             overlayTimeoutSec = p[OVERLAY_TIMEOUT] ?: d.overlayTimeoutSec,
-            userAgent = p[USER_AGENT]?.takeIf { it.isNotBlank() } ?: d.userAgent,
+            userAgent = IptvUserAgents.fromSettings(p[USER_AGENT], p[USER_AGENT_BEFORE]),
             resumeLastChannel = p[RESUME_LAST] ?: d.resumeLastChannel,
             showAllAndRecentGroups = p[ALL_RECENT_GROUPS] ?: d.showAllAndRecentGroups,
             backgroundUpdates = p[BACKGROUND] ?: d.backgroundUpdates,
@@ -199,7 +200,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 preferSoftwareDecoder = p[SOFTWARE] ?: false,
                 aspectMode = p[ASPECT] ?: 0,
                 overlayTimeoutSec = p[OVERLAY_TIMEOUT] ?: 10,
-                userAgent = p[USER_AGENT]?.takeIf { it.isNotBlank() } ?: LiveSettings().userAgent,
+                userAgent = IptvUserAgents.fromSettings(p[USER_AGENT], p[USER_AGENT_BEFORE]),
                 resumeLastChannel = p[RESUME_LAST] ?: true,
                 showAllAndRecentGroups = p[ALL_RECENT_GROUPS] ?: false,
                 backgroundUpdates = p[BACKGROUND] ?: true,
@@ -217,7 +218,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[SOFTWARE] = next.preferSoftwareDecoder
             p[ASPECT] = next.aspectMode
             p[OVERLAY_TIMEOUT] = next.overlayTimeoutSec
-            p[USER_AGENT] = next.userAgent.trim()
+            // The default isn't stored, so it can change; a choice is.
+            val userAgent = next.userAgent.trim()
+            if (userAgent == IptvUserAgents.DEFAULT) p.remove(USER_AGENT) else p[USER_AGENT] = userAgent
+            p.remove(USER_AGENT_BEFORE)
             p[RESUME_LAST] = next.resumeLastChannel
             p[ALL_RECENT_GROUPS] = next.showAllAndRecentGroups
             p[BACKGROUND] = next.backgroundUpdates
@@ -431,7 +435,9 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val RESTART_STALLED = booleanPreferencesKey("live_auto_restart_stalled")
         val SOFTWARE = booleanPreferencesKey("live_prefer_software_decoder")
         val ASPECT = intPreferencesKey("live_aspect_mode")
-        val USER_AGENT = androidx.datastore.preferences.core.stringPreferencesKey("live_user_agent")
+        val USER_AGENT = androidx.datastore.preferences.core.stringPreferencesKey("live_user_agent_chosen")
+        /** Where [USER_AGENT] was kept when Halko's own was the default, which was stored along with any other change. */
+        val USER_AGENT_BEFORE = androidx.datastore.preferences.core.stringPreferencesKey("live_user_agent")
         val RESUME_LAST = booleanPreferencesKey("live_resume_last_channel")
         val ALL_RECENT_GROUPS = booleanPreferencesKey("live_groups_all_recent")
         val BACKGROUND = booleanPreferencesKey("background_updates")
