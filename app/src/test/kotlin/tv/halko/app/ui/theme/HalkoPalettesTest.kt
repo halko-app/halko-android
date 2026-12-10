@@ -115,4 +115,16 @@ class HalkoPalettesTest {
         assertEquals(Color.White, HalkoPalettes.Strong.RowFocus.fill)
         assertEquals(Color.Black, HalkoPalettes.Strong.RowFocus.text)
     }
+
+    @Test
+    fun theLogoReadsOnEveryThemesTile() {
+        // The logo's pale lines, its gold ring and both ends of its gradient, on the near-black or the theme's own tile.
+        val marks = listOf(0xFFF6A8FF, 0xFF7C6BFF, 0xFFF4EEFF, 0xFFF2C14E).map { Color(it) }
+        for (p in HalkoPalettes.all) {
+            val ground = p.LogoGround ?: Color(0xFF0B0A12)
+            marks.forEach { assertTrue("${p.id} logo colour $it", contrast(it, ground) >= 3.0) }
+            assertTrue("${p.id} tile bell", contrast(p.Update, ground) >= 3.0)
+        }
+        assertNotNull(HalkoPalettes.Paper.LogoGround)
+    }
 }
