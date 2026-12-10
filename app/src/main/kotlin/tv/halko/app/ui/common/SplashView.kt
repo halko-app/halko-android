@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
  */
 @SuppressLint("ViewConstructor")
 internal class SplashView(context: Context, private val still: Boolean) : SurfaceView(context), SurfaceHolder.Callback {
-    private val worker = HandlerThread("LaunchScreen", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val worker = HandlerThread("LaunchScreen", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val handler = Handler(worker.looper)
     private val painter = SplashPainter(context)
 
