@@ -380,6 +380,8 @@ internal class WebUiServer(
                                 introSkip = p.index("introSkip", tv.halko.app.data.settings.IntroSkip.entries.size)
                                     ?.let { i -> tv.halko.app.data.settings.IntroSkip.entries[i] } ?: it.introSkip,
                                 autoPlayNext = p.bool("autoPlayNext") ?: it.autoPlayNext,
+                                stillWatchingAfter = p.index("stillWatching", tv.halko.app.player.StillWatching.CHOICES.size)
+                                    ?.let { i -> tv.halko.app.player.StillWatching.CHOICES[i] } ?: it.stillWatchingAfter,
                                 cinemaTrailers = p.int("cinemaTrailers")?.coerceIn(0, tv.halko.app.data.settings.PlayerSettings.MAX_TRAILERS) ?: it.cinemaTrailers,
                                 matchFrameRate = p.bool("matchFrameRate") ?: it.matchFrameRate,
                                 externalMedia = p.int("externalMedia")?.let { i -> i == 1 } ?: it.externalMedia,
@@ -817,6 +819,7 @@ internal class WebUiServer(
             putJsonObject("player") {
                 put("introSkip", p.introSkip.ordinal)
                 put("autoPlayNext", p.autoPlayNext)
+                put("stillWatching", tv.halko.app.player.StillWatching.CHOICES.indexOf(p.stillWatchingAfter).coerceAtLeast(0))
                 put("cinemaTrailers", p.cinemaTrailers)
                 put("matchFrameRate", p.matchFrameRate)
                 put("audioPassthrough", p.audioPassthrough.ordinal)
@@ -894,6 +897,7 @@ internal class WebUiServer(
                     }
                 }
                 put("overlayTimeoutSec", choices(LiveSettingsViewModel.OVERLAY_TIMEOUTS.map { it to if (it == 0) "Never" else "$it seconds" }))
+                put("stillWatching", buildJsonArray { tv.halko.app.player.StillWatching.CHOICES.forEach { add(tv.halko.app.player.StillWatching.label(it)) } })
                 put("introSkip", buildJsonArray { tv.halko.app.data.settings.IntroSkip.entries.forEach { add(it.label) } })
                 put("subtitleSize", buildJsonArray { SUBTITLE_SIZES.forEach { add(it) } })
                 put("subtitleColour", buildJsonArray { SUBTITLE_COLOURS.forEach { add(it) } })

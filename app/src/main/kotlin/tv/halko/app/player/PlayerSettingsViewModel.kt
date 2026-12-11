@@ -52,6 +52,13 @@ class PlayerSettingsViewModel(private val repository: SettingsRepository) : View
                 update { it.copy(autoPlayNext = !it.autoPlayNext) }
             },
             SettingRow(
+                "Ask if you're still watching",
+                StillWatching.label(s.stillWatchingAfter),
+                detail = "When episodes have started by themselves this many times in a row with nothing pressed, the next one waits for you.",
+                section = episodes,
+            ) { update { it.copy(stillWatchingAfter = StillWatching.next(it.stillWatchingAfter)) } }
+                .takeIf { s.autoPlayNext },
+            SettingRow(
                 "Cinema mode: trailers before a film",
                 when (s.cinemaTrailers) {
                     0 -> "Off"

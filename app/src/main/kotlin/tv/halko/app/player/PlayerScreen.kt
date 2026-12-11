@@ -38,6 +38,8 @@ import tv.halko.app.provider.PlaybackMarker
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -102,7 +104,17 @@ fun PlayerScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            // Any key or touch says someone is watching; seen on the way in, and left for the controls to handle.
+            .onPreviewKeyEvent { media?.viewerHere(); false }
+            .pointerInput(media) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        media?.viewerHere()
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         when (state) {
@@ -331,7 +343,10 @@ private fun SkipAndUpNext(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            overlay.countdown?.let { "Up next in $it" } ?: "Up next",
+                            when {
+                                overlay.stillWatching -> "Still watching? Up next"
+                                else -> overlay.countdown?.let { "Up next in $it" } ?: "Up next"
+                            },
                             color = Color.White.copy(alpha = 0.7f),
                             style = MaterialTheme.typography.labelLarge,
                         )

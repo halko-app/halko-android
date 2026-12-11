@@ -1215,6 +1215,8 @@ function renderSettings(st) {
     choiceRow('player', ['introSkip', 'Skip intros and recaps', 'Show a Skip button, jump past them without asking, or leave them alone.'],
       o.introSkip, st.player.introSkip ?? 1),
     ...PLAYER_SETTINGS.map((d) => toggleRow('player', d, st.player[d[0]])),
+    choiceRow('player', ['stillWatching', 'Ask if you\u2019re still watching', 'When episodes have started by themselves this many times in a row with nothing pressed, the next one waits for you.'],
+      o.stillWatching, st.player.stillWatching ?? 0),
     choiceRow('player', ['cinemaTrailers', 'Cinema mode', 'Trailers of your other unwatched films before a film starts, where a server holds trailer videos.'],
       ['Off', '1 trailer', '2 trailers', '3 trailers'], st.player.cinemaTrailers ?? 0),
     choiceRow('player', ['audioPassthrough', 'Dolby and DTS passthrough', 'Send Dolby and DTS audio to your TV or receiver as-is, or decode it on this device.'],
