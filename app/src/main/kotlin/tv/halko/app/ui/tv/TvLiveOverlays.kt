@@ -29,6 +29,10 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Subtitles
@@ -88,13 +92,13 @@ import kotlinx.coroutines.delay
 import tv.halko.app.ui.theme.onMouseMove
 
 /** What the OK overlay can do. */
-enum class LiveAction { GUIDE, PLAY_PAUSE, CATCHUP, RESTART, START_OVER, BACK_TO_LIVE, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO, REFRESH_PLAYLIST }
+enum class LiveAction { GUIDE, PLAY_PAUSE, CATCHUP, RESTART, START_OVER, BACK_TO_LIVE, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO, REFRESH_PLAYLIST, FAVOURITE, GUIDE_TIME, DECODER }
 
 /**
  * The OK overlay, top to bottom: channel and programme details with the stream's badges; the seek row (back,
  * the selectable seek bar that scrubs into the archive, forward, then Start over or Back to live, and Restart);
  * on Down, recent channels with "Clear recent" at the end; and, on Down from there, the rest of the actions as named icons
- * (EPG, catch-up, audio, subtitles, aspect ratio, sleep timer, stream info, refresh playlist). Playback carries on behind it, and it closes by itself after [timeoutMs] without a key press (0 = stays open).
+ * (EPG, catch-up, favourite, audio, subtitles, aspect ratio, sleep timer, guide time, decoder, stream info, refresh playlist). Playback carries on behind it, and it closes by itself after [timeoutMs] without a key press (0 = stays open).
  */
 @Composable
 fun LiveNowOverlay(
@@ -114,6 +118,8 @@ fun LiveNowOverlay(
     timeoutMs: Long = 0,
     /** A mouse is in use. */
     mouse: Boolean = false,
+    /** The channel is a favourite. */
+    favourite: Boolean = false,
 ) {
     val seekFocus = remember { FocusRequester() }
     val guideFocus = remember { FocusRequester() }
@@ -314,10 +320,14 @@ fun LiveNowOverlay(
             val actions = buildList {
                 add(Triple(LiveAction.GUIDE, Icons.Rounded.DateRange, "EPG"))
                 if (info.channel.catchupDays > 0) add(Triple(LiveAction.CATCHUP, Icons.Rounded.History, "Catch-up"))
+                add(Triple(LiveAction.FAVOURITE, if (favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favourite) "Remove favourite" else "Add favourite"))
                 add(Triple(LiveAction.AUDIO, Icons.Rounded.Audiotrack, "Audio"))
                 add(Triple(LiveAction.SUBTITLES, Icons.Rounded.Subtitles, "Subtitles"))
                 add(Triple(LiveAction.ASPECT, Icons.Rounded.AspectRatio, "Aspect ratio"))
                 add(Triple(LiveAction.SLEEP, Icons.Rounded.Bedtime, "Sleep timer"))
+                // A programme from the archive is asked for by its time in the guide, so the guide stays put meanwhile.
+                if (startOver == null) add(Triple(LiveAction.GUIDE_TIME, Icons.Rounded.Schedule, "Guide time"))
+                add(Triple(LiveAction.DECODER, Icons.Rounded.Memory, "Decoder"))
                 add(Triple(LiveAction.INFO, Icons.Rounded.Info, "Stream info"))
                 add(Triple(LiveAction.REFRESH_PLAYLIST, Icons.Rounded.CloudSync, "Refresh playlist"))
             }

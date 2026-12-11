@@ -109,6 +109,9 @@ fun TvLivePlayerScreen(
     val browse by (live?.browse ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
     val catchup by (live?.catchup ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
     val playlistNote by (live?.playlistNote ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
+    val favourite by (live?.favourite ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsStateWithLifecycle()
+    val liveSettings by tv.halko.app.ui.appContainer().settings.live
+        .collectAsStateWithLifecycle(tv.halko.app.data.settings.LiveSettings())
     var optionsPage by remember { mutableStateOf(OptionPage.MENU) }
     val playerPrefs by tv.halko.app.ui.appContainer().settings.player
         .collectAsStateWithLifecycle(tv.halko.app.data.settings.PlayerSettings())
@@ -347,10 +350,15 @@ fun TvLivePlayerScreen(
                 onClose = { panel = null },
                 modifier = Modifier.align(Alignment.CenterEnd),
                 initialPage = optionsPage,
+                guideShift = liveSettings.epgShiftHours,
+                onGuideShift = { hours -> live?.setGuideShift(hours); bannerTick++ },
+                softwareDecoder = liveSettings.preferSoftwareDecoder,
+                onSoftwareDecoder = { live?.setSoftwareDecoder(it) },
             )
             PANEL_NOW -> if (live != null && info != null) LiveNowOverlay(
                 info = info,
                 mouse = mouse,
+                favourite = favourite,
                 player = (state as? PlayerUiState.Ready)?.player,
                 startOver = startOver,
                 canStartOver = canStartOver,
@@ -373,6 +381,9 @@ fun TvLivePlayerScreen(
                         LiveAction.ASPECT -> { optionsPage = OptionPage.ASPECT; panel = PANEL_OPTIONS }
                         LiveAction.SLEEP -> { optionsPage = OptionPage.SLEEP; panel = PANEL_OPTIONS }
                         LiveAction.INFO -> { optionsPage = OptionPage.INFO; panel = PANEL_OPTIONS }
+                        LiveAction.FAVOURITE -> live.toggleFavourite()
+                        LiveAction.GUIDE_TIME -> { optionsPage = OptionPage.GUIDE_TIME; panel = PANEL_OPTIONS }
+                        LiveAction.DECODER -> { optionsPage = OptionPage.DECODER; panel = PANEL_OPTIONS }
                         // The menu stays open; a note in the corner says how the update goes.
                         LiveAction.REFRESH_PLAYLIST -> live.refreshPlaylist()
                     }
