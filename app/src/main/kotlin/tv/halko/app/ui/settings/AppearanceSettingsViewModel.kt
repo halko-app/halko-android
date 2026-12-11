@@ -128,8 +128,6 @@ class AppearanceSettingsViewModel(
         viewModelScope.launch { repository.resetHomeOrder() }
     }
 
-    val phoneBar: StateFlow<PhoneBar> = repository.phoneBar.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PhoneBar())
-
     /** The phone's row for its bottom bar, naming the places on it now. */
     fun phoneBarRow(onBar: List<TopLevel>, onOpen: () -> Unit): SettingRow =
         SettingRow("Menu bar", "", detail = onBar.joinToString { it.label }, opens = true, onClick = onOpen)
@@ -140,8 +138,8 @@ class AppearanceSettingsViewModel(
             key = place.route,
             name = place.label,
             detail = when (place) {
-                TopLevel.LIVE_TV -> "Shows once you add a playlist".takeUnless { liveTv }
-                TopLevel.SERVICES -> "Shows once you add a TMDB key and choose a service".takeUnless { services }
+                TopLevel.LIVE_TV -> "Needs a playlist".takeUnless { liveTv }
+                TopLevel.SERVICES -> "Needs a TMDB key and a chosen service".takeUnless { services }
                 TopLevel.LIBRARY -> "Always on the bar"
                 else -> null
             },

@@ -4,6 +4,7 @@
 
 package tv.halko.app
 
+import kotlinx.coroutines.flow.stateIn
 import android.app.Application
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -175,6 +176,10 @@ class AppContainer(val app: Application) {
     )
 
     val settings = SettingsRepository(app.settingsStore)
+
+    /** The phone's bottom bar as arranged; null until it is read. Kept here so turning the phone doesn't read it again. */
+    val phoneBar: kotlinx.coroutines.flow.StateFlow<tv.halko.app.data.settings.PhoneBar?> =
+        settings.phoneBar.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
     val profileManager = ProfileManager(app.settingsStore)
     /** Side menu sections: where each library goes, per profile. */
     val libraryPlaces by lazy { tv.halko.app.data.sections.LibraryPlaces(app.settingsStore, profileManager.active) }
