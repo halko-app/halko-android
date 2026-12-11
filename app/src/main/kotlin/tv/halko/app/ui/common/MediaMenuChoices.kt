@@ -7,7 +7,7 @@ package tv.halko.app.ui.common
 import tv.halko.app.core.model.MediaType
 
 /** What a title's menu can do. The screen showing the menu decides how each one is carried out. */
-enum class MenuAction { PLAY, DETAILS, PLAY_FROM_START, PLAY_NEXT, SHUFFLE, PLAY_FROM, GO_TO_SHOW, WATCHED, WATCHLIST, FAVOURITE, REMOVE_CONTINUE, WATCH_ON }
+enum class MenuAction { PLAY, DETAILS, PLAY_FROM_START, PLAY_NEXT, SHUFFLE, PLAY_FROM, GO_TO_SHOW, WATCHED, UNWATCHED, WATCHLIST, FAVOURITE, REMOVE_CONTINUE, WATCH_ON }
 
 /**
  * A yes-or-no fact the menu reads from a server: whether it applies at all, and its value once read. [FAILED]: it
@@ -39,6 +39,8 @@ data class MenuFacts(
     /** OK on the card resumes already (a Home setting), so the menu leads with the title page in place of Resume. */
     val okResumes: Boolean = false,
     val services: Int = 0,
+    /** "Mark as unwatched" was chosen once on a show, which asks again: it clears every episode. */
+    val confirmUnwatched: Boolean = false,
 )
 
 /**
@@ -48,7 +50,7 @@ data class MenuFacts(
 data class MenuChoice(val action: MenuAction, val label: String, val waiting: Boolean = false, val playKeyHint: Boolean = false)
 
 /** The most title entries a menu shows, so it stays short enough to read at a glance. */
-const val MENU_MOST = 6
+const val MENU_MOST = 7
 
 /**
  * A title menu's entries, in one order everywhere: play, go, state, remove. Entries that don't apply are left out,
@@ -79,13 +81,17 @@ fun mediaMenuChoices(f: MenuFacts): List<MenuChoice> {
         }
     }
     val goToShow = MenuChoice(MenuAction.GO_TO_SHOW, "Go to show").takeIf { f.hasShow }
-    val watched = MenuChoice(MenuAction.WATCHED, if (f.watched) "Mark as unwatched" else "Mark as watched").takeIf { f.canMarkWatched }
+    val watched = MenuChoice(MenuAction.WATCHED, "Mark as watched").takeIf { f.canMarkWatched && !f.watched }
+    // Anything started can be put back to the beginning. A show doesn't say whether any of it has been watched.
+    val unwatched = MenuChoice(MenuAction.UNWATCHED, if (f.confirmUnwatched) CONFIRM_UNWATCHED else "Mark as unwatched")
+        .takeIf { f.canMarkWatched && (f.watched || f.partWatched || f.type == MediaType.SHOW) }
     val entries = if (f.continueRow) {
         // Finishing something: what people open this menu for is near the top; watchlist and favourites stay on the page.
         play + listOfNotNull(
             MenuChoice(MenuAction.REMOVE_CONTINUE, "Remove from Continue watching").takeIf { f.canHideFromContinue },
             goToShow,
             watched,
+            unwatched,
             playFrom,
         )
     } else {
@@ -93,6 +99,7 @@ fun mediaMenuChoices(f: MenuFacts): List<MenuChoice> {
             playFrom,
             goToShow,
             watched,
+            unwatched,
             toggle(MenuAction.WATCHLIST, f.watchlist, "Add to watchlist", "Remove from watchlist", "Couldn't check the watchlist"),
             toggle(MenuAction.FAVOURITE, f.favourite, "Add to favourites", "Remove from favourites", "Couldn't check favourites"),
         )
@@ -135,6 +142,9 @@ private fun toggle(action: MenuAction, state: MenuToggle, add: String, remove: S
 
 /** A show or season's play entry while its next episode is looked up. */
 const val NEXT_EPISODE = "Play next episode"
+
+/** A show's "Mark as unwatched", chosen once. */
+const val CONFIRM_UNWATCHED = "Choose again to clear every episode"
 
 /** Opens the list of a film's copies to play one. */
 const val PLAY_FROM = "Play from…"

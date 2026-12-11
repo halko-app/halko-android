@@ -213,7 +213,6 @@ class LiveSettingsViewModel(
         )
     }
 
-
     private fun next(options: List<Int>, current: Int) = options[(options.indexOf(current) + 1).mod(options.size)]
 
     companion object {
