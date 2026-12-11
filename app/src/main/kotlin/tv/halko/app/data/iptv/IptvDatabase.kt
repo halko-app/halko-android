@@ -13,6 +13,7 @@ import tv.halko.app.core.model.Channel
 import tv.halko.app.core.model.ChannelGroup
 import tv.halko.app.core.model.Programme
 import tv.halko.app.core.model.SourceId
+import tv.halko.app.data.inOrder
 import tv.halko.app.data.catalog.CatalogDatabase
 import tv.halko.app.provider.IptvCatalog
 
@@ -150,10 +151,19 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
         val to = (from + delta).coerceIn(0, ordered.lastIndex)
         if (from < 0 || from == to) return
         ordered.add(to, ordered.removeAt(from))
-        writableDatabase.inTransaction {
-            ordered.forEachIndexed { i, id ->
-                upsertGroupPref(playlist, id, ContentValues().apply { put("position", i) })
-            }
+        saveGroupOrder(playlist, ordered)
+    }
+
+    /** Puts [playlist]'s groups in the order of [ids]; any left out keep their places. */
+    fun orderGroups(playlist: SourceId, ids: List<String>) {
+        val saved = groupEntries().filter { it.group.playlist == playlist }.map { it.group.id }
+        val ordered = saved.inOrder(ids) { it }
+        if (ordered != saved) saveGroupOrder(playlist, ordered)
+    }
+
+    private fun saveGroupOrder(playlist: SourceId, ordered: List<String>) = writableDatabase.inTransaction {
+        ordered.forEachIndexed { i, id ->
+            upsertGroupPref(playlist, id, ContentValues().apply { put("position", i) })
         }
     }
 

@@ -36,11 +36,14 @@ import tv.halko.app.data.iptv.GroupEntry
 import tv.halko.app.data.iptv.IptvManager
 import tv.halko.app.data.iptv.Reminder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class GroupsViewModel(private val manager: IptvManager) : ViewModel() {
@@ -64,6 +67,14 @@ class GroupsViewModel(private val manager: IptvManager) : ViewModel() {
     fun move(entry: GroupEntry, delta: Int) {
         viewModelScope.launch(Dispatchers.IO) { manager.moveGroup(entry.group.playlist, entry.group.id, delta) }
     }
+
+    // One at a time, so the last order asked for is the one kept.
+    private val ordering = Mutex()
+
+    /** Puts each playlist's groups in the order they have in [entries]. */
+    fun order(entries: List<GroupEntry>): Job = viewModelScope.launch {
+        ordering.withLock { withContext(Dispatchers.IO) { manager.orderGroups(entries.map { it.group }) } }
+    }
 }
 
 /** Settings › Live TV & guide › Channel groups: show/hide and reorder (TV and phone). */
@@ -72,7 +83,8 @@ fun GroupsScreen(
     groups: List<GroupEntry>,
     playlistName: (GroupEntry) -> String?,
     onToggle: (GroupEntry) -> Unit,
-    onMove: (GroupEntry, Int) -> Unit,
+    onMove: (GroupEntry, Int) -> Unit = { _, _ -> },
+    onOrder: (List<GroupEntry>) -> Job? = { null },
     onBack: (() -> Unit)? = null,
 ) {
     val byKey = groups.associateBy { "${it.group.playlist.value}/${it.group.id}" }
@@ -84,6 +96,7 @@ fun GroupsScreen(
         },
         onToggle = { e -> byKey[e.key]?.let(onToggle) },
         onMove = { e, delta -> byKey[e.key]?.let { onMove(it, delta) } },
+        onOrder = { keys -> onOrder(keys.mapNotNull(byKey::get)) },
         onBack = onBack,
     )
 }

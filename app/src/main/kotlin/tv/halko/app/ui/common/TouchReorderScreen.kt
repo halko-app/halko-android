@@ -54,7 +54,7 @@ fun TouchReorderScreen(
     description: String,
     entries: List<ReorderEntry>,
     onToggle: (ReorderEntry) -> Unit,
-    onMove: (ReorderEntry, Int) -> Unit,
+    onOrder: (List<String>) -> kotlinx.coroutines.Job?,
     showToggle: Boolean,
     onBack: (() -> Unit)?,
     /** A row to scroll into view when the page opens (from a row's menu on Home). */
@@ -67,7 +67,7 @@ fun TouchReorderScreen(
         // After the page's own heading.
         if (at >= 0) list.scrollToItem(at + 1)
     }
-    val reorder = rememberTouchReorder(list, entries, onMove)
+    val reorder = rememberTouchReorder(list, entries, onOrder)
 
     // The shell has already made room for the system bars.
     Scaffold(

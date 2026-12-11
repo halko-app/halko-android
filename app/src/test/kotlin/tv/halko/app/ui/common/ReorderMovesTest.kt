@@ -59,13 +59,10 @@ class ReorderMovesTest {
     }
 
     @Test
-    fun `a dragged row is previewed in its new place, then moved once when dropped`() {
+    fun `a dragged row is previewed in its new place`() {
         val list = entries("a", "b", "c", "d")
         val preview = ReorderMoves.moved(ReorderMoves.moved(list, "a", 1), "a", 1)
         assertEquals(listOf("b", "c", "a", "d"), preview.map { it.key })
-        assertEquals(2, ReorderMoves.drop(list, preview, "a"))
-        assertEquals(0, ReorderMoves.drop(list, list, "a"))
-        assertEquals(0, ReorderMoves.drop(list, preview, "gone"))
     }
 
     @Test

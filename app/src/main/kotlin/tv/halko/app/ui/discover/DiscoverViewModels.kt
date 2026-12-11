@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import tv.halko.app.data.inOrder
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.stateIn
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaRef
@@ -757,10 +759,12 @@ class DiscoverServicesViewModel(private val repository: DiscoverRepository) : Vi
         list.toMutableList().apply { add(to, removeAt(from)) }
     }
 
-    private fun change(edit: (List<tv.halko.app.data.discover.ServiceChoice>) -> List<tv.halko.app.data.discover.ServiceChoice>) {
+    fun order(keys: List<String>): Job = change { list -> list.inOrder(keys) { it.service.id.toString() } }
+
+    private fun change(edit: (List<tv.halko.app.data.discover.ServiceChoice>) -> List<tv.halko.app.data.discover.ServiceChoice>): Job {
         val next = edit(_choices.value)
         _choices.value = next
-        viewModelScope.launch { repository.saveServiceChoices(next) }
+        return viewModelScope.launch { repository.saveServiceChoices(next) }
     }
 }
 

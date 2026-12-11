@@ -441,7 +441,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     description = tv.halko.app.ui.discover.MANAGE_SERVICES_NOTE,
                     entries = vm.entries(choices),
                     onToggle = vm::toggle,
-                    onMove = vm::move,
+                    onOrder = vm::order,
                     onBack = { nav.popBackStack() },
                 )
             }
@@ -517,7 +517,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onKind = vm::setKind,
                     onToggleHideOwned = vm::toggleHideOwned,
                     onManage = { nav.navigate(Routes.DISCOVER_SERVICES) },
-                    onMoveService = vm::moveService,
+                    onOrderServices = vm::orderServices,
                 )
             }
             composable(Routes.NOTIFICATIONS) {
@@ -714,7 +714,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     description = "Choose what the bar at the bottom shows and in what order. Home is always first. Anything you take off is at the top of Library.",
                     entries = vm.phoneBarEntries(phoneBar, hasPlaylists, servicesShown),
                     onToggle = vm::togglePhoneBar,
-                    onMove = vm::movePhoneBar,
+                    onOrder = vm::orderPhoneBar,
                     onReset = vm::resetPhoneBar,
                     onBack = { nav.popBackStack() },
                 )
@@ -727,7 +727,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     description = "Choose which review scores a title page shows and in what order. A title shows only the scores its services have.",
                     entries = vm.titleScoreEntries(overlays),
                     onToggle = vm::toggleTitleScore,
-                    onMove = vm::moveTitleScore,
+                    onOrder = vm::orderTitleScores,
                     onReset = vm::resetTitleScores,
                     onBack = { nav.popBackStack() },
                 )
@@ -747,7 +747,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                         "Home shows what you can play. Titles your servers don't have are in Discover.",
                     entries = vm.homeRowEntries(home, smart.lists, onlineRows),
                     onToggle = vm::toggleHomeRow,
-                    onMove = vm::moveHomeRow,
+                    onOrder = vm::orderHomeRows,
                     onReset = vm::resetHomeOrder,
                     onBack = { nav.popBackStack() },
                     initiallyCarried = entry.arguments?.getString("pick")?.takeIf { it.isNotEmpty() },
@@ -888,7 +888,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
             composable(Routes.LIVE_GROUPS) {
                 val vm = groupsViewModel()
                 val groups by vm.groups.collectAsStateWithLifecycle()
-                GroupsScreen(groups = groups, playlistName = vm::playlistName, onToggle = vm::toggle, onMove = vm::move, onBack = { nav.popBackStack() })
+                GroupsScreen(groups = groups, playlistName = vm::playlistName, onToggle = vm::toggle, onOrder = vm::order, onBack = { nav.popBackStack() })
             }
             composable(Routes.LIVE_SETTINGS) {
                 val vm = liveSettingsViewModel()
@@ -933,7 +933,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     description = "When several servers have a title, a new play takes the best version, and equal versions come from the highest priority. A title you're part-way through resumes on the server you were watching it on.",
                     entries = tv.halko.app.ui.sources.serverPriorityEntries(sources),
                     onToggle = {},
-                    onMove = vm::move,
+                    onOrder = vm::order,
                     showToggle = false,
                     onBack = { nav.popBackStack() },
                 )

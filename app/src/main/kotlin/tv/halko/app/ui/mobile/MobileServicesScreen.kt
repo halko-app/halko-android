@@ -99,14 +99,14 @@ fun MobileServicesScreen(
     onKind: (ServicesKind) -> Unit,
     onToggleHideOwned: () -> Unit,
     onManage: () -> Unit,
-    onMoveService: (StreamingService, Int) -> Unit = { _, _ -> },
+    onOrderServices: (List<StreamingService>) -> kotlinx.coroutines.Job? = { null },
 ) {
     // Press and hold a service's header to drag its row to a new place.
     val list = rememberLazyListState()
     val mine = (state as? ServicesState.Ready)?.mine.orEmpty()
     val byKey = remember(mine) { mine.associateBy { rowKey(it) } }
     val entries = remember(mine) { mine.map { ReorderEntry(rowKey(it), it.label, null, hidden = false) } }
-    val reorder = rememberTouchReorder(list, entries) { entry, delta -> byKey[entry.key]?.let { onMoveService(it, delta) } }
+    val reorder = rememberTouchReorder(list, entries) { keys -> onOrderServices(keys.mapNotNull(byKey::get)) }
     when (state) {
         ServicesState.Loading -> Box(Modifier.fillMaxSize())
         ServicesState.NotConfigured -> CentredNote(

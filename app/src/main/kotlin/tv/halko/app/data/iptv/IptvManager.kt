@@ -6,6 +6,7 @@ package tv.halko.app.data.iptv
 
 import android.content.Context
 import tv.halko.app.core.model.Channel
+import tv.halko.app.core.model.ChannelGroup
 import tv.halko.app.core.model.Programme
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.AndroidHostContext
@@ -344,6 +345,12 @@ class IptvManager(
 
     fun moveGroup(playlist: SourceId, groupId: String, delta: Int) {
         db.moveGroup(playlist, groupId, delta)
+        _revision.update { it + 1 }
+    }
+
+    /** Puts each playlist's groups in the order they have in [groups]. */
+    fun orderGroups(groups: List<ChannelGroup>) {
+        groups.groupBy { it.playlist }.forEach { (playlist, its) -> db.orderGroups(playlist, its.map { it.id }) }
         _revision.update { it + 1 }
     }
 

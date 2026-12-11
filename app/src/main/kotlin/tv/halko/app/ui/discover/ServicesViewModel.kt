@@ -18,14 +18,18 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import tv.halko.app.data.inOrder
 import tv.halko.app.data.discover.DiscoverRepository
 import tv.halko.app.data.discover.ServicesFilter
 import tv.halko.app.data.discover.ServicesKind
 import tv.halko.app.data.discover.ServicesSort
 import tv.halko.app.discover.DiscoverTitle
 import tv.halko.app.discover.StreamingService
+import tv.halko.app.provider.runCatchingCancellable
 
 /** The Services page as a whole: the viewer's services and the rest. Each row's titles are in [ServicesViewModel.rows]. */
 sealed interface ServicesState {
@@ -113,6 +117,19 @@ class ServicesViewModel(private val repository: DiscoverRepository) : ViewModel(
             runCatching {
                 val choices = repository.serviceChoices()
                 repository.saveServiceChoices(withRowMoved(choices, service.id, delta, repository.serviceUses.value::inRows))
+            }
+        }
+    }
+
+    // One at a time, so the last order asked for is the one kept.
+    private val ordering = Mutex()
+
+    /** Puts [services]' rows in that order on the page, as [moveService] moves one. */
+    fun orderServices(services: List<StreamingService>): Job = viewModelScope.launch {
+        ordering.withLock {
+            runCatchingCancellable {
+                val order = services.map { it.id.toString() }
+                repository.saveServiceChoices(repository.serviceChoices().inOrder(order) { it.service.id.toString() })
             }
         }
     }

@@ -18,7 +18,7 @@ class PhoneBarTest {
 
     @Test
     fun `an arrangement comes back as it was saved`() {
-        val bar = PhoneBar().moved("library", -3, usual).toggled("livetv")
+        val bar = PhoneBar().ordered(listOf("library") + (usual - "library"), usual).toggled("livetv")
         assertEquals("library,discover,!livetv,services", bar.encode(usual))
         assertEquals(bar, PhoneBar.decode(bar.encode(usual)))
         assertEquals(emptySet<String>(), bar.toggled("livetv").hidden)
@@ -26,9 +26,9 @@ class PhoneBarTest {
 
     @Test
     fun `moving stays within the list`() {
-        assertEquals(listOf("livetv", "services", "library", "discover"), PhoneBar().moved("discover", 9, usual).arranged(usual))
-        assertEquals(usual, PhoneBar().moved("discover", -9, usual).arranged(usual))
-        assertEquals(usual, PhoneBar().moved("elsewhere", 1, usual).arranged(usual))
+        assertEquals(listOf("livetv", "services", "library", "discover"), PhoneBar().ordered(listOf("livetv", "services", "library", "discover"), usual).arranged(usual))
+        assertEquals(usual, PhoneBar().ordered(usual, usual).arranged(usual))
+        assertEquals(usual, PhoneBar().ordered(listOf("elsewhere"), usual).arranged(usual))
     }
 
     @Test
