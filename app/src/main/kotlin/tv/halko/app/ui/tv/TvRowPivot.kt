@@ -13,15 +13,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
 
-/** A poster's name and the line under it: what a scrolled library shows of the row above. */
-private val PosterText = 54.dp
-
-/** Where a grid's focused row stops: the row above shows its names, not a strip of its posters. */
-internal fun gridPivot(rowGap: Dp): Dp = PosterText + rowGap
+/** Where a grid's focused row stops: the row above shows its names, whatever the text size, not a strip of its posters. */
+@Composable
+internal fun gridPivot(rowGap: Dp): Dp {
+    // Two lines of name and the line under it. Most of the gap between a poster and its name scrolls away too.
+    val name = posterTitleStyle().fontSize
+    val detail = MaterialTheme.typography.bodySmall.lineHeight
+    return with(LocalDensity.current) { name.toDp() * (POSTER_NAME_LINES * POSTER_NAME_LINE_HEIGHT) + detail.toDp() } + PosterTextGap + 1.dp + rowGap
+}
 
 /** The same for titled rows, which have their title in between as well. */
-internal val ShelfPivot = PosterText + RowGap + 28.dp
+@Composable
+internal fun shelfPivot(): Dp =
+    gridPivot(RowGap) + with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() } + RowTitleGap
+
+private const val POSTER_NAME_LINES = 2
 
 /** How far to scroll so a card at [offset], [size] long, starts [pivot] into a view [container] long, or fits its end. */
 internal fun pivotScroll(offset: Float, size: Float, container: Float, pivot: Float): Float {

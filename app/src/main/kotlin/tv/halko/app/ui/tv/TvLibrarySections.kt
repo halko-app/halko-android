@@ -123,7 +123,7 @@ internal fun ShelfList(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit) {
     when {
         state.shelves.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
         state.shelves.isEmpty() -> SectionMessage("Nothing to recommend yet. Your servers may still be indexing.")
-        else -> TvRowPivot(ShelfPivot) { sideways ->
+        else -> TvRowPivot(shelfPivot()) { sideways ->
             LazyColumn(
                 state = list,
                 contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
@@ -198,7 +198,7 @@ internal fun CalendarRows(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit)
             "Nothing airing in the next few weeks. Silo, Jellyfin and Emby list their shows' air dates; for Plex, " +
                 "add a TMDB key under Settings › Discover & requests.",
         )
-        else -> TvRowPivot(ShelfPivot) { sideways ->
+        else -> TvRowPivot(shelfPivot()) { sideways ->
             LazyColumn(
                 state = list,
                 contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
@@ -264,16 +264,16 @@ internal fun GroupCard(group: MediaGroup, cardModifier: Modifier = Modifier, onC
                 AsyncImage(model = group.poster, contentDescription = group.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(group.title, style = posterTitleStyle(), color = MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        group.itemCount?.let { n ->
-            Spacer(Modifier.height(PosterTextGap))
-            Text(
-                "$n title${if (n == 1) "" else "s"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Spacer(Modifier.height(PosterTextGap))
+        // Kept, empty, when the server gives no count, so every card is as tall as a poster's.
+        Text(
+            group.itemCount?.let { n -> "$n title${if (n == 1) "" else "s"}" }.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
