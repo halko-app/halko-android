@@ -41,7 +41,7 @@ data class PlaylistStatus(
 
 /**
  * Owns IPTV playlists: saved configs, live [IptvSource]s, and the local channel and
- * guide database. Playlists refresh on start-up when older than [refreshIntervalMs].
+ * guide database. [keepUpToDate] refreshes playlists while Halko is open.
  */
 class IptvManager(
     private val context: Context,
@@ -127,11 +127,35 @@ class IptvManager(
             }
             _hasLoaded.value = true
             loaded.complete(Unit)
-            saved.forEach { config ->
-                val last = prefs.getLong(config.id.value, 0L)
-                _status.update { it + (config.id to PlaylistStatus(lastRefreshEpochMs = last.takeIf { t -> t > 0 })) }
-                if (System.currentTimeMillis() - last > refreshIntervalMs) refresh(config.id)
+            val last = saved.associate { it.id to prefs.getLong(it.id.value, 0L) }
+            // Under what's already there: a refresh asked for meanwhile keeps its status.
+            _status.update { now -> last.mapValues { (_, t) -> PlaylistStatus(lastRefreshEpochMs = t.takeIf { it > 0 }) } + now }
+            // One that has never loaded has nothing to show, so it doesn't wait for [keepUpToDate].
+            last.filterValues { it == 0L }.keys.forEach { refresh(it) }
+        }
+    }
+
+    /** Whether the playlists have been refreshed for this start of Halko. */
+    private var refreshedOnStart = false
+
+    /**
+     * Keeps playlists up to date while Halko is on screen; runs until cancelled, when it leaves the screen. After a
+     * minute, so starting up has the device to itself, it refreshes every playlist if [onStart] says so and this start
+     * of Halko hasn't yet, and from then on those that are due. A refresh under way carries on off screen.
+     */
+    suspend fun keepUpToDate(onStart: suspend () -> Boolean) {
+        kotlinx.coroutines.delay(SETTLE_MS)
+        loaded.await()
+        if (!refreshedOnStart) {
+            refreshedOnStart = true
+            if (onStart()) {
+                val ids = _playlists.value.map { it.id }
+                scope.launch { ids.forEach { refresh(it) } }.join()
             }
+        }
+        while (true) {
+            scope.launch { refreshDue() }.join()
+            kotlinx.coroutines.delay(DUE_CHECK_MS)
         }
     }
 
@@ -407,6 +431,10 @@ class IptvManager(
         /** Keep a week of past guide data for catch-up. */
         const val MAX_ARCHIVE_MS = 7 * 24 * 60 * 60 * 1000L
         const val MAX_NAME = 40
+        /** How long Halko has been open before its playlists update. */
+        const val SETTLE_MS = 60_000L
+        /** How often playlists are checked for being due; also how soon a failed one is tried again. */
+        const val DUE_CHECK_MS = 15 * 60_000L
         const val REMINDER_CHECK_MS = 20_000L
         const val RECENT_LIMIT = 10
         const val REMINDER_LEAD_MS = 60_000L

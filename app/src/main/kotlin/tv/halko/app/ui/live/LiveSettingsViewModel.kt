@@ -191,7 +191,10 @@ class LiveSettingsViewModel(
     fun playlistUpdateRows(s: LiveSettings): List<SettingRow> {
         val heading = "Updating"
         return listOf(
-            SettingRow("Update playlists every", "${s.playlistUpdateHours} h", section = heading, choices = settingChoices(UPDATE_HOURS, s.playlistUpdateHours, { "$it h" }) { v -> update { it.copy(playlistUpdateHours = v) } }) {
+            SettingRow("Update when Halko opens", if (s.updateOnStart) "After a minute" else "Off", section = heading, choices = settingChoices(listOf(true, false), s.updateOnStart, { if (it) "After a minute" else "Off" }) { v -> update { it.copy(updateOnStart = v) } }) {
+                update { it.copy(updateOnStart = !it.updateOnStart) }
+            },
+            SettingRow("Update playlists every", everyLabel(s.playlistUpdateHours), section = heading, choices = settingChoices(UPDATE_HOURS, s.playlistUpdateHours, ::everyLabel) { v -> update { it.copy(playlistUpdateHours = v) } }) {
                 update { it.copy(playlistUpdateHours = next(UPDATE_HOURS, it.playlistUpdateHours)) }
             },
             SettingRow("Update while Halko is closed", if (s.backgroundUpdates) "On" else "Off", section = heading) {
@@ -227,6 +230,13 @@ class LiveSettingsViewModel(
         val OVERLAY_TIMEOUTS = listOf(5, 10, 15, 30, 0)
         val ASPECT_LABELS = listOf("Fit", "Zoom", "Stretch")
         val PAST_HOURS = listOf(1, 2, 3, 6, 12, 24)
-        val UPDATE_HOURS = listOf(6, 12, 24, 48)
+        val UPDATE_HOURS = listOf(1, 2, 3, 4, 6, 8, 12, 18, 24, 48, 72, 168)
+
+        /** "6 hours", "3 days". */
+        fun everyLabel(hours: Int) = when {
+            hours == 1 -> "1 hour"
+            hours > 24 && hours % 24 == 0 -> "${hours / 24} days"
+            else -> "$hours hours"
+        }
     }
 }

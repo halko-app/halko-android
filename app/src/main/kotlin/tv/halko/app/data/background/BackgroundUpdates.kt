@@ -22,27 +22,31 @@ import tv.halko.app.HalkoApplication
  * watchlist titles that came out or reached a server (Watch Next cards on a TV, a notification on a phone when turned on).
  *
  * A periodic JobScheduler job rather than WorkManager, which would add a library (and Room) for one job. Android
- * starts Halko's process for each run; start-up already refreshes what's due, and the job waits for that work so
- * the process isn't stopped part-way.
+ * starts Halko's process for each run, and the job waits for its work so the process isn't stopped part-way.
  */
 object BackgroundUpdates {
     private const val JOB_ID = 4201
-    private const val PERIOD_MS = 3 * 60 * 60 * 1000L
-    private const val FLEX_MS = 60 * 60 * 1000L
+    private const val HOUR_MS = 60 * 60 * 1000L
+    /** How often the job runs, unless playlists are to update more often than this. */
+    private const val USUAL_HOURS = 3
     /** Android stops a job after 10 minutes; finish before then. */
     internal const val RUN_LIMIT_MS = 9 * 60 * 1000L
 
-    /** Schedules the job, or cancels it when [enabled] is off. Scheduling again keeps the existing timing. */
-    fun schedule(context: Context, enabled: Boolean) {
+    /**
+     * Schedules the job, or cancels it when [enabled] is off. [playlistHours] is how often playlists update. Scheduling
+     * again with the same times keeps the existing timing.
+     */
+    fun schedule(context: Context, enabled: Boolean, playlistHours: Int) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
         if (!enabled) {
             scheduler.cancel(JOB_ID)
             return
         }
+        val periodMs = playlistHours.coerceIn(1, USUAL_HOURS) * HOUR_MS
         val existing = scheduler.getPendingJob(JOB_ID)
-        if (existing != null && existing.intervalMillis == PERIOD_MS) return
+        if (existing != null && existing.intervalMillis == periodMs) return
         val job = JobInfo.Builder(JOB_ID, ComponentName(context, BackgroundUpdateJob::class.java))
-            .setPeriodic(PERIOD_MS, FLEX_MS)
+            .setPeriodic(periodMs, periodMs / 3)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(true) // survives a reboot (RECEIVE_BOOT_COMPLETED)
             .build()

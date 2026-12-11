@@ -27,6 +27,8 @@ data class LiveSettings(
     /** How far back the guide shows (useful with catch-up). */
     val guidePastHours: Int = 2,
     val playlistUpdateHours: Int = 12,
+    /** Playlists and the guide update once Halko has been open a minute, however recently they last did. */
+    val updateOnStart: Boolean = true,
     /** Live buffer, 0 = player default … 4 = very large (for unstable providers). */
     val bufferLevel: Int = 0,
     /** Retry a dropped stream (3 attempts with back-off) before showing an error. */
@@ -176,6 +178,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             epgShiftHours = p[EPG_SHIFT] ?: d.epgShiftHours,
             guidePastHours = p[PAST_HOURS] ?: d.guidePastHours,
             playlistUpdateHours = p[UPDATE_HOURS] ?: d.playlistUpdateHours,
+            updateOnStart = p[UPDATE_ON_START] ?: d.updateOnStart,
             bufferLevel = p[BUFFER] ?: d.bufferLevel,
             autoReconnect = p[RECONNECT] ?: d.autoReconnect,
             autoRestartStalled = p[RESTART_STALLED] ?: d.autoRestartStalled,
@@ -198,6 +201,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 epgShiftHours = p[EPG_SHIFT] ?: 0,
                 guidePastHours = p[PAST_HOURS] ?: 2,
                 playlistUpdateHours = p[UPDATE_HOURS] ?: 12,
+                updateOnStart = p[UPDATE_ON_START] ?: true,
                 bufferLevel = p[BUFFER] ?: 0,
                 autoReconnect = p[RECONNECT] ?: true,
                 autoRestartStalled = p[RESTART_STALLED] ?: true,
@@ -216,6 +220,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             p[EPG_SHIFT] = next.epgShiftHours
             p[PAST_HOURS] = next.guidePastHours
             p[UPDATE_HOURS] = next.playlistUpdateHours
+            p[UPDATE_ON_START] = next.updateOnStart
             p[BUFFER] = next.bufferLevel
             p[RECONNECT] = next.autoReconnect
             p[RESTART_STALLED] = next.autoRestartStalled
@@ -445,6 +450,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val EPG_SHIFT = intPreferencesKey("live_epg_shift_hours")
         val PAST_HOURS = intPreferencesKey("live_guide_past_hours")
         val UPDATE_HOURS = intPreferencesKey("live_update_hours")
+        val UPDATE_ON_START = booleanPreferencesKey("live_update_on_start")
         val BUFFER = intPreferencesKey("live_buffer_level")
         val OVERLAY_TIMEOUT = intPreferencesKey("live_overlay_timeout_s")
         val RECONNECT = booleanPreferencesKey("live_auto_reconnect")
