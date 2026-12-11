@@ -52,6 +52,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
@@ -247,7 +249,8 @@ fun ProfilesSettingsScreen(
                     Box(
                         Modifier
                             .clip(CircleShape)
-                            .clickable(onClickLabel = "Change icon", role = androidx.compose.ui.semantics.Role.Button) { editingIcon = profile },
+                            .clickable(onClickLabel = "Change icon", role = androidx.compose.ui.semantics.Role.Button) { editingIcon = profile }
+                            .semantics { contentDescription = "Icon for ${profile.name}" },
                     ) { ProfileAvatar(profile, 40.dp) }
                 },
                 headlineContent = { Text(profile.name) },
