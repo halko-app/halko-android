@@ -10,13 +10,17 @@ import tv.halko.app.data.iptv.PlaylistStatus
 
 class PlaylistUpdateNoteTest {
     @Test
-    fun anUpdateThatWorkedSaysSo() = assertEquals("Playlist updated", playlistUpdateNote(PlaylistStatus(channelCount = 3)))
+    fun anUpdateThatWorkedSaysSo() = assertEquals("Playlist updated", playlistUpdateNote(PlaylistStatus(lastRefreshEpochMs = 2), before = 1))
 
     @Test
     fun aFailureGivesItsReason() =
-        assertEquals("Update failed: No answer", playlistUpdateNote(PlaylistStatus(error = "No answer")))
+        assertEquals("Update failed: No answer", playlistUpdateNote(PlaylistStatus(error = "No answer"), before = null))
 
     @Test
     fun aPlaylistRemovedMeanwhileIsNotCalledUpdated() =
-        assertEquals("This playlist is no longer available", playlistUpdateNote(null))
+        assertEquals("This playlist is no longer available", playlistUpdateNote(null, before = null))
+
+    @Test
+    fun anUpdateCutShortIsNotCalledUpdated() =
+        assertEquals("The update stopped before it finished", playlistUpdateNote(PlaylistStatus(lastRefreshEpochMs = 1), before = 1))
 }

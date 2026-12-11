@@ -329,7 +329,7 @@ fun LiveNowOverlay(
                     if (it.hasFocus) moreHadFocus = true
                 },
             ) {
-                actions.forEach { (action, icon, label) ->
+                actions.forEach { (action, icon, label) -> key(action) {
                     PlayerAction(
                         icon,
                         label,
@@ -341,7 +341,7 @@ fun LiveNowOverlay(
                             else -> Modifier
                         },
                     )
-                }
+                } }
             }
         }
     }
