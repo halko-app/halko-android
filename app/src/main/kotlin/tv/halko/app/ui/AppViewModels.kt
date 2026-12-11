@@ -257,6 +257,29 @@ fun countrySettingsViewModel(): tv.halko.app.ui.settings.CountrySettingsViewMode
 }
 
 @Composable
+fun setupCheckViewModel(): tv.halko.app.ui.settings.SetupCheckViewModel {
+    val container = appContainer()
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    return viewModel {
+        tv.halko.app.ui.settings.SetupCheckViewModel(
+            servers = container.sourceManager.configs,
+            source = { id ->
+                kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                    container.sourceRegistry.sources.first { list -> list.any { it.id == id } }.first { it.id == id }
+                }
+            },
+            reach = container.serverReach,
+            playlists = container.iptvManager.playlists,
+            playlistStatus = container.iptvManager.status,
+            refreshPlaylist = { id -> container.appScope.launch { container.iptvManager.refresh(id) } },
+            device = {
+                tv.halko.app.ui.settings.SetupCheckViewModel.readDevice(context, container.settings.player.first().audioPassthrough)
+            },
+        )
+    }
+}
+
+@Composable
 fun liveSettingsViewModel(): LiveSettingsViewModel {
     val container = appContainer()
     return viewModel { LiveSettingsViewModel(container.settings, container.iptvManager) }

@@ -991,7 +991,18 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     section = "",
                     onClick = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
                 )
-                MobileLiveSettingsScreen(rows = rows, title = "Set up Halko", onBack = { nav.popBackStack() })
+                val check = SettingRow(
+                    title = "Check my set-up",
+                    value = "",
+                    detail = "Test your servers, and see when playlists were updated and what this device can play",
+                    section = "",
+                    onClick = { nav.navigate(Routes.SETUP_CHECK) },
+                )
+                MobileLiveSettingsScreen(rows = rows + check, title = "Set up Halko", onBack = { nav.popBackStack() })
+            }
+            composable(Routes.SETUP_CHECK) {
+                val rows by tv.halko.app.ui.setupCheckViewModel().rows.collectAsStateWithLifecycle()
+                MobileLiveSettingsScreen(rows = rows, title = "Check my set-up", onBack = { nav.popBackStack() })
             }
             composable(Routes.SOURCES) {
                 val manager = appContainer().sourceManager

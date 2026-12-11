@@ -119,6 +119,8 @@ object Routes {
     const val SETUP_RUN = "setup/run"
     /** Settings › Set up Halko: what is set, and any step on its own. */
     const val SETUP_HUB = "settings/setup"
+    /** Settings › Set up Halko › Check my set-up. */
+    const val SETUP_CHECK = "settings/setup/check"
     const val SERVER_PRIORITY = "sources/priority"
     const val LIBRARIES = "sources/libraries"
     const val SETUP = "sources/setup/{kind}"
