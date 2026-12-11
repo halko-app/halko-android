@@ -17,6 +17,7 @@ import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -245,6 +246,15 @@ class IptvManager(
     /** A refresh whose playlist was removed while it ran ends without a trace. */
     private fun removedMeanwhile(id: SourceId) {
         _status.update { it - id }
+    }
+
+    /**
+     * Refreshes playlist [id] and ends when its refresh does, even one already running. The work carries on if the
+     * screen that asked goes away.
+     */
+    fun startRefreshing(id: SourceId): Job = scope.launch {
+        refresh(id)
+        _status.first { it[id]?.refreshing != true }
     }
 
     fun refreshAll() {

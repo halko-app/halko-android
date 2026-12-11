@@ -97,6 +97,25 @@ internal fun IptvManager.channelsFor(groupKey: String?): List<Channel> = when {
     }
 }
 
+/** Whether [other] is this channel: the same one in the same playlist. */
+internal fun Channel.isSameAs(other: Channel?): Boolean = other != null && playlist == other.playlist && id == other.id
+
+/** Channels after a playlist update, to find the ones known before it. */
+internal class UpdatedChannels(all: List<Channel>) {
+    private val byId = all.associateBy { it.playlist to it.id }
+    private val byName = all.groupBy { Triple(it.playlist, it.name, it.epgId) }
+
+    /**
+     * [old] as it is now, or null if it has gone. An M3U channel's id is its address, which a provider may change
+     * with every update, so a new id is matched by name, and by number when several channels share the name.
+     */
+    fun find(old: Channel): Channel? {
+        byId[old.playlist to old.id]?.let { return it }
+        val named = byName[Triple(old.playlist, old.name, old.epgId)].orEmpty()
+        return named.singleOrNull() ?: named.singleOrNull { it.number == old.number }
+    }
+}
+
 /** Guide for [channels] with the user's EPG time shift applied to every programme. */
 internal fun IptvManager.shiftedGuide(channels: List<Channel>, fromMs: Long, toMs: Long, shiftHours: Int): Map<Channel, List<Programme>> {
     val shift = shiftHours * HOUR_MS
@@ -410,6 +429,7 @@ class LivePlayerViewModel(
             val anywhere = withContext(Dispatchers.IO) { manager.visibleChannels() }.firstOrNull { it.number == number } ?: return@launch
             rememberCurrent()
             channels = withContext(Dispatchers.IO) { manager.visibleChannels() }
+            groupKeyNow = LiveGroup.ALL.key
             index = channels.indexOfFirst { it.playlist == anywhere.playlist && it.id == anywhere.id }.coerceAtLeast(0)
             play(anywhere)
         }
@@ -434,6 +454,18 @@ class LivePlayerViewModel(
         return withContext(Dispatchers.IO) {
             manager.shiftedGuide(listOf(channel), now - 7 * 24 * HOUR_MS, now + 12 * HOUR_MS, settings.epgShiftHours)[channel].orEmpty()
         }
+    }
+
+    /** Whether the provider's archive can play [channel]'s programme on now from its start. */
+    private suspend fun canStartOver(channel: Channel, guide: List<Programme>): Boolean {
+        val now = System.currentTimeMillis()
+        val live = guide.firstOrNull { it.isLiveAt(now) }
+        if (catchupStartMs != null || live == null || channel.catchupDays <= 0) return false
+        val source = manager.source(channel.playlist) ?: return false
+        val shift = settingsRepository.live.first().epgShiftHours * HOUR_MS
+        return runCatchingCancellable {
+            source.catchupUrl(channel, live.copy(startEpochMs = live.startEpochMs - shift, endEpochMs = live.endEpochMs - shift), now)
+        }.getOrNull() != null
     }
 
     /**
@@ -473,9 +505,7 @@ class LivePlayerViewModel(
         replayOffsetMs = if (startOver != null) offsetMs else 0
         _startOver.value = startOver
         // Start over needs the provider's archive for the programme on now.
-        val live = guide.firstOrNull { it.isLiveAt(now) }
-        _canStartOver.value = startOver == null && catchupStartMs == null && live != null && channel.catchupDays > 0 &&
-            runCatchingCancellable { source.catchupUrl(channel, live.copy(startEpochMs = live.startEpochMs - settings.epgShiftHours * HOUR_MS, endEpochMs = live.endEpochMs - settings.epgShiftHours * HOUR_MS), now) }.getOrNull() != null
+        _canStartOver.value = startOver == null && canStartOver(channel, guide)
         recordChannel()
         watching = channel
         watchingSince = System.currentTimeMillis()
@@ -1018,6 +1048,74 @@ class LivePlayerViewModel(
         }
     }
 
+    // ---- Refreshing the playlist
+
+    private val _playlistNote = MutableStateFlow<String?>(null)
+    /** How the playlist update asked for here is going, or null when there is nothing to say. */
+    val playlistNote: StateFlow<String?> = _playlistNote.asStateFlow()
+    private var playlistJob: Job? = null
+
+    /** Downloads the playing channel's playlist and guide again. What's playing carries on. */
+    fun refreshPlaylist() {
+        val id = _info.value?.channel?.playlist ?: return
+        if (playlistJob?.isActive == true) return
+        playlistJob = viewModelScope.launch {
+            _playlistNote.value = "Updating playlist…"
+            val before = manager.status.value[id]?.lastRefreshEpochMs
+            manager.startRefreshing(id).join()
+            val status = manager.status.value[id]
+            val note = playlistUpdateNote(status, before)
+            // Even after a failure: the channels are saved before the guide is downloaded.
+            if (status != null) takeUpdatedPlaylist()
+            _playlistNote.value = note
+            delay(PLAYLIST_NOTE_MS)
+            _playlistNote.value = null
+        }
+    }
+
+    /** The updated channels and guide, for switching, "Try again" and the details on screen. */
+    private suspend fun takeUpdatedPlaylist() {
+        val key = groupKeyNow
+        val asked = requested ?: return
+        val old = channels
+        val (updated, list) = withContext(Dispatchers.IO) {
+            val updated = UpdatedChannels(manager.channels())
+            val list = when {
+                old.isEmpty() -> emptyList()
+                // These keep the order they were opened in; Recent's own changes with every channel watched.
+                key == LiveGroup.RECENT.key || key == LiveGroup.FAVOURITES.key -> old.mapNotNull(updated::find)
+                else -> manager.channelsFor(key)
+            }
+            updated to list
+        }
+        val fresh = updated.find(asked.channel)
+            ?: withContext(Dispatchers.IO) { manager.channel(asked.channel.playlist, asked.channel.id) }
+        val guide = fresh?.let { guideFor(it) }.orEmpty()
+        val startOverNow = fresh != null && asked.startOver == null && canStartOver(fresh, guide)
+        // The viewer went to another channel or group while this was read: theirs stays.
+        if (requested !== asked || groupKeyNow != key) return
+        if (list.isNotEmpty()) {
+            val looking = peekIndex?.let(channels::getOrNull)?.let(updated::find)
+            channels = list
+            // A channel that has gone leaves its place, so Up / Down go on from there.
+            index = list.indexOfFirst { it.isSameAs(fresh) }.takeIf { it >= 0 } ?: index.coerceIn(list.indices)
+            val at = list.indexOfFirst { it.isSameAs(looking) }
+            if (at >= 0) peekIndex = at else clearPeek()
+        }
+        if (fresh == null) return
+        requested = asked.copy(channel = fresh)
+        _canStartOver.value = startOverNow
+        val shown = _info.value?.takeIf { it.channel.isSameAs(asked.channel) } ?: return
+        val now = System.currentTimeMillis()
+        val current = if (asked.startOver != null) shown.now else guide.firstOrNull { it.isLiveAt(now) }
+        _info.value = shown.copy(
+            channel = fresh,
+            now = current,
+            next = guide.firstOrNull { it.startEpochMs >= (current?.endEpochMs ?: now) },
+            position = if (channels.isNotEmpty()) "${index + 1} / ${channels.size}" else "",
+        )
+    }
+
     // ---- Sleep timer
 
     private val _sleepAt = MutableStateFlow<Long?>(null)
@@ -1106,5 +1204,6 @@ class LivePlayerViewModel(
         const val MAX_RECONNECTS = 3
         const val RECONNECT_BASE_MS = 2_000L
         const val RECENT_SHOWN = 8
+        const val PLAYLIST_NOTE_MS = 4_000L
     }
 }
