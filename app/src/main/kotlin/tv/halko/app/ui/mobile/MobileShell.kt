@@ -111,6 +111,8 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     val discoverSetup by appContainer().discover.settings.collectAsStateWithLifecycle()
     val savedServices by appContainer().discover.savedServices.collectAsStateWithLifecycle()
     val servicesShown = tv.halko.app.ui.discover.servicesInMenu(discoverSetup.configured, savedServices)
+    val savedBar by appContainer().phoneBar.collectAsStateWithLifecycle()
+    val phoneBar = savedBar ?: tv.halko.app.data.settings.PhoneBar()
     // The logo on Home carries the active profile's icon when there's more than one profile.
     val profiles by appContainer().profileManager.profiles.collectAsStateWithLifecycle()
     val activeProfile by appContainer().profileManager.active.collectAsStateWithLifecycle()
@@ -204,7 +206,9 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
                 ) {
-                    tv.halko.app.ui.navigation.mobileNavItems(hasPlaylists, servicesShown, current).forEach { item ->
+                    tv.halko.app.ui.navigation.mobileNavItems(hasPlaylists, servicesShown, current, phoneBar)
+                        // Empty until it is read, so an arranged bar never shows the usual order for a moment.
+                        .takeIf { savedBar != null }.orEmpty().forEach { item ->
                         NavigationBarItem(
                             selected = item == current,
                             onClick = { nav.navigateTopLevel(item) },
@@ -457,7 +461,13 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 )
             }
             composable(TopLevel.LIBRARY.route) {
-                MobileLibraryScreen(onOpenItem = { nav.navigate(Routes.item(it)) }, onOpenGroup = { nav.navigate(Routes.group(it)) })
+                MobileLibraryScreen(
+                    onOpenItem = { nav.navigate(Routes.item(it)) },
+                    onOpenGroup = { nav.navigate(Routes.group(it)) },
+                    offBar = tv.halko.app.ui.navigation.offMobileNav(hasPlaylists, servicesShown, phoneBar),
+                    // As if from the bar, which shows it while it is open: Back goes Home, as from any of the bar's places.
+                    onOpenPlace = { nav.navigateTopLevel(it) },
+                )
             }
             composable(TopLevel.SEARCH.route) {
                 val vm = searchViewModel()
@@ -691,10 +701,22 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val onlineVm = tv.halko.app.ui.onlineListsViewModel()
                 val online by onlineVm.state.collectAsStateWithLifecycle()
                 MobileLiveSettingsScreen(
-                    rows = vm.page(overlays, vm.themeRow(overlays), vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) }, listOf(smartVm.row(smart, home), onlineVm.row(online, home)), sideMenu = null, onTv = false) { nav.navigate(Routes.TITLE_SCORES) },
+                    rows = vm.page(overlays, vm.themeRow(overlays), vm.homeRows(home) { nav.navigate(Routes.HOME_ROWS) }, listOf(smartVm.row(smart, home), onlineVm.row(online, home)), sideMenu = vm.phoneBarRow(tv.halko.app.ui.navigation.mobileNavItems(hasPlaylists, servicesShown, bar = phoneBar)) { nav.navigate(Routes.PHONE_BAR) }, onTv = false) { nav.navigate(Routes.TITLE_SCORES) },
                     onBack = { nav.popBackStack() },
                     title = "Appearance",
                     initialPath = tv.halko.app.ui.home.HomeRowContext.settingsPath(entry.arguments?.getString("open").orEmpty()),
+                )
+            }
+            composable(Routes.PHONE_BAR) {
+                val vm = tv.halko.app.ui.appearanceSettingsViewModel()
+                tv.halko.app.ui.common.ReorderScreen(
+                    title = "Menu bar",
+                    description = "Choose what the bar at the bottom shows and in what order. Home is always first. Anything you take off is at the top of Library.",
+                    entries = vm.phoneBarEntries(phoneBar, hasPlaylists, servicesShown),
+                    onToggle = vm::togglePhoneBar,
+                    onMove = vm::movePhoneBar,
+                    onReset = vm::resetPhoneBar,
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable(Routes.TITLE_SCORES) {

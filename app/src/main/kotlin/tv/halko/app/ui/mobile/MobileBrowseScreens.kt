@@ -4,6 +4,9 @@
 
 package tv.halko.app.ui.mobile
 
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import tv.halko.app.ui.navigation.TopLevel
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Theaters
@@ -97,11 +100,28 @@ import tv.halko.app.ui.libraryViewModel
 /** Library tab: Movies / TV Shows, then one chip per library across servers. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MobileLibraryScreen(onOpenItem: (MediaRef) -> Unit, onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {}) {
+fun MobileLibraryScreen(
+    onOpenItem: (MediaRef) -> Unit,
+    onOpenGroup: (tv.halko.app.core.model.MediaGroup) -> Unit = {},
+    /** Places taken off the bottom bar, opened from here. */
+    offBar: List<TopLevel> = emptyList(),
+    onOpenPlace: (TopLevel) -> Unit = {},
+) {
     var typeIndex by rememberSaveable { mutableIntStateOf(0) }
     val types = listOf(MediaType.MOVIE to "Movies", MediaType.SHOW to "TV Shows")
 
     Column(Modifier.fillMaxSize()) {
+        if (offBar.isNotEmpty()) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(offBar, key = { it.route }) { place ->
+                    AssistChip(
+                        onClick = { onOpenPlace(place) },
+                        label = { Text(place.label) },
+                        leadingIcon = { Icon(place.icon, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
+                    )
+                }
+            }
+        }
         PrimaryTabRow(selectedTabIndex = typeIndex) {
             types.forEachIndexed { index, (_, label) ->
                 Tab(selected = index == typeIndex, onClick = { typeIndex = index }, text = { Text(label) })
@@ -117,7 +137,7 @@ fun MobileLibraryScreen(onOpenItem: (MediaRef) -> Unit, onOpenGroup: (tv.halko.a
             onOpenItem(ref)
         }
         if (!state.hasSources) {
-            MobilePlaceholderScreen("No servers", "Add a Plex, Silo, Jellyfin or Emby server under More › Media servers.")
+            MobilePlaceholderScreen("No servers", "Add a Plex, Silo, Jellyfin or Emby server under Settings › Media servers.")
             return@Column
         }
         MobileSectionChips(state.section, vm::selectSection)
