@@ -320,13 +320,13 @@ fun LiveNowOverlay(
             val actions = buildList {
                 add(Triple(LiveAction.GUIDE, Icons.Rounded.DateRange, "EPG"))
                 if (info.channel.catchupDays > 0) add(Triple(LiveAction.CATCHUP, Icons.Rounded.History, "Catch-up"))
-                add(Triple(LiveAction.FAVOURITE, if (favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favourite) "Remove favourite" else "Add favourite"))
+                add(Triple(LiveAction.FAVOURITE, if (favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (favourite) "Remove from favourites" else "Add to favourites"))
                 add(Triple(LiveAction.AUDIO, Icons.Rounded.Audiotrack, "Audio"))
                 add(Triple(LiveAction.SUBTITLES, Icons.Rounded.Subtitles, "Subtitles"))
                 add(Triple(LiveAction.ASPECT, Icons.Rounded.AspectRatio, "Aspect ratio"))
                 add(Triple(LiveAction.SLEEP, Icons.Rounded.Bedtime, "Sleep timer"))
                 // A programme from the archive is asked for by its time in the guide, so the guide stays put meanwhile.
-                if (startOver == null) add(Triple(LiveAction.GUIDE_TIME, Icons.Rounded.Schedule, "Guide time"))
+                if (startOver == null) add(Triple(LiveAction.GUIDE_TIME, Icons.Rounded.Schedule, "EPG time shift"))
                 add(Triple(LiveAction.DECODER, Icons.Rounded.Memory, "Decoder"))
                 add(Triple(LiveAction.INFO, Icons.Rounded.Info, "Stream info"))
                 add(Triple(LiveAction.REFRESH_PLAYLIST, Icons.Rounded.CloudSync, "Refresh playlist"))

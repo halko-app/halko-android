@@ -75,7 +75,8 @@ enum class OptionPage { MENU, AUDIO, SUBTITLES, ASPECT, SLEEP, GUIDE_TIME, DECOD
 /** Player options (Info / Menu): tracks, aspect ratio, sleep timer, stream information. */
 @Composable
 fun LiveOptionsPanel(
-    player: Player,
+    /** Null while nothing plays: there are no tracks to choose then. */
+    player: Player?,
     streamInfo: () -> List<Pair<String, String>>,
     aspectMode: Int,
     onAspect: (Int) -> Unit,
@@ -99,7 +100,7 @@ fun LiveOptionsPanel(
             OptionPage.SUBTITLES -> "Subtitles"
             OptionPage.ASPECT -> "Aspect ratio"
             OptionPage.SLEEP -> "Sleep timer"
-            OptionPage.GUIDE_TIME -> "Guide time"
+            OptionPage.GUIDE_TIME -> "EPG time shift"
             OptionPage.DECODER -> "Decoder"
             OptionPage.INFO -> "Stream information"
         },
@@ -114,11 +115,11 @@ fun LiveOptionsPanel(
                 Triple("Sleep timer · ${sleepAt?.let { "until " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "Off"}", false) { page = OptionPage.SLEEP },
                 Triple("Stream information", false) { page = OptionPage.INFO },
             )
-            OptionPage.AUDIO -> trackChoices(player.currentTracks, C.TRACK_TYPE_AUDIO, allowOff = false).map { c ->
-                Triple(c.label, c.selected) { c.select(player); onClose() }
+            OptionPage.AUDIO -> player?.let { trackChoices(it.currentTracks, C.TRACK_TYPE_AUDIO, allowOff = false) }.orEmpty().map { c ->
+                Triple(c.label, c.selected) { player?.let(c.select); onClose() }
             }
-            OptionPage.SUBTITLES -> trackChoices(player.currentTracks, C.TRACK_TYPE_TEXT, allowOff = true).map { c ->
-                Triple(c.label, c.selected) { c.select(player); onClose() }
+            OptionPage.SUBTITLES -> player?.let { trackChoices(it.currentTracks, C.TRACK_TYPE_TEXT, allowOff = true) }.orEmpty().map { c ->
+                Triple(c.label, c.selected) { player?.let(c.select); onClose() }
             }
             OptionPage.ASPECT -> LiveSettingsViewModel.ASPECT_LABELS.mapIndexed { i, label ->
                 Triple(label, i == aspectMode) { onAspect(i); onClose() }

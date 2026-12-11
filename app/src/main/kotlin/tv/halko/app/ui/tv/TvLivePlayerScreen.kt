@@ -339,8 +339,8 @@ fun TvLivePlayerScreen(
                 },
                 modifier = Modifier.align(Alignment.CenterStart),
             )
-            PANEL_OPTIONS -> if (state is PlayerUiState.Ready) LiveOptionsPanel(
-                player = state.player,
+            PANEL_OPTIONS -> LiveOptionsPanel(
+                player = (state as? PlayerUiState.Ready)?.player,
                 streamInfo = streamInfo,
                 aspectMode = aspectMode,
                 onAspect = onAspect,

@@ -1148,6 +1148,7 @@ class LivePlayerViewModel(
             if (requested !== asked) return@launch
             _canStartOver.value = startOverNow
             showGuide(asked, asked.channel, guide)
+            loadRecents(asked.channel)
         }
     }
 
@@ -1157,7 +1158,18 @@ class LivePlayerViewModel(
             settingsRepository.updateLive { it.copy(preferSoftwareDecoder = software) }
             if (softwareDecoder == software) return@launch
             softwareDecoder = software
-            restartStream()
+            val asked = requested
+            val exo = player
+            when {
+                _state.value is PlayerUiState.Failed -> start()
+                // From the archive, go on from the same place.
+                asked?.startOver != null && exo != null -> {
+                    val offset = replayOffsetMs + exo.currentPosition
+                    exo.stop()
+                    plays.launch { play(asked.channel, asked.startOver, offset) }
+                }
+                else -> restartStream()
+            }
         }
     }
 
