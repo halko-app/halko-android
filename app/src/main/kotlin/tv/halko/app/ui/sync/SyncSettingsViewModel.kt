@@ -238,7 +238,7 @@ class SyncSettingsViewModel(
 
     companion object {
         /** Shown under the settings, as the services ask. */
-        const val CREDITS = "${tv.halko.app.ui.about.Notices.TRAKT} ${tv.halko.app.ui.about.Notices.SIMKL}"
+        const val CREDITS = "${tv.halko.app.ui.about.Notices.TRAKT} ${tv.halko.app.ui.about.Notices.SIMKL} ${tv.halko.app.ui.about.Notices.TMDB}"
 
     }
 }
