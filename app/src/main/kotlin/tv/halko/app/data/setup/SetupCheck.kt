@@ -14,6 +14,9 @@ import tv.halko.app.provider.HdrFormats
 import tv.halko.app.provider.HdrSupport
 import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.jellyfin.JfHttpException
+import tv.halko.app.provider.plex.PlexHttpException
+import tv.halko.app.provider.silo.SiloHttpException
 
 /** How a server answered when it was checked. */
 sealed interface ServerCheck {
@@ -73,7 +76,21 @@ object SetupCheck {
             ServerReach.Why.OFFLINE -> ServerCheck.Offline
             ServerReach.Why.NOT_ANSWERING -> ServerCheck.NotAnswering
             // Only Halko's own failures have words fit to show.
-            null -> ServerCheck.Refused((e as? ProviderException)?.message?.takeIf { it.isNotBlank() } ?: "The server answered with an error.")
+            null -> ServerCheck.Refused(refusal(e))
+        }
+    }
+
+    private fun refusal(e: Exception): String {
+        val code = when (e) {
+            is SiloHttpException -> e.code
+            is PlexHttpException -> e.code
+            is JfHttpException -> e.code
+            else -> null
+        }
+        return when {
+            code == 401 || code == 403 -> "It no longer accepts the sign-in. Remove the server and add it again."
+            code == 429 || (code != null && code >= 500) -> "It's busy or having trouble. Try again in a minute."
+            else -> (e as? ProviderException)?.message?.takeIf { it.isNotBlank() } ?: "The server answered with an error."
         }
     }
 
@@ -88,14 +105,14 @@ object SetupCheck {
             },
         )
         ServerCheck.Offline -> CheckWords("Offline", "Check that it's switched on and that this device is on the right network.", failed = true)
-        ServerCheck.NotAnswering -> CheckWords("Not answering", "It's there but slow to answer. Try again in a minute.", failed = true)
+        ServerCheck.NotAnswering -> CheckWords("Not answering", "It took too long to answer. It may be busy or switched off: try again in a minute.", failed = true)
         is ServerCheck.Refused -> CheckWords("Needs a look", check.message, failed = true)
     }
 
     /** [updated] says when, as "2 hours ago". */
     fun words(status: PlaylistStatus?, updated: (Long) -> String): CheckWords {
         val last = status?.lastRefreshEpochMs
-        val at = last?.let { "Channels and guide updated ${updated(it).replaceFirstChar(Char::lowercase)}" }
+        val at = last?.let { "Channels and guide updated ${inSentence(updated(it))}" }
         return when {
             status?.refreshing == true -> CheckWords("Updating…")
             status?.error != null -> CheckWords("Needs a look", listOfNotNull(status.error.trimEnd('.') + ".", at?.let { "$it." }).joinToString(" "), failed = true)
@@ -103,6 +120,12 @@ object SetupCheck {
             // Not "Working": nothing is asked until it is updated.
             else -> CheckWords("Updated", at)
         }
+    }
+
+    private fun inSentence(time: String) = when {
+        time == "Just now" || time == "Yesterday" -> time.lowercase()
+        time.endsWith(" ago") -> time
+        else -> "on $time" // "Monday", "3 Dec"
     }
 
     /** The line for the whole page. */
@@ -146,7 +169,7 @@ object SetupCheck {
     fun passthrough(facts: DeviceFacts): CheckWords {
         val names = SOUND.filterKeys { it in facts.passthrough }.values
         return when {
-            facts.passthroughMode == AudioPassthrough.OFF -> CheckWords("Off", "Turned off in Settings › Playback, so this device decodes all sound.")
+            facts.passthroughMode == AudioPassthrough.OFF -> CheckWords("Turned off", "It's off in Settings › Playback, so this device decodes all sound.")
             names.isEmpty() -> CheckWords("None", "Nothing connected reports any, so this device decodes all sound.")
             facts.passthroughMode == AudioPassthrough.ON -> CheckWords(names.joinToString(), "Turned on for all in Settings › Playback, whatever is connected.")
             else -> CheckWords(names.joinToString(), "What's connected takes these as they are.")

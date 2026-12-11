@@ -263,7 +263,11 @@ fun setupCheckViewModel(): tv.halko.app.ui.settings.SetupCheckViewModel {
     return viewModel {
         tv.halko.app.ui.settings.SetupCheckViewModel(
             servers = container.sourceManager.configs,
-            source = container.sourceRegistry::get,
+            source = { id ->
+                kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                    container.sourceRegistry.sources.first { list -> list.any { it.id == id } }.first { it.id == id }
+                }
+            },
             reach = container.serverReach,
             playlists = container.iptvManager.playlists,
             playlistStatus = container.iptvManager.status,

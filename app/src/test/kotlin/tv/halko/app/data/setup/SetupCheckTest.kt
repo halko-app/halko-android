@@ -27,6 +27,9 @@ import tv.halko.app.core.model.Page
 import tv.halko.app.provider.PlaybackRequest
 import tv.halko.app.provider.PlaybackSession
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.jellyfin.JfHttpException
+import tv.halko.app.provider.plex.PlexHttpException
+import tv.halko.app.provider.silo.SiloHttpException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 
@@ -71,6 +74,9 @@ class SetupCheckTest {
     @Test
     fun `a refusal is in Halko's words, never the server's`() = runTest {
         assertEquals(ServerCheck.Refused("Sign in again."), ask { throw ProviderException("Sign in again.") })
+        val signIn = ServerCheck.Refused("It no longer accepts the sign-in. Remove the server and add it again.")
+        listOf(JfHttpException(401, "/x"), PlexHttpException(401, "/x"), SiloHttpException(403, "/x")).forEach { e -> assertEquals(signIn, ask { throw e }) }
+        assertEquals(ServerCheck.Refused("It's busy or having trouble. Try again in a minute."), ask { throw SiloHttpException(503, "/x") })
         assertEquals(ServerCheck.Refused("The server answered with an error."), ask { throw IllegalStateException("<html>") })
     }
 
@@ -83,6 +89,8 @@ class SetupCheckTest {
             CheckWords("Needs a look", "The playlist couldn't be downloaded. Channels and guide updated 2 hours ago.", failed = true),
             words(PlaylistStatus(error = "The playlist couldn't be downloaded", lastRefreshEpochMs = 1)),
         )
+        assertEquals("Channels and guide updated on Monday", SetupCheck.words(PlaylistStatus(lastRefreshEpochMs = 1)) { "Monday" }.detail)
+        assertEquals("Channels and guide updated yesterday", SetupCheck.words(PlaylistStatus(lastRefreshEpochMs = 1)) { "Yesterday" }.detail)
         assertEquals("Not updated yet", words(PlaylistStatus()).value)
         assertNull(words(null).detail)
     }
@@ -128,7 +136,7 @@ class SetupCheckTest {
 
     @Test
     fun `passthrough says whose choice it is`() {
-        assertEquals("Off", SetupCheck.passthrough(facts.copy(passthroughMode = AudioPassthrough.OFF, passthrough = emptySet())).value)
+        assertEquals("Turned off", SetupCheck.passthrough(facts.copy(passthroughMode = AudioPassthrough.OFF, passthrough = emptySet())).value)
         assertEquals("None", SetupCheck.passthrough(facts.copy(passthrough = emptySet())).value)
         assertTrue(SetupCheck.passthrough(facts.copy(passthroughMode = AudioPassthrough.ON)).detail!!.contains("Settings › Playback"))
     }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -33,6 +34,7 @@ import tv.halko.app.provider.SourceConfig
 @OptIn(ExperimentalCoroutinesApi::class)
 class SetupCheckViewModelTest {
     private var asked = 0
+    private var starting = CompletableDeferred(Unit)
     private val answers = ArrayDeque<CompletableDeferred<List<Library>>>()
 
     private val source = object : MediaSource {
@@ -54,7 +56,7 @@ class SetupCheckViewModelTest {
 
     private fun model() = SetupCheckViewModel(
         servers = servers,
-        source = { id -> source.takeIf { it.id == id } },
+        source = { id -> starting.await().let { source }.takeIf { it.id == id } },
         reach = ServerReach(),
         playlists = MutableStateFlow(listOf(config("tv", "m3u"))),
         playlistStatus = MutableStateFlow(mapOf(SourceId("tv") to PlaylistStatus(error = "No answer"))),
@@ -101,5 +103,21 @@ class SetupCheckViewModelTest {
         servers.value += config("loft", "plex")
         assertEquals(1, asked)
         assertEquals("Needs a look", model.row("loft").value)
+    }
+
+    @Test
+    fun `a server still starting is waited for, not failed`() {
+        starting = CompletableDeferred()
+        val model = model()
+        assertEquals("Checking…", model.row("den").value)
+        starting.complete(Unit)
+        answers[0].complete(emptyList())
+        assertEquals("Working", model.row("den").value)
+    }
+
+    @Test
+    fun `rows are there from the first moment, for the remote to land on`() {
+        Dispatchers.setMain(StandardTestDispatcher())
+        assertEquals("again", model().rows.value.first().key)
     }
 }

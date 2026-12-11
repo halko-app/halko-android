@@ -39,7 +39,8 @@ import tv.halko.app.ui.sources.shownName
 /** Settings › Set up Halko › Check my set-up. Every server is asked when the page opens. */
 class SetupCheckViewModel(
     private val servers: StateFlow<List<SourceConfig>>,
-    private val source: (SourceId) -> MediaSource?,
+    /** Waits a little for a server that is still starting. */
+    private val source: suspend (SourceId) -> MediaSource?,
     private val reach: ServerReach,
     playlists: StateFlow<List<SourceConfig>>,
     playlistStatus: StateFlow<Map<SourceId, PlaylistStatus>>,
@@ -52,7 +53,7 @@ class SetupCheckViewModel(
     private val running = mutableMapOf<SourceId, Job>()
 
     val rows: StateFlow<List<SettingRow>> = combine(servers, checks, playlists, playlistStatus, facts, ::rows)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, rows(servers.value, emptyMap(), playlists.value, playlistStatus.value, null))
 
     init {
         viewModelScope.launch {
