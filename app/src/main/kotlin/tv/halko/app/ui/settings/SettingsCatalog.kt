@@ -28,7 +28,7 @@ enum class SettingsSection(val title: String, val summary: String, val group: Se
     SYNC("Watch history sync", "MDBList, Trakt and Simkl", SettingsGroup.SERVICES),
     COUNTRY("Country", "For age ratings, streaming services and release dates", SettingsGroup.DEVICE),
     WEB("Web configuration", "Set up Halko and see your history from a browser", SettingsGroup.DEVICE),
-    SETUP("Set up Halko", "Go through set-up again, one step or all of them", SettingsGroup.DEVICE),
+    SETUP("Set up Halko", "Go through set-up again, or check what is working", SettingsGroup.DEVICE),
     ABOUT("About & updates", "Version, updates, credits and licences", SettingsGroup.DEVICE),
     ;
 

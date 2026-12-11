@@ -34,7 +34,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import java.util.UUID
 
-class PlexUnreachableException(serverName: String) : IOException("Can't reach Plex server \"$serverName\"")
+/** None of the server's addresses took a connection, so it counts as a connection that failed. */
+class PlexUnreachableException(serverName: String) : java.net.ConnectException("Can't reach Plex server \"$serverName\"")
 
 /** One Plex Media Server, accessed with the signed-in account's token for that server. */
 class PlexSource internal constructor(

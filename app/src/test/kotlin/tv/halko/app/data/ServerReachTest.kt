@@ -19,6 +19,7 @@ class ServerReachTest {
         assertEquals(ServerReach.Why.OFFLINE, ServerReach.why(java.net.ConnectException("Connection refused")))
         assertEquals(ServerReach.Why.OFFLINE, ServerReach.why(java.net.NoRouteToHostException("Host unreachable")))
         assertEquals(ServerReach.Why.OFFLINE, ServerReach.why(java.net.UnknownHostException("media.example")))
+        assertEquals(ServerReach.Why.OFFLINE, ServerReach.why(tv.halko.app.provider.plex.PlexUnreachableException("Den")))
         assertEquals(
             ServerReach.Why.OFFLINE,
             ServerReach.why(java.net.SocketTimeoutException("failed to connect to /192.168.1.20 (port 8096) after 5000ms")),
