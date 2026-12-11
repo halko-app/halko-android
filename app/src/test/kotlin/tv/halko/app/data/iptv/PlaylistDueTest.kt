@@ -29,6 +29,15 @@ class PlaylistDueTest {
     }
 
     @Test
+    fun oneThatKeepsFailingWaitsLongerEachTimeUpToItsOwnInterval() {
+        fun due(tried: Long, failures: Int) = isDue(now, 0, now - tried, 12 * hour, background = false, failures)
+        assertTrue(due(tried = 61 * minute, failures = 1))
+        assertFalse(due(tried = 3 * hour, failures = 3))
+        assertTrue(due(tried = 5 * hour, failures = 3))
+        assertTrue(due(tried = 13 * hour, failures = 50))
+    }
+
+    @Test
     fun theBackgroundJobMayComeEarly() {
         assertFalse(due(last = 48 * minute, every = hour))
         assertTrue(due(last = 48 * minute, every = hour, background = true))

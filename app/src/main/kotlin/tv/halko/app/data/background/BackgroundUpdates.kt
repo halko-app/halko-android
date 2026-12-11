@@ -65,7 +65,7 @@ class BackgroundUpdateJob : JobService() {
                 withTimeoutOrNull(BackgroundUpdates.RUN_LIMIT_MS) {
                     container.started.await()
                     // Each part on its own, so one failing doesn't stop the other.
-                    val playlists = launch { runCatching { container.iptvManager.startDue(background = true).join() }.onFailure(::rethrowCancel) }
+                    val playlists = launch { runCatching { container.iptvManager.refreshDue(background = true) }.onFailure(::rethrowCancel) }
                     val catalogue = launch { runCatching { container.catalog.refreshDue() }.onFailure(::rethrowCancel) }
                     runCatching { container.syncManager.syncIfDue() }.onFailure(::rethrowCancel)
                     // After the sync, which may have brought titles onto the watchlist.
