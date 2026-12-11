@@ -137,11 +137,18 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
         }
         container.appScope.launch {
             container.onScreen.collectLatest { on ->
-                if (on) container.iptvManager.keepUpToDate { container.settings.live.first().updateOnStart }
+                if (on) container.iptvManager.keepUpToDate {
+                    // However recent the last update was, so not where data may cost money.
+                    container.settings.live.first().updateOnStart && (isTelevision() || !onMeteredNetwork())
+                }
             }
         }
     }
 }
+
+/** Whether the network in use may charge for data: mobile data, or a Wi-Fi network marked as metered. */
+private fun Context.onMeteredNetwork(): Boolean =
+    getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
 
 /** Manual dependency container. Swap for Hilt once the graph grows. */
 class AppContainer(val app: Application) {

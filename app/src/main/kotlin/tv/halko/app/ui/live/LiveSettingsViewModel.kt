@@ -188,10 +188,12 @@ class LiveSettingsViewModel(
      * How playlists update, under "Updating" on the Playlists page (with each playlist's own Update now), not on the
      * Live TV & guide page.
      */
-    fun playlistUpdateRows(s: LiveSettings): List<SettingRow> {
+    fun playlistUpdateRows(s: LiveSettings, onTv: Boolean): List<SettingRow> {
+        // A phone leaves it when away from Wi-Fi.
+        val onOpen = { on: Boolean -> if (!on) "Off" else if (onTv) "After a minute" else "After a minute, on Wi-Fi" }
         val heading = "Updating"
         return listOf(
-            SettingRow("Update when Halko opens", if (s.updateOnStart) "After a minute" else "Off", section = heading, choices = settingChoices(listOf(true, false), s.updateOnStart, { if (it) "After a minute" else "Off" }) { v -> update { it.copy(updateOnStart = v) } }) {
+            SettingRow("Update when Halko opens", onOpen(s.updateOnStart), section = heading, choices = settingChoices(listOf(true, false), s.updateOnStart, onOpen) { v -> update { it.copy(updateOnStart = v) } }) {
                 update { it.copy(updateOnStart = !it.updateOnStart) }
             },
             SettingRow("Update playlists every", everyLabel(s.playlistUpdateHours), section = heading, choices = settingChoices(UPDATE_HOURS, s.playlistUpdateHours, ::everyLabel) { v -> update { it.copy(playlistUpdateHours = v) } }) {

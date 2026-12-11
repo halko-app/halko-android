@@ -27,7 +27,7 @@ data class LiveSettings(
     /** How far back the guide shows (useful with catch-up). */
     val guidePastHours: Int = 2,
     val playlistUpdateHours: Int = 12,
-    /** Playlists and the guide update once Halko has been open a minute, however recently they last did. */
+    /** Playlists and the guide update once Halko has been open a minute, however recently they last did. Not on a phone away from Wi-Fi. */
     val updateOnStart: Boolean = true,
     /** Live buffer, 0 = player default … 4 = very large (for unstable providers). */
     val bufferLevel: Int = 0,
