@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
@@ -92,7 +93,7 @@ import kotlinx.coroutines.delay
 import tv.halko.app.ui.theme.onMouseMove
 
 /** What the OK overlay can do. */
-enum class LiveAction { GUIDE, PLAY_PAUSE, CATCHUP, RESTART, START_OVER, BACK_TO_LIVE, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO, REFRESH_PLAYLIST, FAVOURITE, GUIDE_TIME, DECODER }
+enum class LiveAction { GUIDE, PLAY_PAUSE, CATCHUP, RESTART, START_OVER, BACK_TO_LIVE, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO, REFRESH_PLAYLIST, FAVOURITE, GUIDE_TIME, DECODER, CHECK_SETUP }
 
 /**
  * The OK overlay, top to bottom: channel and programme details with the stream's badges; the seek row (back,
@@ -120,6 +121,8 @@ fun LiveNowOverlay(
     mouse: Boolean = false,
     /** The channel is a favourite. */
     favourite: Boolean = false,
+    /** The channel failed: offers Check my set-up beside Restart. */
+    canCheckSetUp: Boolean = false,
 ) {
     val seekFocus = remember { FocusRequester() }
     val guideFocus = remember { FocusRequester() }
@@ -299,6 +302,10 @@ fun LiveNowOverlay(
             }
             Spacer(Modifier.width(8.dp))
             TvActionButton(Icons.Rounded.Refresh, "Restart", onClick = { onAction(LiveAction.RESTART) }, modifier = Modifier.focusRequester(restartFocus))
+            if (canCheckSetUp) {
+                Spacer(Modifier.width(8.dp))
+                TvActionButton(Icons.Rounded.Checklist, "Check my set-up", onClick = { onAction(LiveAction.CHECK_SETUP) })
+            }
         }
 
         if ((recentsOpen || allRows) && recents.isNotEmpty()) {

@@ -33,9 +33,9 @@ object PlaybackProblem {
      */
     fun ended(server: String, kind: tv.halko.app.provider.ServerRefusal.Kind): PlayerUiState.Failed =
         if (kind == tv.halko.app.provider.ServerRefusal.Kind.PAUSED_TOO_LONG) {
-            PlayerUiState.Failed("$server stopped this after a long pause.", retry = "Resume")
+            PlayerUiState.Failed("$server stopped this after a long pause.", retry = "Resume", checkSetUp = false)
         } else {
-            PlayerUiState.Failed("$server ended this playback.")
+            PlayerUiState.Failed("$server ended this playback.", checkSetUp = false)
         }
 
     fun httpStatus(error: PlaybackException): Int? =

@@ -56,13 +56,14 @@ sealed interface PlayerUiState {
     /**
      * [alternative] names another server that has the title, offered to the viewer; [other] a second server offered
      * alongside it (a show's own server, when it only has a lower quality). [retry] names the button that starts again
-     * from the same place.
+     * from the same place. [checkSetUp] is false when checking the set-up couldn't find the cause.
      */
     data class Failed(
         val message: String,
         val alternative: String? = null,
         val other: String? = null,
         val retry: String = "Try again",
+        val checkSetUp: Boolean = true,
     ) : PlayerUiState
     /** Playback reached the end; the screen should close. */
     data object Finished : PlayerUiState
@@ -424,7 +425,7 @@ class PlayerViewModel(
     fun onExternalMissing() {
         _external.value = null
         endSession()
-        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Playback.")
+        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Playback.", checkSetUp = false)
     }
 
     private fun showNotice(title: String?, text: String) {
