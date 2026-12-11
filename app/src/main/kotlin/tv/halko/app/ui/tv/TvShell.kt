@@ -1053,7 +1053,18 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         section = "",
                         onClick = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
                     )
-                    TvLiveSettingsScreen(rows = rows, title = "Set up Halko")
+                    val check = tv.halko.app.ui.live.SettingRow(
+                        title = "Check my set-up",
+                        value = "",
+                        detail = "Test your servers, and see when playlists were updated and what this device can play",
+                        section = "",
+                        onClick = { nav.navigate(Routes.SETUP_CHECK) },
+                    )
+                    TvLiveSettingsScreen(rows = rows + check, title = "Set up Halko")
+                }
+                composable(Routes.SETUP_CHECK) {
+                    val rows by tv.halko.app.ui.setupCheckViewModel().rows.collectAsStateWithLifecycle()
+                    TvLiveSettingsScreen(rows = rows, title = "Set up Halko › Check my set-up")
                 }
                 composable(Routes.SOURCES) {
                     val manager = appContainer().sourceManager
