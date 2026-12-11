@@ -863,7 +863,8 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                 val signIns by vm.signIns.collectAsStateWithLifecycle()
                 val connecting by vm.connecting.collectAsStateWithLifecycle()
                 val connectError by vm.connectError.collectAsStateWithLifecycle()
-                tv.halko.app.ui.sync.SignInDialog(signIns, vm::cancelSignIn)
+                val approvals = androidx.compose.ui.platform.LocalUriHandler.current
+                tv.halko.app.ui.sync.SignInDialog(signIns, vm::cancelSignIn, onOpen = { url -> runCatching { approvals.openUri(url) } })
                 MobileLiveSettingsScreen(
                     rows = vm.rows(settings, sources, signIns, connecting, connectError),
                     onBack = { nav.popBackStack() },

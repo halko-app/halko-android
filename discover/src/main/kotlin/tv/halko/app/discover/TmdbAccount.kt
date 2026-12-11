@@ -92,11 +92,14 @@ class TmdbAccountService(
 
     override suspend fun pushWatched(entries: List<SyncEntry>) = Unit
 
-    /** Films and shows take turns: each list is newest first, and TMDB doesn't say when a title was added. */
+    /**
+     * Films and shows take turns: each list is newest first, and TMDB doesn't say when a title was added. All of it, or
+     * a failure: a title missing from here is taken as removed on TMDB, so part of a list would remove the rest.
+     */
     override suspend fun pullWatchlist(): List<SyncIdentity> {
         val films = watchlist("movies", MediaType.MOVIE)
         val shows = watchlist("tv", MediaType.SHOW)
-        return (0 until maxOf(films.size, shows.size)).flatMap { listOfNotNull(films.getOrNull(it), shows.getOrNull(it)) }.take(MOST)
+        return (0 until maxOf(films.size, shows.size)).flatMap { listOfNotNull(films.getOrNull(it), shows.getOrNull(it)) }
     }
 
     override suspend fun addToWatchlist(identity: SyncIdentity) = setInWatchlist(identity, true)
@@ -114,9 +117,10 @@ class TmdbAccountService(
                 )
             }
             out += got.results.map { SyncIdentity(type, ExternalIds(tmdb = it.id)) }
-            val more = page < got.totalPages && got.results.isNotEmpty()
+            val more = page < got.totalPages
+            if (more && (got.results.isEmpty() || page == MOST_PAGES)) throw ProviderException("TMDB didn't send the whole watchlist.")
             page++
-        } while (more && out.size < MOST)
+        } while (more)
         return out.toList()
     }
 
@@ -126,7 +130,8 @@ class TmdbAccountService(
             MediaType.SHOW -> "tv"
             else -> return
         }
-        val id = identity.ids.tmdb ?: return
+        // Never quietly: a title that seems to have been added, and isn't there, is taken as removed on TMDB.
+        val id = identity.ids.tmdb ?: throw ProviderException("TMDB doesn't know this title.")
         signedIn { s ->
             http.call(
                 "POST", "account/${account(s).id}/watchlist", JsonObject.serializer(),
@@ -148,7 +153,7 @@ class TmdbAccountService(
 
     companion object {
         const val KIND = "tmdb"
-        private const val MOST = 500
+        private const val MOST_PAGES = 250
     }
 }
 

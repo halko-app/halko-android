@@ -13,6 +13,9 @@ import tv.halko.app.BuildConfig
 import tv.halko.app.data.CryptoBox
 import tv.halko.app.data.IntegrationHelp
 import tv.halko.app.data.ProfileManager
+import tv.halko.app.data.discover.DiscoverRepository
+import tv.halko.app.discover.TmdbAccountService
+import tv.halko.app.discover.TmdbSignIn
 import tv.halko.app.provider.DeviceSignIn
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.ServiceCode
@@ -46,9 +49,19 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.AEADBadTagException
 
 /** A tracking service signed in to with a code. [registerAt] is where an app's client ID comes from. */
-enum class Tracker(val id: String, val label: String, val registerAt: String, val help: SetupHelp) {
+enum class Tracker(
+    val id: String,
+    val label: String,
+    val registerAt: String,
+    val help: SetupHelp,
+    /** The viewer enters an app's client ID for it; otherwise it uses the TMDB key of Settings › Discover. */
+    val ownClientId: Boolean = true,
+    /** Keeps watched history; otherwise only its watchlist is used. */
+    val tracksWatched: Boolean = true,
+) {
     TRAKT(TraktSyncService.KIND, "Trakt", "trakt.tv/oauth/applications", IntegrationHelp.TRAKT),
     SIMKL(SimklSyncService.KIND, "Simkl", "simkl.com/settings/developer", IntegrationHelp.SIMKL),
+    TMDB(TmdbAccountService.KIND, "TMDB", "themoviedb.org/settings/api", IntegrationHelp.TMDB_ACCOUNT, ownClientId = false, tracksWatched = false),
     ;
 
     companion object {
@@ -77,7 +90,7 @@ sealed interface SignInState {
 @Serializable
 private data class StoredTokens(val access: String, val refresh: String? = null, val expiresAt: Long? = null)
 
-/** Sign-ins to Trakt and Simkl: one per Halko profile, stored encrypted. The client ID is shared by the profiles. */
+/** Sign-ins to Trakt, Simkl and TMDB: one per Halko profile, stored encrypted. The client ID is shared by the profiles. */
 class TrackerAccounts(
     private val dataStore: DataStore<Preferences>,
     private val profile: StateFlow<String>,
@@ -105,9 +118,9 @@ class TrackerAccounts(
     fun read(p: Preferences, profileId: String): Map<Tracker, TrackerState> = Tracker.entries.associateWith { t ->
         val k = Keys(t, profileId)
         TrackerState(
-            ownClientId = p[k.clientId],
-            builtInClientId = builtIn(t),
-            signedIn = p[k.tokens] != null,
+            ownClientId = p[k.clientId].takeIf { t.ownClientId },
+            builtInClientId = if (t.ownClientId) builtIn(t) else tmdbKey(p),
+            signedIn = p[k.tokens] != null && (t.ownClientId || tmdbKey(p) != null),
             account = p[k.account],
             lastSyncEpochMs = p[k.lastSync],
         )
@@ -138,6 +151,7 @@ class TrackerAccounts(
 
     /** Changing the client ID signs out: a session belongs to the app it was made for. */
     suspend fun setClientId(tracker: Tracker, value: String) {
+        if (!tracker.ownClientId) return
         val id = value.trim().takeIf { it.isNotEmpty() }
         if (id != null && !CLIENT_ID.matches(id)) {
             show(tracker, SignInState.Failed("That doesn't look like a client ID."))
@@ -181,7 +195,7 @@ class TrackerAccounts(
         return when (accepts(tracker)) {
             true, null -> null
             false -> {
-                val other = Tracker.entries.first { it != tracker }
+                val other = Tracker.entries.first { it != tracker && it.ownClientId }
                 if (accepts(other) == true) "That's a ${other.label} client ID. Enter it under ${other.label}."
                 else "${tracker.label} didn't accept that client ID. Copy the Client ID (not a secret) from your " +
                     "${tracker.label} app at ${tracker.registerAt}."
@@ -197,7 +211,7 @@ class TrackerAccounts(
         jobs[tracker] = scope.launch {
             try {
                 val clientId = read(dataStore.data.first(), profileId).getValue(tracker).clientId
-                    ?: throw ProviderException("Enter the app's client ID first.")
+                    ?: throw ProviderException(if (tracker.ownClientId) "Enter the app's client ID first." else "Add your TMDB key in Settings › Discover first.")
                 val flow = signIn(tracker, clientId)
                 val code = flow.requestCode()
                 show(tracker, SignInState.Waiting(code))
@@ -338,17 +352,24 @@ class TrackerAccounts(
     private fun signIn(tracker: Tracker, clientId: String): DeviceSignIn = when (tracker) {
         Tracker.TRAKT -> TraktSignIn(client, clientId, USER_AGENT)
         Tracker.SIMKL -> SimklSignIn(client, SimklApp(clientId, BuildConfig.VERSION_NAME))
+        Tracker.TMDB -> TmdbSignIn(client, clientId)
     }
 
     private fun service(tracker: Tracker, clientId: String, token: suspend () -> String): SyncService = when (tracker) {
         Tracker.TRAKT -> TraktSyncService(client, clientId, USER_AGENT, token)
         Tracker.SIMKL -> SimklSyncService(client, SimklApp(clientId, BuildConfig.VERSION_NAME), token)
+        Tracker.TMDB -> TmdbAccountService(client, clientId, session = token)
     }
 
     private fun builtIn(tracker: Tracker): String? = when (tracker) {
         Tracker.TRAKT -> BuildConfig.TRAKT_CLIENT_ID
         Tracker.SIMKL -> BuildConfig.SIMKL_CLIENT_ID
+        Tracker.TMDB -> ""
     }.takeIf { it.isNotEmpty() }
+
+    /** The device's TMDB key, which signs in to TMDB accounts too. */
+    private fun tmdbKey(p: Preferences): String? =
+        p[DiscoverRepository.TMDB_KEY]?.let { sealed -> runCatching { open(sealed) }.getOrNull() }?.takeIf { it.isNotBlank() }
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }

@@ -59,6 +59,14 @@ object IntegrationHelp {
         linkLabel = "themoviedb.org › API",
     )
 
+    val TMDB_ACCOUNT = SetupHelp(
+        steps = listOf(
+            "Add your TMDB key in Settings › Discover, if you haven't.",
+            "Choose Sign in, then approve it at themoviedb.org on your phone or computer.",
+            "Halko finishes by itself, and TMDB's watchlist joins yours.",
+        ),
+    )
+
     val SEERR = SetupHelp(
         steps = listOf(
             "The address you open Overseerr or Jellyseerr at, with its port: such as http://192.168.1.20:5055.",

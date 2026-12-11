@@ -68,6 +68,8 @@ data class SyncSettings(
     /** [service]'s choices, with what it hasn't chosen taken from the shared settings. */
     fun options(service: String): ServiceSync {
         val own = services[service] ?: ServiceSync()
+        // A service that keeps no watched history syncs its watchlist alone.
+        if (Tracker.of(service)?.tracksWatched == false) return own.copy(direction = SyncDirection.OFF, scrobble = false)
         return own.copy(direction = own.direction ?: SyncDirection.of(policy), scrobble = own.scrobble ?: scrobble)
     }
 
@@ -78,6 +80,9 @@ data class SyncSettings(
     /** Any tracking service at all. */
     val connected: Boolean get() = mdblistConnected || trackers.values.any { it.signedIn }
 
+    /** Any connected service that keeps watched history. */
+    val tracksWatched: Boolean get() = mdblistConnected || trackers.any { (t, s) -> s.signedIn && t.tracksWatched }
+
     /** Each connected service by name, with who is signed in. */
     val accounts: List<Pair<String, String?>>
         get() = listOfNotNull(("MDBList" to account).takeIf { mdblistConnected }) +
@@ -86,7 +91,7 @@ data class SyncSettings(
     /** When each connected service last synced; null for one that never has. */
     private val syncTimes: List<Long?>
         get() = (if (mdblistConnected) listOf(lastSyncEpochMs) else emptyList()) +
-            trackers.values.filter { it.signedIn }.map { it.lastSyncEpochMs }
+            trackers.filter { (t, s) -> s.signedIn && t.tracksWatched }.values.map { it.lastSyncEpochMs }
 
     val latestSyncEpochMs: Long? get() = syncTimes.filterNotNull().maxOrNull()
 
@@ -109,7 +114,7 @@ data class SyncSettings(
     /** The server's one switch: on when a connected service syncs it (Trakt's default when none is connected). */
     fun includes(config: SourceConfig): Boolean {
         val services = (if (mdblistConnected) listOf(SyncServiceIds.MDBLIST) else emptyList()) +
-            trackers.filterValues { it.signedIn }.keys.map { it.id }
+            trackers.filter { (t, s) -> s.signedIn && t.tracksWatched }.keys.map { it.id }
         return services.ifEmpty { listOf(Tracker.TRAKT.id) }.any { includes(config, it) }
     }
 
@@ -289,9 +294,14 @@ class SyncManager(
         val now = System.currentTimeMillis()
         if (onlyIfDue && !s.due(now)) return@withLock
         // When only what is due syncs, a service that keeps failing doesn't bring the others along every time.
-        val syncing = linked(s, profileId).filter { s.options(it.id).direction != SyncDirection.OFF }
+        val links = linked(s, profileId)
+        val syncing = links.filter { s.options(it.id).direction != SyncDirection.OFF }
         val services = syncing.filter { !onlyIfDue || s.isDue(it.id, now) }
-        if (services.isEmpty()) return@withLock
+        if (services.isEmpty()) {
+            // With only watchlists connected there is no history to sync, but asking for a sync still joins them.
+            if (!onlyIfDue && links.isNotEmpty()) attempt { syncWatchlist(force = true) }
+            return@withLock
+        }
         // Taken once: a profile switch mid-run swaps the registry for the other profile's servers and server users.
         val sources = services.associate { it.id to syncedSources(s, it.id) }
         _syncing.value = true

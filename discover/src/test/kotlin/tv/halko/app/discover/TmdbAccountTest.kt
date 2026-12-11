@@ -103,13 +103,17 @@ class TmdbAccountTest {
     }
 
     @Test
-    fun `a very long watchlist stops at 500`() = runTest {
-        val tmdb = account { r ->
+    fun `the whole watchlist or none of it, since a missing title counts as removed`() = runTest {
+        fun pages(total: Int, empty: Int = -1) = account { r ->
             val page = r.url.queryParameter("page")!!.toInt()
-            200 to """{"total_pages":900,"results":[${(1..20).joinToString(",") { """{"id":${page * 100 + it}}""" }}]}"""
+            200 to """{"total_pages":$total,"results":[${if (page == empty) "" else (1..20).joinToString(",") { """{"id":${page * 100 + it}}""" }}]}"""
         }
-        assertEquals(500, tmdb.pullWatchlist().size)
-        assertEquals(51, asked.size)
+        assertEquals(2 * 60 * 20, pages(60).pullWatchlist().size)
+        assertTrue(runCatching { pages(60, empty = 30).pullWatchlist() }.isFailure)
+        assertTrue(runCatching { pages(900).pullWatchlist() }.isFailure)
+        assertTrue(runCatching { account { r -> if (r.url.queryParameter("page") == "2") 500 to "" else 200 to """{"total_pages":2,"results":[{"id":1}]}""" }.pullWatchlist() }.isFailure)
+        // A title TMDB can't be told about isn't passed over as if it had been.
+        assertTrue(runCatching { pages(1).addToWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt1"))) }.isFailure)
     }
 
     @Test
@@ -118,7 +122,6 @@ class TmdbAccountTest {
         tmdb.addToWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(tmdb = 603)))
         tmdb.removeFromWatchlist(SyncIdentity(MediaType.SHOW, ExternalIds(tmdb = 1399)))
         tmdb.addToWatchlist(SyncIdentity(MediaType.EPISODE, ExternalIds(tmdb = 1399), 1, 1))
-        tmdb.addToWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt1")))
         val sent = asked.filter { it.method == "POST" }.map(::body)
         assertEquals(listOf("""{"media_type":"movie","media_id":603,"watchlist":true}""", """{"media_type":"tv","media_id":1399,"watchlist":false}"""), sent)
         assertEquals("sam", tmdb.accountName())

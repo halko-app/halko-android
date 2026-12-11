@@ -794,6 +794,8 @@ internal class WebUiServer(
                     put("id", t.id)
                     put("label", t.label)
                     put("registerAt", t.registerAt)
+                    put("ownClientId", t.ownClientId)
+                    put("tracksWatched", t.tracksWatched)
                     put("clientId", state?.ownClientId)
                     put("builtIn", state?.builtInClientId != null)
                     put("signedIn", state?.signedIn == true)

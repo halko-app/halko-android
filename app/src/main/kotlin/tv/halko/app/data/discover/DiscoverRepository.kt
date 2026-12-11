@@ -320,7 +320,14 @@ class DiscoverRepository(
         } catch (e: Exception) {
             throw ProviderException("Couldn't reach TMDB. Check your connection.", e)
         }
-        dataStore.edit { p -> p[TMDB_KEY] = CryptoBox.encrypt(key) }
+        dataStore.edit { p ->
+            if (p[TMDB_KEY]?.let(::decrypt) != key) {
+                // Every profile's TMDB sign-in was made with the old key.
+                p.asMap().keys.filter { it.name.startsWith("tmdb_tokens") || it.name.startsWith("tmdb_account") }
+                    .forEach { p.remove(stringPreferencesKey(it.name)) }
+            }
+            p[TMDB_KEY] = CryptoBox.encrypt(key)
+        }
         fixedRows = null
         popularOn.clear()
         available = null
@@ -919,7 +926,7 @@ class DiscoverRepository(
         null
     }
 
-    private companion object {
+    internal companion object {
         val TMDB_KEY = stringPreferencesKey("discover_tmdb_key")
         /** The one Seerr address of before there could be several; moved into [SEERR_SERVERS]. */
         val SEERR_URL = stringPreferencesKey("discover_seerr_url")
