@@ -1214,7 +1214,7 @@ class LivePlayerViewModel(
 
     fun onExternalMissing() {
         _external.value = null
-        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Playback.")
+        _state.value = PlayerUiState.Failed("No other video app is installed. Install one, or choose Halko under Settings › Playback.", checkSetUp = false)
     }
 
     private val _exit = MutableStateFlow(false)

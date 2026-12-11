@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -73,6 +74,8 @@ fun PlayerScreen(
     onAlternative: () -> Unit = {},
     /** Plays the second server offered ([PlayerUiState.Failed.other]). */
     onOther: () -> Unit = {},
+    /** Opens Check my set-up from a failure. */
+    onCheckSetUp: (() -> Unit)? = null,
     nowPlaying: tv.halko.app.core.model.MediaItem? = null,
     hasNext: Boolean = false,
     matchFrameRate: Boolean = false,
@@ -187,10 +190,14 @@ fun PlayerScreen(
                 Text(state.message, color = Color.White)
                 if (state.other == null) state.alternative?.let { Text("${it} has this title too.", color = Color.White) }
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     state.other?.let { Button(onClick = onOther) { Text("Play from $it") } }
                     state.alternative?.let { Button(onClick = onAlternative) { Text("Play from $it") } }
                     Button(onClick = onRetry) { Text(state.retry) }
+                    if (state.checkSetUp) onCheckSetUp?.let { Button(onClick = it) { Text("Check my set-up") } }
                 }
             }
             PlayerUiState.Finished -> LaunchedEffect(Unit) { onExit() }

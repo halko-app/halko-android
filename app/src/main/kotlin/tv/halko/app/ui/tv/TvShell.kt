@@ -738,6 +738,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                             invertSwitching = vm::invertSwitching,
                             onPause = vm::pause,
                             onRetry = vm::start,
+                            onCheckSetUp = { nav.navigate(Routes.SETUP_CHECK) },
                             live = vm,
                             onOpenGuide = {
                                 // Back to the guide this channel was picked from, or open Live TV fresh.
@@ -1313,6 +1314,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                         onRetry = vm::retry,
                         onAlternative = vm::playAlternative,
                         onOther = vm::playOther,
+                        onCheckSetUp = { nav.navigate(Routes.SETUP_CHECK) },
                         onExit = { nav.popBackStack() },
                         overlay = overlay,
                         nowPlaying = nowPlaying,

@@ -83,6 +83,8 @@ fun TvLivePlayerScreen(
     invertSwitching: suspend () -> Boolean,
     onPause: () -> Unit,
     onRetry: () -> Unit,
+    /** Opens Check my set-up from a channel that failed. */
+    onCheckSetUp: () -> Unit = {},
     onNumber: (Int) -> Unit = {},
     onLastChannel: () -> Unit = {},
     channelList: List<tv.halko.app.ui.live.LiveChannelRow> = emptyList(),
@@ -164,7 +166,8 @@ fun TvLivePlayerScreen(
         if (live != null && live.confirmPeek()) {
             // Switched to the channel that Up / Down was showing.
         } else if (live != null) {
-            panel = PANEL_NOW
+            // Nothing is known of a channel that has left the playlist, so there is no menu to open over it.
+            if (info != null) panel = PANEL_NOW else if ((state as? PlayerUiState.Failed)?.checkSetUp == true) onCheckSetUp()
         } else {
             onOpenChannelList()
             panel = PANEL_CHANNELS
@@ -308,7 +311,11 @@ fun TvLivePlayerScreen(
             is PlayerUiState.Failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.message, color = Color.White)
                 Spacer(Modifier.height(8.dp))
-                Text("Press Up or Down and OK for another channel, or Left / Right to retry.", color = Color.White.copy(alpha = 0.7f))
+                Text(
+                    if (live != null && state.checkSetUp) "Press Up or Down and OK for another channel, Left or Right to retry, or OK to check your set-up."
+                    else "Press Up or Down and OK for another channel, or Left / Right to retry.",
+                    color = Color.White.copy(alpha = 0.7f),
+                )
                 // Retry only on a press made after this failure appeared.
                 val tickAtFailure = remember { bannerTick }
                 LaunchedEffect(bannerTick) { if (bannerTick > tickAtFailure) onRetry() }
@@ -361,6 +368,7 @@ fun TvLivePlayerScreen(
                 mouse = mouse,
                 favourite = favourite,
                 player = (state as? PlayerUiState.Ready)?.player,
+                canCheckSetUp = (state as? PlayerUiState.Failed)?.checkSetUp == true,
                 startOver = startOver,
                 canStartOver = canStartOver,
                 recents = recents,
@@ -387,6 +395,7 @@ fun TvLivePlayerScreen(
                         LiveAction.DECODER -> { optionsPage = OptionPage.DECODER; panel = PANEL_OPTIONS }
                         // The menu stays open; a note in the corner says how the update goes.
                         LiveAction.REFRESH_PLAYLIST -> live.refreshPlaylist()
+                        LiveAction.CHECK_SETUP -> { panel = null; onCheckSetUp() }
                     }
                 },
                 onRecent = { channel -> live.playChannel(channel, null); panel = null },
