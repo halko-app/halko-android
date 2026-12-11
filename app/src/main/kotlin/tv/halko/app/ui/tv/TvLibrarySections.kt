@@ -5,6 +5,7 @@
 package tv.halko.app.ui.tv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -64,17 +66,24 @@ data class LibrarySectionActions(
     val onOpenCategory: (String) -> Unit = {},
 )
 
-/** The screen title with the section tabs beside it. Tabs switch on OK, so moving across them doesn't reload. */
+/**
+ * The screen title with the section tabs beside it, which scroll when large text makes them too long to fit. Tabs switch
+ * on OK, so moving across them doesn't reload.
+ */
 @Composable
 internal fun SectionHeader(title: String, selected: LibrarySection, onSelect: (LibrarySection) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.padding(horizontal = TvSafeHorizontal),
+        modifier = Modifier.padding(start = TvSafeHorizontal),
     ) {
-        TvPageTitle(title, Modifier.padding(end = 20.dp))
-        LibrarySection.entries.forEach { section ->
-            SectionTab(section.label, section == selected) { onSelect(section) }
+        TvPageTitle(title, Modifier.padding(end = 24.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(end = TvSafeHorizontal),
+        ) {
+            LibrarySection.entries.forEach { section ->
+                SectionTab(section.label, section == selected) { onSelect(section) }
+            }
         }
     }
 }
@@ -101,6 +110,7 @@ private fun SectionTab(label: String, selected: Boolean, onClick: () -> Unit) {
                 label,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
             )
             Spacer(Modifier.height(4.dp))
             Box(
