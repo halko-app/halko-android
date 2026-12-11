@@ -139,7 +139,7 @@ object HalkoPalettes {
     )
 
     val Strong = HalkoPalette(
-        id = "strong", label = "Strong", description = "High contrast, a thick focus ring, bolder accents.", isLight = false,
+        id = "strong", label = "Strong", description = "High contrast, thick outlines, bolder accents.", isLight = false,
         Background = Color(0xFF000000), Surface = Color(0xFF101013), SurfaceVariant = Color(0xFF1B1B1F),
         SurfaceHigh = Color(0xFF2B2B30), Border = Color(0xFF6A6A72),
         OnBackground = Color(0xFFFFFFFF), OnSurfaceVariant = Color(0xFFE6E6EC),
@@ -170,7 +170,7 @@ object HalkoPalettes {
     )
 
     val Amethyst = HalkoPalette(
-        id = "amethyst", label = "Amethyst", description = "Purple leads, for focus and chosen items.", isLight = false,
+        id = "amethyst", label = "Amethyst", description = "Purple leads, for whatever is chosen.", isLight = false,
         Background = Color(0xFF08070C), Surface = Color(0xFF16121E), SurfaceVariant = Color(0xFF1E1929),
         SurfaceHigh = Color(0xFF2A2337), Border = Color(0xFF3B3250),
         OnBackground = Color(0xFFF8F5FF), OnSurfaceVariant = Color(0xFFCFC8E0),
@@ -184,7 +184,7 @@ object HalkoPalettes {
     )
 
     val Gilt = HalkoPalette(
-        id = "gilt", label = "Gilt", description = "Gold leads, on the focus edge and the main button.", isLight = false,
+        id = "gilt", label = "Gilt", description = "Gold leads, on outlines and the main button.", isLight = false,
         Background = Color(0xFF090806), Surface = Color(0xFF191612), SurfaceVariant = Color(0xFF221F19),
         SurfaceHigh = Color(0xFF2F2B24), Border = Color(0xFF413C32),
         OnBackground = Color(0xFFFBF6EA), OnSurfaceVariant = Color(0xFFD3CCBB),
