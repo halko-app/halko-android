@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
@@ -310,7 +311,17 @@ private fun MobileRowEndCard(end: tv.halko.app.data.HomeRow.End, onClick: () -> 
         ) {
             Icon(tv.halko.app.ui.tv.rowEndIcon(end), contentDescription = null, modifier = Modifier.size(32.dp))
             androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-            Text(end.label, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            // Smaller when the text size is large, so no word is cut.
+            Text(
+                end.label,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = 8.sp,
+                    maxFontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                ),
+            )
         }
     }
 }

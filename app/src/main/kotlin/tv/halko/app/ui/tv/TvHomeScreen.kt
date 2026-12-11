@@ -62,6 +62,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -394,6 +397,15 @@ private fun TvFeatured(
         modifier.fillMaxWidth().height(FeaturedHeight).onFocusChanged {
             held = it.hasFocus
             if (it.hasFocus) backdrop?.show(null)
+        }.drawBehind {
+            // Below the picture, the page colour fades into the focused title's backdrop, which would otherwise begin
+            // at a hard line.
+            val fade = FeaturedFade.toPx()
+            drawRect(
+                Brush.verticalGradient(0f to background, 1f to background.copy(alpha = 0f), startY = size.height, endY = size.height + fade),
+                topLeft = Offset(0f, size.height),
+                size = Size(size.width, fade),
+            )
         },
     ) {
         Crossfade(targetState = item, label = "featured") { shown ->
@@ -578,6 +590,9 @@ private fun TvOnNowCard(card: OnNowCard, onClick: () -> Unit, modifier: Modifier
 
 /** Just over half the screen, so the whole first row shows on arrival: its cards, their names and the line under them. */
 private val FeaturedHeight = 296.dp
+
+/** How far below the featured title the page colour fades out. */
+private val FeaturedFade = 96.dp
 private val ContinueCardWidth = 256.dp
 
 /** Gap between rows on Home and in libraries. */
