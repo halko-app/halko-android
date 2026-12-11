@@ -18,6 +18,7 @@ import tv.halko.app.provider.SourceConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -129,46 +130,66 @@ class IptvManager(
             loaded.complete(Unit)
             val last = saved.associate { it.id to prefs.getLong(it.id.value, 0L) }
             // Under what's already there: a refresh asked for meanwhile keeps its status.
-            _status.update { now -> last.mapValues { (_, t) -> PlaylistStatus(lastRefreshEpochMs = t.takeIf { it > 0 }) } + now }
+            _status.update { now ->
+                now + last.mapValues { (id, t) ->
+                    val status = now[id] ?: PlaylistStatus()
+                    status.copy(lastRefreshEpochMs = status.lastRefreshEpochMs ?: t.takeIf { it > 0 })
+                }
+            }
             // One that has never loaded has nothing to show, so it doesn't wait for [keepUpToDate].
             last.filterValues { it == 0L }.keys.forEach { refresh(it) }
         }
     }
 
-    /** Whether the playlists have been refreshed for this start of Halko. */
-    private var refreshedOnStart = false
+    /** When each playlist's refresh last began, in this process: a failed one isn't tried again straight away. */
+    private val attempted = java.util.concurrent.ConcurrentHashMap<SourceId, Long>()
+
+    /** What opening Halko does after its minute, and when it left the screen (0: it's on screen, or hasn't been). */
+    private var opening: Job? = null
+    private var leftAtMs = 0L
 
     /**
-     * Keeps playlists up to date while Halko is on screen; runs until cancelled, when it leaves the screen. After a
-     * minute, so starting up has the device to itself, it refreshes every playlist if [onStart] says so and this start
-     * of Halko hasn't yet, and from then on those that are due. A refresh under way carries on off screen.
+     * Keeps playlists up to date while Halko is on screen; runs until cancelled, when it leaves the screen. A minute
+     * after Halko opens, so starting up has the device to itself, it refreshes every playlist if [onOpen] says so,
+     * and from then on those that are due. Coming back after [AWAY_MS] counts as opening; TVs rarely close an app.
+     * The minute and any refresh under way carry on off screen.
      */
-    suspend fun keepUpToDate(onStart: suspend () -> Boolean) {
+    suspend fun keepUpToDate(onOpen: suspend () -> Boolean) {
+        val now = System.currentTimeMillis()
+        val opened = opening?.takeIf { leftAtMs == 0L || now - leftAtMs < AWAY_MS }
+            ?: scope.launch { refreshOpened(now, onOpen) }.also { opening = it }
+        leftAtMs = 0L
+        try {
+            opened.join()
+            while (true) {
+                startDue().join()
+                kotlinx.coroutines.delay(DUE_CHECK_MS)
+            }
+        } finally {
+            leftAtMs = System.currentTimeMillis()
+        }
+    }
+
+    private suspend fun refreshOpened(openedAtMs: Long, onOpen: suspend () -> Boolean) {
         kotlinx.coroutines.delay(SETTLE_MS)
         loaded.await()
-        if (!refreshedOnStart) {
-            refreshedOnStart = true
-            if (onStart()) {
-                val ids = _playlists.value.map { it.id }
-                scope.launch { ids.forEach { refresh(it) } }.join()
-            }
-        }
-        while (true) {
-            scope.launch { refreshDue() }.join()
-            kotlinx.coroutines.delay(DUE_CHECK_MS)
+        if (!onOpen()) return
+        _playlists.value.map { it.id }.forEach { id ->
+            // One just added, or never loaded before, has been refreshed already.
+            if ((attempted[id] ?: 0L) < openedAtMs) refresh(id)
         }
     }
 
     /**
-     * Refreshes every playlist whose last update is older than [refreshIntervalMs], and waits for any refresh
-     * already running (background updates).
+     * Refreshes every playlist that is due, ending when they and any refresh already running have. The work carries
+     * on if the caller is stopped. [background]: for the background job, which runs at times of Android's choosing.
      */
-    suspend fun refreshDue() {
+    fun startDue(background: Boolean = false): Job = scope.launch {
         loaded.await()
         _playlists.value.forEach { config ->
             val id = config.id
-            val last = prefs.getLong(id.value, 0L)
-            if (System.currentTimeMillis() - last > refreshIntervalMs) refresh(id)
+            val now = System.currentTimeMillis()
+            if (isDue(now, prefs.getLong(id.value, 0L), attempted[id] ?: 0L, refreshIntervalMs, background)) refresh(id)
             _status.first { it[id]?.refreshing != true }
         }
     }
@@ -225,6 +246,7 @@ class IptvManager(
     suspend fun refresh(id: SourceId) {
         val source = source(id) ?: return
         if (!startRefresh(id)) return
+        attempted[id] = System.currentTimeMillis()
         try {
             val catalog = source.load()
             if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
@@ -433,10 +455,25 @@ class IptvManager(
         const val MAX_NAME = 40
         /** How long Halko has been open before its playlists update. */
         const val SETTLE_MS = 60_000L
-        /** How often playlists are checked for being due; also how soon a failed one is tried again. */
+        /** Back after this long, Halko counts as opened again. */
+        const val AWAY_MS = 30 * 60_000L
+        /** How often playlists are checked for being due. */
         const val DUE_CHECK_MS = 15 * 60_000L
         const val REMINDER_CHECK_MS = 20_000L
         const val RECENT_LIMIT = 10
         const val REMINDER_LEAD_MS = 60_000L
     }
+}
+
+/** How long a playlist that failed is left alone, unless it updates more often than that anyway. */
+internal const val RETRY_MS = 60 * 60_000L
+
+/**
+ * Whether a playlist last updated at [last], and last tried at [tried], is due an update at [now]. The [background]
+ * job may come early in its turn, so up to a third of the interval (an hour at most) early still counts: waiting
+ * for its next turn would be later still.
+ */
+internal fun isDue(now: Long, last: Long, tried: Long, intervalMs: Long, background: Boolean): Boolean {
+    val early = if (background) minOf(intervalMs / 3, 60 * 60_000L) else 0L
+    return now - last > intervalMs - early && now - tried > minOf(intervalMs - early, RETRY_MS)
 }
