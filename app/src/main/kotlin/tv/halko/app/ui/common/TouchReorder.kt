@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -29,9 +30,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import tv.halko.app.data.inOrder
 
 /**
- * Dragging rows of a touch list into a new order: lift a row, move it past its neighbours, let go to save the one move.
+ * Dragging rows of a touch list into a new order: lift a row, move it past its neighbours, let go to save the order.
  * The new order shows while dragging ([shown]) and is kept after release until the saved order arrives. Each row's
  * lazy-list key must be its entry's key. Made with [rememberTouchReorder].
  */
@@ -39,11 +45,20 @@ import kotlin.math.sign
 class TouchReorder internal constructor(
     private val list: LazyListState,
     private val haptics: HapticFeedback,
-    private val onMove: (ReorderEntry, Int) -> Unit,
+    private val scope: CoroutineScope,
+    private val onOrder: (List<String>) -> Job?,
 ) {
     /** The saved order. State, so a list that arrives after the page opens is drawn. */
     internal var saved by mutableStateOf<List<ReorderEntry>>(emptyList())
-    private var preview by mutableStateOf<List<ReorderEntry>?>(null)
+
+    // The order shown in place of the saved one, by key: what the rows say is always what's saved now.
+    private var preview by mutableStateOf<List<String>?>(null)
+
+    // The order on screen when the row was lifted.
+    private var lifted: List<String> = emptyList()
+
+    // Orders handed over to be saved whose outcome may not be in [saved] yet.
+    private var saves = 0
 
     /** The lifted row's key, while one is. */
     var dragging by mutableStateOf<String?>(null)
@@ -57,20 +72,18 @@ class TouchReorder internal constructor(
     private var travel by mutableFloatStateOf(0f)
 
     /** The order to draw. */
-    val shown: List<ReorderEntry> get() = preview ?: saved
+    val shown: List<ReorderEntry> get() = preview?.let { keys -> saved.inOrder(keys) { it.key } } ?: saved
 
     internal fun savedChanged() {
-        if (dragging == null) preview = null
+        // With quick drags an earlier order can arrive first, so the latest stays until it is the one saved.
+        if (dragging == null && (saves == 0 || keys(saved) == preview)) preview = null
     }
-
-    // The order on screen when the row was lifted, which an earlier move still being saved may have put there.
-    private var lifted: List<ReorderEntry> = emptyList()
 
     fun lift(key: String) {
         // A second finger on another row: one at a time.
-        if (dragging.let { held -> held != null && shown.any { it.key == held } }) return
+        if (dragging?.let { held -> held in keys(shown) } == true) return
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        lifted = shown
+        lifted = keys(shown)
         preview = lifted
         dragging = key
         offset = 0f
@@ -80,7 +93,7 @@ class TouchReorder internal constructor(
     /** Moves the lifted row past each neighbour it's now more than half over. */
     internal fun settle() {
         val key = dragging ?: return
-        val order = preview ?: return
+        val order = shown
         val delta = ReorderMoves.step(order, key, offset.sign.toInt())
         if (delta == 0) return
         val next = order[order.indexOfFirst { it.key == key } + delta].key
@@ -96,7 +109,7 @@ class TouchReorder internal constructor(
 
     /** Shows the lifted row [delta] places on. */
     internal fun showMoved(delta: Int) {
-        preview = ReorderMoves.moved(preview ?: return, dragging ?: return, delta)
+        preview = keys(ReorderMoves.moved(shown, dragging ?: return, delta))
     }
 
     fun drag(key: String, change: PointerInputChange, y: Float) {
@@ -113,31 +126,42 @@ class TouchReorder internal constructor(
      */
     fun release(key: String) {
         if (dragging != key) return
-        // Moves are saved one after another, so this one is counted from where it was lifted: an earlier one will have
-        // been saved by then. If rows have come or gone meanwhile, what is saved now is the better guide.
-        val from = if (sameRows(lifted, saved)) lifted else saved
-        val left = keys(from).toSet()
-        val delta = ReorderMoves.drop(from, preview.orEmpty().filter { it.key in left }, key)
         dragging = null
         offset = 0f
-        val entry = saved.firstOrNull { it.key == key }
+        val order = keys(shown)
         when {
-            entry != null && delta != 0 -> onMove(entry, delta)
-            // Put back: an earlier move that is still being saved stays on screen.
-            else -> preview = from.takeIf { sameRows(it, saved) && keys(it) != keys(saved) }
+            // Rows may have come or gone meanwhile, so it's compared with how the list would look had it not been dragged.
+            order != keys(saved.inOrder(lifted) { it.key }) -> save(order)
+            saves > 0 -> preview = lifted
+            else -> preview = null
+        }
+    }
+
+    /** Moves row [key] one place up (negative [direction]) or down at once: for screen readers' Move up and Move down. */
+    fun nudge(key: String, direction: Int) {
+        val order = shown
+        val delta = ReorderMoves.step(order, key, direction)
+        if (delta != 0) save(keys(ReorderMoves.moved(order, key, delta)))
+    }
+
+    /**
+     * Saves [order] and shows it meanwhile. The whole order rather than how far a row moved: that would be counted in
+     * a list that may have changed, or that has rows this one doesn't show. What is saved is shown soon after in any
+     * case, as not every order can be (a channel group stays within its playlist).
+     */
+    private fun save(order: List<String>) {
+        preview = order
+        saves++
+        val saving = onOrder(order)
+        scope.launch {
+            saving?.join()
+            delay(SETTLE_MS)
+            saves--
+            if (saves == 0 && dragging == null) preview = null
         }
     }
 
     private fun keys(order: List<ReorderEntry>) = order.map { it.key }
-
-    private fun sameRows(a: List<ReorderEntry>, b: List<ReorderEntry>) = keys(a).toSet() == keys(b).toSet()
-
-    /** Moves row [key] one place up (negative [direction]) or down at once: for screen readers' Move up and Move down. */
-    fun nudge(key: String, direction: Int) {
-        val entry = saved.firstOrNull { it.key == key } ?: return
-        val delta = ReorderMoves.step(saved, key, direction)
-        if (delta != 0) onMove(entry, delta)
-    }
 
     internal suspend fun followEdges(edge: Float, speed: Float) {
         val key = dragging ?: return
@@ -156,12 +180,16 @@ class TouchReorder internal constructor(
     }
 }
 
-/** A [TouchReorder] for [entries], drawn in [list]. [onMove] saves one row's move. */
+/** How long a saved order has to come back to the screen. */
+private const val SETTLE_MS = 1_500L
+
+/** A [TouchReorder] for [entries], drawn in [list]. [onOrder] saves the rows' new order, given by key. */
 @Composable
-fun rememberTouchReorder(list: LazyListState, entries: List<ReorderEntry>, onMove: (ReorderEntry, Int) -> Unit): TouchReorder {
+fun rememberTouchReorder(list: LazyListState, entries: List<ReorderEntry>, onOrder: (List<String>) -> Job?): TouchReorder {
     val haptics = LocalHapticFeedback.current
-    val move by rememberUpdatedState(onMove)
-    val state = remember(list) { TouchReorder(list, haptics) { entry, delta -> move(entry, delta) } }
+    val scope = rememberCoroutineScope()
+    val order by rememberUpdatedState(onOrder)
+    val state = remember(list) { TouchReorder(list, haptics, scope) { order(it) } }
     state.saved = entries
     LaunchedEffect(entries) { state.savedChanged() }
     // A row held near the top or bottom edge scrolls the list along.

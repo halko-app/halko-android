@@ -66,6 +66,9 @@ class SourcesViewModel(private val manager: SourceManager) : ViewModel() {
         // Worked out under the manager's lock, so a second press before the first is saved moves on from it.
         viewModelScope.launch { manager.move(SourceId(entry.key), delta) }
     }
+
+    /** Puts the servers in the order of [keys]. */
+    fun order(keys: List<String>): Job = viewModelScope.launch { manager.reorder(keys.map(::SourceId)) }
 }
 
 /** What a server's second address is for. */

@@ -4,6 +4,8 @@
 
 package tv.halko.app.data.settings
 
+import tv.halko.app.data.inOrder
+
 /**
  * The phone's bottom bar as it was arranged: the [order] of its places after Home, by route, and which are [hidden]. An
  * empty order is the usual one. Saved as "discover,!livetv,services,library", where ! is a hidden place.
@@ -21,14 +23,8 @@ data class PhoneBar(val order: List<String> = emptyList(), val hidden: Set<Strin
         return list
     }
 
-    fun moved(place: String, delta: Int, usual: List<String>): PhoneBar {
-        val list = arranged(usual).toMutableList()
-        val from = list.indexOf(place)
-        if (from < 0) return this
-        list.removeAt(from)
-        list.add((from + delta).coerceIn(0, list.size), place)
-        return copy(order = list)
-    }
+    /** With its [places] in that order. */
+    fun ordered(places: List<String>, usual: List<String>): PhoneBar = copy(order = arranged(usual).inOrder(places) { it })
 
     fun toggled(place: String): PhoneBar = copy(hidden = if (place in hidden) hidden - place else hidden + place)
 

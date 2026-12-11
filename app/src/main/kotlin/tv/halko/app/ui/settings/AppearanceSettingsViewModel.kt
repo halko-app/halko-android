@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tv.halko.app.data.inOrder
 import tv.halko.app.data.settings.LibrarySection
 import tv.halko.app.data.settings.PhoneBar
 import tv.halko.app.data.settings.PosterOverlays
@@ -44,9 +46,8 @@ class AppearanceSettingsViewModel(
     val onlineLists: StateFlow<List<tv.halko.app.data.lists.OnlineList>> =
         repository.onlineLists.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private fun updateHome(change: (tv.halko.app.data.settings.HomeLayout) -> tv.halko.app.data.settings.HomeLayout) {
+    private fun updateHome(change: (tv.halko.app.data.settings.HomeLayout) -> tv.halko.app.data.settings.HomeLayout): Job =
         viewModelScope.launch { repository.updateHomeLayout(change) }
-    }
 
     /**
      * Home screen settings, listed first: the featured title and a link to the row order. [onTv] adds what only the TV
@@ -124,6 +125,8 @@ class AppearanceSettingsViewModel(
 
     fun moveHomeRow(entry: tv.halko.app.ui.common.ReorderEntry, delta: Int) = updateHome { it.moved(entry.key, delta) }
 
+    fun orderHomeRows(keys: List<String>): Job = updateHome { home -> home.copy(rows = home.rows.inOrder(keys) { it.key }) }
+
     fun resetHomeOrder() {
         viewModelScope.launch { repository.resetHomeOrder() }
     }
@@ -152,17 +155,15 @@ class AppearanceSettingsViewModel(
         if (!entry.fixed) updatePhoneBar { it.toggled(entry.key) }
     }
 
-    fun movePhoneBar(entry: ReorderEntry, delta: Int) = updatePhoneBar { it.moved(entry.key, delta, MobileNavPlaces) }
+    fun orderPhoneBar(keys: List<String>): Job = updatePhoneBar { it.ordered(keys, MobileNavPlaces) }
 
     fun resetPhoneBar() = updatePhoneBar { null }
 
-    private fun updatePhoneBar(change: (PhoneBar) -> PhoneBar?) {
+    private fun updatePhoneBar(change: (PhoneBar) -> PhoneBar?): Job =
         viewModelScope.launch { repository.updatePhoneBar(MobileNavPlaces, change) }
-    }
 
-    private fun update(change: (PosterOverlays) -> PosterOverlays) {
+    private fun update(change: (PosterOverlays) -> PosterOverlays): Job =
         viewModelScope.launch { repository.updatePosterOverlays(change) }
-    }
 
     /**
      * The first row of Appearance: the theme for the whole app, saved on this device. OK (or a tap) applies a theme and
@@ -415,6 +416,8 @@ class AppearanceSettingsViewModel(
         val source = tv.halko.app.core.model.Rating.Source.entries.firstOrNull { it.name == entry.key } ?: return
         update { it.scoreMoved(source, delta) }
     }
+
+    fun orderTitleScores(keys: List<String>): Job = update { o -> o.copy(scoreOrder = o.scoreOrder().inOrder(keys) { it.name }) }
 
     /** IMDb and both Rotten Tomatoes scores, in that order, as Halko starts. */
     fun resetTitleScores() = update {

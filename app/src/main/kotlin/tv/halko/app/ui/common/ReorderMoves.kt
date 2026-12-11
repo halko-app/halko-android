@@ -37,13 +37,6 @@ object ReorderMoves {
         return entries.toMutableList().apply { add(to, removeAt(from)) }
     }
 
-    /** The one move to save when row [key] is dropped where [preview] shows it. */
-    fun drop(entries: List<ReorderEntry>, preview: List<ReorderEntry>, key: String): Int {
-        val from = entries.indexOfFirst { it.key == key }
-        val to = preview.indexOfFirst { it.key == key }
-        return if (from < 0 || to < 0) 0 else to - from
-    }
-
     /**
      * Which way a lifted row scrolls the list: -1 up, 1 down, 0 not at all. It needs to be within [edge] of that end
      * and [travel], the finger's movement since the lift, has to point there.

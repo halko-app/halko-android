@@ -77,7 +77,10 @@ fun ReorderScreen(
     description: String,
     entries: List<ReorderEntry>,
     onToggle: (ReorderEntry) -> Unit,
-    onMove: (ReorderEntry, Int) -> Unit,
+    /** Moves a row (TV). */
+    onMove: (ReorderEntry, Int) -> Unit = { _, _ -> },
+    /** Saves the rows' order, given by key (phone). */
+    onOrder: (List<String>) -> kotlinx.coroutines.Job? = { null },
     /** False for lists that only reorder (server priority): no Show / Hide. */
     showToggle: Boolean = true,
     /** The phone's back arrow. */
@@ -88,7 +91,7 @@ fun ReorderScreen(
     onReset: (() -> Unit)? = null,
 ) {
     if (!LocalContext.current.isTelevision()) {
-        TouchReorderScreen(title, description, entries, onToggle, onMove, showToggle, onBack, highlight = initiallyCarried, onReset = onReset)
+        TouchReorderScreen(title, description, entries, onToggle, onOrder, showToggle, onBack, highlight = initiallyCarried, onReset = onReset)
         return
     }
     val first = remember { FocusRequester() }
