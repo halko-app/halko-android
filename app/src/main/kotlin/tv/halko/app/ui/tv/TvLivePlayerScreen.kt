@@ -108,6 +108,7 @@ fun TvLivePlayerScreen(
     val browseGroups by (live?.browseGroups ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList()) }).collectAsStateWithLifecycle()
     val browse by (live?.browse ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
     val catchup by (live?.catchup ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
+    val playlistNote by (live?.playlistNote ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
     var optionsPage by remember { mutableStateOf(OptionPage.MENU) }
     val playerPrefs by tv.halko.app.ui.appContainer().settings.player
         .collectAsStateWithLifecycle(tv.halko.app.data.settings.PlayerSettings())
@@ -312,9 +313,10 @@ fun TvLivePlayerScreen(
             else -> Unit
         }
 
-        if (reconnecting) {
+        val note = if (reconnecting) "Reconnecting…" else playlistNote
+        if (note != null) {
             Text(
-                "Reconnecting…",
+                note,
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White,
                 modifier = Modifier
@@ -371,6 +373,8 @@ fun TvLivePlayerScreen(
                         LiveAction.ASPECT -> { optionsPage = OptionPage.ASPECT; panel = PANEL_OPTIONS }
                         LiveAction.SLEEP -> { optionsPage = OptionPage.SLEEP; panel = PANEL_OPTIONS }
                         LiveAction.INFO -> { optionsPage = OptionPage.INFO; panel = PANEL_OPTIONS }
+                        // The menu stays open; a note in the corner says how the update goes.
+                        LiveAction.REFRESH_PLAYLIST -> live.refreshPlaylist()
                     }
                 },
                 onRecent = { channel -> live.playChannel(channel, null); panel = null },

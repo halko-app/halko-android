@@ -205,7 +205,7 @@ fun TvMediaMenuHost(
                     selected = false,
                     enabled = !choice.waiting,
                     onClick = { menu.choose(choice) },
-                    leadingContent = { Icon(menuIcon(choice.action, item.watchState.watched, menu.watchlist, menu.favourite), contentDescription = null, modifier = Modifier.size(22.dp)) },
+                    leadingContent = { Icon(menuIcon(choice.action, menu.watchlist, menu.favourite), contentDescription = null, modifier = Modifier.size(22.dp)) },
                     headlineContent = { Text(choice.label) },
                     supportingContent = if (choice.playKeyHint) ({ Text(PLAY_KEY_HINT) }) else null,
                     modifier = when {

@@ -28,6 +28,17 @@ fun PlaylistStatus.summary(): String = when {
     ).joinToString(" · ").ifEmpty { "Not updated yet" }
 }
 
+/**
+ * What the player says once a playlist's update has ended: [status] is null when the playlist was removed meanwhile,
+ * and [before] is when it had last been updated. An update that was cut short leaves no error and the same time.
+ */
+fun playlistUpdateNote(status: PlaylistStatus?, before: Long?): String = when {
+    status == null -> "This playlist is no longer available"
+    status.error != null -> "Update failed: ${status.error}"
+    status.lastRefreshEpochMs == before -> "The update stopped before it finished"
+    else -> "Playlist updated"
+}
+
 fun Programme.timeRange(): String {
     val format = DateFormat.getTimeInstance(DateFormat.SHORT)
     return "${format.format(Date(startEpochMs))} – ${format.format(Date(endEpochMs))}"
