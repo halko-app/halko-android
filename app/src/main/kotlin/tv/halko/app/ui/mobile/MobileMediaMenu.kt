@@ -129,7 +129,7 @@ private fun EntryList(menu: MediaMenuModel) {
     menu.choices.forEach { choice ->
         ListItem(
             headlineContent = { Text(choice.label) },
-            leadingContent = { Icon(menuIcon(choice.action, menu.item.watchState.watched, menu.watchlist, menu.favourite), contentDescription = null) },
+            leadingContent = { Icon(menuIcon(choice.action, menu.watchlist, menu.favourite), contentDescription = null) },
             modifier = Modifier.clickable(enabled = !choice.waiting) { menu.choose(choice) },
             colors = if (choice.waiting) {
                 androidx.compose.material3.ListItemDefaults.colors(
