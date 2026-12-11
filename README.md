@@ -173,7 +173,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 #### Servers and libraries
 
 - 🧪 **Very large libraries, second stage**: Memory use that no longer grows with the size of your libraries.
-- 🔄 **Find your servers, and a second address for each**: Halko finds media servers on your home network when you add one, and tries another address, such as one for outside the home, when the first doesn't answer.
+- 🧪 **Find your servers, and a second address for each**: Halko finds media servers on your home network when you add one, and tries another address, such as one for outside the home, when the first doesn't answer.
 
 #### Playback
 
@@ -182,7 +182,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
 - ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 - ⬜ **Faster start-up and play**: Halko opens sooner, and Play starts sooner because a title page gets playback ready as it opens.
-- 🔄 **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
+- 🧪 **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
 - ✅ **Sensible watched points**: A title counts as watched only near its real end, and as started only after a real play.
 
 #### Tracking and Discover
