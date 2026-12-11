@@ -180,7 +180,6 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **Quality settings**: Pick a resolution or a bitrate limit, test your connection, and choose what happens when a stream buffers.
 - 🔄 **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box." It also says so when your server ends a play that stayed paused too long. It also says so when a Plex server won't allow playback away from home.
 - 🔄 **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
-- ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 - ⬜ **Faster start-up and play**: Halko opens sooner, and Play starts sooner because a title page gets playback ready as it opens.
 - 🧪 **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
 - ✅ **Sensible watched points**: A title counts as watched only near its real end, and as started only after a real play.
@@ -235,6 +234,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Audio language per channel**: A channel with two languages remembers the one you chose.
 - ⬜ **Incognito**: Watch something without it touching your history or your tracking services.
 - ⬜ **Remember what didn't play**: Halko notes files that couldn't play directly on this device, to choose better next time.
+- ⬜ **Report a problem with a title**: From its menu, with the playback details you choose to send.
 - ⬜ **Subtitles on skip-back**: Missed a line? Skip back and subtitles show just for the part you replay (off by default).
 - ⬜ **Choose a playlist's stream format**: Pick the stream format a playlist sends when the default doesn't play well.
 - ⬜ **Playlist account status**: See when a playlist's account runs out and how many streams it allows, with a warning a few days before it ends.
