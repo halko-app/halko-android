@@ -476,11 +476,8 @@ class PlayerViewModel(
                     started.createSubtitles(kind, language, player?.currentPosition ?: 0L) {}
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: ProviderException) {
-                    showNotice("Couldn't make $name subtitles", e.message ?: "The server couldn't make them.")
-                    return@launch
                 } catch (e: Exception) {
-                    showNotice("Couldn't make $name subtitles", "The server couldn't be reached.")
+                    showNotice("Couldn't make $name subtitles", PlaybackProblem.subtitlesNotMade(e))
                     return@launch
                 } ?: return@launch
                 val current = session ?: return@launch

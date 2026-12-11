@@ -61,6 +61,19 @@ class PlaybackProblemTest {
     }
 
     @Test
+    fun `subtitles a server won't make give its own reason`() {
+        val refusal = tv.halko.app.provider.ServerRefusal(
+            tv.halko.app.provider.ServerRefusal.Kind.OTHER, "Den returned HTTP 429", "You've reached your limit. Try again later.",
+        )
+        assertEquals("You've reached your limit. Try again later.", PlaybackProblem.subtitlesNotMade(refusal))
+        val silent = tv.halko.app.provider.ServerRefusal(tv.halko.app.provider.ServerRefusal.Kind.OTHER, "Den returned HTTP 429")
+        assertEquals("The server couldn't make them.", PlaybackProblem.subtitlesNotMade(silent))
+        val file = tv.halko.app.provider.ProviderException("This file has no subtitles to translate.")
+        assertEquals("This file has no subtitles to translate.", PlaybackProblem.subtitlesNotMade(file))
+        assertEquals("The server couldn't be reached.", PlaybackProblem.subtitlesNotMade(java.io.IOException("timeout")))
+    }
+
+    @Test
     fun `a play the server ended after a long pause offers to resume`() {
         val paused = PlaybackProblem.ended("Den", tv.halko.app.provider.ServerRefusal.Kind.PAUSED_TOO_LONG)
         assertEquals(PlayerUiState.Failed("Den stopped this after a long pause.", retry = "Resume", checkSetUp = false), paused)

@@ -38,6 +38,13 @@ object PlaybackProblem {
             PlayerUiState.Failed("$server ended this playback.", checkSetUp = false)
         }
 
+    /** Why a server didn't make subtitles: its own words when it refused (a limit reached, say). */
+    fun subtitlesNotMade(error: Exception): String = when (error) {
+        is tv.halko.app.provider.ServerRefusal -> error.detail ?: "The server couldn't make them."
+        is tv.halko.app.provider.ProviderException -> error.message ?: "The server couldn't make them."
+        else -> "The server couldn't be reached."
+    }
+
     fun httpStatus(error: PlaybackException): Int? =
         (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
 
