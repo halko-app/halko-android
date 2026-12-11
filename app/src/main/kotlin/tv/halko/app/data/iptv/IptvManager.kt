@@ -144,23 +144,30 @@ class IptvManager(
     /** When each playlist's refresh last began, in this process: a failed one isn't tried again straight away. */
     private val attempted = java.util.concurrent.ConcurrentHashMap<SourceId, Long>()
 
-    /** What opening Halko does after its minute, and when it left the screen (0: it's on screen, or hasn't been). */
-    private var opening: Job? = null
+    /** When Halko was opened, whether that has been acted on, and when it left the screen (0: it hasn't). */
+    private var openedAtMs = 0L
+    private var refreshedOpened = false
     private var leftAtMs = 0L
 
     /**
      * Keeps playlists up to date while Halko is on screen; runs until cancelled, when it leaves the screen. A minute
      * after Halko opens, so starting up has the device to itself, it refreshes every playlist if [onOpen] says so,
      * and from then on those that are due. Coming back after [AWAY_MS] counts as opening; TVs rarely close an app.
-     * The minute and any refresh under way carry on off screen.
+     * The minute counts off screen too, but the refresh waits for the screen: Android can cut off an app behind it.
      */
     suspend fun keepUpToDate(onOpen: suspend () -> Boolean) {
         val now = System.currentTimeMillis()
-        val opened = opening?.takeIf { leftAtMs == 0L || now - leftAtMs < AWAY_MS }
-            ?: scope.launch { refreshOpened(now, onOpen) }.also { opening = it }
-        leftAtMs = 0L
+        if (openedAtMs == 0L || (leftAtMs != 0L && now - leftAtMs > AWAY_MS)) {
+            openedAtMs = now
+            refreshedOpened = false
+        }
         try {
-            opened.join()
+            kotlinx.coroutines.delay(openedAtMs + SETTLE_MS - now)
+            loaded.await()
+            if (!refreshedOpened) {
+                refreshedOpened = true
+                if (onOpen()) scope.launch { refreshOpened() }.join()
+            }
             while (true) {
                 startDue().join()
                 kotlinx.coroutines.delay(DUE_CHECK_MS)
@@ -170,10 +177,7 @@ class IptvManager(
         }
     }
 
-    private suspend fun refreshOpened(openedAtMs: Long, onOpen: suspend () -> Boolean) {
-        kotlinx.coroutines.delay(SETTLE_MS)
-        loaded.await()
-        if (!onOpen()) return
+    private suspend fun refreshOpened() {
         _playlists.value.map { it.id }.forEach { id ->
             // One just added, or never loaded before, has been refreshed already.
             if ((attempted[id] ?: 0L) < openedAtMs) refresh(id)
