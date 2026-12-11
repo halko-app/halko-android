@@ -214,7 +214,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **Warn before adding a server Halko already has**: Adding a server that is already in Halko says so first, and offers to sign in to it again instead.
 - ✅ **What leaves this device**: One page in Settings listing every place Halko connects to, and why.
 - ✅ **Type on your phone**: Search the TV from your phone's browser, with no app to install and nothing in the cloud.
-- ⬜ **Check my set-up**: One page that checks each server and playlist, and what your TV says it can play, with one plain thing to do for anything wrong. Open it from Settings or from any "couldn't play" message.
+- 🧪 **Check my set-up**: One page that checks each server and playlist, and what your TV says it can play, with one plain thing to do for anything wrong. Open it from Settings or from any "couldn't play" message.
 - ✅ **Updates from halko.tv too**: Halko can fetch releases and updates from halko.tv as well as GitHub, and checks that each update is signed by Halko before installing it.
 
 ### 0.9: live TV ⬜
