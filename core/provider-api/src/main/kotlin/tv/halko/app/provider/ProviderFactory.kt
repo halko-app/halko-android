@@ -4,6 +4,8 @@
 
 package tv.halko.app.provider
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.Serializable
 import tv.halko.app.core.model.SourceId
 
@@ -87,6 +89,9 @@ interface HostContext {
     ): tv.halko.app.core.model.MediaRef? = null
 }
 
+/** A server found on the home network: what it calls itself, and its [address] as [ProviderFactory.configure] takes it. */
+data class FoundServer(val name: String, val address: String)
+
 /** Common shape of every built-in provider factory (Plex, Silo, IPTV, MDBList…). */
 interface ProviderFactory<out T> {
     /** Unique, stable kind, e.g. "plex", "silo", "xtream", "mdblist". */
@@ -119,6 +124,9 @@ interface ProviderFactory<out T> {
      */
     suspend fun configure(input: Map<String, String>, host: HostContext): List<SourceConfig> =
         throw UnsupportedOperationException("$kind is set up with deviceAuth")
+
+    /** Servers of this kind on the home network that aren't among [have], as they answer; none when the kind can't be looked for. */
+    fun findServers(have: List<SourceConfig>): Flow<FoundServer> = emptyFlow()
 
     /** Whether a server of this kind can be given a second address; not when the service itself lists them all. */
     val takesSecondAddress: Boolean get() = false
