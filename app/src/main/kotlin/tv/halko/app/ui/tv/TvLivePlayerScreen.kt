@@ -346,12 +346,13 @@ fun TvLivePlayerScreen(
                 onAspect = onAspect,
                 sleepAt = sleepAt,
                 onSleep = onSleep,
-                onRestart = onRestart,
+                // A failed channel is opened afresh, as its picture has been taken down.
+                onRestart = if (state is PlayerUiState.Failed) onRetry else onRestart,
                 onClose = { panel = null },
                 modifier = Modifier.align(Alignment.CenterEnd),
                 initialPage = optionsPage,
                 guideShift = liveSettings.epgShiftHours,
-                onGuideShift = { hours -> live?.setGuideShift(hours); bannerTick++ },
+                onGuideShift = { hours -> live?.setGuideShift(hours); if (state !is PlayerUiState.Failed) bannerTick++ },
                 softwareDecoder = liveSettings.preferSoftwareDecoder,
                 onSoftwareDecoder = { live?.setSoftwareDecoder(it) },
             )

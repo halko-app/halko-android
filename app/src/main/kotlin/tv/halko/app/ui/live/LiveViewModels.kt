@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A group in the Live TV sidebar. [key] is stable across reloads. */
@@ -1133,15 +1135,23 @@ class LivePlayerViewModel(
         .mapLatest { channel -> channel != null && withContext(Dispatchers.IO) { manager.isFavourite(channel) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
 
+    // One press at a time, so a second one sees what the first did.
+    private val toggling = Mutex()
+
     fun toggleFavourite() {
         val channel = _info.value?.channel ?: return
-        viewModelScope.launch(Dispatchers.IO) { manager.setFavourite(channel, !manager.isFavourite(channel)) }
+        viewModelScope.launch {
+            toggling.withLock { withContext(Dispatchers.IO) { manager.setFavourite(channel, !manager.isFavourite(channel)) } }
+        }
     }
 
     /** Moves the guide by [hours], for every channel, and shows what that puts on now. */
     fun setGuideShift(hours: Int) {
         viewModelScope.launch {
+            val moved = (hours - settingsRepository.live.first().epgShiftHours) * HOUR_MS
             settingsRepository.updateLive { it.copy(epgShiftHours = hours) }
+            // A programme from the archive that couldn't be played moves too, so "Try again" asks for the same one.
+            requested = requested?.let { r -> r.copy(startOver = r.startOver?.let { it.copy(startEpochMs = it.startEpochMs + moved, endEpochMs = it.endEpochMs + moved) }) }
             val asked = requested ?: return@launch
             val guide = guideFor(asked.channel)
             val startOverNow = asked.startOver == null && canStartOver(asked.channel, guide)
@@ -1162,9 +1172,9 @@ class LivePlayerViewModel(
             val exo = player
             when {
                 _state.value is PlayerUiState.Failed -> start()
-                // From the archive, go on from the same place.
+                // From the archive, go on from the same place, which it takes in whole minutes.
                 asked?.startOver != null && exo != null -> {
-                    val offset = replayOffsetMs + exo.currentPosition
+                    val offset = (pendingSeekMs ?: (replayOffsetMs + exo.currentPosition)) / 60_000L * 60_000L
                     exo.stop()
                     plays.launch { play(asked.channel, asked.startOver, offset) }
                 }
