@@ -539,6 +539,7 @@ open class CatalogStore(private val open: () -> CatalogSql) {
             adultRated = counted(ratings.mapNotNull { it.first }.filter(LibraryPlacer::isAdultRating), keys.filter(LibraryPlacer::isAdultGenre)),
             anime = counted(emptyList(), keys.filter(LibraryPlacer::isAnimeGenre)),
             sport = counted(emptyList(), keys.filter(LibraryPlacer::isSportGenre)),
+            grownUp = ratings.filter { LibraryPlacer.isGrownUpRating(it.first) }.sumOf { it.second },
         )
     }
 

@@ -11,6 +11,8 @@ data class LibraryContents(
     val adultRated: Int,
     val anime: Int,
     val sport: Int,
+    /** Titles rated for grown-ups: R, TV-MA, MA 15+ and above. */
+    val grownUp: Int = 0,
 )
 
 /** What made Halko suggest a library's place. */
@@ -29,24 +31,28 @@ enum class PlaceReason(val text: String) {
 data class Suggestion(val section: RailSection?, val reason: PlaceReason)
 
 /**
- * Suggests a side menu section for a library: its name first, then the server's hints (a Plex anime metadata
- * agent), then what it holds. Null means Movies or TV Shows.
+ * Suggests a side menu section for a library: a plain name first ("Kids", "Anime"), then the server's hints (a Plex
+ * anime metadata agent), then what it holds, then a vague name ("Animation", "Japanese"). Null means Movies or TV Shows.
  */
 object LibraryPlacer {
     /** Words that put a library in Adult wherever they sit in its name ("Adult Animation" is Adult, not Kids). */
     private val ADULT_NAMES = listOf("adult", "adults", "xxx", "18+", "porn", "porno", "pornography", "erotic", "erotica", "nsfw", "hentai", "uncensored", "jav")
 
-    /** Words for Kids, Anime and Sport: more specific than where a film is from, so they win over [FOREIGN_NAMES]. */
+    /** Words that say plainly what a library is, so they win over what it holds. */
     private val NAMES: Map<String, RailSection> = buildMap {
-        listOf("kids", "kid", "children", "childrens", "family", "cartoons", "cartoon", "animation", "animations", "animated").forEach { put(it, RailSection.KIDS) }
+        listOf("kids", "kid", "children", "childrens", "cartoons", "cartoon").forEach { put(it, RailSection.KIDS) }
         put("anime", RailSection.ANIME)
         listOf("sport", "sports").forEach { put(it, RailSection.SPORT) }
     }
 
+    /** Words that often mean Kids, but also sit on libraries that aren't: what the library holds wins over them. */
+    private val VAGUE_KIDS_NAMES = setOf("family", "animation", "animations", "animated")
+
     /**
      * Words that say a library holds films or shows from elsewhere, each with the language it stands for (null when it
      * is a place or a style, not one language). A word for the viewer's own language doesn't count: a French
-     * speaker's "French" library is not foreign to them.
+     * speaker's "French" library is not foreign to them. What the library holds wins over these too: one named
+     * "Japanese" may be all anime.
      */
     private val FOREIGN_NAMES: Map<String, String?> = buildMap {
         listOf("foreign", "world", "international", "indian", "bollywood", "nollywood", "european", "asian", "african", "latin",
@@ -71,32 +77,57 @@ object LibraryPlacer {
     const val MIN_TITLES = 10
     const val SHARE = 0.8
 
+    /** From this share of titles rated for grown-ups, a vague name no longer means Kids. */
+    private const val GROWN_UP_SHARE = 0.5
+
     fun suggest(name: String, hint: String?, contents: LibraryContents?): RailSection? = explain(name, hint, contents).section
 
     /** [suggest] with what decided it, for settings to show. */
     fun explain(name: String, hint: String?, contents: LibraryContents?): Suggestion {
-        byName(name)?.let { return Suggestion(it, PlaceReason.NAME) }
+        byPlainName(name)?.let { return Suggestion(it, PlaceReason.NAME) }
         val agent = hint?.lowercase()
         if (agent != null && ANIME_AGENTS.any { it in agent }) return Suggestion(RailSection.ANIME, PlaceReason.AGENT)
-        val c = contents?.takeIf { it.titles >= MIN_TITLES } ?: return Suggestion(null, PlaceReason.NONE)
+        val c = contents?.takeIf { it.titles >= MIN_TITLES }
+        c?.let(::byContents)?.let { return it }
+        val kidsFits = c == null || c.grownUp < c.titles * GROWN_UP_SHARE
+        return byVagueName(name, kidsFits)?.let { Suggestion(it, PlaceReason.NAME) } ?: Suggestion(null, PlaceReason.NONE)
+    }
+
+    /** The section most of a library's titles belong in, or null when they don't agree. */
+    private fun byContents(c: LibraryContents): Suggestion? {
         fun most(n: Int) = n >= c.titles * SHARE
         return when {
             most(c.adultRated) -> Suggestion(RailSection.ADULT, PlaceReason.ADULT_RATINGS)
             most(c.kidsRated) -> Suggestion(RailSection.KIDS, PlaceReason.KIDS_RATINGS)
             most(c.anime) -> Suggestion(RailSection.ANIME, PlaceReason.ANIME_GENRE)
             most(c.sport) -> Suggestion(RailSection.SPORT, PlaceReason.SPORT_GENRE)
-            else -> Suggestion(null, PlaceReason.NONE)
+            else -> null
         }
     }
 
+    /** The section a name alone points to: what it says plainly, then what it may mean. */
+    internal fun byName(name: String, viewerLanguage: String = java.util.Locale.getDefault().language): RailSection? =
+        byPlainName(name) ?: byVagueName(name, viewerLanguage = viewerLanguage)
+
+    /** The section a name plainly says: an adult word wins, then Kids, Anime and Sport. */
+    private fun byPlainName(name: String): RailSection? {
+        val words = words(name)
+        // "Young Adult" is for teenagers.
+        val adult = words.withIndex().any { (i, word) -> word in ADULT_NAMES && !(word.startsWith("adult") && words.getOrNull(i - 1) == "young") }
+        return if (adult) RailSection.ADULT else words.firstNotNullOfOrNull { NAMES[it] }
+    }
+
     /**
-     * The section a name points to: an adult word wins, then Kids, Anime and Sport, then a word for somewhere else.
+     * The section a name may mean: Kids when [kidsFits], then a word for somewhere else.
      * [viewerLanguage] is the viewer's own language code, whose words don't count as foreign.
      */
-    internal fun byName(name: String, viewerLanguage: String = java.util.Locale.getDefault().language): RailSection? {
+    private fun byVagueName(
+        name: String,
+        kidsFits: Boolean = true,
+        viewerLanguage: String = java.util.Locale.getDefault().language,
+    ): RailSection? {
         val words = words(name)
-        if (words.any { it in ADULT_NAMES }) return RailSection.ADULT
-        words.firstNotNullOfOrNull { NAMES[it] }?.let { return it }
+        if (kidsFits && words.any { it in VAGUE_KIDS_NAMES }) return RailSection.KIDS
         val own = ownLanguage(viewerLanguage)
         val foreign = words.any { it in FOREIGN_NAMES && FOREIGN_NAMES[it] != own }
         return if (foreign) RailSection.FOREIGN else null
@@ -145,11 +176,13 @@ object LibraryPlacer {
         adultRated = titles.count { (rating, genres) -> isAdultRating(rating) || genres.any(::isAdultGenre) },
         anime = titles.count { (_, genres) -> genres.any(::isAnimeGenre) },
         sport = titles.count { (_, genres) -> genres.any(::isSportGenre) },
+        grownUp = titles.count { (rating, _) -> isGrownUpRating(rating) },
     )
 
     /** Children's age ratings, as servers report them (US, UK, Australia and similar). */
     fun isKidsRating(rating: String?): Boolean = tv.halko.app.core.model.AgeRatings.isKids(rating)
     fun isAdultRating(rating: String?): Boolean = tv.halko.app.core.model.AgeRatings.isAdult(rating)
+    fun isGrownUpRating(rating: String?): Boolean = tv.halko.app.core.model.AgeRatings.isGrownUp(rating)
     fun isAdultGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("adult", "erotic", "erotica", "xxx", "porn", "pornography", "pornographic", "hentai")
     fun isAnimeGenre(genre: String): Boolean = genre.trim().equals("anime", ignoreCase = true)
     fun isSportGenre(genre: String): Boolean = genre.trim().lowercase() in setOf("sport", "sports")

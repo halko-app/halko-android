@@ -9,8 +9,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LibraryPlacerTest {
-    private fun contents(titles: Int = 20, kids: Int = 0, adult: Int = 0, anime: Int = 0, sport: Int = 0) =
-        LibraryContents(titles, kids, adult, anime, sport)
+    private fun contents(titles: Int = 20, kids: Int = 0, adult: Int = 0, anime: Int = 0, sport: Int = 0, grownUp: Int = 0) =
+        LibraryContents(titles, kids, adult, anime, sport, grownUp)
 
     @Test
     fun `names pick the section`() {
@@ -109,8 +109,45 @@ class LibraryPlacerTest {
     }
 
     @Test
-    fun `the name beats the contents`() {
+    fun `a plain name beats the contents`() {
         assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Kids", null, contents(adult = 20)))
+        assertEquals(RailSection.ANIME, LibraryPlacer.suggest("Anime", null, contents(kids = 20)))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Adults", null, contents(kids = 20)))
+    }
+
+    @Test
+    fun `what a library holds beats a vague name`() {
+        assertEquals(RailSection.ANIME, LibraryPlacer.suggest("Animation", null, contents(anime = 18)))
+        assertEquals(RailSection.ANIME, LibraryPlacer.suggest("Japanese", null, contents(anime = 18)))
+        assertEquals(RailSection.ANIME, LibraryPlacer.suggest("Japanese Shows", "com.plexapp.agents.hama", null))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("World", null, contents(kids = 18)))
+        assertEquals(RailSection.SPORT, LibraryPlacer.suggest("International", null, contents(sport = 18)))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Family", null, contents(adult = 18)))
+    }
+
+    @Test
+    fun `a vague name decides when the contents don't`() {
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animation", null, contents(kids = 10, anime = 6)))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Family", null, contents(titles = 4, anime = 4)))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("Korean", null, contents(anime = 8)))
+        assertEquals(PlaceReason.NAME, LibraryPlacer.explain("Korean", null, contents(anime = 8)).reason)
+    }
+
+    @Test
+    fun `a vague name doesn't put grown-up titles in Kids`() {
+        assertNull(LibraryPlacer.suggest("Animation", null, contents(grownUp = 10)))
+        assertNull(LibraryPlacer.suggest("Family", null, contents(grownUp = 10)))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Animation", null, contents(grownUp = 9)))
+        assertEquals(RailSection.KIDS, LibraryPlacer.suggest("Kids", null, contents(grownUp = 20)))
+        assertEquals(RailSection.FOREIGN, LibraryPlacer.suggest("Korean Animation", null, contents(grownUp = 10)))
+    }
+
+    @Test
+    fun `young adult isn't Adults, unless another word says so`() {
+        assertNull(LibraryPlacer.suggest("Young Adult", null, null))
+        assertNull(LibraryPlacer.suggest("Young-Adults", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Young Adult XXX", null, null))
+        assertEquals(RailSection.ADULT, LibraryPlacer.suggest("Adult, Young", null, null))
     }
 
     @Test
@@ -133,7 +170,7 @@ class LibraryContentsTest {
             "PG-13" to listOf("Sports"),
             "R" to listOf("Erotic"),
         ))
-        assertEquals(LibraryContents(titles = 6, kidsRated = 2, adultRated = 2, anime = 1, sport = 1), c)
+        assertEquals(LibraryContents(titles = 6, kidsRated = 2, adultRated = 2, anime = 1, sport = 1, grownUp = 2), c)
     }
 
     @Test
