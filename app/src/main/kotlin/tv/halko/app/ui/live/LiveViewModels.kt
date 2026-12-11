@@ -1018,6 +1018,56 @@ class LivePlayerViewModel(
         }
     }
 
+    // ---- Refreshing the playlist
+
+    private val _playlistNote = MutableStateFlow<String?>(null)
+    /** How the playlist update asked for here is going, or null when there is nothing to say. */
+    val playlistNote: StateFlow<String?> = _playlistNote.asStateFlow()
+    private var playlistJob: Job? = null
+
+    /** Downloads the playing channel's playlist and guide again. What's playing carries on. */
+    fun refreshPlaylist() {
+        val id = _info.value?.channel?.playlist ?: return
+        if (playlistJob?.isActive == true) return
+        playlistJob = viewModelScope.launch {
+            _playlistNote.value = "Updating playlist…"
+            manager.startRefreshing(id).join()
+            val status = manager.status.value[id]
+            val note = playlistUpdateNote(status)
+            if (status != null && status.error == null) takeUpdatedPlaylist()
+            _playlistNote.value = note
+            delay(PLAYLIST_NOTE_MS)
+            _playlistNote.value = null
+        }
+    }
+
+    /** The updated channels and guide, for switching, "Try again" and the details on screen. */
+    private suspend fun takeUpdatedPlaylist() {
+        val key = groupKeyNow
+        val asked = requested ?: return
+        val fresh = withContext(Dispatchers.IO) { manager.channel(asked.channel.playlist, asked.channel.id) } ?: return
+        val list = if (channels.isEmpty()) emptyList() else withContext(Dispatchers.IO) { manager.channelsFor(key) }
+        val guide = guideFor(fresh)
+        // The viewer went to another channel or group while this was read: theirs stays.
+        if (requested !== asked || groupKeyNow != key) return
+        requested = asked.copy(channel = fresh)
+        val found = list.indexOfFirst { it.playlist == fresh.playlist && it.id == fresh.id }
+        if (found >= 0) {
+            clearPeek()
+            channels = list
+            index = found
+        }
+        val shown = _info.value?.takeIf { it.channel.playlist == fresh.playlist && it.channel.id == fresh.id } ?: return
+        val now = System.currentTimeMillis()
+        val current = if (asked.startOver != null) shown.now else guide.firstOrNull { it.isLiveAt(now) }
+        _info.value = shown.copy(
+            channel = fresh,
+            now = current,
+            next = guide.firstOrNull { it.startEpochMs >= (current?.endEpochMs ?: now) },
+            position = if (channels.isNotEmpty()) "${index + 1} / ${channels.size}" else "",
+        )
+    }
+
     // ---- Sleep timer
 
     private val _sleepAt = MutableStateFlow<Long?>(null)
@@ -1106,5 +1156,6 @@ class LivePlayerViewModel(
         const val MAX_RECONNECTS = 3
         const val RECONNECT_BASE_MS = 2_000L
         const val RECENT_SHOWN = 8
+        const val PLAYLIST_NOTE_MS = 4_000L
     }
 }
