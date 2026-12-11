@@ -883,7 +883,7 @@ class PlayerViewModel(
         reloadSeek.cancel()
         val next = if (isTrailer) CinemaQueue.after(ref) else null
         if (next != null) {
-            _playNext.value = next
+            moveOn(next)
             return
         }
         val episode = _nowPlaying.value?.takeIf { it.type == tv.halko.app.core.model.MediaType.EPISODE }
@@ -933,7 +933,7 @@ class PlayerViewModel(
         seriesThere = null
         hereOffered = false
         PlayFallbacks[there] = listOf(ref)
-        _playNext.value = there
+        moveOn(there)
     }
 
     /**
@@ -1087,7 +1087,7 @@ class PlayerViewModel(
 
     /** Leaves the remaining trailers out. */
     fun skipToFilm() {
-        CinemaQueue.film()?.let { _playNext.value = it }
+        CinemaQueue.film()?.let(::moveOn)
     }
 
     /** A short reason for the server, from Media3's error code. */
@@ -1525,7 +1525,7 @@ class PlayerViewModel(
                 val autoPlay = settings.autoPlayNext && !clock.jumped
                 val countdown = upNext.tick(System.currentTimeMillis(), inCredits, autoPlay, p.isPlaying)
                 if (countdown == 0 && next != null) {
-                    _playNext.value = next.ref
+                    moveOn(next.ref)
                     break
                 }
                 _overlay.value = PlayerOverlay(
@@ -1545,16 +1545,16 @@ class PlayerViewModel(
     }
 
     fun playNextNow() {
-        nextEpisode?.let { _playNext.value = it.ref }
+        nextEpisode?.let { moveOn(it.ref) }
     }
 
     fun playPrevious() {
-        previousEpisode?.let { _playNext.value = it.ref }
+        previousEpisode?.let { moveOn(it.ref) }
     }
 
     /** Switches to another episode from the in-player list. */
     fun playEpisode(episode: MediaRef) {
-        if (episode != ref) _playNext.value = episode
+        if (episode != ref) moveOn(episode)
     }
 
     fun dismissUpNext() {
@@ -1651,6 +1651,18 @@ class PlayerViewModel(
      */
     private fun closeUnused(s: PlaybackSession, startPositionMs: Long?) {
         sendStop { s.stop(startPositionMs ?: 0L, 0) }
+    }
+
+    /**
+     * Moves on to [next], in a player screen of its own. The stop goes first: this player is only cleared once its screen
+     * has gone, and by then the next one has looked for stops to wait for and started. A server still converting for this
+     * one would end the next one's stream, or refuse it. The player stops too, so it doesn't read a stream that is gone.
+     */
+    private fun moveOn(next: MediaRef) {
+        reconnectJob?.cancel()
+        endSession()
+        player?.exo?.stop()
+        _playNext.value = next
     }
 
     /**
