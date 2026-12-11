@@ -180,7 +180,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - 🔄 **Quality settings**: Pick a resolution or a bitrate limit, test your connection, and choose what happens when a stream buffers.
 - 🔄 **Say what happened**: When Halko switches to another server's copy or stops trying, it says why in plain words, such as "Den is offline. Playing from Media box." It also says so when your server ends a play that stayed paused too long. It also says so when a Plex server won't allow playback away from home.
 - 🔄 **High-end files**: Dolby Vision profile 7, TrueHD Atmos and DTS:X checked on boxes that can't play them directly, with a clean fallback where they fail.
-- ⬜ **Faster start-up and play**: Halko opens sooner, and Play starts sooner because a title page gets playback ready as it opens.
+- 🧪 **Faster start-up**: Halko opens sooner.
 - 🧪 **Small playback choices**: Skip intros always, never or after asking; a "Still watching?" check; mouse and pointer support; and a time limit for Continue watching (off unless you turn it on).
 - ✅ **Sensible watched points**: A title counts as watched only near its real end, and as started only after a real play.
 
@@ -188,7 +188,6 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 
 - ✅ **Set-up help for Trakt and Simkl**: Step-by-step help for registering your own client ID.
 - ⬜ **TMDB account**: Sign in to TMDB for your watchlist, ratings, favourites and lists.
-- ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
 - ✅ **A Services section**: Streaming services get their own place, in the side menu on TV and in the bar at the bottom on phones, showing what you already have.
 - ✅ **A watchlist for what's coming**: Add films and shows before they're out. Halko keeps the list itself, in step with your tracking services, and shows what's ready, what's coming and when. Watched films leave your watchlist by themselves.
 - ✅ **Cast pages with what's next**: See an actor's upcoming work and add it to your watchlist, and sort their credits by popularity, date, rating or box office.
@@ -285,6 +284,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 ### After 1.0 ⬜
 
 - ⬜ **Music, audiobooks and photos**: Your servers' music, audiobook and photo libraries.
+- ⬜ **Anime trackers**: Keep anime history in step with anime tracking services.
 
 ### Being considered 💭
 
