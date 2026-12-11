@@ -63,9 +63,15 @@ class TouchReorder internal constructor(
         if (dragging == null) preview = null
     }
 
+    // The order on screen when the row was lifted, which an earlier move still being saved may have put there.
+    private var lifted: List<ReorderEntry> = emptyList()
+
     fun lift(key: String) {
+        // A second finger on another row: one at a time.
+        if (dragging.let { held -> held != null && shown.any { it.key == held } }) return
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        preview = saved
+        lifted = shown
+        preview = lifted
         dragging = key
         offset = 0f
         travel = 0f
@@ -83,12 +89,18 @@ class TouchReorder internal constructor(
         if (shift == 0f) return
         // Moving the top row on screen would otherwise scroll the list along with it.
         list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
-        preview = ReorderMoves.moved(order, key, delta)
+        showMoved(delta)
         offset -= shift
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    fun drag(change: PointerInputChange, y: Float) {
+    /** Shows the lifted row [delta] places on. */
+    internal fun showMoved(delta: Int) {
+        preview = ReorderMoves.moved(preview ?: return, dragging ?: return, delta)
+    }
+
+    fun drag(key: String, change: PointerInputChange, y: Float) {
+        if (dragging != key) return
         change.consume()
         offset += y
         travel += y
@@ -101,12 +113,24 @@ class TouchReorder internal constructor(
      */
     fun release(key: String) {
         if (dragging != key) return
-        val delta = ReorderMoves.drop(saved, preview ?: saved, key)
+        // Moves are saved one after another, so this one is counted from where it was lifted: an earlier one will have
+        // been saved by then. If rows have come or gone meanwhile, what is saved now is the better guide.
+        val from = if (sameRows(lifted, saved)) lifted else saved
+        val left = keys(from).toSet()
+        val delta = ReorderMoves.drop(from, preview.orEmpty().filter { it.key in left }, key)
         dragging = null
         offset = 0f
         val entry = saved.firstOrNull { it.key == key }
-        if (entry == null || delta == 0) preview = null else onMove(entry, delta)
+        when {
+            entry != null && delta != 0 -> onMove(entry, delta)
+            // Put back: an earlier move that is still being saved stays on screen.
+            else -> preview = from.takeIf { sameRows(it, saved) && keys(it) != keys(saved) }
+        }
     }
+
+    private fun keys(order: List<ReorderEntry>) = order.map { it.key }
+
+    private fun sameRows(a: List<ReorderEntry>, b: List<ReorderEntry>) = keys(a).toSet() == keys(b).toSet()
 
     /** Moves row [key] one place up (negative [direction]) or down at once: for screen readers' Move up and Move down. */
     fun nudge(key: String, direction: Int) {
@@ -162,7 +186,7 @@ fun Modifier.touchReorderLift(state: TouchReorder, key: String): Modifier {
 fun Modifier.touchReorderHold(state: TouchReorder, key: String): Modifier = pointerInput(state, key) {
     detectDragGesturesAfterLongPress(
         onDragStart = { state.lift(key) },
-        onDrag = { change, amount -> state.drag(change, amount.y) },
+        onDrag = { change, amount -> state.drag(key, change, amount.y) },
         onDragEnd = { state.release(key) },
         onDragCancel = { state.release(key) },
     )
@@ -172,7 +196,7 @@ fun Modifier.touchReorderHold(state: TouchReorder, key: String): Modifier = poin
 fun Modifier.touchReorderHandle(state: TouchReorder, key: String): Modifier = pointerInput(state, key) {
     detectDragGestures(
         onDragStart = { state.lift(key) },
-        onDrag = { change, amount -> state.drag(change, amount.y) },
+        onDrag = { change, amount -> state.drag(key, change, amount.y) },
         onDragEnd = { state.release(key) },
         onDragCancel = { state.release(key) },
     )
