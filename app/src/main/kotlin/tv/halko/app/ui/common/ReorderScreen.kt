@@ -60,6 +60,8 @@ data class ReorderEntry(
     val image: String? = null,
     /** The service a row comes from (online lists), shown as its logo before the name. */
     val logo: Integration? = null,
+    /** Always shown: it can be moved but not hidden (the phone's list). */
+    val fixed: Boolean = false,
 )
 
 /**

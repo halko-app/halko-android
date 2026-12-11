@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import tv.halko.app.core.model.MediaRef
+import tv.halko.app.data.settings.PhoneBar
 
 enum class TopLevel(
     val route: String,
@@ -80,19 +81,37 @@ fun railItems(
 }
 
 /**
- * The phone's bottom bar, by the TV rail's rules: Live TV needs a playlist ([liveTv]) and Services a TMDB key and a
- * chosen service ([services]); each stays while its screen is open ([current]).
+ * The phone's bottom bar as [bar] arranges it, by the TV rail's rules: Live TV needs a playlist ([liveTv]) and Services
+ * a TMDB key and a chosen service ([services]). A place that is off the bar still shows while its screen is open
+ * ([current]). Home is always first and Library is always there: it leads to the rest ([offMobileNav]).
  */
-fun mobileNavItems(liveTv: Boolean, services: Boolean = false, current: TopLevel? = null): List<TopLevel> =
-    MobileNav
-        .filter { it != TopLevel.LIVE_TV || liveTv || current == TopLevel.LIVE_TV }
-        .filter { it != TopLevel.SERVICES || services || current == TopLevel.SERVICES }
+fun mobileNavItems(liveTv: Boolean, services: Boolean = false, current: TopLevel? = null, bar: PhoneBar = PhoneBar()): List<TopLevel> =
+    listOf(TopLevel.HOME) + arrangedMobileNav(bar).filter { it == current || (setUp(it, liveTv, services) && !hiddenFromBar(it, bar)) }
+
+/** The places taken off the phone's bar that are set up, which Library shows at its top. */
+fun offMobileNav(liveTv: Boolean, services: Boolean, bar: PhoneBar): List<TopLevel> =
+    arrangedMobileNav(bar).filter { hiddenFromBar(it, bar) && setUp(it, liveTv, services) }
+
+/** The bar's places after Home, hidden or not, in [bar]'s order. */
+fun arrangedMobileNav(bar: PhoneBar): List<TopLevel> =
+    bar.arranged(MobileNavPlaces).mapNotNull { route -> MobileNav.firstOrNull { it.route == route } }
+
+fun hiddenFromBar(place: TopLevel, bar: PhoneBar): Boolean = place != TopLevel.LIBRARY && place.route in bar.hidden
+
+private fun setUp(place: TopLevel, liveTv: Boolean, services: Boolean) = when (place) {
+    TopLevel.LIVE_TV -> liveTv
+    TopLevel.SERVICES -> services
+    else -> true
+}
 
 /**
  * Bottom bar on phones: five at most. Settings (with profiles and sources) opens from the logo at the top of Home
  * ([TopLevel.MORE] is its route); Search is the icon beside it.
  */
 val MobileNav = listOf(TopLevel.HOME, TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.SERVICES, TopLevel.LIBRARY)
+
+/** The places on the bar that can be moved: all but Home, by route. */
+val MobileNavPlaces: List<String> = MobileNav.drop(1).map { it.route }
 
 object Routes {
     const val SOURCES = "sources"
@@ -156,6 +175,8 @@ object Routes {
     const val APPEARANCE_OPEN = "settings/appearance?open={open}"
     fun appearanceOpening(rowKey: String) = "settings/appearance?open=${Uri.encode(rowKey)}"
     const val HOME_ROWS = "settings/appearance/home"
+    /** The phone's bottom bar: its order, and which places it shows. */
+    const val PHONE_BAR = "settings/appearance/bar"
     const val TITLE_SCORES = "settings/appearance/scores"
     /** The same page with one row already picked up, from a card's menu. */
     const val HOME_ROWS_PICK = "settings/appearance/home?pick={pick}"

@@ -13,11 +13,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tv.halko.app.data.settings.LibrarySection
+import tv.halko.app.data.settings.PhoneBar
 import tv.halko.app.data.settings.PosterOverlays
 import tv.halko.app.data.settings.ScoreBadge
 import tv.halko.app.data.settings.SettingsRepository
+import tv.halko.app.ui.common.ReorderEntry
 import tv.halko.app.ui.live.SettingRow
 import tv.halko.app.ui.live.settingsGroup
+import tv.halko.app.ui.navigation.MobileNavPlaces
+import tv.halko.app.ui.navigation.TopLevel
+import tv.halko.app.ui.navigation.arrangedMobileNav
+import tv.halko.app.ui.navigation.hiddenFromBar
 
 /** Settings › Appearance: the home screen and what poster cards show. Each row cycles or toggles on OK / tap. */
 class AppearanceSettingsViewModel(
@@ -120,6 +126,40 @@ class AppearanceSettingsViewModel(
 
     fun resetHomeOrder() {
         viewModelScope.launch { repository.resetHomeOrder() }
+    }
+
+    val phoneBar: StateFlow<PhoneBar> = repository.phoneBar.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PhoneBar())
+
+    /** The phone's row for its bottom bar, naming the places on it now. */
+    fun phoneBarRow(onBar: List<TopLevel>, onOpen: () -> Unit): SettingRow =
+        SettingRow("Menu bar", "", detail = onBar.joinToString { it.label }, opens = true, onClick = onOpen)
+
+    /** [liveTv] and [services] are whether those two are set up: one that isn't says what it needs. */
+    fun phoneBarEntries(bar: PhoneBar, liveTv: Boolean, services: Boolean): List<ReorderEntry> = arrangedMobileNav(bar).map { place ->
+        ReorderEntry(
+            key = place.route,
+            name = place.label,
+            detail = when (place) {
+                TopLevel.LIVE_TV -> "Shows once you add a playlist".takeUnless { liveTv }
+                TopLevel.SERVICES -> "Shows once you add a TMDB key and choose a service".takeUnless { services }
+                TopLevel.LIBRARY -> "Always on the bar"
+                else -> null
+            },
+            hidden = hiddenFromBar(place, bar),
+            fixed = place == TopLevel.LIBRARY,
+        )
+    }
+
+    fun togglePhoneBar(entry: ReorderEntry) {
+        if (!entry.fixed) updatePhoneBar { it.toggled(entry.key) }
+    }
+
+    fun movePhoneBar(entry: ReorderEntry, delta: Int) = updatePhoneBar { it.moved(entry.key, delta, MobileNavPlaces) }
+
+    fun resetPhoneBar() = updatePhoneBar { null }
+
+    private fun updatePhoneBar(change: (PhoneBar) -> PhoneBar?) {
+        viewModelScope.launch { repository.updatePhoneBar(MobileNavPlaces, change) }
     }
 
     private fun update(change: (PosterOverlays) -> PosterOverlays) {
