@@ -62,6 +62,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -170,13 +173,13 @@ private fun TvHomeRows(
         state = listState,
         contentPadding = PaddingValues(top = if (hasFeatured) 0.dp else TvSafeVertical, bottom = TvSafeVertical),
         verticalArrangement = Arrangement.spacedBy(RowGap),
-        modifier = Modifier.fillMaxSize().then(backToTop(listState, first)).onPreviewKeyEvent {
+        modifier = Modifier.fillMaxSize().featuredFade(listState).then(backToTop(listState, first)).onPreviewKeyEvent {
             if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) firstFocusDone[0] = true
             false
         },
     ) {
         if (hasFeatured) {
-            item(key = "featured") {
+            item(key = FEATURED_KEY) {
                 TvFeatured(
                     state.featured,
                     primary = first,
@@ -359,12 +362,7 @@ private fun TvRowEndCard(end: tv.halko.app.data.HomeRow.End, modifier: Modifier 
         ) {
             Icon(rowEndIcon(end), contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            Text(
-                end.label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+            tv.halko.app.ui.common.FittedLabel(end.label, MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -578,6 +576,31 @@ private fun TvOnNowCard(card: OnNowCard, onClick: () -> Unit, modifier: Modifier
 
 /** Just over half the screen, so the whole first row shows on arrival: its cards, their names and the line under them. */
 private val FeaturedHeight = 296.dp
+
+private const val FEATURED_KEY = "featured"
+
+/** How far below the featured title the page colour fades out. */
+private val FeaturedFade = 96.dp
+
+/**
+ * Below the featured title, the page colour fades into the focused title's backdrop, which would otherwise begin at a
+ * hard line. The fade shrinks as the featured title scrolls off, so it is gone by the time the list drops that title.
+ */
+@Composable
+private fun Modifier.featuredFade(list: androidx.compose.foundation.lazy.LazyListState): Modifier {
+    val background = MaterialTheme.colorScheme.background
+    return drawBehind {
+        val featured = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == FEATURED_KEY } ?: return@drawBehind
+        val edge = (featured.offset + featured.size).toFloat()
+        val fade = minOf(FeaturedFade.toPx(), edge)
+        if (fade <= 0f) return@drawBehind
+        drawRect(
+            Brush.verticalGradient(0f to background, 1f to background.copy(alpha = 0f), startY = edge, endY = edge + fade),
+            topLeft = Offset(0f, edge),
+            size = Size(size.width, fade),
+        )
+    }
+}
 private val ContinueCardWidth = 256.dp
 
 /** Gap between rows on Home and in libraries. */
@@ -686,10 +709,15 @@ fun TvPosterCard(
 /** Between a poster's title and the year under it, so a two-line title doesn't run into it. */
 internal val PosterTextGap = 3.dp
 
+internal const val POSTER_NAME_LINE_HEIGHT = 1.2f
+
+/** Under a row's title, before its cards. */
+internal val RowTitleGap = 8.dp
+
 /** A poster's title, set close so its two lines read as one name. */
 @Composable
 internal fun posterTitleStyle() = MaterialTheme.typography.bodyMedium.copy(
-    lineHeight = 1.2.em,
+    lineHeight = POSTER_NAME_LINE_HEIGHT.em,
     // A soft shadow keeps coloured names readable over a backdrop.
     shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f), blurRadius = 4f),
 )
@@ -772,7 +800,7 @@ internal fun TvRowTitle(title: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.onBackground,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(start = TvSafeHorizontal, bottom = 8.dp),
+        modifier = modifier.padding(start = TvSafeHorizontal, bottom = RowTitleGap),
     )
 }
 

@@ -75,6 +75,9 @@ object AgeRatings {
         }
     }
 
+    /** Rated for grown-ups: R, TV-MA, MA 15+ and above. */
+    fun isGrownUp(raw: String?): Boolean = maturity(raw) == ADULT
+
     /** Children's ratings, as servers report them. */
     fun isKids(raw: String?): Boolean = bareText(raw)?.replace(" ", "") in KIDS
 

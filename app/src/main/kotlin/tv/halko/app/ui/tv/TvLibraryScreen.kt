@@ -180,31 +180,33 @@ private fun LibraryGrid(state: LibraryUiState, onLoadMore: () -> Unit, onShowing
         runCatching { jumpFocus.requestFocus() }
     }
     Row(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
-            state = grid,
-            contentPadding = PaddingValues(
-                start = TvSafeHorizontal,
-                end = if (state.showJumpBar) 12.dp else TvSafeHorizontal,
-                bottom = TvSafeVertical,
-                top = 8.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(PosterGap),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.weight(1f).fillMaxHeight().then(backToTop(grid)),
-        ) {
-            items(content.size, key = { content.key(it) }) { index ->
-                if (content.spine == null && index >= content.size - PREFETCH_DISTANCE) {
-                    LaunchedEffect(content.size) { onLoadMore() }
+        TvRowPivot(gridPivot(16.dp)) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
+                state = grid,
+                contentPadding = PaddingValues(
+                    start = TvSafeHorizontal,
+                    end = if (state.showJumpBar) 12.dp else TvSafeHorizontal,
+                    bottom = TvSafeVertical,
+                    top = 8.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.weight(1f).fillMaxHeight().then(backToTop(grid)),
+            ) {
+                items(content.size, key = { content.key(it) }) { index ->
+                    if (content.spine == null && index >= content.size - PREFETCH_DISTANCE) {
+                        LaunchedEffect(content.size) { onLoadMore() }
+                    }
+                    val item = content.item(index)
+                    TvPosterCard(
+                        item = item,
+                        onClick = { item?.let { onOpenItem(it.ref) } },
+                        modifier = if (index == jumpTarget) Modifier.focusRequester(jumpFocus) else Modifier,
+                        fillCell = true,
+                        focusKey = content.focusKey(index),
+                    )
                 }
-                val item = content.item(index)
-                TvPosterCard(
-                    item = item,
-                    onClick = { item?.let { onOpenItem(it.ref) } },
-                    modifier = if (index == jumpTarget) Modifier.focusRequester(jumpFocus) else Modifier,
-                    fillCell = true,
-                    focusKey = content.focusKey(index),
-                )
             }
         }
         if (state.showJumpBar) {
