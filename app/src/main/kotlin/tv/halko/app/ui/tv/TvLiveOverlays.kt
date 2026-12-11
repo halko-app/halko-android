@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.AspectRatio
@@ -87,13 +88,13 @@ import kotlinx.coroutines.delay
 import tv.halko.app.ui.theme.onMouseMove
 
 /** What the OK overlay can do. */
-enum class LiveAction { GUIDE, PLAY_PAUSE, CATCHUP, RESTART, START_OVER, BACK_TO_LIVE, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO }
+enum class LiveAction { GUIDE, PLAY_PAUSE, CATCHUP, RESTART, START_OVER, BACK_TO_LIVE, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO, REFRESH_PLAYLIST }
 
 /**
  * The OK overlay, top to bottom: channel and programme details with the stream's badges; the seek row (back,
  * the selectable seek bar that scrubs into the archive, forward, then Start over or Back to live, and Restart);
  * on Down, recent channels with "Clear recent" at the end; and, on Down from there, the rest of the actions as named icons
- * (EPG, catch-up, audio, subtitles, aspect ratio, sleep timer, stream info). Playback carries on behind it, and it closes by itself after [timeoutMs] without a key press (0 = stays open).
+ * (EPG, catch-up, audio, subtitles, aspect ratio, sleep timer, stream info, refresh playlist). Playback carries on behind it, and it closes by itself after [timeoutMs] without a key press (0 = stays open).
  */
 @Composable
 fun LiveNowOverlay(
@@ -140,6 +141,15 @@ fun LiveNowOverlay(
     if (mouse) allRows = true
     var moreOpen by remember { mutableStateOf(false) }
     var moreHadFocus by remember { mutableStateOf(false) }
+    var moreFocused by remember { mutableStateOf(false) }
+    // Moving from one action to the next reads as no focus for an instant, so the row folds only once it's really gone.
+    LaunchedEffect(moreFocused) {
+        if (!moreFocused && moreHadFocus) {
+            androidx.compose.runtime.withFrameNanos { }
+            moreOpen = false
+            moreHadFocus = false
+        }
+    }
     LaunchedEffect(moreOpen) {
         if (moreOpen) {
             androidx.compose.runtime.withFrameNanos { }
@@ -309,23 +319,29 @@ fun LiveNowOverlay(
                 add(Triple(LiveAction.ASPECT, Icons.Rounded.AspectRatio, "Aspect ratio"))
                 add(Triple(LiveAction.SLEEP, Icons.Rounded.Bedtime, "Sleep timer"))
                 add(Triple(LiveAction.INFO, Icons.Rounded.Info, "Stream info"))
+                add(Triple(LiveAction.REFRESH_PLAYLIST, Icons.Rounded.CloudSync, "Refresh playlist"))
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 // Folds away again once focus goes back up.
                 modifier = Modifier.onFocusChanged {
+                    moreFocused = it.hasFocus
                     if (it.hasFocus) moreHadFocus = true
-                    else if (moreHadFocus) { moreOpen = false; moreHadFocus = false }
                 },
             ) {
-                actions.forEach { (action, icon, label) ->
+                actions.forEach { (action, icon, label) -> key(action) {
                     PlayerAction(
                         icon,
                         label,
                         onClick = { onAction(action) },
-                        modifier = if (action == LiveAction.GUIDE) Modifier.focusRequester(guideFocus) else Modifier,
+                        modifier = when (action) {
+                            LiveAction.GUIDE -> Modifier.focusRequester(guideFocus)
+                            // Right stops at the end rather than jumping up to the seek row.
+                            actions.last().first -> Modifier.focusProperties { right = FocusRequester.Cancel }
+                            else -> Modifier
+                        },
                     )
-                }
+                } }
             }
         }
     }

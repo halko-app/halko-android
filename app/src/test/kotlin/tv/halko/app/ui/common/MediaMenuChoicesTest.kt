@@ -20,6 +20,7 @@ import tv.halko.app.ui.common.MenuAction.PLAY_FROM_START
 import tv.halko.app.ui.common.MenuAction.PLAY_NEXT
 import tv.halko.app.ui.common.MenuAction.REMOVE_CONTINUE
 import tv.halko.app.ui.common.MenuAction.SHUFFLE
+import tv.halko.app.ui.common.MenuAction.UNWATCHED
 import tv.halko.app.ui.common.MenuAction.WATCHED
 import tv.halko.app.ui.common.MenuAction.WATCHLIST
 
@@ -51,21 +52,36 @@ class MediaMenuChoicesTest {
         assertTrue(PLAY_FROM !in actions(MenuFacts(type = MediaType.EPISODE, copies = 3)))
     }
 
-    @Test fun aFullFilmMenuStopsAtSix() {
+    @Test fun anythingStartedCanBeMarkedUnwatched() {
+        assertTrue(UNWATCHED !in actions(film))
+        assertEquals(listOf("Mark as watched", "Mark as unwatched"), labels(film.copy(partWatched = true)).subList(2, 4))
+        // Watched: only the one that changes something.
+        assertEquals(listOf(PLAY, UNWATCHED, WATCHLIST, FAVOURITE), actions(film.copy(watched = true)))
+        assertTrue(UNWATCHED !in actions(film.copy(watched = true, canMarkWatched = false)))
+    }
+
+    @Test fun aShowAsksAgainBeforeEveryEpisodeIsCleared() {
+        val show = MenuFacts(type = MediaType.SHOW, canMarkWatched = true)
+        assertEquals("Mark as unwatched", labels(show).last())
+        assertEquals(CONFIRM_UNWATCHED, labels(show.copy(confirmUnwatched = true)).last())
+        assertEquals(actions(show), actions(show.copy(confirmUnwatched = true)))
+    }
+
+    @Test fun aFullFilmMenuStopsAtSeven() {
         val f = film.copy(partWatched = true, copies = 2, watchlist = MenuToggle.ON, favourite = MenuToggle.ON)
-        assertEquals(listOf(PLAY, PLAY_FROM_START, PLAY_FROM, WATCHED, WATCHLIST, FAVOURITE), actions(f))
+        assertEquals(listOf(PLAY, PLAY_FROM_START, PLAY_FROM, WATCHED, UNWATCHED, WATCHLIST, FAVOURITE), actions(f))
         assertEquals(MENU_MOST, mediaMenuChoices(f).size)
         assertEquals(listOf("Remove from watchlist", "Remove from favourites"), labels(f).takeLast(2))
     }
 
     @Test fun anEpisodeGoesToItsShow() {
         val f = MenuFacts(type = MediaType.EPISODE, partWatched = true, hasShow = true, canMarkWatched = true)
-        assertEquals(listOf(PLAY, PLAY_FROM_START, GO_TO_SHOW, WATCHED), actions(f))
+        assertEquals(listOf(PLAY, PLAY_FROM_START, GO_TO_SHOW, WATCHED, UNWATCHED), actions(f))
     }
 
     @Test fun aShowPlaysItsNextEpisodeAndShuffles() {
         val loading = MenuFacts(type = MediaType.SHOW, canMarkWatched = true, watchlist = MenuToggle.OFF)
-        assertEquals(listOf(PLAY_NEXT, SHUFFLE, WATCHED, WATCHLIST), actions(loading))
+        assertEquals(listOf(PLAY_NEXT, SHUFFLE, WATCHED, UNWATCHED, WATCHLIST), actions(loading))
         assertEquals(NEXT_EPISODE, labels(loading).first())
         val known = loading.copy(nextLoaded = true, nextLabel = "Resume S2 E5")
         assertEquals("Resume S2 E5", labels(known).first())
@@ -102,13 +118,13 @@ class MediaMenuChoicesTest {
             canMarkWatched = true,
             canHideFromContinue = true,
         )
-        assertEquals(listOf(PLAY, PLAY_FROM_START, REMOVE_CONTINUE, GO_TO_SHOW, WATCHED), actions(f))
+        assertEquals(listOf(PLAY, PLAY_FROM_START, REMOVE_CONTINUE, GO_TO_SHOW, WATCHED, UNWATCHED), actions(f))
         assertEquals("Remove from Continue watching", labels(f)[2])
     }
 
     @Test fun continueWatchingLeavesOutWatchlistAndFavourites() {
         val f = film.copy(partWatched = true, continueRow = true, canHideFromContinue = true, copies = 2, watchlist = MenuToggle.ON, favourite = MenuToggle.ON)
-        assertEquals(listOf(PLAY, PLAY_FROM_START, REMOVE_CONTINUE, WATCHED, PLAY_FROM), actions(f))
+        assertEquals(listOf(PLAY, PLAY_FROM_START, REMOVE_CONTINUE, WATCHED, UNWATCHED, PLAY_FROM), actions(f))
     }
 
     private fun copy(
@@ -186,7 +202,7 @@ class MediaMenuChoicesTest {
         assertEquals(listOf(PLAY, PLAY_FROM, WATCHED, WATCHLIST, FAVOURITE), actions(f))
     }
 
-    @Test fun servicesNeverPushTheMenuPastSixOrAheadOfPlay() {
+    @Test fun servicesNeverPushTheMenuPastSevenOrAheadOfPlay() {
         val f = film.copy(partWatched = true, copies = 2, services = 3, hasShow = false)
         val got = actions(f)
         assertEquals(MENU_MOST, got.size)
@@ -196,8 +212,8 @@ class MediaMenuChoicesTest {
 
     @Test fun aShowWithAServiceGetsPlayFromAfterItsPlayEntries() {
         val show = MenuFacts(type = MediaType.SHOW, nextLabel = "Play S1 E1", nextLoaded = true, canMarkWatched = true, services = 1)
-        assertEquals(listOf(PLAY_NEXT, SHUFFLE, PLAY_FROM, WATCHED), actions(show))
-        assertEquals(listOf(PLAY_NEXT, SHUFFLE, WATCHED), actions(show.copy(services = 0)))
+        assertEquals(listOf(PLAY_NEXT, SHUFFLE, PLAY_FROM, WATCHED, UNWATCHED), actions(show))
+        assertEquals(listOf(PLAY_NEXT, SHUFFLE, WATCHED, UNWATCHED), actions(show.copy(services = 0)))
     }
 
     @Test fun episodesAndSeasonsNeverOfferServices() {
