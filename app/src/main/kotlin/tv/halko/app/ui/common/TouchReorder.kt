@@ -41,8 +41,8 @@ class TouchReorder internal constructor(
     private val haptics: HapticFeedback,
     private val onMove: (ReorderEntry, Int) -> Unit,
 ) {
-    /** The saved order. */
-    internal var saved: List<ReorderEntry> = emptyList()
+    /** The saved order. State, so a list that arrives after the page opens is drawn. */
+    internal var saved by mutableStateOf<List<ReorderEntry>>(emptyList())
     private var preview by mutableStateOf<List<ReorderEntry>?>(null)
 
     /** The lifted row's key, while one is. */

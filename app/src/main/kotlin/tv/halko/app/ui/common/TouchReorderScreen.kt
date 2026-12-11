@@ -119,7 +119,7 @@ fun TouchReorderScreen(
                             .takeIf { it.isNotEmpty() }?.let { lines -> { Text(lines.joinToString(" · ")) } },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (showToggle) {
+                                if (showToggle && !entry.fixed) {
                                     // Named, so a screen reader says what it shows rather than only "switch, on".
                                     Switch(
                                         checked = !entry.hidden,

@@ -6,6 +6,7 @@ package tv.halko.app.ui.navigation
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import tv.halko.app.data.settings.PhoneBar
 import tv.halko.app.data.sections.RailSection
 
 class RailItemsTest {
@@ -89,5 +90,30 @@ class RailItemsTest {
         assertEquals(true, mobileNavItems(liveTv = true, services = true).size <= 5)
         assertEquals(false, TopLevel.MORE in MobileNav)
         assertEquals(false, TopLevel.SETTINGS in MobileNav)
+    }
+
+    private val bar = PhoneBar(order = listOf("library", "services", "discover", "livetv"), hidden = setOf("services", "livetv"))
+
+    @Test
+    fun `the phone bar follows its arrangement, with Home first`() {
+        assertEquals(listOf(TopLevel.HOME, TopLevel.LIBRARY, TopLevel.DISCOVER), mobileNavItems(liveTv = true, services = true, bar = bar))
+    }
+
+    @Test
+    fun `a place off the bar is on it while it is open, and in Library once it is set up`() {
+        assertEquals(
+            listOf(TopLevel.HOME, TopLevel.LIBRARY, TopLevel.SERVICES, TopLevel.DISCOVER),
+            mobileNavItems(liveTv = true, services = true, current = TopLevel.SERVICES, bar = bar),
+        )
+        assertEquals(listOf(TopLevel.SERVICES, TopLevel.LIVE_TV), offMobileNav(liveTv = true, services = true, bar = bar))
+        assertEquals(listOf(TopLevel.SERVICES), offMobileNav(liveTv = false, services = true, bar = bar))
+        assertEquals(emptyList<TopLevel>(), offMobileNav(liveTv = false, services = false, bar = PhoneBar()))
+    }
+
+    @Test
+    fun `Library can't be taken off the bar`() {
+        val bar = PhoneBar(hidden = MobileNavPlaces.toSet())
+        assertEquals(listOf(TopLevel.HOME, TopLevel.LIBRARY), mobileNavItems(liveTv = true, services = true, bar = bar))
+        assertEquals(listOf(TopLevel.DISCOVER, TopLevel.LIVE_TV, TopLevel.SERVICES), offMobileNav(liveTv = true, services = true, bar = bar))
     }
 }
