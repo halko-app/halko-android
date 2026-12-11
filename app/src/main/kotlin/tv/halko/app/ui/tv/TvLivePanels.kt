@@ -70,12 +70,13 @@ fun LiveChannelListPanel(rows: List<LiveChannelRow>, currentIndex: Int, onPick: 
     LaunchedEffect(rows.size) { if (rows.isNotEmpty()) runCatching { current.requestFocus() } }
 }
 
-enum class OptionPage { MENU, AUDIO, SUBTITLES, ASPECT, SLEEP, INFO }
+enum class OptionPage { MENU, AUDIO, SUBTITLES, ASPECT, SLEEP, GUIDE_TIME, DECODER, INFO }
 
 /** Player options (Info / Menu): tracks, aspect ratio, sleep timer, stream information. */
 @Composable
 fun LiveOptionsPanel(
-    player: Player,
+    /** Null while nothing plays: there are no tracks to choose then. */
+    player: Player?,
     streamInfo: () -> List<Pair<String, String>>,
     aspectMode: Int,
     onAspect: (Int) -> Unit,
@@ -85,6 +86,10 @@ fun LiveOptionsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     initialPage: OptionPage = OptionPage.MENU,
+    guideShift: Int = 0,
+    onGuideShift: (Int) -> Unit = {},
+    softwareDecoder: Boolean = false,
+    onSoftwareDecoder: (Boolean) -> Unit = {},
 ) {
     var page by remember { mutableStateOf(initialPage) }
     val first = remember { FocusRequester() }
@@ -95,6 +100,8 @@ fun LiveOptionsPanel(
             OptionPage.SUBTITLES -> "Subtitles"
             OptionPage.ASPECT -> "Aspect ratio"
             OptionPage.SLEEP -> "Sleep timer"
+            OptionPage.GUIDE_TIME -> "EPG time shift"
+            OptionPage.DECODER -> "Decoder"
             OptionPage.INFO -> "Stream information"
         },
         modifier,
@@ -108,17 +115,23 @@ fun LiveOptionsPanel(
                 Triple("Sleep timer · ${sleepAt?.let { "until " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "Off"}", false) { page = OptionPage.SLEEP },
                 Triple("Stream information", false) { page = OptionPage.INFO },
             )
-            OptionPage.AUDIO -> trackChoices(player.currentTracks, C.TRACK_TYPE_AUDIO, allowOff = false).map { c ->
-                Triple(c.label, c.selected) { c.select(player); onClose() }
+            OptionPage.AUDIO -> player?.let { trackChoices(it.currentTracks, C.TRACK_TYPE_AUDIO, allowOff = false) }.orEmpty().map { c ->
+                Triple(c.label, c.selected) { player?.let(c.select); onClose() }
             }
-            OptionPage.SUBTITLES -> trackChoices(player.currentTracks, C.TRACK_TYPE_TEXT, allowOff = true).map { c ->
-                Triple(c.label, c.selected) { c.select(player); onClose() }
+            OptionPage.SUBTITLES -> player?.let { trackChoices(it.currentTracks, C.TRACK_TYPE_TEXT, allowOff = true) }.orEmpty().map { c ->
+                Triple(c.label, c.selected) { player?.let(c.select); onClose() }
             }
             OptionPage.ASPECT -> LiveSettingsViewModel.ASPECT_LABELS.mapIndexed { i, label ->
                 Triple(label, i == aspectMode) { onAspect(i); onClose() }
             }
             OptionPage.SLEEP -> listOf<Int?>(null, 15, 30, 60, 90, 120).map { minutes ->
                 Triple(minutes?.let { "$it minutes" } ?: "Off", minutes == null && sleepAt == null) { onSleep(minutes); onClose() }
+            }
+            OptionPage.GUIDE_TIME -> LiveSettingsViewModel.SHIFT_HOURS.map { hours ->
+                Triple(LiveSettingsViewModel.shiftLabel(hours), hours == guideShift) { onGuideShift(hours); onClose() }
+            }
+            OptionPage.DECODER -> LiveSettingsViewModel.DECODER_LABELS.mapIndexed { i, label ->
+                Triple(label, (i == 1) == softwareDecoder) { onSoftwareDecoder(i == 1); onClose() }
             }
             OptionPage.INFO -> emptyList()
         }
@@ -142,7 +155,9 @@ fun LiveOptionsPanel(
             if (entries.isEmpty()) Text("Nothing to choose from.", color = Color.White.copy(alpha = 0.7f))
             // Start on the current choice so OK/Back behaves predictably; fall back to the first row.
             val start = entries.indexOfFirst { it.second }.coerceAtLeast(0)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = TvFocusRoom)) {
+            // Scrolled to the current choice: one further down a long list couldn't take the focus.
+            val state = androidx.compose.runtime.key(page) { rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0)) }
+            LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = TvFocusRoom)) {
                 itemsIndexed(entries) { i, (label, chosen, action) ->
                     ListItem(
                         selected = chosen,

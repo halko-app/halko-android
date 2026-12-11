@@ -173,10 +173,10 @@ class LiveSettingsViewModel(
                 SettingRow(if (onTv) "Up / Channel+ goes to" else "Channel up goes to", if (s.invertChannelSwitching) "Previous channel" else "Next channel", choices = settingChoices(listOf(false, true), s.invertChannelSwitching, { if (it) "Previous channel" else "Next channel" }) { v -> update { it.copy(invertChannelSwitching = v) } }) {
                     update { it.copy(invertChannelSwitching = !it.invertChannelSwitching) }
                 },
-                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours), choices = settingChoices((-12..12).toList(), s.epgShiftHours, ::shiftLabel) { v -> update { it.copy(epgShiftHours = v) } }) {
+                SettingRow("EPG time shift", shiftLabel(s.epgShiftHours), choices = settingChoices(SHIFT_HOURS, s.epgShiftHours, ::shiftLabel) { v -> update { it.copy(epgShiftHours = v) } }) {
                     update { it.copy(epgShiftHours = if (it.epgShiftHours >= 12) -12 else it.epgShiftHours + 1) }
                 },
-                SettingRow("Decoder", if (s.preferSoftwareDecoder) "Prefer software" else "Hardware", choices = settingChoices(listOf(false, true), s.preferSoftwareDecoder, { if (it) "Prefer software" else "Hardware" }) { v -> update { it.copy(preferSoftwareDecoder = v) } }) {
+                SettingRow("Decoder", DECODER_LABELS[if (s.preferSoftwareDecoder) 1 else 0], choices = settingChoices(listOf(false, true), s.preferSoftwareDecoder, { DECODER_LABELS[if (it) 1 else 0] }) { v -> update { it.copy(preferSoftwareDecoder = v) } }) {
                     update { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) }
                 },
             ),
@@ -218,18 +218,19 @@ class LiveSettingsViewModel(
         )
     }
 
-    private fun shiftLabel(hours: Int) = when {
-        hours == 0 -> "None"
-        hours > 0 -> "+$hours h"
-        else -> "$hours h"
-    }
-
     private fun next(options: List<Int>, current: Int) = options[(options.indexOf(current) + 1).mod(options.size)]
 
     companion object {
         val BUFFER_LABELS = listOf("Default", "Small", "Medium", "Large", "Very large")
         /** Seconds before the OK overlay closes by itself; 0 = never. */
         val OVERLAY_TIMEOUTS = listOf(5, 10, 15, 30, 0)
+        val SHIFT_HOURS = (-12..12).toList()
+        val DECODER_LABELS = listOf("Hardware", "Prefer software")
+        fun shiftLabel(hours: Int) = when {
+            hours == 0 -> "None"
+            hours > 0 -> "+$hours h"
+            else -> "$hours h"
+        }
         val ASPECT_LABELS = listOf("Fit", "Zoom", "Stretch")
         val PAST_HOURS = listOf(1, 2, 3, 6, 12, 24)
         val UPDATE_HOURS = listOf(1, 2, 3, 4, 6, 8, 12, 18, 24, 48, 72, 168)

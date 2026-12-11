@@ -109,6 +109,9 @@ fun TvLivePlayerScreen(
     val browse by (live?.browse ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
     val catchup by (live?.catchup ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
     val playlistNote by (live?.playlistNote ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
+    val favourite by (live?.favourite ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsStateWithLifecycle()
+    val liveSettings by tv.halko.app.ui.appContainer().settings.live
+        .collectAsStateWithLifecycle(tv.halko.app.data.settings.LiveSettings())
     var optionsPage by remember { mutableStateOf(OptionPage.MENU) }
     val playerPrefs by tv.halko.app.ui.appContainer().settings.player
         .collectAsStateWithLifecycle(tv.halko.app.data.settings.PlayerSettings())
@@ -336,21 +339,27 @@ fun TvLivePlayerScreen(
                 },
                 modifier = Modifier.align(Alignment.CenterStart),
             )
-            PANEL_OPTIONS -> if (state is PlayerUiState.Ready) LiveOptionsPanel(
-                player = state.player,
+            PANEL_OPTIONS -> LiveOptionsPanel(
+                player = (state as? PlayerUiState.Ready)?.player,
                 streamInfo = streamInfo,
                 aspectMode = aspectMode,
                 onAspect = onAspect,
                 sleepAt = sleepAt,
                 onSleep = onSleep,
-                onRestart = onRestart,
+                // A failed channel is opened afresh, as its picture has been taken down.
+                onRestart = if (state is PlayerUiState.Failed) onRetry else onRestart,
                 onClose = { panel = null },
                 modifier = Modifier.align(Alignment.CenterEnd),
                 initialPage = optionsPage,
+                guideShift = liveSettings.epgShiftHours,
+                onGuideShift = { hours -> live?.setGuideShift(hours); if (state !is PlayerUiState.Failed) bannerTick++ },
+                softwareDecoder = liveSettings.preferSoftwareDecoder,
+                onSoftwareDecoder = { live?.setSoftwareDecoder(it) },
             )
             PANEL_NOW -> if (live != null && info != null) LiveNowOverlay(
                 info = info,
                 mouse = mouse,
+                favourite = favourite,
                 player = (state as? PlayerUiState.Ready)?.player,
                 startOver = startOver,
                 canStartOver = canStartOver,
@@ -373,6 +382,9 @@ fun TvLivePlayerScreen(
                         LiveAction.ASPECT -> { optionsPage = OptionPage.ASPECT; panel = PANEL_OPTIONS }
                         LiveAction.SLEEP -> { optionsPage = OptionPage.SLEEP; panel = PANEL_OPTIONS }
                         LiveAction.INFO -> { optionsPage = OptionPage.INFO; panel = PANEL_OPTIONS }
+                        LiveAction.FAVOURITE -> live.toggleFavourite()
+                        LiveAction.GUIDE_TIME -> { optionsPage = OptionPage.GUIDE_TIME; panel = PANEL_OPTIONS }
+                        LiveAction.DECODER -> { optionsPage = OptionPage.DECODER; panel = PANEL_OPTIONS }
                         // The menu stays open; a note in the corner says how the update goes.
                         LiveAction.REFRESH_PLAYLIST -> live.refreshPlaylist()
                     }

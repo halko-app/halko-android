@@ -41,10 +41,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A group in the Live TV sidebar. [key] is stable across reloads. */
@@ -327,6 +332,8 @@ class LivePlayerViewModel(
     val info: StateFlow<LiveInfo?> = _info.asStateFlow()
 
     private var player: ExoPlayer? = null
+    /** Read each time a stream opens, so the decoder can be changed without building the player again. */
+    @Volatile private var softwareDecoder = false
     /** Google TV's "now playing" and remote / voice control. */
     private var mediaSession: androidx.media3.session.MediaSession? = null
     private var channels: List<Channel> = emptyList()
@@ -644,10 +651,10 @@ class LivePlayerViewModel(
             .build()
         // Adds the FFmpeg audio decoders (Dolby, DTS, MPEG-2 audio on IPTV channels) behind the device's own.
         val renderers = tv.halko.app.player.HalkoRenderersFactory(app, passthrough).apply {
-            if (settings.preferSoftwareDecoder) {
-                setMediaCodecSelector { mime, secure, tunneling ->
-                    MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
-                }
+            softwareDecoder = settings.preferSoftwareDecoder
+            setMediaCodecSelector { mime, secure, tunneling ->
+                val found = MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
+                if (softwareDecoder) found.sortedBy { if (it.softwareOnly) 0 else 1 } else found
             }
         }
         return ExoPlayer.Builder(app, renderers)
@@ -1119,6 +1126,11 @@ class LivePlayerViewModel(
         if (fresh == null) return
         requested = asked.copy(channel = fresh)
         _canStartOver.value = startOverNow
+        showGuide(asked, fresh, guide)
+    }
+
+    /** Puts [guide] on screen for the channel [asked] plays, which is now [fresh]. */
+    private fun showGuide(asked: PlayRequest, fresh: Channel, guide: List<Programme>) {
         val shown = _info.value?.takeIf { it.channel.isSameAs(asked.channel) } ?: return
         val now = System.currentTimeMillis()
         val current = if (asked.startOver != null) shown.now else guide.firstOrNull { it.isLiveAt(now) }
@@ -1128,6 +1140,61 @@ class LivePlayerViewModel(
             next = guide.firstOrNull { it.startEpochMs >= (current?.endEpochMs ?: now) },
             position = if (channels.isNotEmpty()) "${index + 1} / ${channels.size}" else "",
         )
+    }
+
+    // ---- Favourite, guide time and decoder
+
+    /** Whether the playing channel is a favourite. */
+    val favourite: StateFlow<Boolean> = combine(_info, manager.revision) { info, _ -> info?.channel }
+        .mapLatest { channel -> channel != null && withContext(Dispatchers.IO) { manager.isFavourite(channel) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
+
+    // One press at a time, so a second one sees what the first did.
+    private val toggling = Mutex()
+
+    fun toggleFavourite() {
+        val channel = _info.value?.channel ?: return
+        viewModelScope.launch {
+            toggling.withLock { withContext(Dispatchers.IO) { manager.setFavourite(channel, !manager.isFavourite(channel)) } }
+        }
+    }
+
+    /** Moves the guide by [hours], for every channel, and shows what that puts on now. */
+    fun setGuideShift(hours: Int) {
+        viewModelScope.launch {
+            val moved = (hours - settingsRepository.live.first().epgShiftHours) * HOUR_MS
+            settingsRepository.updateLive { it.copy(epgShiftHours = hours) }
+            // A programme from the archive that couldn't be played moves too, so "Try again" asks for the same one.
+            requested = requested?.let { r -> r.copy(startOver = r.startOver?.let { it.copy(startEpochMs = it.startEpochMs + moved, endEpochMs = it.endEpochMs + moved) }) }
+            val asked = requested ?: return@launch
+            val guide = guideFor(asked.channel)
+            val startOverNow = asked.startOver == null && canStartOver(asked.channel, guide)
+            if (requested !== asked) return@launch
+            _canStartOver.value = startOverNow
+            showGuide(asked, asked.channel, guide)
+            loadRecents(asked.channel)
+        }
+    }
+
+    /** Changes the decoder for every channel, and opens this one again to use it. */
+    fun setSoftwareDecoder(software: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateLive { it.copy(preferSoftwareDecoder = software) }
+            if (softwareDecoder == software) return@launch
+            softwareDecoder = software
+            val asked = requested
+            val exo = player
+            when {
+                _state.value is PlayerUiState.Failed -> start()
+                // From the archive, go on from the same place, which it takes in whole minutes.
+                asked?.startOver != null && exo != null -> {
+                    val offset = (pendingSeekMs ?: (replayOffsetMs + exo.currentPosition)) / 60_000L * 60_000L
+                    exo.stop()
+                    plays.launch { play(asked.channel, asked.startOver, offset) }
+                }
+                else -> restartStream()
+            }
+        }
     }
 
     // ---- Sleep timer
