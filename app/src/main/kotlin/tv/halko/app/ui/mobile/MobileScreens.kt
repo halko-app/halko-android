@@ -310,7 +310,7 @@ private fun MobileRowEndCard(end: tv.halko.app.data.HomeRow.End, onClick: () -> 
         ) {
             Icon(tv.halko.app.ui.tv.rowEndIcon(end), contentDescription = null, modifier = Modifier.size(32.dp))
             androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-            Text(end.label, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            tv.halko.app.ui.common.FittedLabel(end.label, MaterialTheme.typography.bodyMedium, androidx.compose.material3.LocalContentColor.current)
         }
     }
 }

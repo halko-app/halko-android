@@ -123,32 +123,41 @@ internal fun ShelfList(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit) {
     when {
         state.shelves.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.ROWS, showHeader = false)
         state.shelves.isEmpty() -> SectionMessage("Nothing to recommend yet. Your servers may still be indexing.")
-        else -> LazyColumn(
-            state = list,
-            contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
-            verticalArrangement = Arrangement.spacedBy(RowGap),
-            modifier = Modifier.fillMaxSize().then(backToTop(list)),
-        ) {
-            tvShelfRows(state.shelves, onOpenItem)
+        else -> TvRowPivot(shelfPivot()) { sideways ->
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
+                verticalArrangement = Arrangement.spacedBy(RowGap),
+                modifier = Modifier.fillMaxSize().then(backToTop(list)),
+            ) {
+                tvShelfRows(state.shelves, onOpenItem, sideways)
+            }
         }
     }
 }
 
 /** One titled row of posters per shelf. */
-internal fun LazyListScope.tvShelfRows(shelves: List<Shelf>, onOpenItem: (MediaRef) -> Unit) {
+internal fun LazyListScope.tvShelfRows(
+    shelves: List<Shelf>,
+    onOpenItem: (MediaRef) -> Unit,
+    /** Goes round each row's sideways list (see [TvRowPivot]). */
+    sideways: @Composable (@Composable () -> Unit) -> Unit = { it() },
+) {
     items(shelves, key = { "shelf:${it.id}" }) { shelf ->
         Column {
             TvRowTitle(shelf.title)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
-                horizontalArrangement = Arrangement.spacedBy(PosterGap),
-            ) {
-                items(shelf.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
-                    TvPosterCard(
-                        item = item,
-                        onClick = { onOpenItem(item.ref) },
-                        focusKey = posterFocusKey("shelf:${shelf.id}", item.ref.source.value, item.ref.itemId),
-                    )
+            sideways {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                ) {
+                    items(shelf.items, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                        TvPosterCard(
+                            item = item,
+                            onClick = { onOpenItem(item.ref) },
+                            focusKey = posterFocusKey("shelf:${shelf.id}", item.ref.source.value, item.ref.itemId),
+                        )
+                    }
                 }
             }
         }
@@ -162,16 +171,18 @@ internal fun FavouritesGrid(state: LibraryUiState, onOpenItem: (MediaRef) -> Uni
     when {
         state.favourites.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.GRID, showHeader = false)
         state.favourites.isEmpty() -> SectionMessage("No favourites yet. Hold OK on a title, or use the heart on its page, to add one.")
-        else -> LazyVerticalGrid(
-            state = grid,
-            columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
-            contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, top = 8.dp, bottom = TvSafeVertical),
-            horizontalArrangement = Arrangement.spacedBy(PosterGap),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.fillMaxSize().then(backToTop(grid)),
-        ) {
-            items(state.favourites, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
-                TvPosterCard(item = item, onClick = { onOpenItem(item.ref) })
+        else -> TvRowPivot(gridPivot(20.dp)) {
+            LazyVerticalGrid(
+                state = grid,
+                columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
+                contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, top = 8.dp, bottom = TvSafeVertical),
+                horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                modifier = Modifier.fillMaxSize().then(backToTop(grid)),
+            ) {
+                items(state.favourites, key = { "${it.ref.source.value}/${it.ref.itemId}" }) { item ->
+                    TvPosterCard(item = item, onClick = { onOpenItem(item.ref) })
+                }
             }
         }
     }
@@ -187,21 +198,25 @@ internal fun CalendarRows(state: LibraryUiState, onOpenItem: (MediaRef) -> Unit)
             "Nothing airing in the next few weeks. Silo, Jellyfin and Emby list their shows' air dates; for Plex, " +
                 "add a TMDB key under Settings › Discover & requests.",
         )
-        else -> LazyColumn(
-            state = list,
-            contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
-            verticalArrangement = Arrangement.spacedBy(RowGap),
-            modifier = Modifier.fillMaxSize().then(backToTop(list)),
-        ) {
-            items(state.calendar, key = { "day:${it.id}" }) { day ->
-                Column {
-                    TvRowTitle(day.title)
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
-                        horizontalArrangement = Arrangement.spacedBy(PosterGap),
-                    ) {
-                        itemsIndexed(day.entries, key = { i, e -> "$i/${e.item.ref.source.value}/${e.item.ref.itemId}" }) { _, e ->
-                            TvPosterCard(item = e.item, onClick = { onOpenItem(e.item.ref) }, caption = CalendarDay.caption(e))
+        else -> TvRowPivot(shelfPivot()) { sideways ->
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(top = 8.dp, bottom = TvSafeVertical),
+                verticalArrangement = Arrangement.spacedBy(RowGap),
+                modifier = Modifier.fillMaxSize().then(backToTop(list)),
+            ) {
+                items(state.calendar, key = { "day:${it.id}" }) { day ->
+                    Column {
+                        TvRowTitle(day.title)
+                        sideways {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = TvSafeHorizontal),
+                                horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                            ) {
+                                itemsIndexed(day.entries, key = { i, e -> "$i/${e.item.ref.source.value}/${e.item.ref.itemId}" }) { _, e ->
+                                    TvPosterCard(item = e.item, onClick = { onOpenItem(e.item.ref) }, caption = CalendarDay.caption(e))
+                                }
+                            }
                         }
                     }
                 }
@@ -218,16 +233,18 @@ internal fun GroupGrid(state: LibraryUiState, onOpen: (MediaGroup) -> Unit) {
     when {
         state.groups.isEmpty() && state.sectionLoading -> TvLoading(TvSkeleton.GRID, showHeader = false)
         state.groups.isEmpty() -> SectionMessage("No $noun on ${if (state.tabs.getOrNull(state.selected)?.library == null) "your servers" else "this server"} yet.")
-        else -> LazyVerticalGrid(
-            state = grid,
-            columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
-            contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, top = 8.dp, bottom = TvSafeVertical),
-            horizontalArrangement = Arrangement.spacedBy(PosterGap),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.fillMaxSize().then(backToTop(grid)),
-        ) {
-            items(state.groups, key = { "${it.ref.source.value}/${it.kind}/${it.ref.itemId}" }) { group ->
-                GroupCard(group) { onOpen(group) }
+        else -> TvRowPivot(gridPivot(20.dp)) {
+            LazyVerticalGrid(
+                state = grid,
+                columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
+                contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, top = 8.dp, bottom = TvSafeVertical),
+                horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                modifier = Modifier.fillMaxSize().then(backToTop(grid)),
+            ) {
+                items(state.groups, key = { "${it.ref.source.value}/${it.kind}/${it.ref.itemId}" }) { group ->
+                    GroupCard(group) { onOpen(group) }
+                }
             }
         }
     }
@@ -247,16 +264,16 @@ internal fun GroupCard(group: MediaGroup, cardModifier: Modifier = Modifier, onC
                 AsyncImage(model = group.poster, contentDescription = group.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(group.title, style = posterTitleStyle(), color = MaterialTheme.colorScheme.onBackground, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        group.itemCount?.let { n ->
-            Spacer(Modifier.height(PosterTextGap))
-            Text(
-                "$n title${if (n == 1) "" else "s"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Spacer(Modifier.height(PosterTextGap))
+        // Kept, empty, when the server gives no count, so every card is as tall as a poster's.
+        Text(
+            group.itemCount?.let { n -> "$n title${if (n == 1) "" else "s"}" }.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
@@ -348,15 +365,17 @@ fun TvGroupScreen(
             is GroupState.Loaded -> if (state.items.isEmpty()) {
                 SectionMessage("Nothing in here yet.")
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
-                    contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, bottom = TvSafeVertical),
-                    horizontalArrangement = Arrangement.spacedBy(PosterGap),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    itemsIndexed(state.items, key = ::groupItemKey) { _, item ->
-                        TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, fillCell = true)
+                TvRowPivot(gridPivot(20.dp)) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(LocalPosterOverlays.current.postersPerRow),
+                        contentPadding = PaddingValues(start = TvSafeHorizontal, end = TvSafeHorizontal, bottom = TvSafeVertical),
+                        horizontalArrangement = Arrangement.spacedBy(PosterGap),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(state.items, key = ::groupItemKey) { _, item ->
+                            TvPosterCard(item = item, onClick = { onOpenItem(item.ref) }, fillCell = true)
+                        }
                     }
                 }
             }
