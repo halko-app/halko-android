@@ -1073,6 +1073,20 @@ class LivePlayerViewModel(
         }
     }
 
+    // The same after an update that started by itself. Below everything it reads: an init block runs in its place.
+    init {
+        viewModelScope.launch {
+            var updating: SourceId? = null
+            manager.status.collect { status ->
+                val id = _info.value?.channel?.playlist
+                val refreshing = id != null && status[id]?.refreshing == true
+                val ended = id != null && updating == id && !refreshing
+                updating = id.takeIf { refreshing }
+                if (ended && playlistJob?.isActive != true) takeUpdatedPlaylist()
+            }
+        }
+    }
+
     /** The updated channels and guide, for switching, "Try again" and the details on screen. */
     private suspend fun takeUpdatedPlaylist() {
         val key = groupKeyNow

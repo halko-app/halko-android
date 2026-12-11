@@ -408,6 +408,7 @@ internal class WebUiServer(
                                 epgShiftHours = l.int("epgShiftHours")?.coerceIn(-12, 12) ?: it.epgShiftHours,
                                 guidePastHours = l.int("guidePastHours")?.coerceIn(0, 168) ?: it.guidePastHours,
                                 playlistUpdateHours = l.int("playlistUpdateHours")?.coerceIn(1, 168) ?: it.playlistUpdateHours,
+                                updateOnStart = l.bool("updateOnStart") ?: it.updateOnStart,
                                 bufferLevel = l.int("bufferLevel")?.coerceIn(0, LiveSettingsViewModel.BUFFER_LABELS.lastIndex) ?: it.bufferLevel,
                                 autoReconnect = l.bool("autoReconnect") ?: it.autoReconnect,
                                 autoRestartStalled = l.bool("autoRestartStalled") ?: it.autoRestartStalled,
@@ -873,6 +874,7 @@ internal class WebUiServer(
                 put("epgShiftHours", l.epgShiftHours)
                 put("guidePastHours", l.guidePastHours)
                 put("playlistUpdateHours", l.playlistUpdateHours)
+                put("updateOnStart", l.updateOnStart)
                 put("bufferLevel", l.bufferLevel)
                 put("autoReconnect", l.autoReconnect)
                 put("autoRestartStalled", l.autoRestartStalled)

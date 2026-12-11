@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -130,12 +131,24 @@ class HalkoApplication : Application(), coil3.SingletonImageLoader.Factory {
             }
         }
         container.appScope.launch {
-            container.settings.live.map { it.backgroundUpdates }.distinctUntilChanged().collect { on ->
-                tv.halko.app.data.background.BackgroundUpdates.schedule(this@HalkoApplication, on)
+            container.settings.live.map { it.backgroundUpdates to it.playlistUpdateHours }.distinctUntilChanged().collect { (on, hours) ->
+                tv.halko.app.data.background.BackgroundUpdates.schedule(this@HalkoApplication, on, hours)
+            }
+        }
+        container.appScope.launch {
+            container.onScreen.collectLatest { on ->
+                if (on) container.iptvManager.keepUpToDate {
+                    // However recent the last update was, so not where data may cost money.
+                    container.settings.live.first().updateOnStart && (isTelevision() || !onMeteredNetwork())
+                }
             }
         }
     }
 }
+
+/** Whether the network in use may charge for data: mobile data, or a Wi-Fi network marked as metered. */
+private fun Context.onMeteredNetwork(): Boolean =
+    getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
 
 /** Manual dependency container. Swap for Hilt once the graph grows. */
 class AppContainer(val app: Application) {

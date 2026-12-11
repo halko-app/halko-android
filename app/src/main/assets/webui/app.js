@@ -1267,6 +1267,7 @@ async function renderPlaylistUpdating() {
   const st = await api('GET', '/api/settings');
   box.dataset.built = '1';
   box.replaceChildren(h('h2', { text: 'Updating' }),
+    toggleRow('live', ['updateOnStart', 'Update when Halko opens', 'Playlists and the guide refresh a minute after Halko opens. A phone does this only on Wi-Fi.'], st.live.updateOnStart),
     stepperRow('live', ['playlistUpdateHours', 'Update playlists every', 'How often playlists and guides refresh.', 1, 168, 'h'], st.live.playlistUpdateHours),
     toggleRow('live', ['backgroundUpdates', 'Update while Halko is closed', 'Keep playlists, the guide and watched sync up to date in the background.'], st.live.backgroundUpdates),
     userAgentRow(st.options.userAgentPresets, st.live.userAgent));
