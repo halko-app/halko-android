@@ -323,6 +323,8 @@ fun MobileAddPlaylistScreen(
     help: tv.halko.app.provider.SetupHelp? = null,
     /** Offered under the address once the server there says it allows signing in with a code. */
     codeSignIn: tv.halko.app.ui.sources.CodeSignInOffer? = null,
+    /** Servers on the home network, to fill in the address. */
+    found: List<tv.halko.app.provider.FoundServer> = emptyList(),
 ) {
     // Kept if Android stops Halko while the viewer is away (copying a password, say); secret fields are never saved.
     val values = androidx.compose.runtime.saveable.rememberSaveable(
@@ -363,6 +365,21 @@ fun MobileAddPlaylistScreen(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+                // Under the address, so they never move it, and only until there is one.
+                if (field == addressField && address.isEmpty() && found.isNotEmpty()) {
+                    item(key = "found") {
+                        Column {
+                            Text(tv.halko.app.ui.sources.FOUND_SERVERS_TITLE, style = MaterialTheme.typography.titleSmall)
+                            found.forEach { server ->
+                                ListItem(
+                                    headlineContent = { Text(server.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = { Text(tv.halko.app.ui.sources.shownAddress(server)) },
+                                    modifier = Modifier.clickable(onClickLabel = "Use this server") { values[field.key] = server.address.trimEnd('/') },
+                                )
+                            }
+                        }
+                    }
                 }
                 if (field == addressField && codeSignIn != null && codeAllowed != null) {
                     item(key = "code-sign-in") { MobileCodeSignInOffer(codeSignIn, codeAllowed, address) }
