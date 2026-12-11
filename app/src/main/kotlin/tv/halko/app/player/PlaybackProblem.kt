@@ -33,10 +33,17 @@ object PlaybackProblem {
      */
     fun ended(server: String, kind: tv.halko.app.provider.ServerRefusal.Kind): PlayerUiState.Failed =
         if (kind == tv.halko.app.provider.ServerRefusal.Kind.PAUSED_TOO_LONG) {
-            PlayerUiState.Failed("$server stopped this after a long pause.", retry = "Resume")
+            PlayerUiState.Failed("$server stopped this after a long pause.", retry = "Resume", checkSetUp = false)
         } else {
-            PlayerUiState.Failed("$server ended this playback.")
+            PlayerUiState.Failed("$server ended this playback.", checkSetUp = false)
         }
+
+    /** Why a server didn't make subtitles: its own words when it refused (a limit reached, say). */
+    fun subtitlesNotMade(error: Exception): String = when (error) {
+        is tv.halko.app.provider.ServerRefusal -> error.detail ?: "The server couldn't make them."
+        is tv.halko.app.provider.ProviderException -> error.message ?: "The server couldn't make them."
+        else -> "The server couldn't be reached."
+    }
 
     fun httpStatus(error: PlaybackException): Int? =
         (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode

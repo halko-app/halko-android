@@ -671,6 +671,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     isTelevision = false,
                     onPause = vm::pause,
                     onRetry = vm::start,
+                    onCheckSetUp = { nav.navigate(Routes.SETUP_CHECK) },
                     onExit = { nav.popBackStack() },
                     onRestart = vm::restartStream,
                 )
@@ -1175,6 +1176,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onRetry = vm::retry,
                     onAlternative = vm::playAlternative,
                     onOther = vm::playOther,
+                    onCheckSetUp = { nav.navigate(Routes.SETUP_CHECK) },
                     onExit = { nav.popBackStack() },
                     overlay = overlay,
                     nowPlaying = nowPlaying,
