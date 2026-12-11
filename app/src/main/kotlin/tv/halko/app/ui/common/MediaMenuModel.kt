@@ -99,6 +99,7 @@ class MediaMenuModel internal constructor(
     // Asked only for films and shows; the menu waits a moment for them, so "Play from…" doesn't appear late.
     private var servicesKnown by mutableStateOf(item.type != MediaType.MOVIE && item.type != MediaType.SHOW)
     private var busy by mutableStateOf(false)
+    private var confirmUnwatched by mutableStateOf(false)
 
     /** Showing a film's copies ("Play from…") in place of the entries. */
     var pickingCopy by mutableStateOf(false)
@@ -130,6 +131,7 @@ class MediaMenuModel internal constructor(
                 // The catalogue's count, which re-reading the copies doesn't change.
                 copies = copies.size,
                 services = services.size,
+                confirmUnwatched = confirmUnwatched,
             ),
         )
 
@@ -166,6 +168,8 @@ class MediaMenuModel internal constructor(
         if (choice.action == MenuAction.PLAY_FROM) {
             error = null
             pickingCopy = true
+        } else if (choice.action == MenuAction.UNWATCHED && item.type == MediaType.SHOW && !confirmUnwatched) {
+            confirmUnwatched = true
         } else {
             act(choice.action) { run(choice.action) }
         }
@@ -200,7 +204,8 @@ class MediaMenuModel internal constructor(
             MenuAction.SHUFFLE -> h.onPlay(actions.shuffle(item) ?: throw MenuFailure(NOTHING_TO_PLAY))
             MenuAction.PLAY_FROM -> Unit
             MenuAction.GO_TO_SHOW -> item.showRef?.let(h.onOpenItem)
-            MenuAction.WATCHED -> actions.setWatched(item, !item.watchState.watched)
+            MenuAction.WATCHED -> actions.setWatched(item, true)
+            MenuAction.UNWATCHED -> actions.setWatched(item, false)
             MenuAction.WATCHLIST -> actions.setInWatchlist(item, watchlist != MenuToggle.ON)
             MenuAction.FAVOURITE -> actions.setFavourite(item, favourite != MenuToggle.ON)
             MenuAction.REMOVE_CONTINUE -> actions.hideFromContinue(item)
@@ -253,14 +258,15 @@ fun rememberMediaMenuModel(
 }
 
 /** An entry's icon, the same on the TV and the phone. */
-fun menuIcon(action: MenuAction, watched: Boolean, watchlist: MenuToggle, favourite: MenuToggle): ImageVector = when (action) {
+fun menuIcon(action: MenuAction, watchlist: MenuToggle, favourite: MenuToggle): ImageVector = when (action) {
     MenuAction.PLAY, MenuAction.PLAY_NEXT -> Icons.Rounded.PlayArrow
     MenuAction.DETAILS -> Icons.Rounded.Info
     MenuAction.PLAY_FROM_START -> Icons.Rounded.Replay
     MenuAction.SHUFFLE -> Icons.Rounded.Shuffle
     MenuAction.PLAY_FROM -> Icons.Rounded.Dns
     MenuAction.GO_TO_SHOW -> Icons.Rounded.Tv
-    MenuAction.WATCHED -> if (watched) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle
+    MenuAction.WATCHED -> Icons.Rounded.CheckCircle
+    MenuAction.UNWATCHED -> Icons.Rounded.RadioButtonUnchecked
     MenuAction.WATCHLIST -> if (watchlist == MenuToggle.ON) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd
     MenuAction.FAVOURITE -> if (favourite == MenuToggle.ON) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
     MenuAction.REMOVE_CONTINUE -> Icons.Rounded.RemoveCircleOutline
