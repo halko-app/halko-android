@@ -232,6 +232,17 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    /** The phone's bottom bar, as arranged on this device. */
+    val phoneBar: Flow<PhoneBar> = dataStore.data.map { PhoneBar.decode(it[PHONE_BAR]) }
+
+    /** [usual] is the bar's usual order; null from [change] goes back to it. */
+    suspend fun updatePhoneBar(usual: List<String>, change: (PhoneBar) -> PhoneBar?) {
+        dataStore.edit { p ->
+            val next = change(PhoneBar.decode(p[PHONE_BAR]))
+            if (next == null) p.remove(PHONE_BAR) else p[PHONE_BAR] = next.encode(usual)
+        }
+    }
+
     val homeLayout: Flow<HomeLayout> = dataStore.data.map(::readHomeLayout)
 
     suspend fun updateHomeLayout(change: (HomeLayout) -> HomeLayout) {
@@ -385,6 +396,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val SMART_LISTS = SMART_LISTS_KEY
         val ONLINE_LISTS = androidx.datastore.preferences.core.stringPreferencesKey("online_lists")
         val HOME_ROWS = HOME_ROWS_KEY
+        val PHONE_BAR = androidx.datastore.preferences.core.stringPreferencesKey("phone_bar")
         val POSTER_SCORE = androidx.datastore.preferences.core.stringPreferencesKey("poster_score_shown")
         val EARLIER_SCORE = androidx.datastore.preferences.core.stringPreferencesKey("poster_score")
         val TITLE_SCORES = androidx.datastore.preferences.core.stringPreferencesKey("title_page_scores")
