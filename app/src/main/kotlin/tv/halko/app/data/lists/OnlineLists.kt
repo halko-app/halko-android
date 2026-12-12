@@ -355,8 +355,14 @@ class OnlineLists(
         }
     }
 
-    private suspend fun cached(id: String): CachedList? =
-        cache[id] ?: locks.getOrPut(id) { Mutex() }.withLock { load(id) }
+    // Never waits: a list busy being read or removed counts as having nothing saved yet, so a Home row isn't held up
+    // by a slow server (a refresh loads the saved copy into memory before it fetches).
+    private suspend fun cached(id: String): CachedList? {
+        cache[id]?.let { return it }
+        val lock = locks.getOrPut(id) { Mutex() }
+        if (!lock.tryLock()) return null
+        return try { load(id) } finally { lock.unlock() }
+    }
 
     // Hold the list's lock until the titles and status are both in place.
     private suspend fun load(id: String): CachedList? = cache[id] ?: withContext(Dispatchers.IO) {
