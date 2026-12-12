@@ -52,3 +52,11 @@ object QualityPlan {
 
     private const val FOUR_K_OFF_HEIGHT = 1080
 }
+
+/**
+ * The request sent to the server: the viewer's quality settings first, then what this box's audio output takes. The
+ * output only avoids a codec when the server may convert it, so it must see the conversion setting already applied.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun outputRequest(request: PlaybackRequest, settings: PlayerSettings, mode: AudioPassthrough, supports: (Int) -> Boolean): PlaybackRequest =
+    AudioOutput.forOutput(QualityPlan.apply(request, settings), mode, supports)

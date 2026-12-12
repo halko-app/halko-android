@@ -276,8 +276,11 @@ class PlayerViewModel(
         audioPickedByHand = true
     }
 
-    /** What the output takes for the stream playing: a Dolby track in the file may stand in for one it can't. */
-    private var outputAudio: PlaybackRequest? = null
+    /**
+     * The request the stream playing was asked with, settings applied: its bitrate limit is the one buffering lowers from,
+     * and what the output takes says when a Dolby track in the file may stand in for one it can't.
+     */
+    private var sentRequest: PlaybackRequest? = null
     /** An audio track picked by hand, on the title page or in the player, is never swapped for another. */
     private var audioPickedByHand = false
     private var upNextDismissed = false
@@ -586,7 +589,7 @@ class PlayerViewModel(
             // shared bandwidth meter, real by now since data has flowed).
             val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
                 .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
-            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured, playedSoFarMs() - streamStartedAtPlayedMs)) {
+            when (val d = watch.stall(System.currentTimeMillis(), (sentRequest ?: request).maxBitrateKbps, measured, playedSoFarMs() - streamStartedAtPlayedMs)) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
                     lowerTo(d.kbps)
@@ -729,7 +732,7 @@ class PlayerViewModel(
      */
     private fun swapAvoidedAudio(tracks: androidx.media3.common.Tracks) {
         if (audioPickedByHand || options.audio != null || pendingAudio != null) return
-        val out = outputAudio ?: return
+        val out = sentRequest ?: return
         val p = player ?: return
         PlayerTracks.passthroughOverride(tracks, out.audioAvoided, out.audioPassthrough)?.let { override ->
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
@@ -1249,14 +1252,16 @@ class PlayerViewModel(
                 seriesChecked = true
                 if (routeEpisode(source, titleLookup)) return@launch
             }
-            val playbackRequest = QualityPlan.apply(
-                AudioOutput.forOutput(request, app, passthrough).copy(
+            val playbackRequest = outputRequest(
+                request.copy(
                     assStyling = styledSubtitles,
                     audioPicked = audioPickedByHand || options.audio != null || pendingAudio != null,
                 ),
                 playerSettings.first(),
+                passthrough,
+                AudioOutput.supports(app),
             )
-            outputAudio = playbackRequest
+            sentRequest = playbackRequest
             if (!cinemaConsidered) {
                 cinemaConsidered = true
                 if (startCinema(playbackRequest, titleLookup)) return@launch
@@ -1265,7 +1270,7 @@ class PlayerViewModel(
             PendingStops.shared.await(ref.source.value)
             val newSession = try {
                 // Leaving while the server answers closes the session it opened, rather than leaving it running.
-                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it, playbackRequest.startPositionMs) })
+                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1285,7 +1290,7 @@ class PlayerViewModel(
             val title = try {
                 titleLookup?.await()
             } catch (e: CancellationException) {
-                closeUnused(newSession, playbackRequest.startPositionMs)
+                closeUnused(newSession)
                 throw e
             }
             title?.let { _nowPlaying.value = it }
@@ -1645,10 +1650,10 @@ class PlayerViewModel(
         reportingJob?.cancel()
         if (!keepListening) remoteJob?.cancel()
         val p = player
-        // A finished play is sent as the full runtime, a short one as where it began; with no player yet, where playback
-        // was to start, so a resume point the viewer never moved is kept.
+        // A finished play is sent as the full runtime, a short one as where it began; with no player yet, where the
+        // session starts, so a resume point the viewer never moved is kept (the server's own, when the request named none).
         val position = if (isTrailer) 0L else trustedPosition()?.let { points.stopPosition(it, startedFromMs) }
-            ?: request.startPositionMs ?: 0L
+            ?: unplayedStopMs(s)
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) {
@@ -1658,11 +1663,11 @@ class PlayerViewModel(
     }
 
     /**
-     * Closes a session the viewer left before it played, at the point it was asked to start from: a stop at 0 would make
-     * some servers forget a resume point the viewer never moved.
+     * Closes a session the viewer left before it played, where the session starts: a stop at 0 would make some servers
+     * forget a resume point the viewer never moved.
      */
-    private fun closeUnused(s: PlaybackSession, startPositionMs: Long?) {
-        sendStop { s.stop(startPositionMs ?: 0L, 0) }
+    private fun closeUnused(s: PlaybackSession) {
+        sendStop { s.stop(unplayedStopMs(s), 0) }
     }
 
     /**
@@ -1719,7 +1724,7 @@ class PlayerViewModel(
             .setDisplayTitle(item.title)
             .setSubtitle(second)
             .setArtist(second)
-            .apply { (item.artwork.backdrop ?: item.artwork.poster)?.let { setArtworkUri(Uri.parse(it)) } }
+            .apply { sessionArtwork(item.artwork.backdrop, item.artwork.poster)?.let { setArtworkUri(Uri.parse(it)) } }
             .build()
     }
 
