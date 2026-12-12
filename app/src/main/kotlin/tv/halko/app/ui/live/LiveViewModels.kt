@@ -577,8 +577,15 @@ class LivePlayerViewModel(
         autoRestart = settings.autoRestartStalled
         stall.newStream()
         // The old channel's connection closes first: an account with one stream refuses the next while it is open.
+        // [plays] cancels a play overtaken by another; a restart waits for this one to finish opening.
+        opens++
         exo.stop()
-        openStreams.awaitClosed()
+        waitingToOpen = true
+        try {
+            openStreams.awaitClosed()
+        } finally {
+            waitingToOpen = false
+        }
         exo.setMediaItem(item)
         exo.prepare()
         // Not while Halko is out of sight (Home pressed while the channel loaded).
@@ -598,14 +605,24 @@ class LivePlayerViewModel(
     fun restartStream() {
         val exo = player ?: return
         val item = currentItem ?: return
+        // A channel opening now is a fresh stream already.
+        if (waitingToOpen) return
         reconnectAttempts = 0
         refusedOnce = false
         _reconnecting.value = true
+        reopen(exo, item)
+    }
+
+    /**
+     * Opens [item] again once the old connection has closed, unless another request to open a stream comes first
+     * (a second press of restart, a channel change).
+     */
+    private fun reopen(exo: ExoPlayer, item: MediaItem) {
+        val ticket = ++opens
         exo.stop()
         viewModelScope.launch {
             openStreams.awaitClosed()
-            // Another channel may have started meanwhile.
-            if (currentItem !== item) return@launch
+            if (ticket != opens) return@launch
             exo.setMediaItem(item)
             exo.prepare()
             exo.playWhenReady = intent.playOnLoad()
@@ -647,6 +664,13 @@ class LivePlayerViewModel(
     }
 
     private var reconnectAttempts = 0
+    /**
+     * Counts requests to open a stream. A retry or account check that waited checks it is still the latest before it
+     * acts, so it never reopens or fails a stream that has been replaced meanwhile.
+     */
+    private var opens = 0
+    /** True while a channel change waits for the old connection to close. */
+    private var waitingToOpen = false
     /** Whether the account has refused this channel once already; a refusal gets one more try, not three. */
     private var refusedOnce = false
 
@@ -659,19 +683,20 @@ class LivePlayerViewModel(
      */
     private fun refused(p: ExoPlayer, error: PlaybackException, retry: Boolean) {
         val channel = watching ?: return
+        val ticket = opens
         _reconnecting.value = true
         viewModelScope.launch {
             if (retry && !refusedOnce) {
                 refusedOnce = true
                 delay(StreamLimit.RETRY_MS)
-                if (watching !== channel) return@launch
                 openStreams.awaitClosed()
+                if (ticket != opens) return@launch
                 p.prepare()
                 p.playWhenReady = intent.playOnLoad()
                 return@launch
             }
             val allowance = manager.source(channel.playlist)?.let { source -> runCatchingCancellable { source.streams() }.getOrNull() }
-            if (watching !== channel) return@launch
+            if (ticket != opens) return@launch
             _reconnecting.value = false
             val name = manager.playlists.value.firstOrNull { it.id == channel.playlist }?.let { tv.halko.app.ui.sources.shownName(it) }
             _state.value = if (allowance != null && name != null && StreamLimit.full(allowance)) {
@@ -752,9 +777,11 @@ class LivePlayerViewModel(
                                 val wait = RECONNECT_BASE_MS shl reconnectAttempts
                                 reconnectAttempts++
                                 _reconnecting.value = true
+                                val ticket = opens
                                 viewModelScope.launch {
                                     delay(wait)
                                     openStreams.awaitClosed()
+                                    if (ticket != opens) return@launch
                                     p.prepare()
                                     // A channel paused because Halko went out of sight stays paused.
                                     p.playWhenReady = intent.playOnLoad()
@@ -1310,11 +1337,10 @@ class LivePlayerViewModel(
         if (_state.value !is PlayerUiState.Ready) return
         val item = currentItem
         if (live && item != null) {
-            // A live stream left paused is out of date: open it again at the live point.
+            // A live stream left paused is out of date: open it again at the live point, once the old one has closed.
             stall.newStream()
-            exo.stop()
-            exo.setMediaItem(item)
-            exo.prepare()
+            reopen(exo, item)
+            return
         }
         exo.playWhenReady = intent.playOnLoad()
     }

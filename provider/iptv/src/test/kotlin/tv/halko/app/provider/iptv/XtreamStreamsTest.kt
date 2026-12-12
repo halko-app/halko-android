@@ -32,4 +32,21 @@ class XtreamStreamsTest {
         assertNull(allowance("""{"auth":1,"max_connections":"0","active_cons":"0"}"""))
         assertNull(allowance("""{"auth":1,"max_connections":"unlimited"}"""))
     }
+
+    @Test
+    fun `a refused or lapsed account gives no limit`() {
+        assertNull(allowance("""{"auth":0,"max_connections":"1","active_cons":"1"}"""))
+        assertNull(allowance("""{"auth":1,"status":"Expired","max_connections":"1","active_cons":"1"}"""))
+        assertEquals(StreamAllowance(1, 0), allowance("""{"auth":1,"status":"Active","max_connections":"1","active_cons":"0"}"""))
+    }
+
+    @Test
+    fun `an odd value is ignored, never a failed sign-in`() {
+        val login = XtreamJson.decodeFromString(
+            XcLogin.serializer(),
+            """{"user_info":{"auth":1,"status":"Active","max_connections":[],"active_cons":{"a":1}}}""",
+        )
+        assertEquals("1", login.userInfo?.auth)
+        assertNull(login.userInfo?.allowance())
+    }
 }

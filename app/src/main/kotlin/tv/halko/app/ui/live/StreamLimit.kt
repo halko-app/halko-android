@@ -57,7 +57,7 @@ object StreamLimit {
     const val RETRY_MS = 3_000L
 
     /** Answers providers give when an account has no stream free; which one depends on the panel. */
-    private val REFUSALS = setOf(401, 403, 429, 456, 458, 509)
+    private val REFUSALS = setOf(401, 403, 456, 458, 509)
 
     /** Whether [httpStatus] may mean the account's streams are all in use (it may also be a plain refusal). */
     fun mayBeFull(httpStatus: Int?): Boolean = httpStatus in REFUSALS
@@ -68,8 +68,11 @@ object StreamLimit {
         return active >= allowance.max
     }
 
-    /** The failure when [playlist] has all its [limit] streams in use elsewhere. */
+    /**
+     * The failure when [playlist] has all its [limit] streams in use. A provider can be slow to free the stream Halko
+     * has just closed, so it doesn't say the stream is on another device.
+     */
     fun message(playlist: String, limit: Int): String =
-        if (limit == 1) "$playlist allows one stream at a time, and one is already playing. Stop it on your other device, then try again."
-        else "$playlist allows $limit streams at a time, and all of them are in use. Stop one on another device, then try again."
+        if (limit == 1) "$playlist allows one stream at a time, and it's in use. Stop it on any other device, or wait a minute, then try again."
+        else "$playlist allows $limit streams at a time, and all of them are in use. Stop one on another device, or wait a minute, then try again."
 }

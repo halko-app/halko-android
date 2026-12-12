@@ -23,6 +23,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -48,14 +51,21 @@ internal data class XcUserInfo(
     val auth: String? = null,
     val status: String? = null,
     @SerialName("exp_date") val expDate: String? = null,
-    @SerialName("max_connections") val maxConnections: String? = null,
-    @SerialName("active_cons") val activeConnections: String? = null,
+    // Read loosely: an odd value here must never stop an account from signing in.
+    @SerialName("max_connections") val maxConnections: JsonElement? = null,
+    @SerialName("active_cons") val activeConnections: JsonElement? = null,
 ) {
-    /** The account's stream limit; null when the panel doesn't give one (0 or missing means no limit it will say). */
+    /**
+     * The account's stream limit; null when the panel doesn't give one (0 or missing) or the account isn't signed in
+     * and active, as its counts then say nothing about streams in use.
+     */
     fun allowance(): StreamAllowance? {
-        val max = maxConnections?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: return null
-        return StreamAllowance(max, activeConnections?.trim()?.toIntOrNull()?.takeIf { it >= 0 })
+        if (auth != "1" || (status != null && !status.equals("Active", ignoreCase = true))) return null
+        val max = maxConnections.number()?.takeIf { it > 0 } ?: return null
+        return StreamAllowance(max, activeConnections.number()?.takeIf { it >= 0 })
     }
+
+    private fun JsonElement?.number(): Int? = (this as? JsonPrimitive)?.contentOrNull?.trim()?.toIntOrNull()
 }
 
 @Serializable

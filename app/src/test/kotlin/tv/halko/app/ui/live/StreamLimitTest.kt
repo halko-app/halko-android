@@ -39,7 +39,7 @@ class StreamLimitTest {
     fun `a connection that won't close holds the change up for 300 ms at most`() = runTest {
         val streams = OpenStreams().apply { opened(); opened(); closed() }
         streams.awaitClosed()
-        assertEquals(OpenStreams.CLOSE_WAIT_MS, currentTime)
+        assertEquals(300L, currentTime)
         assertEquals(1, streams.count)
     }
 
@@ -51,8 +51,9 @@ class StreamLimitTest {
 
     @Test
     fun `only refusals may mean the streams are all in use`() {
-        listOf(401, 403, 429, 456, 458, 509).forEach { assertTrue("$it", StreamLimit.mayBeFull(it)) }
-        listOf(null, 404, 500, 502).forEach { assertFalse("$it", StreamLimit.mayBeFull(it)) }
+        listOf(401, 403, 456, 458, 509).forEach { assertTrue("$it", StreamLimit.mayBeFull(it)) }
+        // Too busy is brief: it keeps the usual three retries.
+        listOf(null, 404, 429, 500, 502).forEach { assertFalse("$it", StreamLimit.mayBeFull(it)) }
     }
 
     @Test
@@ -67,11 +68,11 @@ class StreamLimitTest {
     @Test
     fun `the words name the playlist and its limit`() {
         assertEquals(
-            "Den allows one stream at a time, and one is already playing. Stop it on your other device, then try again.",
+            "Den allows one stream at a time, and it's in use. Stop it on any other device, or wait a minute, then try again.",
             StreamLimit.message("Den", 1),
         )
         assertEquals(
-            "Den allows 2 streams at a time, and all of them are in use. Stop one on another device, then try again.",
+            "Den allows 2 streams at a time, and all of them are in use. Stop one on another device, or wait a minute, then try again.",
             StreamLimit.message("Den", 2),
         )
     }
