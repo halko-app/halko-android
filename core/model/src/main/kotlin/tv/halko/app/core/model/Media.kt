@@ -30,8 +30,8 @@ data class ExternalIds(
     /** True when both carry the same id for at least one shared provider. */
     fun matches(other: ExternalIds): Boolean =
         (!imdb.isNullOrBlank() && imdb == other.imdb) ||
-            (tmdb != null && tmdb != 0L && tmdb == other.tmdb) ||
-            (tvdb != null && tvdb != 0L && tvdb == other.tvdb)
+            (tmdb != null && tmdb > 0L && tmdb == other.tmdb) ||
+            (tvdb != null && tvdb > 0L && tvdb == other.tvdb)
 }
 
 @Serializable

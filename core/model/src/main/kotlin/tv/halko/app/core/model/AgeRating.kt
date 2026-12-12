@@ -66,7 +66,10 @@ object AgeRatings {
     fun maturity(raw: String?): Int? {
         val rating = read(raw) ?: return null
         // Other boards may add a prefix to the label. Keep recognising bare ages such as de/16.
-        val text = if (rating.board == RatingBoard.OTHER) raw.orEmpty().substringAfterLast('/') else rating.label
+        val text = if (rating.board == RatingBoard.OTHER) {
+            // "de/16" or "DE-16": the country goes, the age stays.
+            raw.orEmpty().substringAfterLast('/').replace(Regex("^[A-Za-z]{2}-(?=\\d)"), "")
+        } else rating.label
         val r = keyOf(text).replace("+", "")
         return when (r) {
             "G", "U", "TVY", "TVG", "TVY7", "P", "C", "ALL", "0", "E" -> 0

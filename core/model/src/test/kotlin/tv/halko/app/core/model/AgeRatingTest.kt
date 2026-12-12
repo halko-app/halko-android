@@ -148,4 +148,11 @@ class AgeRatingTest {
         assertNull(AgeRatings.read("+"))
         assertNull(AgeRatings.facet("-"))
     }
+
+    @Test
+    fun `a dash-prefixed age from another country keeps its band`() {
+        assertEquals(3, AgeRatings.maturity("DE-16"))
+        assertEquals(3, AgeRatings.maturity("fr-18"))
+        assertEquals(3, AgeRatings.maturity("de/16"))
+    }
 }

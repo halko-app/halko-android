@@ -110,4 +110,10 @@ class DetailsTest {
         assertFalse(ids.copy(tvdb = 7).isEmpty)
         assertTrue(ids.copy(tvdb = 7).matches(ExternalIds(tvdb = 7)))
     }
+
+    @Test
+    fun `a negative id is no id`() {
+        org.junit.Assert.assertFalse(ExternalIds(tmdb = -1).matches(ExternalIds(tmdb = -1)))
+        org.junit.Assert.assertTrue(ExternalIds(tmdb = -1).isEmpty)
+    }
 }
