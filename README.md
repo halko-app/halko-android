@@ -223,7 +223,7 @@ add a thumbs-up to the ones you want. A shorter version is on the [website](http
 - ⬜ **Programme actions from search**: From a search result: set a reminder, watch from catch-up, or open the channel.
 - ⬜ **More catch-up formats**: Start over, catch-up and seeking within catch-up on more playlists.
 - ⬜ **Guide suggested from an M3U playlist**: When a playlist points to its own guide, Halko checks that it works and offers to use it, so you don't have to find the address. It never switches it on without asking.
-- ⬜ **Stream limits respected**: A playlist that allows one stream at a time is handled cleanly, and Halko says so instead of failing.
+- 🧪 **Stream limits respected**: A playlist that allows one stream at a time is handled cleanly, and Halko says so instead of failing.
 - ⬜ **Backup addresses and repeated channels**: A second address for each playlist, and the same channel from two playlists shown once, with the other copy tried if one fails.
 - ⬜ **Follow in the guide**: Follow a team, a show or any words, and get a Following row with what's on now and next, and reminders.
 - ⬜ **Play your copy**: When a film or episode on a channel is also on your server, play your copy instead, from where the channel is up to, and carry on with the next episode.
