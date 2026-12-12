@@ -136,7 +136,7 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
         val reply = call("POST", "api/v1/request", body)
         if (reply.code == 202) throw ProviderException(NOTHING_LEFT)
         val made = json(reply.body)
-        if (made?.number("id") == null || made["success"] == JsonPrimitive(false)) {
+        if ((made?.number("id") ?: 0L) <= 0L || made?.get("success") == JsonPrimitive(false)) {
             val message = (made?.get("message") as? JsonPrimitive)?.takeIf { it.isString }?.content
             throw ProviderException(message?.takeIf { it.isNotBlank() } ?: "Seerr didn't confirm the request.")
         }

@@ -110,7 +110,7 @@ class SeerrRequestsTest {
 
     @Test
     fun aRequestNeedsConfirmation() = runBlocking {
-        for (body in listOf("""{"message":"Full"}""", """{"id":12,"success":false,"message":"Full"}""")) {
+        for (body in listOf("""{"message":"Full"}""", """{"id":12,"success":false,"message":"Full"}""", """{"id":0,"message":"Full"}""")) {
             val failure = runCatching { seerr { 200 to body }.request(MediaType.MOVIE, 7) }.exceptionOrNull()
             assertEquals("Full", failure?.message)
         }
@@ -119,7 +119,9 @@ class SeerrRequestsTest {
     @Test
     fun aFailedSettingsCheckKeepsThePermissionMessage() = runBlocking {
         for (code in listOf(403, 500)) {
+            val paths = mutableListOf<String>()
             val api = seerr {
+                paths += it.url.encodedPath
                 when (it.url.encodedPath) {
                     "/api/v1/auth/me" -> 200 to "{}"
                     "/api/v1/settings/public" -> code to ""
@@ -128,6 +130,7 @@ class SeerrRequestsTest {
             }
             val failure = runCatching { api.request(MediaType.MOVIE, 7) }.exceptionOrNull()
             assertEquals("Your Seerr account isn't allowed to do that.", failure?.message)
+            assertTrue(paths.toString(), "/api/v1/settings/public" in paths)
         }
     }
 

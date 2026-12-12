@@ -6,6 +6,7 @@ package tv.halko.app.discover
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +32,9 @@ class MoreServicesTest {
     @Test
     fun aKidsVersionIsLeftOutOnlyBesideItsService() {
         assertFalse(TmdbClient.isOffered("Riverside Kids", setOf("riverside")))
+        assertFalse(TmdbClient.isOffered("Riverside+ Kids", setOf(TmdbClient.serviceKey("Riverside+"))))
+        // A vowel sign is part of the name: two services that differ only by one keep their own keys.
+        assertNotEquals(TmdbClient.serviceKey("कल"), TmdbClient.serviceKey("काल"))
         assertTrue(TmdbClient.isOffered("Riverside Kids", setOf("harbour play")))
         assertTrue(TmdbClient.isOffered("Harbour Kids", setOf("harbour play")))
     }

@@ -27,6 +27,7 @@ import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SyncIdentity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -648,18 +649,24 @@ class DiscoverRepository(
         }
     }
 
-    private val requesting = ConcurrentHashMap.newKeySet<String>()
+    /** Requests being sent; a second press waits for the first and shares its outcome rather than sending again. */
+    private val requesting = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
     suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?, target: RequestTarget) {
         val key = "$type:$tmdbId:${target.key}"
-        if (!requesting.add(key)) return
+        val mine = CompletableDeferred<Unit>()
+        requesting.putIfAbsent(key, mine)?.let { return it.await() }
         try {
             when (target) {
                 is RequestTarget.Server -> target.source.request(type, tmdbId, title, year)
                 is RequestTarget.Seerr -> withSeerr(current(target.seerr), prompt = true) { it.request(type, tmdbId) }
             }
+            mine.complete(Unit)
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
         } finally {
-            requesting.remove(key)
+            requesting.remove(key, mine)
         }
     }
 

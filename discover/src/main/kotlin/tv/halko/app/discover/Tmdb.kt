@@ -657,10 +657,11 @@ class TmdbClient(
          */
         internal fun isOffered(name: String, listedKeys: Set<String>): Boolean {
             // The name as written, without serviceKey's trimming of plan names (a shop's Premium plan isn't the shop).
-            val plain = name.lowercase().replace(Regex("""[^\p{L}\p{Nd}]+"""), " ").trim()
+            val plain = name.lowercase().replace(Regex("""[^\p{L}\p{M}\p{Nd}]+"""), " ").trim()
             if (plain in SHOPS || SHOP_WORDS.containsMatchIn(plain)) return false
             if ("justwatch" in plain.replace(" ", "")) return false
-            if (plain.endsWith(" kids") && serviceKey(plain.removeSuffix(" kids")) in listedKeys) return false
+            val key = serviceKey(name)
+            if (key.endsWith(" kids") && key.removeSuffix(" kids").trim() in listedKeys) return false
             return true
         }
 
@@ -721,7 +722,7 @@ class TmdbClient(
             val key = name.lowercase()
                 .replace("+", " plus")
                 .replace(Regex("""\b(basic|standard|premium)?\s*with ads\b"""), "")
-                .replace(Regex("""[^\p{L}\p{Nd} ]"""), " ")
+                .replace(Regex("""[^\p{L}\p{M}\p{Nd} ]"""), " ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .replace(Regex("""\s+(premium|premium plus|essential)$"""), "")

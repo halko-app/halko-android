@@ -112,6 +112,7 @@ class TmdbAccountTest {
         assertEquals(2 * 60 * 20, pages(60).pullWatchlist().size)
         assertTrue(runCatching { pages(60, empty = 30).pullWatchlist() }.exceptionOrNull() is ProviderException)
         assertEquals("30", asked.last().url.queryParameter("page"))
+        assertTrue(runCatching { pages(60, empty = 60).pullWatchlist() }.exceptionOrNull() is ProviderException)
         assertTrue(runCatching { pages(900).pullWatchlist() }.isFailure)
         assertTrue(runCatching { account { r -> if (r.url.queryParameter("page") == "2") 500 to "" else 200 to """{"page":1,"total_pages":2,"results":[{"id":1}]}""" }.pullWatchlist() }.isFailure)
         for (body in listOf("""{"page":1,"total_pages":1}""", """{"page":1,"results":[]}""", """{"total_pages":1,"results":[]}""")) {

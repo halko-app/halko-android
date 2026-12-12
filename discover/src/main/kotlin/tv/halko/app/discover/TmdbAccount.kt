@@ -119,7 +119,7 @@ class TmdbAccountService(
                 )
             }
             val more = page < got.totalPages
-            if (got.page != page || (more && (got.results.isEmpty() || page == MOST_PAGES))) {
+            if (got.page != page || (page > 1 && got.results.isEmpty()) || (more && (got.results.isEmpty() || page == MOST_PAGES))) {
                 throw ProviderException("TMDB didn't send the whole watchlist.")
             }
             out += got.results.map { SyncIdentity(type, ExternalIds(tmdb = it.id)) }
