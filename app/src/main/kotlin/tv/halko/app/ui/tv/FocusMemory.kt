@@ -39,7 +39,18 @@ class FocusMemory : ViewModel() {
     internal var lastPlace: Offset? = null
     private val requesters = LinkedHashMap<String, FocusRequester>()
     private val places = HashMap<String, () -> Offset?>()
-    private var watching = false
+    /**
+     * The lifecycle being watched. A section restored from the side menu keeps this memory but comes back as a new
+     * entry with a new lifecycle, so the watch moves to it: still on the old one, leaving would never arm a restore.
+     */
+    private var watched: Lifecycle? = null
+    private val leaving = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_STOP) {
+            restorePending = true
+            // Where the card is now, after any scrolling that focus caused.
+            lastKey?.let { places[it]?.invoke() }?.let { lastPlace = it }
+        }
+    }
 
     internal fun register(key: String, requester: FocusRequester, place: () -> Offset?) {
         requesters[key] = requester
@@ -78,17 +89,15 @@ class FocusMemory : ViewModel() {
 
     /** Leaving the screen (opening a title, the player…) arms a restore for when it's shown again. */
     internal fun watch(lifecycle: Lifecycle) {
-        if (watching) return
-        watching = true
-        lifecycle.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) {
-                    restorePending = true
-                    // Where the card is now, after any scrolling that focus caused.
-                    lastKey?.let { places[it]?.invoke() }?.let { lastPlace = it }
-                }
-            },
-        )
+        if (watched === lifecycle) return
+        watched?.removeObserver(leaving)
+        watched = lifecycle
+        lifecycle.addObserver(leaving)
+    }
+
+    override fun onCleared() {
+        watched?.removeObserver(leaving)
+        watched = null
     }
 }
 

@@ -12,6 +12,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 
 class FocusRestoreTest {
     /** A frame clock that runs [tick] with each frame's number before the frame is delivered. */
@@ -77,5 +80,25 @@ class FocusRestoreTest {
         val memory = FocusMemory().apply { restorePending = true; lastKey = "p:Den/12" }
         runBlocking { withContext(Frames()) { memory.settleReturn() } }
         assertFalse(memory.restorePending)
+    }
+
+    /** A screen's back-stack entry, as far as its lifecycle goes. */
+    private class Entry : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+
+    @Test fun leavingASectionRestoredFromTheSideMenuStillArmsARestore() {
+        val memory = FocusMemory()
+        val first = Entry().apply { registry.currentState = Lifecycle.State.RESUMED }
+        memory.watch(first.lifecycle)
+        // Left for another section: the entry goes, its memory is kept for when the section is chosen again.
+        first.registry.currentState = Lifecycle.State.DESTROYED
+        memory.restorePending = false
+        val again = Entry().apply { registry.currentState = Lifecycle.State.RESUMED }
+        memory.watch(again.lifecycle)
+        // Opening a page from it stops the section's entry.
+        again.registry.currentState = Lifecycle.State.CREATED
+        assertTrue(memory.restorePending)
     }
 }
