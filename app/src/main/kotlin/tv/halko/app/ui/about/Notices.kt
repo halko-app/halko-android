@@ -66,7 +66,8 @@ object Notices {
         Connection(
             "TMDB, if you set it up",
             "Searches, the titles Halko looks up, and images. For watchlist alerts, the release dates of those titles a few times " +
-                "a day. Posters in notifications come from TMDB's image server even if you haven't set TMDB up.",
+                "a day. If you sign in to your TMDB account, your watchlist too. Posters in notifications come from TMDB's image server " +
+                "even if you haven't set TMDB up.",
         ),
         Connection(
             "MDBList, Trakt and Simkl, if you connect them",

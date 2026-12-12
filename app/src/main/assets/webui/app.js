@@ -956,12 +956,12 @@ let trackerPoll;
 function renderTrackers(list) {
   clearTimeout(trackerPoll);
   $('#trackers').replaceChildren(...list.map(trackerCard));
-  if (!list.some((t) => t.starting || t.code)) return;
+  if (!list.some((t) => t.starting || t.url)) return;
   trackerPoll = setTimeout(async () => {
     if ($('#view-keys').hidden) return;
     const k = await api('GET', '/api/keys').catch(() => null);
     if (!k) return renderTrackers(list);
-    if (k.trackers.some((t) => t.starting || t.code)) renderTrackers(k.trackers);
+    if (k.trackers.some((t) => t.starting || t.url)) renderTrackers(k.trackers);
     else renderKeys(k);
   }, 3000);
 }
@@ -969,11 +969,17 @@ function renderTrackers(list) {
 function trackerCard(t) {
   const path = `/api/trackers/${t.id}`;
   const head = h('div', { class: 'card-head' }, h('h2', { text: t.label }),
-    h('span', { class: 'muted small', text: t.signedIn ? `Signed in as ${t.account || t.label}` : 'Watched sync, watchlist and scrobbling' }));
-  const credit = h('div', { class: 'muted small', text: t.id === 'trakt' ? 'Halko uses Trakt but is not endorsed or certified by Trakt.' : 'Powered by Simkl.' });
+    h('span', { class: 'muted small', text: t.signedIn ? `Signed in as ${t.account || t.label}` : t.tracksWatched ? 'Watched sync, watchlist and scrobbling' : 'Watchlist' }));
+  const credits = { trakt: 'Halko uses Trakt but is not endorsed or certified by Trakt.', simkl: 'Powered by Simkl.', tmdb: 'Halko uses TMDB but is not endorsed or certified by TMDB.' };
+  const credit = h('div', { class: 'muted small', text: credits[t.id] || '' });
   const card = (...body) => h('div', { class: 'card glass' }, head, ...body, credit);
   if (t.signedIn) {
     return card(...serviceOptions(t.id, t.options, syncChoices.directions || []), confirmButton('Sign out', (b) => act(b, async () => renderKeys(await api('DELETE', `${path}/signin`)), `Signed out of ${t.label}`)));
+  }
+  if (!t.code && t.url) {
+    return card(
+      h('p', null, 'Open ', h('a', { href: t.url, target: '_blank', rel: 'noreferrer', text: `${t.label}’s page` }), ', approve Halko there, then come back.'),
+      h('button', { class: 'btn small', text: 'Cancel', onclick: (e) => act(e.currentTarget, async () => renderKeys(await api('DELETE', `${path}/signin`))) }));
   }
   if (t.code) {
     return card(
@@ -990,9 +996,10 @@ function trackerCard(t) {
     act(form.querySelector('button'), async () => renderKeys(await api('POST', `${path}/client`, { clientId: form.clientId.value.trim() })), 'Saved');
   });
   const signIn = (t.builtIn || t.clientId)
-    ? h('button', { class: 'btn primary', text: t.starting ? 'Getting a code…' : 'Sign in', disabled: t.starting, onclick: (e) => act(e.currentTarget, async () => renderKeys(await api('POST', `${path}/signin`))) })
+    ? h('button', { class: 'btn primary', text: t.starting ? (t.ownClientId ? 'Getting a code…' : 'Starting…') : 'Sign in', disabled: t.starting, onclick: (e) => act(e.currentTarget, async () => renderKeys(await api('POST', `${path}/signin`))) })
     : null;
-  return card(...[t.error ? h('p', { class: 'err', text: t.error }) : null, form, signIn, helpBox(t.help, !t.clientId && !t.builtIn)].filter(Boolean));
+  const keyNeeded = !t.ownClientId && !t.builtIn ? h('p', { class: 'muted', text: 'Add your TMDB key on this page first.' }) : null;
+  return card(...[t.error ? h('p', { class: 'err', text: t.error }) : null, t.ownClientId ? form : keyNeeded, signIn, helpBox(t.help, !t.clientId && !t.builtIn)].filter(Boolean));
 }
 
 function renderKeys(k) {

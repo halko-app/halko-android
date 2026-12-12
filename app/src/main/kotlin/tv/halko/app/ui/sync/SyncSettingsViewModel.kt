@@ -96,7 +96,7 @@ class SyncSettingsViewModel(
         connecting: Boolean,
         connectError: String?,
     ): List<SettingRow> = buildList {
-        if (s.connected) {
+        if (s.tracksWatched) {
             val section = "Watched sync"
             add(
                 SettingRow("Sync", SyncTiming.intervalLabel(s.intervalHours), section = section) {
@@ -139,6 +139,8 @@ class SyncSettingsViewModel(
             val own = cur.options(id)
             cur.copy(services = cur.services + (id to edit(own)))
         }
+        val watchlist = SettingRow("Watchlist on Home and title pages", if (o.watchlist) "On" else "Off") { change { it.copy(watchlist = !it.watchlist) } }
+        if (Tracker.of(id)?.tracksWatched == false) return listOf(watchlist)
         return listOf(
             SettingRow(
                 "Watched history",
@@ -150,7 +152,7 @@ class SyncSettingsViewModel(
             ) {
                 change { it.copy(direction = next(SyncDirection.entries, it.direction ?: SyncDirection.TWO_WAY)) }
             },
-            SettingRow("Watchlist on Home and title pages", if (o.watchlist) "On" else "Off") { change { it.copy(watchlist = !it.watchlist) } },
+            watchlist,
             SettingRow("Scrobble what I'm watching", if (o.scrobble != false) "On" else "Off") { change { it.copy(scrobble = it.scrobble == false) } },
         )
     }
@@ -217,14 +219,18 @@ class SyncSettingsViewModel(
                 addAll(options(t.id, s))
                 add(SettingRow("Sign out of ${t.label}", "") { viewModelScope.launch { accounts.signOut(t) } })
             } else if (state.clientId != null) {
-                add(SettingRow("Sign in", if (progress == SignInState.Starting) "Getting a code…" else "With a code") { accounts.beginSignIn(t) })
+                add(SettingRow("Sign in", if (progress == SignInState.Starting) (if (t.ownClientId) "Getting a code…" else "Starting…") else if (t.ownClientId) "With a code" else "On your phone or computer") { accounts.beginSignIn(t) })
             }
             (progress as? SignInState.Failed)?.let { add(SettingRow(it.message, "")) }
-            add(clientId)
+            if (t.ownClientId) add(clientId) else if (state.clientId == null) add(SettingRow("TMDB key needed", "", detail = "TMDB uses the key you add in Settings › Discover."))
             if (!state.signedIn) add(howTo(t.help))
         }
         val value = if (state.signedIn) state.account.orEmpty() else "Not connected"
-        val logo = if (t == Tracker.TRAKT) Integration.TRAKT else Integration.SIMKL
+        val logo = when (t) {
+            Tracker.TRAKT -> Integration.TRAKT
+            Tracker.SIMKL -> Integration.SIMKL
+            Tracker.TMDB -> Integration.TMDB
+        }
         return settingsGroup(t.label, children, value, logoOf(logo))
     }
 
@@ -232,7 +238,7 @@ class SyncSettingsViewModel(
 
     companion object {
         /** Shown under the settings, as the services ask. */
-        const val CREDITS = "${tv.halko.app.ui.about.Notices.TRAKT} ${tv.halko.app.ui.about.Notices.SIMKL}"
+        const val CREDITS = "${tv.halko.app.ui.about.Notices.TRAKT} ${tv.halko.app.ui.about.Notices.SIMKL} ${tv.halko.app.ui.about.Notices.TMDB}"
 
     }
 }

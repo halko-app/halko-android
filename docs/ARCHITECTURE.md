@@ -14,7 +14,7 @@ XMLTV guides. It supports Android 9 and later.
 | `:provider:jellyfin` | Jellyfin and Emby servers, told apart by `JfFlavour` |
 | `:provider:iptv` | Xtream Codes, M3U, XMLTV and catch-up |
 | `:sync:mdblist`, `:sync:trakt`, `:sync:simkl` | Watch history, watchlists, lists and scrobbling |
-| `:discover` | TMDB, and Overseerr / Jellyseerr requests |
+| `:discover` | TMDB (and a viewer's TMDB account), and Overseerr / Jellyseerr requests |
 | `:app` | The interface, the player, storage and everything that combines the sources |
 
 ## The provider contract

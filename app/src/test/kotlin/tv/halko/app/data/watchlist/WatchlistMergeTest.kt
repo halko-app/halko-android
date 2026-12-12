@@ -135,4 +135,29 @@ class WatchlistMergeTest {
         assertEquals(listOf(2L, 1L), parts.comingSoon.map { it.tmdb })
         assertEquals(listOf(5L, 3L), parts.elsewhere.map { it.tmdb })
     }
+
+    @Test
+    fun `a title a service can't hold stops being owed there, and a removal elsewhere still takes it off`() {
+        val imdbOnly = WatchlistEntry(MediaType.MOVIE, imdb = "tt0000001", addedAt = 1)
+        var data = WatchlistMerge.add(WatchlistData(), imdbOnly, setOf("trakt", "tmdb"))
+        data = WatchlistMerge.delivered(data, "trakt", MediaType.MOVIE, imdbOnly.ids, added = true)
+        data = WatchlistMerge.unsupported(data, "tmdb", MediaType.MOVIE, imdbOnly.ids, added = true)
+        assertEquals(emptyList<SyncIdentity>() to emptyList<SyncIdentity>(), WatchlistMerge.owed(data, "tmdb"))
+        assertFalse("tmdb" in data.entries.single().seenOn)
+        // Removed on Trakt: nothing else holds it, so it goes.
+        data = WatchlistMerge.read(data, "trakt", listOf(id(99)), now = 5)
+        assertFalse(data.contains(MediaType.MOVIE, imdbOnly.ids))
+    }
+
+    @Test
+    fun `a new sign-in forgets the last account, so its first reply removes nothing`() {
+        var data = WatchlistData()
+        (1L..3L).forEach { data = WatchlistMerge.read(data, "tmdb", listOf(id(1), id(2), id(3)), now = 1) }
+        data = WatchlistMerge.remove(data, MediaType.MOVIE, ids(3), setOf("tmdb"), now = 2)
+        data = WatchlistMerge.forget(data, "tmdb")
+        assertEquals(emptyList<SyncIdentity>() to emptyList<SyncIdentity>(), WatchlistMerge.owed(data, "tmdb"))
+        // Another account, holding one other title: the first two stay.
+        data = WatchlistMerge.read(data, "tmdb", listOf(id(7)), now = 3)
+        assertEquals(setOf(1L, 2L, 7L), data.entries.map { it.tmdb }.toSet())
+    }
 }

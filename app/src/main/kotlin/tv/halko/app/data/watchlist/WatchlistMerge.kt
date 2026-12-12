@@ -127,6 +127,23 @@ object WatchlistMerge {
             data.copy(removals = data.removals.map { if (it.sameAs(type, ids)) it.copy(owed = it.owed - service) else it })
         }
 
+    /** [service] can't hold the title at all: it is no longer owed there, and not counted as seen there either. */
+    fun unsupported(data: WatchlistData, service: String, type: MediaType, ids: ExternalIds, added: Boolean): WatchlistData =
+        if (added) {
+            data.copy(entries = data.entries.map { if (it.sameAs(type, ids)) it.copy(pending = it.pending - service) else it })
+        } else {
+            data.copy(removals = data.removals.map { if (it.sameAs(type, ids)) it.copy(owed = it.owed - service) else it })
+        }
+
+    /**
+     * Forgets everything known about [service]: what was seen there and what it is owed. For a new sign-in, which may be
+     * to another account, so the first reply is read as a first connection and nothing is taken as removed.
+     */
+    fun forget(data: WatchlistData, service: String): WatchlistData = WatchlistData(
+        entries = data.entries.map { it.copy(seenOn = it.seenOn - service, pending = it.pending - service) },
+        removals = data.removals.map { it.copy(owed = it.owed - service, goneFrom = it.goneFrom - service) },
+    )
+
     /**
      * Joins a reply from [service] ([reply], null when it failed). Titles there and not here come here unless removed
      * in Halko; titles Halko last saw there and missing now were removed there, so they go here too, unless something
