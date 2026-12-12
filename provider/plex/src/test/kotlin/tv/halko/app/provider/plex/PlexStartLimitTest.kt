@@ -4,6 +4,7 @@
 
 package tv.halko.app.provider.plex
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -38,7 +39,7 @@ class PlexStartLimitTest {
             val request = chain.request()
             limits[request.url.encodedPath] = chain.call().timeout().timeoutNanos().let { (it / 1_000_000).toInt() }
             val body = when {
-                request.url.encodedPath == "/identity" -> "{}"
+                request.url.encodedPath == "/identity" -> """{"MediaContainer":{"machineIdentifier":"machine-1"}}"""
                 request.url.encodedPath.startsWith("/library/metadata/") -> """{"MediaContainer":{"size":0}}"""
                 else -> """{"MediaContainer":{"size":1,"Directory":[{"key":"1","title":"Films","type":"movie"}]}}"""
             }
@@ -62,7 +63,8 @@ class PlexStartLimitTest {
     )
 
     @Test
-    fun startingPlaybackGivesTheServerALimitedTimeToAnswer() = runTest {
+    // runBlocking: the start's own limit runs on real time, as the request does.
+    fun startingPlaybackGivesTheServerALimitedTimeToAnswer() = runBlocking {
         runCatching { source.startPlayback(MediaRef(SourceId("den"), "42"), request) }
         assertEquals(PlexSource.START_LIMIT_MS.toInt(), limits["/library/metadata/42"])
     }

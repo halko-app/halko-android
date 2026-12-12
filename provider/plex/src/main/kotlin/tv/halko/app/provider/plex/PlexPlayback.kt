@@ -128,16 +128,28 @@ internal object PlexPlayback {
         .addQueryParameter("X-Plex-Token", token)
         .build()
 
+    /**
+     * [path] as the server names it, resolved against [base], with the token only when it is at the server itself (its
+     * scheme, host and port): an address the server gives on another host never gets the token. Null when unusable.
+     */
+    fun signed(base: HttpUrl, path: String, token: String): HttpUrl? {
+        if (path.isBlank()) return null
+        val url = base.resolve(path) ?: return null
+        val atServer = url.scheme == base.scheme && url.host == base.host && url.port == base.port
+        return if (atServer) url.newBuilder().addQueryParameter("X-Plex-Token", token).build() else url
+    }
+
     /** External subtitle files; embedded tracks are exposed by the player itself. */
     fun sidecarSubtitles(part: PlexPart, base: HttpUrl, token: String): List<SubtitleTrack> =
         part.streams
-            .filter { it.streamType == 3 && it.key != null }
-            .map { s ->
+            .filter { it.streamType == 3 }
+            .mapNotNull { s ->
+                val url = s.key?.let { signed(base, it, token) } ?: return@mapNotNull null
                 SubtitleTrack(
                     id = s.id.toString(),
                     language = s.languageCode,
                     label = s.displayTitle ?: s.languageCode ?: "Subtitles",
-                    url = base.resolve(s.key!!)!!.newBuilder().addQueryParameter("X-Plex-Token", token).build().toString(),
+                    url = url.toString(),
                     mimeType = subtitleMime(s.codec),
                 )
             }
@@ -217,9 +229,19 @@ internal class PlexPlaybackSession(
         timeline(positionMs, durationMs, state)
     }
 
+    /** The conversion is ended even when the last report fails, or the server would carry on converting. */
     override suspend fun stop(positionMs: Long, durationMs: Long) {
-        timeline(positionMs, durationMs, PlayerState.STOPPED)
-        if (isTranscode) report("/video/:/transcode/universal/stop", mapOf("session" to sessionId))
+        val reported = runCatching { timeline(positionMs, durationMs, PlayerState.STOPPED) }
+        val stopped = if (isTranscode) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { report("/video/:/transcode/universal/stop", mapOf("session" to sessionId)) }
+            }
+        } else {
+            Result.success(Unit)
+        }
+        // The report's failure (an expired sign-in, say) is the one the caller hears; the stop's is kept with it.
+        reported.exceptionOrNull()?.let { e -> stopped.exceptionOrNull()?.let(e::addSuppressed); throw e }
+        stopped.getOrThrow()
     }
 
     private suspend fun timeline(positionMs: Long, durationMs: Long, state: PlayerState) {

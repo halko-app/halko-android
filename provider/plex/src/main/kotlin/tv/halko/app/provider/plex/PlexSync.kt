@@ -123,8 +123,10 @@ internal class PlexSync(
         internal const val PAGE_SIZE = 500
 
         /**
-         * Reads [path] a page at a time and hands each page to [onPage], so only one page is in memory at once.
-         * Stops at the server's total, or at the first short or empty page when it gives no total.
+         * Reads [path] a page at a time and hands each page to [onPage], so only one page of titles is in memory at once
+         * (with the ids read so far). Stops at the server's total, or at the first short or empty page when it gives no
+         * total. A page holding only titles already read (a server that ignores the start it is asked for, even one that
+         * sends two pages in turn) fails the read rather than looping for ever.
          */
         internal suspend fun forEachPage(
             fetch: suspend (path: String, params: Map<String, String>) -> PlexContainer,
@@ -134,12 +136,16 @@ internal class PlexSync(
             onPage: suspend (List<PlexMetadata>) -> Unit,
         ) {
             var offset = 0
+            val seen = HashSet<String>()
             while (true) {
                 val page = fetch(
                     path,
                     params + mapOf("X-Plex-Container-Start" to offset.toString(), "X-Plex-Container-Size" to pageSize.toString()),
                 )
                 if (page.metadata.isEmpty()) return
+                val keys = page.metadata.map { it.ratingKey }
+                if (offset > 0 && seen.containsAll(keys)) throw java.io.IOException("Plex sent the same page again for $path")
+                seen += keys
                 onPage(page.metadata)
                 offset += page.metadata.size
                 val total = page.totalSize

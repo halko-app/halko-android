@@ -9,7 +9,7 @@ import org.junit.Test
 
 class PlexServerChoiceTest {
     private fun config(owned: Boolean) =
-        PlexAuth.configFor(PlexResource(name = "Den", clientIdentifier = "abc", provides = "server", owned = owned), "TOKEN")
+        PlexAuth.configFor(PlexResource(name = "Den", clientIdentifier = "abc", provides = "server", owned = owned, accessToken = "shared".takeIf { !owned }), "TOKEN")
 
     @Test
     fun saysWhoseEachServerIs() {

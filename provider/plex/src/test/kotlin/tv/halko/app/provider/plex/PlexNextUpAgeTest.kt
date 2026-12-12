@@ -43,6 +43,7 @@ class PlexNextUpAgeTest {
             if (path != "/identity") asked += path
             val failed = path.startsWith("/library/metadata/") && shows == null
             val body = when {
+                path == "/identity" -> """{"MediaContainer":{"machineIdentifier":"machine-1"}}"""
                 path == "/hubs/home/continueWatching" -> """{"MediaContainer":{"Metadata":[$deck]}}"""
                 path.startsWith("/library/metadata/") -> """{"MediaContainer":{"Metadata":[${shows.orEmpty()}]}}"""
                 else -> "{}"

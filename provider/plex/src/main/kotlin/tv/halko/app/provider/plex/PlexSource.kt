@@ -87,9 +87,15 @@ class PlexSource internal constructor(
 
         // Addresses change (new public IP, relay assignment): refresh them from plex.tv.
         val account = accountToken ?: throw PlexUnreachableException(config.displayName)
-        val fresh = http.resources(account).firstOrNull { it.clientIdentifier == machineId }
+        val resources = try {
+            http.resources(account)
+        } catch (e: PlexHttpException) {
+            if (e.code == 401) throw signInExpired()
+            throw e
+        }
+        val fresh = resources.firstOrNull { it.clientIdentifier == machineId }
             ?: throw PlexUnreachableException(config.displayName)
-        fresh.accessToken?.let { token = it }
+        fresh.accessToken?.takeIf { it.isNotBlank() }?.let { token = it }
         host.updateSecrets(
             id,
             mapOf(
@@ -117,8 +123,9 @@ class PlexSource internal constructor(
         tv.halko.app.provider.runCatchingCancellable { host.updateSecrets(id, mapOf(PlexKeys.LAST_ADDRESS to c.uri)) }
     }
 
+    /** Whether this server, not just something, answers at [c] ([PlexHttp.identity]). */
     private suspend fun probe(c: PlexConnection): Boolean =
-        http.ping("${c.uri.trimEnd('/')}/identity".toHttpUrl(), token)
+        http.identity(c.uri, token.takeIf { c.relay || c.protocol == "https" }) == machineId
 
     /** GET a JSON [path] on the server and decode its MediaContainer; [limitMs] as in [PlexHttp.get]. */
     private suspend fun fetch(path: String, params: Map<String, String> = emptyMap(), limitMs: Long = 0): Pair<PlexMapper, PlexContainer> {
@@ -179,7 +186,7 @@ class PlexSource internal constructor(
             if (e.code == 401) throw signInExpired()
             throw e
         }
-        val fresh = resources.firstOrNull { it.clientIdentifier == machineId }?.accessToken
+        val fresh = resources.firstOrNull { it.clientIdentifier == machineId }?.accessToken?.takeIf { it.isNotBlank() }
         if (fresh == null || fresh == stale) throw signInExpired()
         token = fresh
         host.updateSecrets(id, mapOf(PlexKeys.SERVER_TOKEN to fresh))
@@ -216,7 +223,9 @@ class PlexSource internal constructor(
     }
 
     override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?): Page<MediaItem> {
-        val offset = cursor?.toIntOrNull() ?: 0
+        // A cursor is the next start, and without a total also the last page's first title ("60/1234").
+        val offset = cursor?.substringBefore('/')?.toIntOrNull() ?: 0
+        val lastFirst = cursor?.substringAfter('/', missingDelimiterValue = "")?.takeIf { it.isNotEmpty() }
         val sortField = when (query.sort) {
             BrowseQuery.Sort.TITLE -> "titleSort"
             BrowseQuery.Sort.ADDED -> "addedAt"
@@ -233,10 +242,13 @@ class PlexSource internal constructor(
             query.genre?.let { put("genre", it) }
         }
         val (mapper, c) = fetch("/library/sections/${library.itemId}/all", params)
+        // A server that ignores the start sends the last page again: the end, not more of the same.
+        if (lastFirst != null && c.metadata.firstOrNull()?.ratingKey == lastFirst) return Page(emptyList(), null)
         val items = c.metadata.map(mapper::item)
-        val total = c.totalSize ?: c.size
-        val next = (offset + items.size).takeIf { items.isNotEmpty() && it < total }
-        return Page(items, next?.toString())
+        // Without a total, a full page may have more after it; a short one is the end.
+        val more = c.totalSize?.let { offset + items.size < it } ?: (items.size >= PAGE_SIZE)
+        val next = (offset + items.size).takeIf { items.isNotEmpty() && more } ?: return Page(items, null)
+        return Page(items, if (c.totalSize == null) "$next/${c.metadata.first().ratingKey}" else next.toString())
     }
 
     override suspend fun item(ref: MediaRef): MediaItem {
@@ -308,7 +320,7 @@ class PlexSource internal constructor(
         val m = PlexJson.decodeReply(PlexEnvelope.serializer(), send(base, "/library/metadata/${ref.itemId}", emptyMap()), config.displayName)
             .container.metadata.firstOrNull() ?: return null
         val path = m.theme ?: m.parentTheme ?: m.grandparentTheme ?: return null
-        return base.resolve(path)?.newBuilder()?.addQueryParameter("X-Plex-Token", token)?.build()?.toString()
+        return PlexPlayback.signed(base, path, token)?.toString()
     }
 
     override suspend fun hideFromContinueWatching(ref: MediaRef): Boolean {
@@ -420,14 +432,21 @@ class PlexSource internal constructor(
     // region Playback
 
     override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession {
-        val base = base()
         // A quick lookup on a live server: one that takes longer than this has stopped answering, and the viewer is told
-        // so rather than left on the loading screen. The stream itself (a conversion starting) has the player's own limits.
-        val (mapper, c) = fetch(
-            "/library/metadata/${ref.itemId}",
-            mapOf("includeMarkers" to "1", "includeChapters" to "1"),
-            limitMs = START_LIMIT_MS,
-        )
+        // so rather than left on the loading screen. The limit covers finding the address and renewing the token too.
+        // The stream itself (a conversion starting) has the player's own limits.
+        val (mapper, c) = kotlinx.coroutines.withTimeoutOrNull(START_WHOLE_LIMIT_MS) {
+            fetch(
+                "/library/metadata/${ref.itemId}",
+                mapOf("includeMarkers" to "1", "includeChapters" to "1"),
+                limitMs = START_LIMIT_MS,
+            )
+        } ?: run {
+            // As for a request that failed: the address is chosen again next time, so a dead one isn't kept.
+            connection = null
+            throw java.io.InterruptedIOException("timeout")
+        }
+        val base = mapper.base
         val meta = c.metadata.firstOrNull() ?: throw IOException("Item ${ref.itemId} not found")
         val mediaIndex = request.versionIndex?.takeIf { it in meta.media.indices } ?: 0
         val media = meta.media.getOrNull(mediaIndex) ?: throw IOException("\"${meta.title}\" has no playable media")
@@ -440,7 +459,7 @@ class PlexSource internal constructor(
         }
 
         val url = if (direct) {
-            base.resolve(part.key)!!.newBuilder().addQueryParameter("X-Plex-Token", token).build()
+            PlexPlayback.signed(base, part.key, token) ?: throw IOException("\"${meta.title}\" has no playable file")
         } else {
             PlexPlayback.transcodeUrl(base, ref.itemId, startMs, sessionId, request, http.clientId, token, mediaIndex, media)
         }
@@ -469,9 +488,10 @@ class PlexSource internal constructor(
          */
         fun neighbour(leaves: List<PlexMetadata>, key: String, offset: Int): PlexMetadata? {
             val current = leaves.firstOrNull { it.ratingKey == key } ?: return null
-            val special = (current.parentIndex ?: 0) == 0
-            val ordered = leaves.filter { ((it.parentIndex ?: 0) == 0) == special }
-                .sortedWith(compareBy({ it.parentIndex ?: 0 }, { it.index ?: 0 }))
+            // Only a season numbered 0 is specials; one without a number goes after the numbered seasons.
+            val special = current.parentIndex == 0
+            val ordered = leaves.filter { (it.parentIndex == 0) == special }
+                .sortedWith(compareBy({ it.parentIndex ?: Int.MAX_VALUE }, { it.index ?: 0 }))
             return ordered.getOrNull(ordered.indexOf(current) + offset)
         }
 
@@ -493,6 +513,9 @@ class PlexSource internal constructor(
         val ConnectionList = ListSerializer(PlexConnection.serializer())
         /** The most a start waits for the title's details from the server. */
         const val START_LIMIT_MS = 12_000L
+
+        /** The most a whole start waits: finding the address (two rounds of 4-second checks at worst) and the details. */
+        const val START_WHOLE_LIMIT_MS = 20_000L
 
         /** How long Home waits to learn when the shows of next episodes were last watched. */
         private const val NEXT_UP_WAIT_MS = 3_000L

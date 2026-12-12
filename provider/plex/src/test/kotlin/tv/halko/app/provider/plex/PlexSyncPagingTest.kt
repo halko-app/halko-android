@@ -70,15 +70,57 @@ class PlexSyncPagingTest {
 
     @Test
     fun keepsTheCallersOwnFiltersOnEveryPage() {
+        val server = FakeServer(total = 25)
         val seen = mutableListOf<Map<String, String>>()
         runBlocking {
             PlexSync.forEachPage(
-                { _, params -> seen += params; PlexContainer(size = 0) },
+                { path, params -> seen += params; server.fetch(path, params) },
                 "/library/sections/1/all",
                 mapOf("type" to "1", "lastViewedAt>>" to "123"),
+                pageSize = 10,
             ) {}
         }
-        assertEquals("123", seen.single()["lastViewedAt>>"])
-        assertEquals("0", seen.single()["X-Plex-Container-Start"])
+        assertEquals(listOf("0", "10", "20"), seen.map { it["X-Plex-Container-Start"] })
+        assertTrue(seen.all { it["lastViewedAt>>"] == "123" && it["type"] == "1" })
+    }
+
+    @Test
+    fun aServerThatIgnoresTheStartFailsTheReadInsteadOfLooping() {
+        var asked = 0
+        val failure = runCatching {
+            runBlocking {
+                PlexSync.forEachPage(
+                    { _, _ ->
+                        asked++
+                        PlexContainer(size = 10, metadata = (0 until 10).map { PlexMetadata(ratingKey = it.toString()) })
+                    },
+                    "/library/sections/1/all",
+                    emptyMap(),
+                    pageSize = 10,
+                ) {}
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun aServerThatSendsTwoPagesInTurnAlsoFailsTheRead() {
+        var asked = 0
+        val failure = runCatching {
+            runBlocking {
+                PlexSync.forEachPage(
+                    { _, _ ->
+                        val from = if (asked++ % 2 == 0) 0 else 10
+                        PlexContainer(size = 10, metadata = (from until from + 10).map { PlexMetadata(ratingKey = it.toString()) })
+                    },
+                    "/library/sections/1/all",
+                    emptyMap(),
+                    pageSize = 10,
+                ) {}
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals(3, asked)
     }
 }

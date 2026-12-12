@@ -6,12 +6,18 @@ package tv.halko.app.provider.plex
 
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.decodeReply
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -61,12 +67,24 @@ internal class PlexHttp(
     suspend fun post(url: HttpUrl, token: String?): String =
         execute(client, Request.Builder().url(url).headers(identityHeaders(token)).post(ByteArray(0).toRequestBody()).build())
 
-    /** True when [url] answers 2xx within the probe timeout. */
-    suspend fun ping(url: HttpUrl, token: String?): Boolean = try {
-        execute(probeClient, Request.Builder().url(url).headers(identityHeaders(token)).get().build())
-        true
-    } catch (e: IOException) {
-        false
+    /**
+     * The id of the server at [address], from its `/identity`, within the probe timeout; null when nothing answers or
+     * the answer isn't a Plex server's. On another network an address advertised for home can belong to another device,
+     * which must not be taken for the server: the caller compares the id. [token] is sent only where the address itself
+     * proves who answers (HTTPS, Plex's relay); over plain HTTP the server answers without it.
+     */
+    suspend fun identity(address: String, token: String? = null): String? {
+        val url = "${address.trimEnd('/')}/identity".toHttpUrlOrNull() ?: return null
+        return try {
+            val body = execute(probeClient, Request.Builder().url(url).headers(identityHeaders(token)).get().build())
+            PlexJson.decodeFromString(PlexEnvelope.serializer(), body).container.machineIdentifier
+        } catch (e: IOException) {
+            null
+        } catch (e: kotlinx.serialization.SerializationException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        }
     }
 
     /** Every device on the account, with connection candidates and per-server tokens. */
@@ -78,11 +96,33 @@ internal class PlexHttp(
         return PlexJson.decodeReply(ListSerializer(PlexResource.serializer()), get(url, accountToken), "Plex")
     }
 
-    private suspend fun execute(client: OkHttpClient, request: Request): String =
-        runInterruptible(Dispatchers.IO) {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw PlexHttpException(response.code, request.url.encodedPath)
-                response.body.string()
+    /**
+     * Runs [request] on the IO threads. Leaving (a timeout, a closed screen) cancels the call itself: a socket blocked
+     * reading doesn't wake for an interrupted thread, so without this a silent server holds the caller for the
+     * client's whole read timeout.
+     */
+    private suspend fun execute(client: OkHttpClient, request: Request): String = coroutineScope {
+        val call = client.newCall(request)
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
             }
         }
+        try {
+            runInterruptible(Dispatchers.IO) {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) throw PlexHttpException(response.code, request.url.encodedPath)
+                    response.body.string()
+                }
+            }
+        } catch (e: IOException) {
+            // The closed socket's error, once cancelled, is the cancellation.
+            ensureActive()
+            throw e
+        } finally {
+            watcher.cancel()
+        }
+    }
 }

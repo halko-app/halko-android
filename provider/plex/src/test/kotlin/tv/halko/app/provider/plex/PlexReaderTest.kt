@@ -27,7 +27,7 @@ class PlexReaderTest {
 
     @Test
     fun eachSignedInAccountIsADifferentReader() {
-        val other = PlexAuth.configFor(PlexResource(name = "Den", clientIdentifier = "abc", provides = "server", owned = false), "OTHER")
+        val other = PlexAuth.configFor(PlexResource(name = "Den", clientIdentifier = "abc", provides = "server", owned = false, accessToken = "shared"), "OTHER")
 
         assertNotEquals(PlexKeys.readerOf(signedIn.values), PlexKeys.readerOf(other.values))
         assertEquals(PlexKeys.readerOf(signedIn.values), PlexKeys.readerOf(signedIn.values.toMap()))

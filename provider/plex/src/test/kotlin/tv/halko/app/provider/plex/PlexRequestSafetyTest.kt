@@ -29,8 +29,13 @@ class PlexRequestSafetyTest {
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
         paths += request.url.encodedPath
+        val body = if (request.url.encodedPath == "/identity") {
+            """{"MediaContainer":{"machineIdentifier":"machine-1"}}"""
+        } else {
+            reply
+        }
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-            .body(reply.toResponseBody("application/json".toMediaType())).build()
+            .body(body.toResponseBody("application/json".toMediaType())).build()
     }.build()
 
     private val host = object : HostContext {
