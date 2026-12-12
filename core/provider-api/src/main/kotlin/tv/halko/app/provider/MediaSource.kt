@@ -170,6 +170,12 @@ interface MediaSource {
     /** Movies and episodes this account finished watching since [sinceEpochMs]. */
     suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> = emptyList()
 
+    /**
+     * As [watchedSince], for one [reader] of the history (a tracking service in one profile), each with its own last sync.
+     * A source that remembers what each reader was given overrides this; the rest answer as [watchedSince].
+     */
+    suspend fun watchedSince(sinceEpochMs: Long, reader: String): List<LocalPlay> = watchedSince(sinceEpochMs)
+
     /** Finds the local item for an identity from a sync service; null when this server doesn't have it. */
     suspend fun findLocal(identity: SyncIdentity): MediaRef? = null
 
