@@ -39,7 +39,7 @@ class JfHttpException(val code: Int, path: String) : IOException("Server returne
  * [userId] are set once signed in.
  */
 internal class JellyfinHttp(
-    client: OkHttpClient,
+    private val client: OkHttpClient,
     private val host: HostContext,
     val flavour: JfFlavour,
     val base: HttpUrl,
@@ -50,19 +50,6 @@ internal class JellyfinHttp(
     /** The server's name as Halko shows it, for messages. */
     private val name: String = flavour.label,
 ) {
-    /**
-     * The client, with Emby's sign-in headers kept to this server: OkHttp drops `Authorization` when a redirect leads
-     * to another host, but not Emby's own headers.
-     */
-    private val client: OkHttpClient = client.newBuilder().addNetworkInterceptor { chain ->
-        val request = chain.request()
-        if (isServer(request.url)) {
-            chain.proceed(request)
-        } else {
-            chain.proceed(request.newBuilder().removeHeader("X-Emby-Authorization").removeHeader("X-Emby-Token").build())
-        }
-    }.build()
-
     /** Whether [url] is this server's own address (its scheme, host and port), so it may carry the sign-in. */
     fun isServer(url: HttpUrl): Boolean =
         url.scheme == base.scheme && url.host.equals(base.host, ignoreCase = true) && url.port == base.port

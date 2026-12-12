@@ -120,16 +120,24 @@ class JfServerAnswersTest {
 
     @Test fun `a history page that repeats earlier plays counts each play once`() = runBlocking {
         val source = source { _, q ->
-            // The same 100 films twice over, with a count of 200.
-            val page = (0 until 100).joinToString(",") { film(it, playedAt = 1_000_000_000_000L - it) }
-            if (q["StartIndex"] == "0" || q["StartIndex"] == "100") 200 to """{"Items":[$page],"TotalRecordCount":200}""" else 200 to """{"Items":[]}"""
+            // Plays came in between the two pages: the second starts 50 back, overlapping the first.
+            val from = if (q["StartIndex"] == "0") 0 else 50
+            val page = (from until minOf(from + 100, 150)).joinToString(",") { film(it, playedAt = 1_000_000_000_000L - it) }
+            200 to """{"Items":[$page],"TotalRecordCount":150}"""
         }
-        try {
-            val plays = source.watchedSince(0)
-            assertEquals(plays.map { it.ref.itemId }.distinct(), plays.map { it.ref.itemId })
-        } catch (e: ProviderException) {
-            // Failing the read is fine too; counting a play twice is not.
+        val plays = source.watchedSince(0).map { it.ref.itemId }
+        assertEquals(150, plays.size)
+        assertEquals(plays.distinct(), plays)
+    }
+
+    @Test fun `without a count, history is read until an empty page`() = runBlocking {
+        val source = source { _, q ->
+            // A server that sends at most 50 at a time and no count.
+            val from = q["StartIndex"]!!.toInt()
+            val page = (from until minOf(from + 50, 120)).joinToString(",") { film(it, playedAt = 1_000_000_000_000L - it) }
+            200 to """{"Items":[$page]}"""
         }
+        assertEquals(120, source.watchedSince(0).size)
     }
 
     // Episodes and extras
@@ -170,6 +178,7 @@ class JfServerAnswersTest {
         assertNull(JellyfinMapper.youtubeId("https://example.org/youtu.be/abc123XYZ"))
         assertNull(JellyfinMapper.youtubeId("https://www.youtube.com/watch?v=abcdef!xyz"))
         assertNull(JellyfinMapper.youtubeId("https://notyoutube.com/watch?v=abcdefghijk"))
+        assertEquals("abcdefghijk", JellyfinMapper.youtubeId("youtube.com/watch?v=abcdefghijk"))
         assertNull(JellyfinMapper.youtubeId("not a link"))
     }
 

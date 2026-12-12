@@ -191,7 +191,8 @@ internal class JellyfinMapper(
          * Only YouTube's own hosts: a "v=" on another site is not a YouTube video.
          */
         fun youtubeId(url: String?): String? {
-            val u = url?.trim()?.toHttpUrlOrNull() ?: return null
+            val text = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val u = (if ("://" in text) text else "https://$text").toHttpUrlOrNull() ?: return null
             val host = u.host.lowercase()
             val id = when {
                 host == "youtu.be" -> u.pathSegments.firstOrNull()

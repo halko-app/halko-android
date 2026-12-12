@@ -467,8 +467,9 @@ class JellyfinSource internal constructor(
                 plays += LocalPlay(MediaRef(id, item.id), identity, at)
             }
             offset += page.items.size
-            // With a count, a short page isn't the end (a server may send fewer than asked); without one, it is.
-            val end = page.total?.let { offset >= it } ?: (page.items.size < pageSize)
+            // A short page isn't the end (a server may send fewer than asked): with a count, read until it is reached;
+            // without one, until an empty page (a repeated page fails above).
+            val end = page.total?.let { offset >= it } ?: false
             if (older || page.items.isEmpty() || end) break
         }
         return plays
