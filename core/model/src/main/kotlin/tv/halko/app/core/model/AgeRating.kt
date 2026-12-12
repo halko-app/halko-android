@@ -64,10 +64,12 @@ object AgeRatings {
 
     /** How old an audience a rating is for, from 0 (anyone) to 3 (adults); null when it says nothing. */
     fun maturity(raw: String?): Int? {
-        val r = raw?.uppercase()?.substringAfterLast('/')?.replace(" ", "")?.replace("-", "")?.replace("+", "")
-            ?.takeIf { it.isNotEmpty() } ?: return null
+        val rating = read(raw) ?: return null
+        // Other boards may add a prefix to the label. Keep recognising bare ages such as de/16.
+        val text = if (rating.board == RatingBoard.OTHER) raw.orEmpty().substringAfterLast('/') else rating.label
+        val r = keyOf(text).replace("+", "")
         return when (r) {
-            "G", "U", "TVY", "TVG", "TVY7", "ALL", "0", "E" -> 0
+            "G", "U", "TVY", "TVG", "TVY7", "P", "C", "ALL", "0", "E" -> 0
             "PG", "TVPG", "6", "7", "8", "9", "10" -> 1
             "M", "PG13", "TV14", "12", "12A", "13", "14", "15" -> 2
             "R", "MA15", "TVMA", "NC17", "R18", "X18", "16", "17", "18" -> ADULT

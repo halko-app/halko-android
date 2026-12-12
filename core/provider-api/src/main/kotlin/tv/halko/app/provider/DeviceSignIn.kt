@@ -6,6 +6,8 @@ package tv.halko.app.provider
 
 import kotlinx.coroutines.delay
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** What the viewer needs to approve a sign-in from another device: [userCode], entered at [verificationUrl]. */
 data class ServiceCode(
@@ -44,20 +46,26 @@ interface DeviceSignIn {
  * Polls until [code] is approved, at the pace the service asks for. A dropped connection is waited out; a refusal or
  * an expired code throws [ProviderException].
  */
-suspend fun DeviceSignIn.awaitApproval(code: ServiceCode): ServiceTokens {
-    var interval = code.intervalSeconds.coerceAtLeast(1)
-    var waited = 0
-    while (waited < code.expiresInSeconds) {
-        delay(interval * 1000L)
-        waited += interval
+suspend fun DeviceSignIn.awaitApproval(code: ServiceCode, clock: TimeSource = TimeSource.Monotonic): ServiceTokens {
+    val start = clock.markNow()
+    fun remaining() = code.expiresInSeconds.seconds - start.elapsedNow()
+    var interval = code.intervalSeconds.coerceAtLeast(1).seconds
+    while (remaining().isPositive()) {
+        delay(minOf(interval, remaining()))
+        val left = remaining()
+        if (!left.isPositive()) break
         val reply = try {
+            // A poll that never answers is ended by the HTTP client's own timeouts; a limit here would also fire in
+            // tests, whose clock jumps ahead while a request runs on another thread.
             poll(code)
+        } catch (e: ProviderException) {
+            throw e
         } catch (e: IOException) {
             SignInPoll.Pending
         }
         when (reply) {
             SignInPoll.Pending -> Unit
-            SignInPoll.SlowDown -> interval += SLOWER_BY_S
+            SignInPoll.SlowDown -> interval += SLOWER_BY_S.seconds
             is SignInPoll.Approved -> return reply.tokens
             is SignInPoll.Ended -> throw ProviderException(reply.message)
         }

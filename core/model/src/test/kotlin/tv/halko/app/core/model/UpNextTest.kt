@@ -64,4 +64,10 @@ class UpNextTest {
     fun `no episodes means no button`() {
         assertNull(upNextEpisode(emptyList()))
     }
+
+    @Test
+    fun `resumes the most recently started episode even after a gap`() {
+        val episodes = listOf(ep(1, 1, watched = true, at = 1), ep(1, 2), ep(1, 3, positionMs = 60_000, at = 2))
+        assertEquals("1-3", upNextEpisode(episodes)?.ref?.itemId)
+    }
 }

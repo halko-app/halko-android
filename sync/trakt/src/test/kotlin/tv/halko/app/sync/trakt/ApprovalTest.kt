@@ -33,7 +33,8 @@ class ApprovalTest {
     @Test
     fun slowsDownAndRidesOutADroppedConnection() = runTest {
         val tokens = ServiceTokens("a", null, null)
-        val got = signIn({ SignInPoll.SlowDown }, { throw IOException("offline") }, { SignInPoll.Approved(tokens) }).awaitApproval(code)
+        val service = signIn({ SignInPoll.SlowDown }, { throw IOException("offline") }, { SignInPoll.Approved(tokens) })
+        val got = service.awaitApproval(code, testScheduler.timeSource)
         assertEquals(tokens, got)
         assertEquals(25_000L, currentTime) // 5 s, then 10 s twice
     }
@@ -42,7 +43,7 @@ class ApprovalTest {
     fun givesUpWhenTheCodeExpires() = runTest {
         var message: String? = null
         try {
-            signIn({ SignInPoll.Pending }).awaitApproval(code)
+            signIn({ SignInPoll.Pending }).awaitApproval(code, testScheduler.timeSource)
         } catch (e: ProviderException) {
             message = e.message
         }

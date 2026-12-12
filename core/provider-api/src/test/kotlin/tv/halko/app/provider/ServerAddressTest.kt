@@ -10,6 +10,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 class ServerAddressTest {
@@ -41,6 +43,10 @@ class ServerAddressTest {
     @Test
     fun `an unreachable host is told apart from a wrong path`() {
         assertTrue(ServerAddress.isUnreachable(ConnectException()))
+        assertTrue(ServerAddress.isUnreachable(NoRouteToHostException()))
+        assertTrue(ServerAddress.isUnreachable(SocketTimeoutException("Connect timed out")))
+        assertFalse(ServerAddress.isUnreachable(SocketTimeoutException("Read timed out")))
+        assertFalse(ServerAddress.isUnreachable(SocketTimeoutException()))
         assertTrue(ServerAddress.isUnreachable(UnknownHostException("nas")))
         assertFalse(ServerAddress.isUnreachable(java.io.IOException("HTTP 404")))
     }

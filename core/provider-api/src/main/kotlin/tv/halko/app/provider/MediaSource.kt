@@ -312,7 +312,10 @@ data class HdrSupport(
             hdr10 = decoders.hdr10 && display.hdr10,
             hdr10Plus = decoders.hdr10Plus && display.hdr10Plus,
             hlg = decoders.hlg && display.hlg,
-            dolbyVision = decoders.dolbyVision.filterKeys { it in display.dolbyVision },
+            dolbyVision = decoders.dolbyVision.filterKeys { it in display.dolbyVision }.mapValues { (profile, level) ->
+                val limit = display.dolbyVision.getValue(profile)
+                if (limit > 0) minOf(level, limit) else level
+            },
         )
 }
 
