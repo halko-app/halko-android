@@ -32,11 +32,15 @@ class Backoff {
         return wait
     }
 
-    /** A wait the server asked for, held to what is left of the budget and counted against it. */
-    fun serverAsked(askedMs: Long): Long {
-        val wait = askedMs.coerceIn(0, (BUDGET_MS - spent).coerceAtLeast(0))
-        spent += wait
-        return wait
+    /**
+     * The wait before the next try when the server asked for [askedMs]: it stands in for the next step, never shorter
+     * than that step nor longer than what is left of the budget, and all of it counts. Null when it is time to give up.
+     */
+    fun serverAsked(askedMs: Long): Long? {
+        val step = next() ?: return null
+        val extra = (askedMs - step).coerceIn(0, (BUDGET_MS - spent).coerceAtLeast(0))
+        spent += extra
+        return step + extra
     }
 
     fun reset() {

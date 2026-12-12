@@ -806,9 +806,17 @@ class PlayerViewModel(
         if (reconnectJob?.isActive == true || session !== current) return
         val position = player?.currentPosition ?: current.startPositionMs
         reconnectJob = viewModelScope.launch {
+            // What a busy server last asked to wait, in place of the next step.
+            var serverWait: Long? = null
             while (true) {
-                val wait = backoff.next() ?: return@launch serverName(ref.source).let { name ->
-                    fail("The connection to $name was lost.", "Lost the connection to $name.")
+                val asked = serverWait
+                serverWait = null
+                val wait = if (asked != null) backoff.serverAsked(asked) else backoff.next()
+                if (wait == null) {
+                    val name = serverName(ref.source)
+                    if (asked != null) fail("$name is busy. Try again in a moment.", "$name is busy.")
+                    else fail("The connection to $name was lost.", "Lost the connection to $name.")
+                    return@launch
                 }
                 showNotice(null, "Connection lost. Reconnecting…")
                 delay(wait)
@@ -824,7 +832,7 @@ class PlayerViewModel(
                 } catch (e: ServerRefusal) {
                     if (e.ended) return@launch leave(current, e)
                     if (e.temporary) {
-                        delay(backoff.serverAsked(e.retryAfterMs ?: 0))
+                        serverWait = e.retryAfterMs ?: 0
                         continue
                     }
                     null
@@ -1158,12 +1166,15 @@ class PlayerViewModel(
             delay(REANCHOR_SETTLE_MS)
             val current = session ?: return@launch
             reanchorAsked = true
+            // A seek from now on lands on the old stream; it is carried over to the new one when that is in.
+            reloadSeek.begin()
             val next = replanned(current, Replan.Seek(titleMs))
-            if (session !== current) return@launch
+            if (session !== current) return@launch reloadSeek.cancel()
             if (next != null) {
                 swap(next)
             } else {
                 endSession()
+                player?.exo?.stop()
                 start(request.copy(startPositionMs = titleMs))
             }
         }
@@ -1723,7 +1734,7 @@ class PlayerViewModel(
             .setDisplayTitle(item.title)
             .setSubtitle(second)
             .setArtist(second)
-            .apply { sessionArtwork(item.artwork.backdrop, item.artwork.poster)?.let { setArtworkUri(Uri.parse(it)) } }
+            .apply { sessionArtwork(item.artwork.backdrop, item.artwork.poster) { tv.halko.app.tv.ArtworkProvider.publicUri(app, it).toString() }?.let { setArtworkUri(Uri.parse(it)) } }
             .build()
     }
 

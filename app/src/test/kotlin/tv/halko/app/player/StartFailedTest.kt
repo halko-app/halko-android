@@ -30,6 +30,7 @@ class StartFailedTest {
     @Test
     fun `another refusal gives the server's own words`() {
         assertEquals("Den: Transcoding is turned off for this user.", PlaybackProblem.startFailed("Den", null, refusal(ServerRefusal.Kind.FEATURE_OFF, "Transcoding is turned off for this user.")))
+        assertEquals("Den: Transcoding is not allowed!", PlaybackProblem.startFailed("Den", null, refusal(ServerRefusal.Kind.OTHER, "Transcoding is not allowed!")))
         assertEquals("Den wouldn't play this.", PlaybackProblem.startFailed("Den", null, refusal(ServerRefusal.Kind.OTHER)))
     }
 

@@ -85,4 +85,14 @@ class PlayerTracksTest {
         assertFalse(PlayerTracks.labelSaysForced("Full (Non Forced)"))
         assertFalse(PlayerTracks.labelSaysForced("English"))
     }
+
+    @Test
+    fun `forced joined by underscores still counts, and any dash before it still negates`() {
+        assertTrue(PlayerTracks.labelSaysForced("English_Forced"))
+        assertTrue(PlayerTracks.labelSaysForced("forced_en"))
+        assertTrue(PlayerTracks.labelSaysForced("EN_FORCED_SDH"))
+        assertFalse(PlayerTracks.labelSaysForced("Non\u2011forced"))
+        assertFalse(PlayerTracks.labelSaysForced("not_forced"))
+        assertFalse(PlayerTracks.labelSaysForced("Unforced errors"))
+    }
 }

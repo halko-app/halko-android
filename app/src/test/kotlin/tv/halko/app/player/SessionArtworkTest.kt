@@ -9,37 +9,27 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SessionArtworkTest {
+    private val opaque: (String) -> String = { "content://artwork/${it.hashCode()}" }
+
     @Test
-    fun `an address with a server token is never shared`() {
-        assertNull(sessionArtwork("http://192.168.1.20:32400/photo/:/transcode?width=960&url=%2Fart&X-Plex-Token=abc123"))
+    fun `the server's own address never reaches the media session`() {
+        val plex = "http://192.168.1.20:32400/photo/:/transcode?url=%2Fart&X-Plex-Token=abc123"
+        assertEquals(opaque(plex), sessionArtwork(plex, null, opaque))
     }
 
     @Test
-    fun `an api key, password or signature in the query keeps it private`() {
-        assertNull(sessionArtwork("http://192.168.1.20:8096/Items/1/Images/Primary?api_key=abc"))
-        assertNull(sessionArtwork("http://example.test/logo.png?username=den&password=secret"))
-        assertNull(sessionArtwork("http://example.test/art.jpg?access_token=abc"))
-        assertNull(sessionArtwork("http://example.test/art.jpg?sig=abc"))
+    fun `the backdrop comes first, then the poster`() {
+        assertEquals(opaque("http://192.168.1.20/backdrop.jpg"), sessionArtwork("http://192.168.1.20/backdrop.jpg", "http://192.168.1.20/poster.jpg", opaque))
+        assertEquals(opaque("http://192.168.1.20/poster.jpg"), sessionArtwork(null, "http://192.168.1.20/poster.jpg", opaque))
     }
 
     @Test
-    fun `the first address without credentials is used`() {
-        assertEquals(
-            "https://image.example.test/poster.jpg",
-            sessionArtwork("http://192.168.1.20:32400/art?X-Plex-Token=abc", "https://image.example.test/poster.jpg"),
-        )
-    }
-
-    @Test
-    fun `an ordinary image address is shared`() {
-        assertEquals(
-            "http://192.168.1.20:8096/Items/1/Images/Backdrop?maxWidth=1280",
-            sessionArtwork("http://192.168.1.20:8096/Items/1/Images/Backdrop?maxWidth=1280"),
-        )
+    fun `an empty address gives way to the next`() {
+        assertEquals(opaque("http://192.168.1.20/poster.jpg"), sessionArtwork("", "http://192.168.1.20/poster.jpg", opaque))
     }
 
     @Test
     fun `no artwork gives none`() {
-        assertNull(sessionArtwork(null, null))
+        assertNull(sessionArtwork(null, " ", opaque))
     }
 }
