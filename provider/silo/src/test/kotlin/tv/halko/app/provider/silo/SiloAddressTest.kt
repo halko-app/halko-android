@@ -23,6 +23,17 @@ class SiloAddressTest {
     }
 
     @Test
+    fun `an IPv6 address without a port gets the default port, and keeps one it has`() {
+        assertEquals("http://[::1]:8090/", SiloAuth.parseServerUrl("[::1]")?.toString())
+        assertEquals("http://[2001:db8::1]:8090/", SiloAuth.parseServerUrl("http://[2001:db8::1]")?.toString())
+        assertEquals("http://[::1]:9000/", SiloAuth.parseServerUrl("[::1]:9000")?.toString())
+        assertEquals("http://nas:9000/", SiloAuth.parseServerUrl("nas:9000")?.toString())
+        assertEquals("http://nas:8090/", SiloAuth.parseServerUrl("http://nas?time=12:34")?.toString())
+        // A number after a colon in the sign-in part isn't a port.
+        assertEquals(8090, SiloAuth.parseServerUrl("http://user:1234@nas")?.port)
+    }
+
+    @Test
     fun `nothing gives no address`() {
         assertNull(SiloAuth.parseServerUrl("  "))
     }

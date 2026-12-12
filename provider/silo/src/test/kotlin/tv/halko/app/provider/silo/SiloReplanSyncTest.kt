@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import tv.halko.app.provider.ProviderException
 import org.junit.Test
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaItem
@@ -94,6 +95,19 @@ class SiloReplanSyncTest {
         assertEquals(SyncIdentity(MediaType.EPISODE, ExternalIds(tvdb = 81189), 1, 5), plays[1].identity)
         // The older entry ended the walk: the next page was never asked for.
         assertEquals(1, server.requests.size)
+    }
+
+    @Test
+    fun historyThatSaysMoreButGivesNoWayOnFailsTheRead() = runTest {
+        val recent = """{"content_id":"m1","type":"movie","imdb_id":"tt1","watch":{"media_item_id":"m1","watched_at":"2026-12-03T10:00:00Z","completed":true}}"""
+        // No cursor fails at once; the same cursor every time is followed once, then fails.
+        for ((page, reads) in listOf("""{"has_more":true}""" to 1, """{"has_more":true,"next_cursor":"c1"}""" to 2)) {
+            val server = FakeServer { _, _ -> """{"items":[$recent],"page":$page}""" }
+            val sync = SiloSync(source, http(server), Host(), { error("unused") }, { emptyList() })
+            val e = runCatching { sync.watchedSince(0) }.exceptionOrNull()
+            assertTrue("$e", e is ProviderException)
+            assertEquals(reads, server.requests.size)
+        }
     }
 
     @Test
@@ -337,7 +351,10 @@ class SiloReplanSyncTest {
     fun aFailedClearStillEndsTheSession() = runTest {
         val server = FakeServer { path, _ -> if (path.startsWith("/api/v2/progress/")) error("refused") else "{}" }
         attemptFrom(server, 0.0).session(plan).stop(8_000, 5_400_000)
-        assertEquals("/api/v2/playback/s1", server.requests.last().second)
+        assertEquals(
+            listOf("DELETE" to "/api/v2/progress/42/position", "DELETE" to "/api/v2/playback/s1"),
+            server.requests.map { it.first to it.second },
+        )
     }
 
     // --- Card actions -----------------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import tv.halko.app.provider.LocalPlay
 
 import tv.halko.app.provider.SyncIdentity
 
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -69,12 +70,31 @@ class SiloSource internal constructor(
     override suspend fun findLocal(identity: SyncIdentity): MediaRef? = sync.findLocal(identity)
 
     /** Remembers item types and titles so [children] knows whether it was handed a series or a season. */
-    private val known = ConcurrentHashMap<String, MediaItem>()
+    private val known = ConcurrentHashMap<String, Known>()
 
-    private fun remember(items: List<MediaItem>): List<MediaItem> = items.onEach { known[it.ref.itemId] = it }
+    /** Only what [children] needs, so a long browse doesn't keep every title's full details. */
+    private class Known(val type: MediaType, val title: String, val showTitle: String?)
+
+    private fun MediaItem.known() = Known(type, title, showTitle)
+
+    private fun remember(items: List<MediaItem>): List<MediaItem> = items.onEach { known[it.ref.itemId] = it.known() }
 
     private suspend fun cards(path: String, params: Map<String, String> = emptyMap()): CardPage =
         http.get(path, params, CardPage.serializer())
+
+    /** A whole list, page after page, up to [LIST_MAX] titles: a playlist played from the top needs all of it. */
+    private suspend fun allCards(path: String, params: Map<String, String> = emptyMap()): List<CatalogItem> {
+        val items = ArrayList<CatalogItem>()
+        val seen = HashSet<String>()
+        var cursor: String? = null
+        while (true) {
+            val page = cards(path, cursor?.let { params + ("cursor" to it) } ?: params)
+            items += page.items
+            cursor = page.page?.takeIf { it.hasMore }?.nextCursor
+            // A cursor seen before would go round for ever and list the same titles again.
+            if (cursor == null || items.size >= LIST_MAX || !seen.add(cursor)) return items.distinctBy { it.contentId }.take(LIST_MAX)
+        }
+    }
 
     @Volatile private var hasServerName = config.values.containsKey(tv.halko.app.provider.SourceKeys.SERVER_NAME)
 
@@ -116,7 +136,7 @@ class SiloSource internal constructor(
 
     override suspend fun item(ref: MediaRef): MediaItem {
         val detail = http.get("/api/v2/catalog/items/${ref.itemId}", emptyMap(), CatalogItem.serializer())
-        return mapper.item(detail).also { known[it.ref.itemId] = it }
+        return mapper.item(detail).also { known[it.ref.itemId] = it.known() }
     }
 
     override suspend fun details(ref: MediaRef): tv.halko.app.core.model.TitleDetails {
@@ -125,7 +145,7 @@ class SiloSource internal constructor(
     }
 
     override suspend fun children(ref: MediaRef): List<MediaItem> {
-        val parent = known[ref.itemId] ?: item(ref)
+        val parent = known[ref.itemId] ?: item(ref).known()
         return when (parent.type) {
             MediaType.SHOW ->
                 http.get("/api/v2/catalog/series/${ref.itemId}/seasons", emptyMap(), SeasonList.serializer())
@@ -356,7 +376,7 @@ class SiloSource internal constructor(
             group.library?.let { put("library_id", it) }
             put("limit", GROUP_LIMIT.toString())
         }
-        return remember(cards("/api/v2/catalog", params).items.map(mapper::item))
+        return remember(allCards("/api/v2/catalog", params).map(mapper::item))
     }
 
     @Volatile private var installationId: String? = null
@@ -395,6 +415,13 @@ class SiloSource internal constructor(
         val sessionId = decision.sessionId ?: plan.sessionId
             ?: throw ProviderException("Silo started playback without a session.")
         if (!request.allowTranscode && plan.delivery == "server_transcode_hls") {
+            // The server has already set the session up: end it, or it holds a conversion slot until it times out.
+            runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(STOP_WAIT_MS) {
+                val stop = StopBody(body.installationId, UUID.randomUUID().toString(), startSeconds ?: 0.0, sequence = 1)
+                http.send("DELETE", "/api/v2/playback/$sessionId", SiloJson.encodeToString(StopBody.serializer(), stop))
+                }
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             throw ProviderException("\"${detail.title}\" can't be played here as it is, and converting is turned off under Settings › Player › Quality.")
         }
         return SiloAttempt(
@@ -428,7 +455,7 @@ class SiloSource internal constructor(
         val season = current.seasonNumber ?: return null
         val number = current.episodeNumber ?: return null
         val seasons = http.get("/api/v2/catalog/series/$series/seasons", emptyMap(), SeasonList.serializer()).items
-            .filterNot { it.seasonNumber == 0 }.sortedBy { it.seasonNumber }
+            .filter { (it.seasonNumber == 0) == (season == 0) }.sortedBy { it.seasonNumber }
         for (s in seasons.filter { it.seasonNumber >= season }) {
             val episodes = http.get("/api/v2/catalog/items/${s.contentId}/episodes", emptyMap(), EpisodeList.serializer()).items
                 .sortedBy { it.episodeNumber }
@@ -456,7 +483,7 @@ class SiloSource internal constructor(
         val season = current.seasonNumber ?: return null
         val number = current.episodeNumber ?: return null
         val seasons = http.get("/api/v2/catalog/series/$series/seasons", emptyMap(), SeasonList.serializer()).items
-            .filterNot { it.seasonNumber == 0 }.sortedByDescending { it.seasonNumber }
+            .filter { (it.seasonNumber == 0) == (season == 0) }.sortedByDescending { it.seasonNumber }
         for (s in seasons.filter { it.seasonNumber <= season }) {
             val episodes = http.get("/api/v2/catalog/items/${s.contentId}/episodes", emptyMap(), EpisodeList.serializer()).items
                 .sortedByDescending { it.episodeNumber }
@@ -494,6 +521,10 @@ class SiloSource internal constructor(
         }
         const val SHELF_SIZE = 30
         const val GROUP_LIMIT = 200
+        const val LIST_MAX = 5_000
+
+        /** How long a refused conversion waits to end the server's session before saying why. */
+        private const val STOP_WAIT_MS = 5_000L
         const val NEXT_UP = "next_up"
 
         /** How long Home waits to learn when the shows of next episodes were last watched. */

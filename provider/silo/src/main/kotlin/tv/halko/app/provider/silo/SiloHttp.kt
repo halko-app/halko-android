@@ -57,6 +57,10 @@ data class SiloProblem(val name: String, val detail: String?) {
     }
 }
 
+/** The server refused the refresh token: the sign-in is gone until the server is added again. */
+internal class SiloSignInEnded(cause: Throwable) :
+    ProviderException("Your Silo sign-in has expired. Remove the server and add it again.", cause)
+
 /** Credentials for one Silo account/profile. Refresh tokens rotate, so updates are persisted via [onRotate]. */
 internal class SiloCredentials(
     @Volatile var accessToken: String,
@@ -189,7 +193,7 @@ internal class SiloHttp(
             // Only a refused refresh token means the sign-in is gone. A busy or restarting server (429, 5xx) keeps
             // the token valid: report it as it is, so the next call can try again.
             if (e.code !in REFRESH_REFUSED) throw e
-            throw ProviderException("Your Silo sign-in has expired. Remove the server and add it again.", e)
+            throw SiloSignInEnded(e)
         }
         creds.accessToken = fresh.accessToken
         creds.refreshToken = fresh.refreshToken

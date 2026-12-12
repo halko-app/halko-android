@@ -63,9 +63,12 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
         return SiloAuth(client, host, url)
     }
 
-    private fun accountHttp(config: SourceConfig, host: HostContext): SiloHttp {
+    private fun accountHttp(config: SourceConfig, host: HostContext, credentials: SiloCredentials = accountCredentials(config, host)): SiloHttp =
+        SiloHttp(client, host, config.values.getValue(SiloKeys.URL).toHttpUrl(), credentials)
+
+    private fun accountCredentials(config: SourceConfig, host: HostContext): SiloCredentials {
         val values = config.values
-        val credentials = SiloCredentials(
+        return SiloCredentials(
             accessToken = values.getValue(SiloKeys.ACCESS_TOKEN),
             refreshToken = values.getValue(SiloKeys.REFRESH_TOKEN),
             profileId = null,
@@ -73,7 +76,6 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
                 host.updateSecrets(config.id, mapOf(SiloKeys.ACCESS_TOKEN to tokens.accessToken, SiloKeys.REFRESH_TOKEN to tokens.refreshToken))
             },
         )
-        return SiloHttp(client, host, values.getValue(SiloKeys.URL).toHttpUrl(), credentials)
     }
 
     override val takesSecondAddress: Boolean = true
@@ -85,6 +87,8 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
         val profiles = try {
             SiloHttp(client, host, base, credentials, renews = false).get("/api/v2/profiles", emptyMap(), ProfileList.serializer()).items
         } catch (e: SiloHttpException) {
+            // A busy or restarting server (429, 5xx) says nothing about whose server it is; a refusal or no such page does.
+            if (e.code !in setOf(401, 403, 404)) throw e
             throw ProviderException("The server at that address doesn't know your sign-in, so it may be a different one.", e)
         }
         if (profiles.none { it.id == config.values[SiloKeys.PROFILE_ID] }) throw ProviderException("That's a different Silo server.")
@@ -106,7 +110,9 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
     }
 
     override suspend fun switchProfile(config: SourceConfig, profileId: String, pin: String?, host: HostContext): List<SourceConfig> {
-        val http = accountHttp(config, host)
+        // A refresh during the switch rotates the tokens: the new config takes the ones in use at the end, not the old ones.
+        val credentials = accountCredentials(config, host)
+        val http = accountHttp(config, host, credentials)
         val profile = http.get("/api/v2/profiles", emptyMap(), ProfileList.serializer()).items.firstOrNull { it.id == profileId }
             ?: throw ProviderException("That profile no longer exists on the server.")
         var token: String? = null
@@ -124,7 +130,11 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
         return listOf(
             config.copy(
                 id = tv.halko.app.core.model.SourceId("$KIND:${url.host}:${url.port}:${profile.id}"),
-                values = (config.values - SiloKeys.PROFILE_TOKEN) + mapOf(SiloKeys.PROFILE_ID to profile.id) +
+                values = (config.values - SiloKeys.PROFILE_TOKEN) + mapOf(
+                    SiloKeys.PROFILE_ID to profile.id,
+                    SiloKeys.ACCESS_TOKEN to credentials.accessToken,
+                    SiloKeys.REFRESH_TOKEN to credentials.refreshToken,
+                ) +
                     (token?.let { mapOf(SiloKeys.PROFILE_TOKEN to it) } ?: emptyMap()),
             ),
         )

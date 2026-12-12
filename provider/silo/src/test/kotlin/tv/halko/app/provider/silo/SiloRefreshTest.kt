@@ -18,7 +18,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.HostContext
-import tv.halko.app.provider.ProviderException
 
 /** What a failed session refresh tells the viewer: only a refused refresh means signing in again. */
 class SiloRefreshTest {
@@ -64,7 +63,7 @@ class SiloRefreshTest {
         for (code in listOf(400, 401, 403)) {
             val e = failure(code)
             assertTrue("$code: ${e.message}", e.message.orEmpty().contains("expired"))
-            assertEquals(ProviderException::class.java, e::class.java)
+            assertTrue("$code: $e", e is SiloSignInEnded)
         }
     }
 }

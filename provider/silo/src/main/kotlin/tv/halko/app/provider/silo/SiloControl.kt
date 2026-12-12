@@ -93,6 +93,8 @@ internal class SiloControl(
                 // A session that ended, belongs to someone else or another installation, won't come back.
                 if (e.code in FINAL_MINT_CODES) return
                 Outcome(again = true)
+            } catch (e: SiloSignInEnded) {
+                return // a revoked sign-in won't come back by trying again
             } catch (e: Exception) {
                 Outcome(again = true)
             }

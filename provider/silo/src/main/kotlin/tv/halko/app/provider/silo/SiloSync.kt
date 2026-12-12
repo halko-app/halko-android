@@ -12,6 +12,7 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.LocalPlay
+import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SyncIdentity
 
 /** The most recent watch behind a history card (GET /api/v2/history). */
@@ -62,9 +63,10 @@ internal class SiloSync(
                 if (!card.watch.completed) continue
                 play(card, at)?.let(plays::add)
             }
-            cursor = page.page?.takeIf { it.hasMore }?.nextCursor
-            // A cursor seen before would go round for ever.
-            if (older || cursor == null || !seen.add(cursor)) break
+            if (older || page.page?.hasMore != true) break
+            // More to read but no way on: fail the read, so the sync doesn't move past plays it never saw.
+            cursor = page.page.nextCursor?.takeIf(seen::add)
+                ?: throw ProviderException("Silo's watch history stopped part way through, so this sync didn't finish.")
         }
         return plays
     }
