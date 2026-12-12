@@ -105,4 +105,14 @@ class CatalogQueriesTest {
         assertEquals(B, found.first().ref.source)
         assertTrue(found.all { it.externalIds.tmdb != null })
     }
+
+    @Test
+    fun `different spellings on copies count once per merged title`() {
+        val ids = ExternalIds(imdb = "tt1")
+        store.read(A, "films", film(A, "1", "One", ids).copy(genres = listOf("Drama")))
+        store.read(B, "films", film(B, "2", "One", ids).copy(genres = listOf("DRAMA")))
+        store.regroup()
+        val scope = TitleScope(listOf(A to "films", B to "films"), setOf(MediaType.MOVIE), listOf(A, B), merged = true)
+        assertEquals(1, store.facets(scope).second.single().count)
+    }
 }

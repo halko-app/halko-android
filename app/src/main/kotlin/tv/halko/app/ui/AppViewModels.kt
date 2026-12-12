@@ -174,7 +174,9 @@ fun playerViewModel(ref: MediaRef): PlayerViewModel {
             { container.profileManager.active.value },
             container.httpClient,
             tv.halko.app.player.TrackMemory(container.app),
-            onStopped = { ref, position, duration -> container.appScope.launch { container.catalog.noteProgress(ref, position, duration) } },
+            onStopped = { ref, position, duration, show ->
+                container.appScope.launch { container.catalog.noteProgress(ref, position, duration, show) }
+            },
             // None until the libraries outside Movies and TV Shows are known, so none of their trailers slips through.
             cinemaTrailers = { film, count ->
                 container.librarySections.outsideMainNow()?.let { container.catalog.cinemaTrailers(film, count, it) }.orEmpty()

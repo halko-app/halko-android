@@ -40,7 +40,18 @@ class CatalogPagesTest {
     @Test
     fun aServerRepeatingItsCursorStopsTheRead() = runTest {
         var asked = 0
-        CatalogPages.read({ asked++; Page(listOf(film(asked)), "same") }) {}
+        val result = runCatching { CatalogPages.read({ asked++; Page(listOf(film(asked)), "same") }) {} }
+        assertEquals(IllegalStateException::class.java, result.exceptionOrNull()?.javaClass)
         assertEquals(2, asked)
+    }
+
+    @Test
+    fun aServerThatNeverFinishesFailsTheRead() = runTest {
+        var asked = 0
+        val result = runCatching {
+            CatalogPages.read({ Page(emptyList(), (++asked).toString()) }) {}
+        }
+        assertEquals(IllegalStateException::class.java, result.exceptionOrNull()?.javaClass)
+        assertEquals(20_000, asked)
     }
 }
