@@ -1,0 +1,38 @@
+# Copyright (C) 2026 OdinHex and the Halko contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+# CI on the project's GitLab copy. It runs scripts/ci.sh, the same checks as .github/workflows/ci.yml, so both services
+# check exactly the same things. It reads only and uses no secrets: releases are never built or signed here.
+
+checks:
+  image:
+    name: cimg/android:2026.11.4
+    # The image's own user can't write to the folder GitLab checks the code out into.
+    docker:
+      user: root
+  # A stuck test fails the run rather than using up the allowance.
+  timeout: 45 minutes
+  interruptible: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle
+  cache:
+    key:
+      files:
+        - gradle/wrapper/gradle-wrapper.properties
+        - gradle/libs.versions.toml
+    paths:
+      - .gradle/caches
+      - .gradle/wrapper
+  before_script:
+    - command -v python3 || (apt-get update && apt-get install -y python3)
+  script:
+    - scripts/ci.sh
+  artifacts:
+    when: always
+    reports:
+      junit: "**/build/test-results/**/TEST-*.xml"
+    expire_in: 14 days
