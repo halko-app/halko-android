@@ -23,7 +23,7 @@ XMLTV guides. It supports Android 9 and later.
 |---|---|
 | `ProviderFactory` | Describes how to set a source up and creates it from a saved `SourceConfig` |
 | `MediaSource` | A media server: libraries, browsing, details, playback, watched state |
-| `IptvSource` | A playlist: channels, guide, live and catch-up addresses |
+| `IptvSource` | A playlist: channels, guide, live and catch-up addresses, and the account's stream limit where it gives one |
 | `SyncService` | A watch tracking service: pull, push, scrobble |
 | `HostContext` | What the app offers a provider, such as the device name, storing renewed secrets and finding a title in the library copy |
 

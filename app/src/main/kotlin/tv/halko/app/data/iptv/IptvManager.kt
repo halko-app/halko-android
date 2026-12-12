@@ -39,6 +39,8 @@ data class PlaylistStatus(
     val programmeCount: Int = 0,
     val lastRefreshEpochMs: Long? = null,
     val error: String? = null,
+    /** How many streams the account allows at once, when it says; read at each refresh. */
+    val streamLimit: Int? = null,
 )
 
 /**
@@ -263,6 +265,9 @@ class IptvManager(
             if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
+            // Best effort: a panel that won't say keeps the limit last read.
+            tv.halko.app.provider.runCatchingCancellable { source.streams() }.getOrNull()
+                ?.let { allowance -> setStatus(id) { it.copy(streamLimit = allowance.max) } }
 
             val programmes = importGuide(id, source) ?: return removedMeanwhile(id)
             val now = System.currentTimeMillis()

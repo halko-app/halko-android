@@ -556,6 +556,7 @@ class LivePlayerViewModel(
         if (startOver == null) withContext(Dispatchers.IO) { manager.recordRecent(channel, groupKeyNow) }
         loadRecents(channel)
         reconnectAttempts = 0
+        refusedOnce = false
         val item = MediaItem.Builder()
             .setUri(url)
             .apply { if (".m3u8" in url) setMimeType(MimeTypes.APPLICATION_M3U8) }
@@ -575,6 +576,9 @@ class LivePlayerViewModel(
         currentItem = item
         autoRestart = settings.autoRestartStalled
         stall.newStream()
+        // The old channel's connection closes first: an account with one stream refuses the next while it is open.
+        exo.stop()
+        openStreams.awaitClosed()
         exo.setMediaItem(item)
         exo.prepare()
         // Not while Halko is out of sight (Home pressed while the channel loaded).
@@ -595,11 +599,17 @@ class LivePlayerViewModel(
         val exo = player ?: return
         val item = currentItem ?: return
         reconnectAttempts = 0
+        refusedOnce = false
         _reconnecting.value = true
         exo.stop()
-        exo.setMediaItem(item)
-        exo.prepare()
-        exo.playWhenReady = intent.playOnLoad()
+        viewModelScope.launch {
+            openStreams.awaitClosed()
+            // Another channel may have started meanwhile.
+            if (currentItem !== item) return@launch
+            exo.setMediaItem(item)
+            exo.prepare()
+            exo.playWhenReady = intent.playOnLoad()
+        }
     }
 
     private fun startWatchdog() {
@@ -637,13 +647,51 @@ class LivePlayerViewModel(
     }
 
     private var reconnectAttempts = 0
+    /** Whether the account has refused this channel once already; a refusal gets one more try, not three. */
+    private var refusedOnce = false
+
+    /** Whether the channel's account has said how many streams it allows. */
+    private fun hasStreamLimit(): Boolean = watching?.let { manager.status.value[it.playlist]?.streamLimit } != null
+
+    /**
+     * The account refused the channel: one more try after a moment, as a provider may still be freeing the stream
+     * just closed; then ask the account whether its streams are all in use, and say so if they are.
+     */
+    private fun refused(p: ExoPlayer, error: PlaybackException, retry: Boolean) {
+        val channel = watching ?: return
+        _reconnecting.value = true
+        viewModelScope.launch {
+            if (retry && !refusedOnce) {
+                refusedOnce = true
+                delay(StreamLimit.RETRY_MS)
+                if (watching !== channel) return@launch
+                openStreams.awaitClosed()
+                p.prepare()
+                p.playWhenReady = intent.playOnLoad()
+                return@launch
+            }
+            val allowance = manager.source(channel.playlist)?.let { source -> runCatchingCancellable { source.streams() }.getOrNull() }
+            if (watching !== channel) return@launch
+            _reconnecting.value = false
+            val name = manager.playlists.value.firstOrNull { it.id == channel.playlist }?.let { tv.halko.app.ui.sources.shownName(it) }
+            _state.value = if (allowance != null && name != null && StreamLimit.full(allowance)) {
+                PlayerUiState.Failed(StreamLimit.message(name, allowance.max), checkSetUp = false)
+            } else {
+                PlayerUiState.Failed(tv.halko.app.player.PlaybackProblem.message("The channel isn't playing", error))
+            }
+        }
+    }
+
     private val _reconnecting = MutableStateFlow(false)
     /** True while a dropped stream is being retried. */
     val reconnecting: StateFlow<Boolean> = _reconnecting.asStateFlow()
     private var droppedFrames = 0
 
+    /** The connections this player's streams hold open; declared before [httpFactory], which reports to it. */
+    private val openStreams = OpenStreams()
+
     /** Shared by every stream this player opens; its User-Agent is set per playlist before each load. */
-    private val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    private val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setTransferListener(openStreams)
 
     /** Builds ExoPlayer with the user's buffer size and decoder preference. */
     private fun buildPlayer(settings: LiveSettings, passthrough: tv.halko.app.player.AudioPassthrough): ExoPlayer {
@@ -686,6 +734,7 @@ class LivePlayerViewModel(
                         if (playbackState == Player.STATE_ENDED && _startOver.value != null) playNext()
                         if (playbackState == Player.STATE_READY) {
                             reconnectAttempts = 0
+                            refusedOnce = false
                             _reconnecting.value = false
                         }
                     }
@@ -696,6 +745,8 @@ class LivePlayerViewModel(
                                 p.seekToDefaultPosition()
                                 p.prepare()
                             }
+                            StreamLimit.mayBeFull(tv.halko.app.player.PlaybackProblem.httpStatus(error)) && hasStreamLimit() ->
+                                refused(p, error, retry = settings.autoReconnect)
                             settings.autoReconnect && reconnectAttempts < MAX_RECONNECTS -> {
                                 // Providers drop streams briefly; retry with back-off.
                                 val wait = RECONNECT_BASE_MS shl reconnectAttempts
@@ -703,6 +754,7 @@ class LivePlayerViewModel(
                                 _reconnecting.value = true
                                 viewModelScope.launch {
                                     delay(wait)
+                                    openStreams.awaitClosed()
                                     p.prepare()
                                     // A channel paused because Halko went out of sight stays paused.
                                     p.playWhenReady = intent.playOnLoad()

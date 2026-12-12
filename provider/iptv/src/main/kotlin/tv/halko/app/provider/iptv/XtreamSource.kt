@@ -17,6 +17,7 @@ import tv.halko.app.provider.IptvSource
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.StreamAllowance
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
@@ -47,7 +48,15 @@ internal data class XcUserInfo(
     val auth: String? = null,
     val status: String? = null,
     @SerialName("exp_date") val expDate: String? = null,
-)
+    @SerialName("max_connections") val maxConnections: String? = null,
+    @SerialName("active_cons") val activeConnections: String? = null,
+) {
+    /** The account's stream limit; null when the panel doesn't give one (0 or missing means no limit it will say). */
+    fun allowance(): StreamAllowance? {
+        val max = maxConnections?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return StreamAllowance(max, activeConnections?.trim()?.toIntOrNull()?.takeIf { it >= 0 })
+    }
+}
 
 @Serializable
 internal data class XcServerInfo(val timezone: String? = null)
@@ -127,6 +136,11 @@ class XtreamSource internal constructor(
             XmltvParser.parse(response.body.byteStream(), onProgramme, onChannelName)
         }
     }
+
+    override suspend fun streams(): StreamAllowance? =
+        http.open(XtreamApi.playerApi(server, username, password)) { response ->
+            XtreamJson.decodeFromString(XcLogin.serializer(), response.body.string()).userInfo?.allowance()
+        }
 
     override fun liveUrl(channel: Channel): String = XtreamApi.path(server, "live", username, password, "${channel.id}.$output")
 

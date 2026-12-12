@@ -41,4 +41,10 @@ interface IptvSource {
 
     /** Catch-up (timeshift) URL, or null when the channel has no archive for that programme. */
     fun catchupUrl(channel: Channel, programme: Programme, nowEpochMs: Long = System.currentTimeMillis()): String?
+
+    /** How many streams the account allows at once and how many are open now; null when the playlist can't say. */
+    suspend fun streams(): StreamAllowance? = null
 }
+
+/** An account's stream limit: at most [max] at once, [active] open now (null when the provider doesn't say). */
+data class StreamAllowance(val max: Int, val active: Int? = null)
