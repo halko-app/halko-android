@@ -1,0 +1,41 @@
+# Copyright (C) 2026 OdinHex and the Halko contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply under section 7 of the licence: see ADDITIONAL-TERMS.txt
+
+# A second CI service, connected to the project's GitLab copy. It runs scripts/ci.sh, the same checks as
+# .github/workflows/ci.yml, so both services check exactly the same things. It reads only and uses no secrets:
+# releases are never built or signed here.
+version: 2.1
+
+jobs:
+  checks:
+    docker:
+      - image: cimg/android:2026.11.4
+    # 4 CPUs and 8 GB: Gradle alone is given 4 GB (gradle.properties).
+    resource_class: large
+    steps:
+      - checkout
+      - run:
+          name: Python for the licence checks
+          command: command -v python3 || (sudo apt-get update && sudo apt-get install -y python3)
+      - restore_cache:
+          keys:
+            - gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "gradle/libs.versions.toml" }}
+            - gradle-v1-
+      - run:
+          name: Licence lines, notices, unit tests, debug build and Lint
+          command: scripts/ci.sh
+          # A stuck test fails the run rather than using up the allowance.
+          no_output_timeout: 30m
+      - save_cache:
+          key: gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "gradle/libs.versions.toml" }}
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - store_test_results:
+          path: app/build/test-results
+
+workflows:
+  checks:
+    jobs:
+      - checks
