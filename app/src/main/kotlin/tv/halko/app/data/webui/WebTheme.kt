@@ -39,7 +39,8 @@ object WebTheme {
         "--field" to rgba(p.Background, if (p.isLight) 0.9f else 0.7f),
     )
 
-    private fun darker(c: Color) = Color(c.red * 0.78f, c.green * 0.78f, c.blue * 0.78f)
+    /** The button gradient's far end (--accent-2). */
+    internal fun darker(c: Color) = Color(c.red * 0.78f, c.green * 0.78f, c.blue * 0.78f)
 
     private fun hex(c: Color) = "#%06x".format(c.toArgb() and 0xFFFFFF)
 

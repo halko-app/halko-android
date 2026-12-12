@@ -152,21 +152,22 @@ class TrackerAccounts(
         return { accessToken(tracker, profileId) }
     }
 
-    /** Changing the client ID signs out: a session belongs to the app it was made for. */
-    suspend fun setClientId(tracker: Tracker, value: String) {
-        if (!tracker.ownClientId) return
+    /** Changing the client ID signs out: a session belongs to the app it was made for. Returns why an ID was refused, or null. */
+    suspend fun setClientId(tracker: Tracker, value: String): String? {
+        if (!tracker.ownClientId) return null
         val id = value.trim().takeIf { it.isNotEmpty() }
         if (id != null && !CLIENT_ID.matches(id)) {
-            show(tracker, SignInState.Failed("That doesn't look like a client ID."))
-            return
+            val why = "That doesn't look like a client ID."
+            show(tracker, SignInState.Failed(why))
+            return why
         }
         val k = Keys(tracker, profile.value)
-        if (dataStore.data.first()[k.clientId] == id) return
+        if (dataStore.data.first()[k.clientId] == id) return null
         if (id != null) {
             show(tracker, SignInState.Starting)
             check(tracker, id)?.let {
                 show(tracker, SignInState.Failed(it))
-                return
+                return it
             }
             show(tracker, null)
         }
@@ -178,6 +179,7 @@ class TrackerAccounts(
                 .forEach { p.remove(stringPreferencesKey(it.name)) }
         }
         services.clear()
+        return null
     }
 
     /**

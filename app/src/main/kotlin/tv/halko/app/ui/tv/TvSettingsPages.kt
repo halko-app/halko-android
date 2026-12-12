@@ -215,7 +215,7 @@ fun TvWebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: ()
                     }
                     PageNote(
                         "The code works once and changes after each sign-in or after ${WebUiManager.MAX_FAILURES} wrong tries. " +
-                            "Browsers stay signed in for 12 hours. Only use this on a network you trust: traffic isn't encrypted yet.",
+                            "Browsers stay signed in for 12 hours, or until this is turned off. Only use this on a network you trust: traffic isn't encrypted yet.",
                     )
                 }
             }

@@ -36,10 +36,14 @@ class WebThemeTest {
 
     @Test
     fun `text on the purple button reads on every theme`() {
+        // The page's button is a gradient from the accent to a darker accent (--accent-2): the text must read on both ends.
         HalkoPalettes.all.forEach { p ->
             val on = p.OnAccent
-            val ratio = (maxOf(on.luminance(), p.Accent.luminance()) + 0.05f) / (minOf(on.luminance(), p.Accent.luminance()) + 0.05f)
-            assertTrue("${p.id} $ratio", ratio >= 4.5f)
+            val darker = WebTheme.darker(p.Accent)
+            listOf("accent" to p.Accent, "accent-2" to darker).forEach { (end, fill) ->
+                val ratio = (maxOf(on.luminance(), fill.luminance()) + 0.05f) / (minOf(on.luminance(), fill.luminance()) + 0.05f)
+                assertTrue("${p.id} $end $ratio", ratio >= 4.5f)
+            }
         }
     }
 }
