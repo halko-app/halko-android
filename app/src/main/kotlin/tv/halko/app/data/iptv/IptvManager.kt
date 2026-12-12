@@ -273,6 +273,8 @@ class IptvManager(
             _revision.update { it + 1 }
             // A panel that can't be asked keeps the limit last read; one that answers without a limit has none now.
             tv.halko.app.provider.runCatchingCancellable { source.streams() }.onSuccess { allowance ->
+                // Removed meanwhile: nothing of it is kept.
+                if (source(id) == null) return@onSuccess
                 setStatus(id) { it.copy(streamLimit = allowance?.max) }
                 prefs.edit().apply { if (allowance != null) putInt(limitKey(id), allowance.max) else remove(limitKey(id)) }.apply()
             }

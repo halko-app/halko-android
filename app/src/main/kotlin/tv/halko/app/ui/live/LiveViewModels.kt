@@ -688,6 +688,8 @@ class LivePlayerViewModel(
         viewModelScope.launch {
             if (retry && !refusedOnce) {
                 refusedOnce = true
+                // One count of retries for every kind of failure, so a refusal and then other errors never add up to more.
+                reconnectAttempts++
                 delay(StreamLimit.RETRY_MS)
                 openStreams.awaitClosed()
                 if (ticket != opens) return@launch
@@ -1336,6 +1338,8 @@ class LivePlayerViewModel(
         val exo = player ?: return
         if (_state.value !is PlayerUiState.Ready) return
         val item = currentItem
+        // A channel change still waiting to open will open a fresh stream itself.
+        if (live && item != null && waitingToOpen) return
         if (live && item != null) {
             // A live stream left paused is out of date: open it again at the live point, once the old one has closed.
             stall.newStream()

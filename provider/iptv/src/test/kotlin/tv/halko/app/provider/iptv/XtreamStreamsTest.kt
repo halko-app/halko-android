@@ -48,5 +48,7 @@ class XtreamStreamsTest {
         )
         assertEquals("1", login.userInfo?.auth)
         assertNull(login.userInfo?.allowance())
+        // A good limit with an odd count is still a limit, with the count unknown.
+        assertEquals(StreamAllowance(1, null), allowance("""{"auth":1,"max_connections":"1","active_cons":{"a":1}}"""))
     }
 }
