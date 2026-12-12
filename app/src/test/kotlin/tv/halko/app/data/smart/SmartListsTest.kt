@@ -65,7 +65,7 @@ class SmartListsTest {
     fun `a higher numeric score on another copy counts`() {
         val imdb = film("one", score = 6f, tmdb = 1)
         val numeric = film("two", server = "b", tmdb = 1).copy(rating = 9.0)
-        assertEquals(1, ids(base.copy(minScore = 8), imdb, numeric).size)
+        assertEquals(listOf("one"), ids(base.copy(minScore = 8), imdb, numeric))
     }
 
     @Test

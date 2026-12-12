@@ -12,6 +12,8 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.catalog.MergedTitle
 import tv.halko.app.discover.TmdbClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -101,6 +103,26 @@ class OnlineListsTest {
         assertEquals(60, got.matched)
     }
 
+    @Test
+    fun repeatedImdbIdCountsOnceWhetherFoundOrMissing() {
+        val titles = parseListCsv("Const\ntt1\ntt1")!!.titles
+        val film = merged(item("one", MediaType.MOVIE, ExternalIds(imdb = "tt1")))
+        val found = ListMatcher.items(titles, listOf(film), byTitle = false)
+        assertEquals(1 to 1, found.matched to found.total)
+        val absent = ListMatcher.items(titles, emptyList(), byTitle = false)
+        assertEquals(0 to 1, absent.matched to absent.total)
+        assertEquals(listOf(titles.first()), absent.missing)
+    }
+
+    @Test
+    fun missingRemakesKeepTheirYears() {
+        val film = ListedTitle(MediaType.MOVIE, ExternalIds(), "Dune", 1984)
+        val remake = film.copy(year = 2021)
+        val result = ListMatcher.items(listOf(film, film, remake), emptyList(), byTitle = true)
+        assertEquals(listOf(film, remake), result.missing)
+        assertEquals(2, result.total)
+    }
+
     // OnlineLists
 
     private class Fixture(val scope: TestScope) {
@@ -125,11 +147,15 @@ class OnlineListsTest {
             calls += "${request.url.host}${request.url.encodedPath}"
             val (code, body) = when (request.url.host) {
                 "api.themoviedb.org" -> tmdbStatus to tmdbBody
-                "api.trakt.tv" -> 200 to """[{"name":"Watch","ids":{"slug":"watch"}}]"""
+                "api.trakt.tv" -> 200 to if (request.header("Authorization") == "Bearer second") {
+                    """[{"name":"Later","ids":{"slug":"later"}}]"""
+                } else """[{"name":"Watch","ids":{"slug":"watch"}}]"""
                 "api.mdblist.com" -> 200 to when (request.url.encodedPath) {
                     "/lists/official" -> """[{"id":1,"name":"Trending","slug":"trending","items":100}]"""
                     "/lists/top" -> """[{"id":9,"name":"Great","slug":"great","user_name":"someone","items":50}]"""
-                    "/lists/user" -> """[{"id":7,"name":"Mine","items":3}]"""
+                    "/lists/user" -> if (request.url.queryParameter("apikey") == "second") {
+                        """[{"id":8,"name":"Favourites","items":2}]"""
+                    } else """[{"id":7,"name":"Mine","items":3}]"""
                     else -> """{"movies":[],"shows":[]}"""
                 }
                 else -> 404 to "{}"
@@ -138,9 +164,13 @@ class OnlineListsTest {
                 .body(body.toResponseBody("application/json".toMediaType())).build()
         }).build()
 
+        var beforeUpdate: suspend () -> Unit = {}
         val lists = OnlineLists(
             lists = saved,
-            update = { change -> saved.update(change) },
+            update = { change ->
+                beforeUpdate()
+                saved.update(change)
+            },
             cacheDir = cacheDir,
             catalogue = { _, _, leaveOut ->
                 catalogue.filterNot { library.getValue(it.primary.ref.itemId) in leaveOut }
@@ -189,6 +219,69 @@ class OnlineListsTest {
     }
 
     @Test
+    fun refreshSkipsAListRemovedAfterItsSnapshot() = runTest {
+        val f = Fixture(this)
+        val next = topRated.copy(id = "next")
+        f.saved.value = listOf(topRated, next)
+        // The first list's disk read suspends after refresh has taken its snapshot.
+        val refresh = async(start = CoroutineStart.UNDISPATCHED) { f.lists.refresh() }
+        f.lists.remove(next.id)
+        refresh.await()
+        assertEquals(setOf(topRated.id), f.lists.status.value.keys)
+        assertEquals(1, f.calls.size)
+        assertEquals(1, f.dir.listFiles()!!.size)
+    }
+
+    @Test
+    fun switchingBackOnWhileRemovalFinishesFetchesAgain() = runTest {
+        val f = Fixture(this)
+        f.saved.value = listOf(topRated)
+        f.lists.refresh()
+        val removal = async(start = CoroutineStart.UNDISPATCHED) { f.lists.remove(topRated.id) }
+        f.lists.setOn(topRated, true)
+        val refresh = async(start = CoroutineStart.UNDISPATCHED) { f.lists.refresh() }
+        removal.await()
+        refresh.await()
+        assertEquals(2, f.calls.size)
+        assertEquals(2, f.lists.status.value[topRated.id]?.count)
+    }
+
+    @Test
+    fun removalWaitsForTheReplacementToBeSaved() = runTest {
+        val f = Fixture(this)
+        val list = f.lists.upload("Picks", "Const\ntt1").getOrThrow()
+        val stored = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        f.beforeUpdate = {
+            f.beforeUpdate = {}
+            stored.complete(Unit)
+            resume.await()
+        }
+        val replacement = async { f.lists.upload("Picks", "Const\ntt2").getOrThrow() }
+        stored.await()
+        val removal = async(start = CoroutineStart.UNDISPATCHED) { f.lists.remove(list.id) }
+        resume.complete(Unit)
+        replacement.await()
+        removal.await()
+        assertTrue(f.saved.value.isEmpty())
+        assertTrue(f.dir.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun aColdReadDuringRemovalLeavesNoTitlesOrStatus() = runTest {
+        val f = Fixture(this)
+        val list = f.lists.upload("Picks", "Const\ntt0111161").getOrThrow()
+        val cold = Fixture(this)
+        cold.saved.value = listOf(list)
+        assertTrue(f.dir.renameTo(cold.dir))
+        val read = async(start = CoroutineStart.UNDISPATCHED) { cold.lists.matchCounts(listOf(list), emptySet()) }
+        cold.lists.remove(list.id)
+        read.await()
+        assertTrue(cold.lists.status.value.isEmpty())
+        assertEquals(0 to 0, cold.lists.matchCounts(listOf(list), emptySet())[list.id])
+    }
+
+    @Test
     fun removalClearsTitlesAndLetsAListRetryStraightAway() = runTest {
         val f = Fixture(this)
         f.saved.value = listOf(topRated)
@@ -221,6 +314,10 @@ class OnlineListsTest {
         f.failedPath = "/users/me/lists"
         assertEquals(listOf("Mine"), f.lists.own().map { it.list.name })
         f.failedPath = null
+        f.now += 59_999L
+        assertEquals(listOf("Mine"), f.lists.own().map { it.list.name })
+        assertEquals(4, f.calls.size)
+        f.now++
         assertEquals(listOf("Mine", "Watch"), f.lists.own().map { it.list.name })
     }
 
@@ -233,22 +330,27 @@ class OnlineListsTest {
         f.lists.own()
         assertEquals(2, f.calls.size)
         f.mdbKey = "second"
-        f.lists.own()
+        assertEquals(listOf("Favourites", "Watch"), f.lists.own().map { it.list.name })
         assertEquals(4, f.calls.size)
         f.token = "second"
-        f.lists.own()
+        assertEquals(listOf("Favourites", "Later"), f.lists.own().map { it.list.name })
         assertEquals(6, f.calls.size)
     }
 
     @Test
-    fun partialSuggestionsAreShownButNotKept() = runTest {
+    fun partialSuggestionsAreKeptForOneMinute() = runTest {
         val f = Fixture(this)
         f.tmdbKey = null
         f.mdbKey = "key"
         f.failedPath = "/lists/top"
         assertEquals(listOf("Trending"), f.lists.suggestions().map { it.list.name })
         f.failedPath = null
+        f.now += 59_999L
+        assertEquals(listOf("Trending"), f.lists.suggestions().map { it.list.name })
+        assertEquals(2, f.calls.size)
+        f.now++
         assertEquals(2, f.lists.suggestions().size)
+        f.now += 60_000L
         f.lists.suggestions()
         assertEquals(4, f.calls.size)
     }

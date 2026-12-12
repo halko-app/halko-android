@@ -100,18 +100,21 @@ class OnlineLists(
     }
 
     private suspend fun mdblistSuggestions(): List<Suggestion> {
-        mdbSuggestions?.takeIf { now() - it.first < STALE_MS }?.let { return it.second }
+        mdbSuggestions?.takeIf { now() < it.first }?.let { return it.second }
         val key = mdbKey() ?: return emptyList()
         val api = MdbListLists(http, key)
         val official = attempt { api.official() }
         val top = attempt { api.top(TOP_LISTS) }
         val found = official.orEmpty() + top.orEmpty()
         val made = found.map { Suggestion(it.toList(ListSource.MDBLIST, ListOrigin.SUGGESTED), "MDBList") }
-        if (official != null && top != null) mdbSuggestions = now() to made
+        if (official != null || top != null) {
+            val lifetime = if (official != null && top != null) STALE_MS else PARTIAL_MS
+            mdbSuggestions = (now() + lifetime) to made
+        }
         return made
     }
 
-    private class OwnLists(val key: String?, val token: String?, val fetchedAt: Long, val lists: List<Suggestion>)
+    private class OwnLists(val key: String?, val token: String?, val expiresAt: Long, val lists: List<Suggestion>)
 
     @Volatile private var ownLists: OwnLists? = null
 
@@ -122,7 +125,7 @@ class OnlineLists(
         val provider = if (clientId != null) traktToken() else null
         val token = provider?.let { attempt { it() } }
         val tokenFailed = provider != null && token == null
-        ownLists?.takeIf { !tokenFailed && it.key == key && it.token == token && now() - it.fetchedAt < OWN_MS }
+        ownLists?.takeIf { !tokenFailed && it.key == key && it.token == token && now() < it.expiresAt }
             ?.let { return it.lists }
 
         val mdb = if (key == null) emptyList() else attempt { MdbListLists(http, key).mine() }
@@ -131,7 +134,12 @@ class OnlineLists(
         }
         val out = mdb.orEmpty().map { Suggestion(it.toList(ListSource.MDBLIST, ListOrigin.OWN), "Your MDBList lists") } +
             trakt.orEmpty().map { Suggestion(it.toList(ListSource.TRAKT, ListOrigin.OWN), "Your Trakt lists") }
-        if (!tokenFailed && mdb != null && trakt != null) ownLists = OwnLists(key, token, now(), out)
+        val complete = mdb != null && trakt != null
+        val partial = key != null && token != null && (mdb != null || trakt != null)
+        if (!tokenFailed && (complete || partial)) {
+            val lifetime = if (complete) OWN_MS else PARTIAL_MS
+            ownLists = OwnLists(key, token, now() + lifetime, out)
+        }
         return out
     }
 
@@ -195,8 +203,10 @@ class OnlineLists(
             val existing = lists.first().firstOrNull { it.origin == ListOrigin.UPLOAD && it.name.equals(title, ignoreCase = true) }
             val id = existing?.id ?: "upload:${UUID.randomUUID().toString().take(8)}"
             val list = OnlineList(id, title, imported.source, id, ListOrigin.UPLOAD)
-            store(id, imported.titles)
-            update { all -> if (all.any { it.id == id }) all.map { if (it.id == id) list else it } else all + list }
+            locks.getOrPut(id) { Mutex() }.withLock {
+                store(id, imported.titles)
+                update { all -> if (all.any { it.id == id }) all.map { if (it.id == id) list else it } else all + list }
+            }
             list
         }
     }
@@ -212,14 +222,12 @@ class OnlineLists(
     }
 
     suspend fun remove(id: String) {
-        update { all -> all.filterNot { it.id == id } }
-        val lock = locks.getOrPut(id) { Mutex() }
-        lock.withLock {
+        locks.getOrPut(id) { Mutex() }.withLock {
+            update { all -> all.filterNot { it.id == id } }
             withContext(Dispatchers.IO) { file(id).delete() }
             cache.remove(id)
             retryAfter.remove(id)
             _status.update { it - id }
-            locks.remove(id, lock)
         }
     }
 
@@ -230,12 +238,11 @@ class OnlineLists(
     }
 
     /** Reads [list]'s titles unless they're fresh or it failed a short while ago (unless [force]). */
-    private suspend fun read(list: OnlineList, force: Boolean) {
-        val lock = locks.getOrPut(list.id) { Mutex() }
-        lock.withLock {
-            // A removal may have finished while this refresh was waiting.
-            if (locks[list.id] !== lock) return@withLock
-            val cached = cached(list.id)
+    private suspend fun read(list: OnlineList, force: Boolean, chart: Boolean = false) {
+        locks.getOrPut(list.id) { Mutex() }.withLock {
+            // A list may have been removed since refresh started. Trending charts needn't be saved.
+            if (!chart && lists.first().none { it.id == list.id }) return@withLock
+            val cached = load(list.id)
             if (!force && cached != null && now() - cached.fetchedAt < STALE_MS) return@withLock
             if (!force && now() < (retryAfter[list.id] ?: 0L)) return@withLock
             try {
@@ -262,7 +269,7 @@ class OnlineLists(
             if (traktClientId() != null) TRAKT_TRENDING.forEach { add(chart(ListSource.TRAKT, it)) }
         }
         val due = charts.filter { cached(it.id)?.let { c -> now() - c.fetchedAt >= STALE_MS } != false }
-        if (due.isNotEmpty()) scope.launch { due.forEach { read(it, force = false) } }
+        if (due.isNotEmpty()) scope.launch { due.forEach { read(it, force = false, chart = true) } }
         val titles = charts.mapNotNull { cached(it.id)?.titles?.takeIf { t -> t.isNotEmpty() } }
         if (titles.isEmpty()) return emptyList()
         val catalogue = catalogue(titles.flatten(), false, emptySet())
@@ -316,7 +323,7 @@ class OnlineLists(
                 val listed = cached(it.id)?.titles.orEmpty()
                 ListMatcher.items(listed, catalogue(listed, it.byTitle, emptySet()), it.byTitle, limit = 0).missing
             }
-                .distinctBy { Triple(it.type, it.ids.takeUnless { ids -> ids.isEmpty }, if (it.ids.isEmpty) it.title?.lowercase() else null) }
+                .distinctBy(ListMatcher::missingKey)
         }
     }
 
@@ -348,8 +355,14 @@ class OnlineLists(
         }
     }
 
-    private suspend fun cached(id: String): CachedList? = cache[id] ?: withContext(Dispatchers.IO) {
-        runCatching { json.decodeFromString(CachedList.serializer(), file(id).readText()) }.getOrNull()
+    private suspend fun cached(id: String): CachedList? =
+        cache[id] ?: locks.getOrPut(id) { Mutex() }.withLock { load(id) }
+
+    // Hold the list's lock until the titles and status are both in place.
+    private suspend fun load(id: String): CachedList? = cache[id] ?: withContext(Dispatchers.IO) {
+        val file = file(id)
+        val entry = runCatching { json.decodeFromString(CachedList.serializer(), file.readText()) }.getOrNull()
+        entry?.takeIf { file.exists() }
     }?.also { entry ->
         cache.putIfAbsent(id, entry)
         _status.update { if (id in it) it else it + (id to ListStatus(entry.fetchedAt, entry.titles.size)) }
@@ -373,6 +386,7 @@ class OnlineLists(
         private const val TMDB_TRENDING = "trending/all/week"
         private val TRAKT_TRENDING = listOf("movies/trending", "shows/trending")
         private const val TOP_LISTS = 10
+        private const val PARTIAL_MS = 60_000L
         private const val OWN_MS = 15 * 60 * 1000L
         private const val RETRY_MS = 30 * 60 * 1000L
         private const val RATE_LIMITED_RETRY_MS = 2 * 60 * 60 * 1000L
