@@ -41,6 +41,10 @@ data class PlaylistStatus(
     val error: String? = null,
     /** How many streams the account allows at once, when it says; read at each refresh. */
     val streamLimit: Int? = null,
+    /** When the account ends, when its provider says and the date reads plainly; read at each refresh. */
+    val expiresEpochMs: Long? = null,
+    /** The account is a trial, by its provider's word. */
+    val trial: Boolean = false,
 )
 
 /**
@@ -139,6 +143,8 @@ class IptvManager(
                     status.copy(
                         lastRefreshEpochMs = status.lastRefreshEpochMs ?: t.takeIf { it > 0 },
                         streamLimit = status.streamLimit ?: prefs.getInt(limitKey(id), 0).takeIf { it > 0 },
+                        expiresEpochMs = status.expiresEpochMs ?: prefs.getLong(endKey(id), 0L).takeIf { it > 0 },
+                        trial = status.trial || prefs.getBoolean(trialKey(id), false),
                     )
                 }
             }
@@ -149,6 +155,8 @@ class IptvManager(
 
     /** Where a playlist's stream limit is kept between starts, beside its last refresh time. */
     private fun limitKey(id: SourceId) = "${id.value}:streams"
+    private fun endKey(id: SourceId) = "${id.value}:ends"
+    private fun trialKey(id: SourceId) = "${id.value}:trial"
 
     /** When each playlist's refresh last began, in this process: a failed one isn't tried again straight away. */
     private val attempted = java.util.concurrent.ConcurrentHashMap<SourceId, Long>()
@@ -256,7 +264,7 @@ class IptvManager(
             synchronized(sources) { sources.remove(id) }
         }
         withContext(Dispatchers.IO) { db.removePlaylist(id) }
-        prefs.edit().remove(id.value).remove(limitKey(id)).apply()
+        prefs.edit().remove(id.value).remove(limitKey(id)).remove(endKey(id)).remove(trialKey(id)).apply()
         _status.update { it - id }
         _revision.update { it + 1 }
     }
@@ -271,12 +279,21 @@ class IptvManager(
             if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
-            // A panel that can't be asked keeps the limit last read; one that answers without a limit has none now.
-            tv.halko.app.provider.runCatchingCancellable { source.streams() }.onSuccess { allowance ->
+            // A panel that can't be asked keeps what was last read; one that answers without a limit or an end has none now.
+            tv.halko.app.provider.runCatchingCancellable {
+                source.account() ?: source.streams()?.let { tv.halko.app.provider.PlaylistAccount(streams = it) }
+            }.onSuccess { account ->
                 // Removed meanwhile: nothing of it is kept.
                 if (source(id) == null) return@onSuccess
-                setStatus(id) { it.copy(streamLimit = allowance?.max) }
-                prefs.edit().apply { if (allowance != null) putInt(limitKey(id), allowance.max) else remove(limitKey(id)) }.apply()
+                val limit = account?.streams?.max
+                val ends = account?.expiresEpochMs
+                val trial = account?.trial == true
+                setStatus(id) { it.copy(streamLimit = limit, expiresEpochMs = ends, trial = trial) }
+                prefs.edit().apply {
+                    if (limit != null) putInt(limitKey(id), limit) else remove(limitKey(id))
+                    if (ends != null) putLong(endKey(id), ends) else remove(endKey(id))
+                    if (trial) putBoolean(trialKey(id), true) else remove(trialKey(id))
+                }.apply()
             }
 
             val programmes = importGuide(id, source) ?: return removedMeanwhile(id)

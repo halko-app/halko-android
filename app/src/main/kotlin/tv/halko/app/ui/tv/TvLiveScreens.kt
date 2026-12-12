@@ -74,6 +74,7 @@ import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.iptv.M3uSourceFactory
 import tv.halko.app.provider.iptv.XtreamSourceFactory
 import tv.halko.app.ui.live.AddPlaylistState
+import tv.halko.app.ui.live.accountLine
 import tv.halko.app.ui.live.LiveChannelRow
 import tv.halko.app.ui.live.LiveGroup
 import tv.halko.app.ui.live.LiveUiState
@@ -413,13 +414,18 @@ fun TvPlaylistsScreen(
     updating: List<tv.halko.app.ui.live.SettingRow> = emptyList(),
 ) {
     var pendingRemoval by remember { mutableStateOf<SourceId?>(null) }
+    val now = remember(status) { System.currentTimeMillis() }
     val adds = listOf(XtreamSourceFactory.KIND to "Xtream Codes", M3uSourceFactory.KIND to "M3U playlist") + pluginKinds
     // Each playlist opens its own page with its actions.
     val rows = adds.map { (kind, name) -> tv.halko.app.ui.live.SettingRow("Add $name", "", sample = tv.halko.app.ui.live.logoFor(kind)) { onAdd(kind) } } + playlists.map { playlist ->
-        val summary = (status[playlist.id] ?: PlaylistStatus()).summary()
+        val state = status[playlist.id] ?: PlaylistStatus()
+        val summary = state.summary()
+        val account = state.accountLine(now)
+        // Only an end that is near (or just past) joins the line on the list; the rest waits on the playlist's page.
+        val ending = account.takeIf { state.expiresEpochMs?.let { kotlin.math.abs(tv.halko.app.ui.live.daysUntil(it, now)) <= tv.halko.app.ui.live.ACCOUNT_WARN_DAYS } == true }
         tv.halko.app.ui.live.settingsGroup(
             tv.halko.app.ui.sources.shownName(playlist),
-            listOf(
+            listOfNotNull(
                 tv.halko.app.ui.sources.customName(playlist).let { custom ->
                     tv.halko.app.ui.live.SettingRow(
                         "Name",
@@ -428,6 +434,9 @@ fun TvPlaylistsScreen(
                     )
                 },
                 tv.halko.app.ui.live.SettingRow("Update now", summary) { onRefresh(playlist.id) },
+                account?.let {
+                    tv.halko.app.ui.live.SettingRow("Account", it, detail = "As your provider gives it; read again at each update") { onRefresh(playlist.id) }
+                },
                 tv.halko.app.ui.live.SettingRow("Remove this playlist", if (pendingRemoval == playlist.id) "Press again to remove" else "") {
                     if (pendingRemoval == playlist.id) {
                         onRemove(playlist.id)
@@ -437,7 +446,7 @@ fun TvPlaylistsScreen(
                     }
                 },
             ),
-            value = "${playlistKindLabel(playlist.factoryKind)} · $summary",
+            value = listOfNotNull(playlistKindLabel(playlist.factoryKind), ending, summary).joinToString(" · "),
             sample = tv.halko.app.ui.live.logoFor(playlist.factoryKind),
             key = "playlist:${playlist.id.value}",
         )

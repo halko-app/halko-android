@@ -107,6 +107,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
     val newNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
     val hasNotices by androidx.compose.runtime.remember(noticeData) { noticeData.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
     val seerrEnded by appContainer().discover.seerrSignInEnded.collectAsStateWithLifecycle(initialValue = false)
+    val playlistEnding = tv.halko.app.ui.live.rememberPlaylistEnding(appContainer().iptvManager)?.words(System.currentTimeMillis())
     // Services needs a TMDB key and at least one chosen service, as on the TV's side menu.
     val discoverSetup by appContainer().discover.settings.collectAsStateWithLifecycle()
     val savedServices by appContainer().discover.savedServices.collectAsStateWithLifecycle()
@@ -286,6 +287,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     updatePending = updatePending,
                     newNotices = newNotices,
                     seerrEnded = seerrEnded,
+                    playlistEnding = playlistEnding,
                     state = state,
                     onOpenItem = { nav.navigate(Routes.item(it)) },
                     onAddSource = { with(tv.halko.app.ui.setup.SetupNav) { nav.open(container, tv.halko.app.data.setup.SetupPlan.everyStep()) } },
@@ -586,6 +588,7 @@ fun MobileShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit
                     onNotifications = ({ nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } }).takeIf { hasNotices || seerrEnded },
                     newNotices = newNotices,
                     seerrEnded = seerrEnded,
+                    playlistEnding = playlistEnding,
                     onOpen = { section ->
                         when (section) {
                             SettingsSection.MEDIA_SOURCES -> nav.navigate(Routes.SOURCES)

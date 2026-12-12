@@ -44,7 +44,20 @@ interface IptvSource {
 
     /** How many streams the account allows at once and how many are open now; null when the playlist can't say. */
     suspend fun streams(): StreamAllowance? = null
+
+    /** The account's state (when it ends, whether it is a trial, its stream limit); null when the playlist can't say. */
+    suspend fun account(): PlaylistAccount? = null
 }
 
 /** An account's stream limit: at most [max] at once, [active] open now (null when the provider doesn't say). */
 data class StreamAllowance(val max: Int, val active: Int? = null)
+
+/**
+ * What a playlist account's provider says about it: when it ends ([expiresEpochMs], null when it doesn't end or the
+ * date can't be read with confidence), whether it is a [trial], and its stream limit ([streams], null when not given).
+ */
+data class PlaylistAccount(
+    val expiresEpochMs: Long? = null,
+    val trial: Boolean = false,
+    val streams: StreamAllowance? = null,
+)
