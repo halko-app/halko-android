@@ -4,6 +4,10 @@
 
 package tv.halko.app.data.discover
 
+import tv.halko.app.provider.ProviderException
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import kotlinx.coroutines.async
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -153,25 +157,37 @@ class LocalMatchesTest {
         assertEquals(1, refusals)
     }
 
-    @Test
-    fun aSecondPressIsIgnoredUntilTheRequestEnds() = runBlocking {
-        val finish = CompletableDeferred<Unit>()
+    // A timeout, so a press that never ends fails the test rather than hanging the build.
+    @Test(timeout = 10_000)
+    fun aSecondPressWaitsForTheFirstAndSharesItsOutcome() = runBlocking {
+        var finish = CompletableDeferred<Unit>()
         var calls = 0
         val source = object : FakeSource("Den") {
             override suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?) {
-                if (++calls == 1) finish.await()
+                if (++calls != 2) finish.await()
             }
         }
         val repo = repository(SourceRegistry().apply { register(source) }, null)
         suspend fun send(id: Long) = repo.request(film.type, id, film.title, film.year, RequestTarget.Server(source, "Den"))
-        val first = launch(start = CoroutineStart.UNDISPATCHED) { send(7) }
-        send(7)
+        val first = async(start = CoroutineStart.UNDISPATCHED) { runCatching { send(7) } }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { runCatching { send(7) } }
         assertEquals(1, calls)
+        // Another title isn't held up.
         send(8)
         assertEquals(2, calls)
+        assertFalse(second.isCompleted)
         finish.complete(Unit)
-        first.join()
-        send(7)
+        assertTrue(first.await().isSuccess)
+        assertTrue(second.await().isSuccess)
+        assertEquals(2, calls)
+
+        // A first press that fails fails the second too, rather than the second saying it was sent.
+        finish = CompletableDeferred()
+        val failing = async(start = CoroutineStart.UNDISPATCHED) { runCatching { send(7) } }
+        val again = async(start = CoroutineStart.UNDISPATCHED) { runCatching { send(7) } }
+        finish.completeExceptionally(ProviderException("Full"))
+        assertEquals("Full", failing.await().exceptionOrNull()?.message)
+        assertEquals("Full", again.await().exceptionOrNull()?.message)
         assertEquals(3, calls)
     }
 
