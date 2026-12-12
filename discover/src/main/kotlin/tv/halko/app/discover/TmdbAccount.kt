@@ -118,9 +118,11 @@ class TmdbAccountService(
                     params = mapOf("session_id" to s, "sort_by" to "created_at.desc", "page" to page.toString()),
                 )
             }
-            out += got.results.map { SyncIdentity(type, ExternalIds(tmdb = it.id)) }
             val more = page < got.totalPages
-            if (more && (got.results.isEmpty() || page == MOST_PAGES)) throw ProviderException("TMDB didn't send the whole watchlist.")
+            if (got.page != page || (more && (got.results.isEmpty() || page == MOST_PAGES))) {
+                throw ProviderException("TMDB didn't send the whole watchlist.")
+            }
+            out += got.results.map { SyncIdentity(type, ExternalIds(tmdb = it.id)) }
             page++
         } while (more)
         return out.toList()
@@ -210,7 +212,7 @@ private class Session(@SerialName("session_id") val id: String? = null)
 private class Account(val id: Long, val username: String? = null)
 
 @Serializable
-private class Page(val results: List<Entry> = emptyList(), @SerialName("total_pages") val totalPages: Int = 1)
+private class Page(val page: Int, val results: List<Entry>, @SerialName("total_pages") val totalPages: Int)
 
 @Serializable
 private class Entry(val id: Long)

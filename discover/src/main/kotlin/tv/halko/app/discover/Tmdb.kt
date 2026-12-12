@@ -161,7 +161,7 @@ data class CastCredit(val personId: Long, val name: String, val character: Strin
 
 @Serializable
 internal data class TmdbResult(
-    val id: Long,
+    val id: Long? = null,
     @SerialName("media_type") val mediaType: String? = null,
     val title: String? = null,
     val name: String? = null,
@@ -284,8 +284,8 @@ class TmdbClient(
     /** The TMDB id of the film or show with IMDb id [imdb]. */
     suspend fun imdbToTmdb(imdb: String): Pair<MediaType, Long>? {
         val found = TmdbJson.decodeFromString(TmdbFind.serializer(), get("find/$imdb", mapOf("external_source" to "imdb_id")))
-        return found.movies.firstOrNull()?.let { MediaType.MOVIE to it.id }
-            ?: found.shows.firstOrNull()?.let { MediaType.SHOW to it.id }
+        return found.movies.firstNotNullOfOrNull { it.id }?.let { MediaType.MOVIE to it }
+            ?: found.shows.firstNotNullOfOrNull { it.id }?.let { MediaType.SHOW to it }
     }
 
     /** Titles included with one streaming service in the region (or the service's own region), sorted by [sort], optionally in one [genre]. */
@@ -336,7 +336,7 @@ class TmdbClient(
         val regional = allRegions?.get(region)
             ?.let { TmdbJson.decodeFromJsonElement(TmdbRegionProviders.serializer(), it) }
         return TitleDetail(
-            title = result.toTitle(type)!!,
+            title = result.toTitle(type) ?: throw ProviderException("TMDB didn't send the title."),
             imdbId = external?.imdbId?.takeIf { it.isNotBlank() },
             tvdbId = external?.tvdbId,
             genres = genres,
@@ -460,7 +460,7 @@ class TmdbClient(
                 null -> fallback ?: return null
                 else -> return null
             }
-            return ListedTitle(type, ExternalIds(tmdb = id), title ?: name, (releaseDate ?: firstAirDate)?.take(4)?.toIntOrNull())
+            return ListedTitle(type, ExternalIds(tmdb = id ?: return null), title ?: name, (releaseDate ?: firstAirDate)?.take(4)?.toIntOrNull())
         }
 
         private fun path(type: MediaType) = if (type == MediaType.MOVIE) "movie" else "tv"
@@ -474,7 +474,7 @@ class TmdbClient(
             }
             val date = releaseDate ?: firstAirDate
             return DiscoverTitle(
-                tmdbId = id,
+                tmdbId = id ?: return null,
                 type = type,
                 title = title ?: name ?: return null,
                 year = date?.take(4)?.toIntOrNull(),
@@ -622,16 +622,16 @@ class TmdbClient(
             val own = orderServices(regional, region).let { all ->
                 all.filterIndexed { i, s -> i < limit || isFeatured(s.name) }
             }.map { it.copy(featured = isFeatured(it.name)) }
-            val seen = own.mapTo(HashSet()) { serviceKey(it.name) }
+            val seen = own.mapTo(HashSet()) { serviceKey(it.name, it.id) }
             val extra = foreign.flatMap { (r, providers) ->
                 orderServices(providers, r).filter { isFeatured(it.name) }.map { it.copy(region = r, featured = true) }
-            }.filter { seen.add(serviceKey(it.name)) && own.none { o -> o.id == it.id } }
-                .sortedBy { FEATURED_RANK[serviceKey(it.name)] ?: Int.MAX_VALUE }
+            }.filter { seen.add(serviceKey(it.name, it.id)) && own.none { o -> o.id == it.id } }
+                .sortedBy { FEATURED_RANK[serviceKey(it.name, it.id)] ?: Int.MAX_VALUE }
             val all = (own + extra).map { it.copy(origin = originOf(it.name)) }
-            val versions = all.groupingBy { serviceKey(it.name) }.eachCount()
+            val versions = all.groupingBy { serviceKey(it.name, it.id) }.eachCount()
             return all.mapIndexed { i, s ->
                 val catalogue = s.region ?: region
-                s.copy(showRegion = catalogue != s.origin && (versions[serviceKey(s.name)] ?: 0) > 1, region = s.region, rank = i)
+                s.copy(showRegion = catalogue != s.origin && (versions[serviceKey(s.name, s.id)] ?: 0) > 1, region = s.region, rank = i)
             }
         }
 
@@ -644,10 +644,10 @@ class TmdbClient(
          * the data source's own channels are told apart by name: see [isOffered].
          */
         fun moreServices(candidates: List<StreamingService>, listed: List<StreamingService>): List<StreamingService> {
-            val keys = listed.mapTo(HashSet()) { serviceKey(it.name) }
+            val keys = listed.mapTo(HashSet()) { serviceKey(it.name, it.id) }
             return candidates
                 .filter { isOffered(it.name, keys) }
-                .sortedWith(compareBy({ FEATURED_RANK[serviceKey(it.name)] ?: Int.MAX_VALUE }, { it.rank }))
+                .sortedWith(compareBy({ FEATURED_RANK[serviceKey(it.name, it.id)] ?: Int.MAX_VALUE }, { it.rank }))
         }
 
         /**
@@ -657,7 +657,7 @@ class TmdbClient(
          */
         internal fun isOffered(name: String, listedKeys: Set<String>): Boolean {
             // The name as written, without serviceKey's trimming of plan names (a shop's Premium plan isn't the shop).
-            val plain = name.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()
+            val plain = name.lowercase().replace(Regex("""[^\p{L}\p{Nd}]+"""), " ").trim()
             if (plain in SHOPS || SHOP_WORDS.containsMatchIn(plain)) return false
             if ("justwatch" in plain.replace(" ", "")) return false
             if (plain.endsWith(" kids") && serviceKey(plain.removeSuffix(" kids")) in listedKeys) return false
@@ -676,7 +676,7 @@ class TmdbClient(
             providers
                 .filterNot { it.name.contains("Amazon Channel", ignoreCase = true) || it.name.contains("Apple TV Channel", ignoreCase = true) }
                 .sortedBy { it.priorities[region] ?: it.priority ?: Int.MAX_VALUE }
-                .distinctBy { serviceKey(it.name) }
+                .distinctBy { serviceKey(it.name, it.id) }
                 .map { it.toService() }
 
         /** TMDB discover parameters for one service's titles (see [ServiceSort]). */
@@ -715,11 +715,13 @@ class TmdbClient(
         }
 
         /** A plan with ads, a Premium tier or an old name ([SERVICE_ALIASES]) is the same service. */
+        internal fun serviceKey(name: String, id: Int) = serviceKey(name).ifEmpty { "#$id" }
+
         fun serviceKey(name: String): String {
             val key = name.lowercase()
                 .replace("+", " plus")
                 .replace(Regex("""\b(basic|standard|premium)?\s*with ads\b"""), "")
-                .replace(Regex("""[^a-z0-9 ]"""), " ")
+                .replace(Regex("""[^\p{L}\p{Nd} ]"""), " ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .replace(Regex("""\s+(premium|premium plus|essential)$"""), "")

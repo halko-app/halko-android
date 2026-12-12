@@ -91,8 +91,8 @@ class TmdbAccountTest {
     fun `the watchlist is films and shows in turn, every page`() = runTest {
         val tmdb = account { r ->
             val page = r.url.queryParameter("page")!!.toInt()
-            200 to if ("movies" in r.url.encodedPath) """{"total_pages":2,"results":[{"id":${page}1},{"id":${page}2}]}"""
-            else """{"total_pages":1,"results":[{"id":5}]}"""
+            200 to if ("movies" in r.url.encodedPath) """{"page":$page,"total_pages":2,"results":[{"id":${page}1},{"id":${page}2}]}"""
+            else """{"page":$page,"total_pages":1,"results":[{"id":5}]}"""
         }
         assertEquals(
             listOf(MediaType.MOVIE to 11L, MediaType.SHOW to 5L, MediaType.MOVIE to 12L, MediaType.MOVIE to 21L, MediaType.MOVIE to 22L),
@@ -107,12 +107,17 @@ class TmdbAccountTest {
     fun `the whole watchlist or none of it, since a missing title counts as removed`() = runTest {
         fun pages(total: Int, empty: Int = -1) = account { r ->
             val page = r.url.queryParameter("page")!!.toInt()
-            200 to """{"total_pages":$total,"results":[${if (page == empty) "" else (1..20).joinToString(",") { """{"id":${page * 100 + it}}""" }}]}"""
+            200 to """{"page":$page,"total_pages":$total,"results":[${if (page == empty) "" else (1..20).joinToString(",") { """{"id":${page * 100 + it}}""" }}]}"""
         }
         assertEquals(2 * 60 * 20, pages(60).pullWatchlist().size)
-        assertTrue(runCatching { pages(60, empty = 30).pullWatchlist() }.isFailure)
+        assertTrue(runCatching { pages(60, empty = 30).pullWatchlist() }.exceptionOrNull() is ProviderException)
+        assertEquals("30", asked.last().url.queryParameter("page"))
         assertTrue(runCatching { pages(900).pullWatchlist() }.isFailure)
-        assertTrue(runCatching { account { r -> if (r.url.queryParameter("page") == "2") 500 to "" else 200 to """{"total_pages":2,"results":[{"id":1}]}""" }.pullWatchlist() }.isFailure)
+        assertTrue(runCatching { account { r -> if (r.url.queryParameter("page") == "2") 500 to "" else 200 to """{"page":1,"total_pages":2,"results":[{"id":1}]}""" }.pullWatchlist() }.isFailure)
+        for (body in listOf("""{"page":1,"total_pages":1}""", """{"page":1,"results":[]}""", """{"total_pages":1,"results":[]}""")) {
+            assertTrue(body, runCatching { account { 200 to body }.pullWatchlist() }.exceptionOrNull() is ProviderException)
+        }
+        assertTrue(account { 200 to """{"page":1,"total_pages":0,"results":[]}""" }.pullWatchlist().isEmpty())
         // A title TMDB can't be told about isn't passed over as if it had been.
         assertTrue(runCatching { pages(1).addToWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt1"))) }.exceptionOrNull() is WatchlistUnsupported)
     }
