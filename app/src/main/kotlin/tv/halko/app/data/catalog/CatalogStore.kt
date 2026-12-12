@@ -297,16 +297,23 @@ open class CatalogStore(private val open: () -> CatalogSql) {
     }
 
     /** Watched (or not) on this device [at]; marking it watched also makes it the latest watched. */
-    fun setWatched(ref: MediaRef, watched: Boolean, at: Long = System.currentTimeMillis()) {
+    fun setWatched(ref: MediaRef, watched: Boolean, at: Long = System.currentTimeMillis(), show: MediaRef? = null) {
         sql.exec(
             "UPDATE item SET watched = ?, position = 0, last_watched = CASE WHEN ? THEN ? ELSE last_watched END WHERE source = ? AND id = ?",
             listOf(if (watched) 1 else 0, if (watched) 1 else 0, at, ref.source.value, ref.itemId),
         )
+        if (watched && show != null) noteEpisode(show, at)
     }
 
     /** Played on this device as far as [positionMs], [at]. */
-    fun setProgress(ref: MediaRef, positionMs: Long, at: Long = System.currentTimeMillis()) {
+    fun setProgress(ref: MediaRef, positionMs: Long, at: Long = System.currentTimeMillis(), show: MediaRef? = null) {
         sql.exec("UPDATE item SET position = ?, last_watched = ? WHERE source = ? AND id = ?", listOf(positionMs, at, ref.source.value, ref.itemId))
+        if (show != null) noteEpisode(show, at)
+    }
+
+    // Playing one episode makes its show recent without marking the whole show watched.
+    private fun noteEpisode(show: MediaRef, at: Long) {
+        sql.exec("UPDATE item SET last_watched = ? WHERE source = ? AND id = ? AND type = 'SHOW'", listOf(at, show.source.value, show.itemId))
     }
 
     /** Drops libraries that no longer exist on a source. */
@@ -714,11 +721,18 @@ open class CatalogStore(private val open: () -> CatalogSql) {
                 "FROM item i JOIN item_genre g ON g.source = i.source AND g.id = i.id WHERE $gWhere GROUP BY g.key, g.name",
             gArgs,
         ) { c -> buildList { while (c.next()) add(Spelling(c.string(0), c.string(1), c.long(2).toInt(), if (c.isNull(3)) null else c.double(3), c.stringOrNull(4))) } }
-        val categories = spellings.groupBy { it.key }.map { (key, theirs) ->
+        val byGenre = spellings.groupBy { it.key }
+        // Copies of one title can give the same genre different spellings.
+        val totals = if (scope.merged && byGenre.values.any { it.size > 1 }) sql.query(
+            "SELECT g.key, COUNT(DISTINCT ${LibraryQuery.key(scope, "i.")}) " +
+                "FROM item i JOIN item_genre g ON g.source = i.source AND g.id = i.id WHERE $gWhere GROUP BY g.key",
+            gArgs,
+        ) { c -> buildMap { while (c.next()) put(c.string(0), c.long(1).toInt()) } } else emptyMap()
+        val categories = byGenre.map { (key, theirs) ->
             val best = theirs.filter { it.score != null }.maxByOrNull { it.score!! }
             Category(
                 genre = LibraryFacets.commonSpellings(theirs.associate { it.name to it.titles }).firstOrNull() ?: key,
-                count = theirs.sumOf { it.titles },
+                count = totals[key] ?: theirs.sumOf { it.titles },
                 poster = best?.poster,
             )
         }.sortedWith(compareByDescending<Category> { it.count }.thenBy { it.genre })

@@ -26,6 +26,8 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.Page
+import tv.halko.app.core.model.TitleDetails
+import tv.halko.app.core.model.Trailer
 import tv.halko.app.data.SourceRegistry
 import tv.halko.app.data.catalog.CatalogStoreTest.Companion.A
 import tv.halko.app.data.catalog.CatalogStoreTest.Companion.film
@@ -80,11 +82,21 @@ class CatalogManagerTest {
     }
 
     /** A server with one film library, which holds [titles]. */
-    private class Server(private val titles: List<MediaItem> = listOf(film(A, "2", "New"))) : MediaSource {
+    private class Server(
+        private val titles: List<MediaItem> = listOf(film(A, "2", "New")),
+        override val reader: String? = null,
+        private val nextCursor: String? = null,
+        private val answer: suspend (MediaRef) -> TitleDetails? = { null },
+    ) : MediaSource {
+        val requests = AtomicInteger()
+        override suspend fun details(ref: MediaRef) = answer(ref)
         override val id = A
         override val capabilities = emptySet<MediaSource.Capability>()
-        override suspend fun libraries() = listOf(Library(MediaRef(A, "films"), "Films", MediaType.MOVIE))
-        override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page(titles)
+        override suspend fun libraries(): List<Library> {
+            requests.incrementAndGet()
+            return listOf(Library(MediaRef(A, "films"), "Films", MediaType.MOVIE))
+        }
+        override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page(titles, nextCursor)
         override suspend fun item(ref: MediaRef): MediaItem = error("unused")
         override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
         override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
@@ -98,7 +110,7 @@ class CatalogManagerTest {
         failing: List<String>,
         safety: HeapSafety = HeapSafety.NONE,
         loading: Flow<LibraryLoading> = flowOf(LibraryLoading()),
-        server: Server = Server(),
+        server: MediaSource = Server(),
         body: suspend (CatalogManager) -> Unit,
     ): List<Throwable> = runBlocking {
         val crashes = Collections.synchronizedList(ArrayList<Throwable>())
@@ -162,7 +174,6 @@ class CatalogManagerTest {
         val now = System.currentTimeMillis()
         // The last round read the first library, then stopped (a time limit, Halko closing) before the second.
         store.read(A, "first", film(A, "first-1", "Film"), at = now - 60_000)
-        store.read(A, "second", film(A, "second-1", "Film"), at = 0L)
         val server = Libraries(listOf("first", "second"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val manager = CatalogManager(store, SourceRegistry().apply { register(server) }, scope, flowOf(LibraryLoading()), HeapSafety.NONE)
@@ -338,5 +349,104 @@ class CatalogManagerTest {
             assertEquals(emptyList<String>(), sql.failed.toList())
         }
         assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun `a repeated cursor leaves the old library in place even after a batch was staged`() {
+        store.read(A, "films", film(A, "old", "Old"))
+        val server = Server(List(600) { film(A, "$it", "Film $it") }, nextCursor = "same")
+        crashes(emptyList(), server = server) { it.refreshDue() }
+        assertEquals(listOf(MediaRef(A, "old")), store.libraryRefs(A, "films"))
+        assertEquals(1000L, store.lastSync(A))
+    }
+
+    @Test
+    fun `an empty library list keeps the server's libraries`() {
+        store.read(A, "films", film(A, "1", "Old"))
+        crashes(emptyList(), server = Libraries(emptyList())) { it.refreshDue() }
+        assertEquals(1, store.count(A, "films"))
+    }
+
+    @Test
+    fun `an empty read keeps a populated library and its last read time`() {
+        store.read(A, "films", film(A, "1", "Old"))
+        crashes(emptyList(), server = Server(emptyList())) { it.refreshDue() }
+        assertEquals(1, store.count(A, "films"))
+        assertEquals(1000L, store.lastSync(A))
+    }
+
+    @Test
+    fun `a failed reader check leaves the scope intact`() {
+        val server = Server(reader = "home:kids")
+        crashes(listOf("SELECT source, library, reader"), server = server) { manager ->
+            assertEquals(listOf(A to "films"), manager.scopeOf(server.libraries(), merged = true).libraries)
+            assertTrue(sql.failed.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `paused reads skip the new titles check`() {
+        val server = Server()
+        crashes(emptyList(), HeapSafety(paused = { true }), server = server) { it.refreshDue() }
+        assertEquals(0, server.requests.get())
+        assertEquals(0, store.count())
+    }
+
+    @Test
+    fun `only a full check moves the timer`() {
+        val server = Server()
+        crashes(emptyList(), server = server) { manager ->
+            manager.checkNew(server)
+            assertEquals(null, manager.lastCheck)
+            manager.checkNew()
+            assertTrue(manager.lastCheck != null)
+        }
+    }
+
+    @Test
+    fun `both a part played and a finished episode make their shows recent`() {
+        fun show(id: String) = MediaItem(MediaRef(A, id), MediaType.SHOW, id, externalIds = ExternalIds(tmdb = id.toLong()))
+        store.read(A, "shows", show("1"), show("2"), at = System.currentTimeMillis())
+        crashes(emptyList()) { manager ->
+            manager.noteProgress(MediaRef(A, "ep1"), 600_000, 6_000_000, MediaRef(A, "1"))
+            manager.noteProgress(MediaRef(A, "ep2"), 6_000_000, 6_000_000, MediaRef(A, "2"))
+            val recent = store.recentShows(listOf(A), emptySet(), since = 0, limit = 5)
+            assertEquals(setOf("1", "2"), recent.map { it.title }.toSet())
+            assertTrue(recent.none { it.watchState.watched })
+        }
+    }
+
+    private fun trailerFilms(count: Int) = List(count) { film(A, "$it", "Film $it").copy(contentRating = "G") }
+
+    @Test
+    fun `failed details requests leave the server eligible for trailers`() {
+        val films = trailerFilms(CatalogManager.TRAILER_TRIES)
+        store.read(A, "films", *films.toTypedArray(), at = System.currentTimeMillis())
+        val trailer = MediaRef(A, "trailer")
+        var fail = true
+        val server = Server(films) {
+            if (fail) error("offline")
+            TitleDetails(trailer = Trailer(ref = trailer))
+        }
+        crashes(emptyList(), server = server) { manager ->
+            val main = film(A, "main", "Main")
+            assertTrue(manager.cinemaTrailers(main, 1).isEmpty())
+            fail = false
+            assertEquals(listOf(trailer), manager.cinemaTrailers(main, 1))
+        }
+    }
+
+    @Test
+    fun `a trailer survives another request timing out in the same batch`() {
+        val films = trailerFilms(2)
+        store.read(A, "films", *films.toTypedArray(), at = System.currentTimeMillis())
+        val trailer = MediaRef(A, "trailer")
+        val server = Server(films) { ref ->
+            if (ref == films.first().ref) kotlinx.coroutines.awaitCancellation()
+            TitleDetails(trailer = Trailer(ref = trailer))
+        }
+        crashes(emptyList(), server = server) { manager ->
+            assertEquals(listOf(trailer), manager.cinemaTrailers(film(A, "main", "Main"), 2))
+        }
     }
 }

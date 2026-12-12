@@ -14,6 +14,7 @@ import tv.halko.app.data.settings.HomeRowPref
 import tv.halko.app.data.smart.SmartList
 import tv.halko.app.data.smart.SmartListEngine
 import tv.halko.app.core.model.MediaItem
+import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.data.SourceRegistry
 import tv.halko.app.data.attempt
@@ -151,7 +152,8 @@ class CatalogManager(
     /** Servers whose live connection is open: they tell Halko about changes, so they aren't checked. */
     private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.halko.app.core.model.SourceId>()
     private val pending = HashMap<tv.halko.app.core.model.SourceId, Pair<Job, CatalogFreshness.Action>>()
-    @Volatile private var lastCheck: Long? = null
+    @Volatile internal var lastCheck: Long? = null
+        private set
     private var onScreen: Job? = null
 
     private suspend fun listen(source: MediaSource) {
@@ -189,7 +191,7 @@ class CatalogManager(
             delay(CHANGES_SETTLE_MS)
             synchronized(pending) { pending.remove(source.id) }
             when (next) {
-                CatalogFreshness.Action.CHECK -> checkNew(listOf(source))
+                CatalogFreshness.Action.CHECK -> checkNew(source)
                 CatalogFreshness.Action.REREAD -> refresh(listOf(source), force = true)
             }
         }
@@ -202,7 +204,7 @@ class CatalogManager(
         onScreen = scope.launch {
             refresh(registry.sources.value, force = false)
             while (true) {
-                if (CatalogFreshness.checkDue(lastCheck, System.currentTimeMillis())) checkNew(checkedSources())
+                if (CatalogFreshness.checkDue(lastCheck, System.currentTimeMillis())) checkNew()
                 delay(CHECK_TICK_MS)
             }
         }
@@ -216,20 +218,22 @@ class CatalogManager(
     /** The background job: full reads that are due, then new titles from servers that don't report them. */
     suspend fun refreshDue() {
         refresh(registry.sources.value, force = false)
-        checkNew(checkedSources())
+        checkNew()
     }
 
     private fun checkedSources() = registry.sources.value.filter { it.id !in live }
 
     /** Adds each library's newest titles the catalogue hasn't got (see [CatalogFreshness.newTitles]). */
-    private suspend fun checkNew(sources: List<MediaSource>) {
+    internal suspend fun checkNew(changedSource: MediaSource? = null) {
         upToDate.await()
-        checkNewLocked(sources)
+        checkNewLocked(changedSource)
     }
 
-    private suspend fun checkNewLocked(sources: List<MediaSource>) = lock.withLock {
+    private suspend fun checkNewLocked(changedSource: MediaSource?) = lock.withLock {
+        if (safety.paused()) return@withLock
         offKnown.await()
-        lastCheck = System.currentTimeMillis()
+        // A change reported by one server mustn't postpone checks of the others.
+        val sources = if (changedSource == null) checkedSources() else listOf(changedSource)
         var changed = false
         for (source in sources) {
             val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
@@ -246,6 +250,7 @@ class CatalogManager(
             }
         }
         regroupIfDue(changed)
+        if (changedSource == null) lastCheck = System.currentTimeMillis()
     }
 
     /**
@@ -280,6 +285,7 @@ class CatalogManager(
 
     private suspend fun refreshLocked(sources: List<MediaSource>, force: Boolean) = lock.withLock {
         offKnown.await()
+        if (safety.paused()) return@withLock
         _syncing.value = true
         try {
             val now = System.currentTimeMillis()
@@ -287,22 +293,21 @@ class CatalogManager(
             for (source in sources) {
                 // 0 for a server never read; a database that can't say leaves the server for the next round.
                 val last = guarded("last read", rows = null) { db.lastSync(source.id) ?: 0L } ?: continue
-                // Libraries read as another of the server's users (a Plex Home user switched) are read again now; on a
-                // server read lately, only those, and not one whose read again failed a moment ago.
+                // After a user switch, retry failed reads less often while the server is fresh.
                 val readByOthers = source.reader?.let { reader ->
                     guarded("reader check", rows = null) { db.readByOthers(mapOf(source.id to reader)) }
                 }.orEmpty()
                 val whole = force || now - last >= STALE_MS
                 val due = if (whole) readByOthers else readByOthers.filterTo(HashSet()) { retry.due(it, now) }
-                if (!whole && due.isEmpty()) continue
-                val libraries = attempt { source.libraries() }?.filter { wanted(it) } ?: continue
-                // A round cut short (the background job's time limit, Halko closing) left the libraries it reached
-                // fresh: this one carries on with the rest rather than starting again from the first, which on a slow
-                // server could mean the last libraries are never reached. A forced read still reads them all.
-                val readAt = if (whole && !force) guarded("library read times", rows = null) { db.librarySyncs(source.id) }.orEmpty() else emptyMap()
+                val listed = attempt { source.libraries() } ?: continue
+                if (listed.isEmpty()) continue
+                val libraries = listed.filter { wanted(it) }
+                // A first read cut short leaves no record for the libraries it didn't reach.
+                val readAt = if (force) emptyMap() else guarded("library read times", rows = null) { db.librarySyncs(source.id) } ?: continue
+                if (!whole && due.isEmpty() && libraries.all { it.ref.itemId in readAt }) continue
                 for (library in libraries) {
                     val key = LibraryPlaces.keyOf(library)
-                    if (!whole && key !in due) continue
+                    if (key in readByOthers && key !in due) continue
                     if (key !in readByOthers && readAt[library.ref.itemId]?.let { now - it < STALE_MS } == true) continue
                     if (safety.paused()) break
                     val read = reread(source, library, now)
@@ -381,11 +386,15 @@ class CatalogManager(
         if (safety.paused()) return false
         val query = BrowseQuery(withBitrate = library.type == MediaType.MOVIE)
         guarded("library read", rows = null) { db.clearStage() } ?: return false
+        var staged = false
         attempt {
             CatalogPages.read({ source.browse(library.ref, query, it) }) { batch ->
                 withContext(Dispatchers.IO) { db.stage(source.id, library.ref.itemId, batch) }
+                staged = true
             }
         } ?: return false
+        // An empty reply can mean the server failed to list its titles.
+        if (!staged && guarded("library size", rows = null) { db.count(source.id, library.ref.itemId) } != 0) return false
         // Every row is given a new row id, which one library's screen uses as its keys.
         return writeAndTell("library write") { db.replaceFromStage(source.id, library.ref.itemId, now, source.reader); true }
     }
@@ -540,13 +549,19 @@ class CatalogManager(
                     val source = registry[id] ?: continue
                     launch {
                         val asked = theirs.take(TRAILER_TRIES)
-                        var any = false
+                        var missing = 0
                         for (batch in asked.chunked(TRAILER_BATCH)) {
-                            batch.map { c -> async { attempt { source.details(c.ref)?.trailer?.ref }?.let { c.title.lowercase() to it } } }
-                                .awaitAll().filterNotNull().forEach { found += it; any = true }
+                            missing += batch.map { c ->
+                                async {
+                                    val details = attempt { source.details(c.ref) } ?: return@async false
+                                    // Keep this answer even if another request times out.
+                                    details.trailer?.ref?.let { found.add(c.title.lowercase() to it) }
+                                    details.trailer == null
+                                }
+                            }.awaitAll().count { it }
                             if (found.size >= count) return@launch
                         }
-                        if (!any && asked.size == TRAILER_TRIES) withoutTrailers += id
+                        if (missing == TRAILER_TRIES) withoutTrailers += id
                     }
                 }
             }
@@ -602,20 +617,20 @@ class CatalogManager(
      * Playback or a watched change on this device, so lists don't wait for the next refresh. A mark that can't be written
      * waits for the next read of its library.
      */
-    suspend fun noteProgress(ref: tv.halko.app.core.model.MediaRef, positionMs: Long, durationMs: Long) {
+    suspend fun noteProgress(ref: MediaRef, positionMs: Long, durationMs: Long, show: MediaRef? = null) {
         if (durationMs <= 0) return
         // The player gives a play finished at the credits as the full runtime, so the runtime alone is enough here.
         val points = tv.halko.app.player.WatchPoints(durationMs, creditsStartMs = null)
         when {
-            points.finished(positionMs) -> noteWatched(ref, true)
+            points.finished(positionMs) -> noteWatched(ref, true, show)
             points.started(positionMs) ->
-                if (guarded("progress", rows = null) { db.setProgress(ref, positionMs) } != null) _watched.update { it + 1 }
+                if (guarded("progress", rows = null) { db.setProgress(ref, positionMs, show = show) } != null) _watched.update { it + 1 }
         }
     }
 
     /** A watched mark made on this device, as [noteProgress]. */
-    suspend fun noteWatched(ref: tv.halko.app.core.model.MediaRef, watched: Boolean) {
-        if (guarded("watched", rows = null) { db.setWatched(ref, watched) } != null) _watched.update { it + 1 }
+    suspend fun noteWatched(ref: MediaRef, watched: Boolean, show: MediaRef? = null) {
+        if (guarded("watched", rows = null) { db.setWatched(ref, watched, show = show) } != null) _watched.update { it + 1 }
     }
 
     /** What one library holds, for suggesting its side menu section; null when it holds nothing catalogued yet. */
@@ -629,7 +644,7 @@ class CatalogManager(
      * priority order.
      */
     suspend fun scopeOf(libraries: List<tv.halko.app.core.model.Library>, merged: Boolean): TitleScope {
-        val others = withContext(Dispatchers.IO) { readByOthers() }
+        val others = read("reader check", emptySet()) { readByOthers() }
         return scopeOf(libraries.filter { LibraryPlaces.keyOf(it) !in others }, merged, registry.sources.value.map { it.id })
     }
 
@@ -782,18 +797,18 @@ class CatalogManager(
          * highest-priority server's.
          */
         fun merge(items: List<MediaItem>, priority: List<tv.halko.app.core.model.SourceId> = emptyList()): List<MergedTitle> {
-            val groups = ArrayList<MutableList<MediaItem>>()
-            val byKey = HashMap<String, MutableList<MediaItem>>()
-            for (item in items) {
+            val links = CatalogGroups.Groups(items.size)
+            val byKey = HashMap<String, Int>()
+            for ((index, item) in items.withIndex()) {
                 val keys = listOfNotNull(
                     item.externalIds.imdb?.let { "imdb:$it" },
                     item.externalIds.tmdb?.let { "tmdb:$it" },
                     item.externalIds.tvdb?.let { "tvdb:$it" },
                 )
-                val group = keys.firstNotNullOfOrNull { byKey[it] } ?: ArrayList<MediaItem>().also { groups += it }
-                group += item
-                keys.forEach { byKey.putIfAbsent(it, group) }
+                for (key in keys) byKey.putIfAbsent(key, index)?.let { links.union(index, it) }
             }
+            // A later copy may have joined two groups. Gather them in the original order.
+            val groups = items.indices.groupBy({ links.find(it) }, { items[it] }).values
             if (priority.isEmpty()) return groups.map { MergedTitle(it.first(), it) }
             val rank = priority.withIndex().associate { (i, id) -> id to i }
             return groups.map { group ->

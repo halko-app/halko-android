@@ -31,7 +31,10 @@ object CatalogPages {
             }
             cursor = page.nextCursor
             pages++
-        } while (cursor != null && seen.add(cursor) && pages < MAX_PAGES)
+            if (cursor == null) break
+            check(seen.add(cursor)) { "Repeated library cursor" }
+            check(pages < MAX_PAGES) { "Too many library pages" }
+        } while (true)
         if (held.isNotEmpty()) write(held)
     }
 }
