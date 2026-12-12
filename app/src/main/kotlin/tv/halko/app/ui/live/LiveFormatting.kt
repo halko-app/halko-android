@@ -17,16 +17,19 @@ fun playlistKindLabel(kind: String) = when (kind) {
     else -> kind
 }
 
-/** "2,345 channels · 41,200 guide entries · updated 14:05". */
+/** "2,345 channels · 41,200 guide entries · 1 stream at a time · updated 14:05". */
 fun PlaylistStatus.summary(): String = when {
     refreshing -> "Updating…"
     error != null -> "Update failed: $error"
     else -> listOfNotNull(
         "%,d channels".format(channelCount).takeIf { channelCount > 0 },
         "%,d guide entries".format(programmeCount).takeIf { programmeCount > 0 },
+        streamLimit?.let { streamsAtATime(it) },
         lastRefreshEpochMs?.let { "updated ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}" },
     ).joinToString(" · ").ifEmpty { "Not updated yet" }
 }
+
+fun streamsAtATime(limit: Int) = if (limit == 1) "1 stream at a time" else "$limit streams at a time"
 
 /**
  * What the player says once a playlist's update has ended: [status] is null when the playlist was removed meanwhile,

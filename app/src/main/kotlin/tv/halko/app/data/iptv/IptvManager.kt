@@ -39,6 +39,8 @@ data class PlaylistStatus(
     val programmeCount: Int = 0,
     val lastRefreshEpochMs: Long? = null,
     val error: String? = null,
+    /** How many streams the account allows at once, when it says; read at each refresh. */
+    val streamLimit: Int? = null,
 )
 
 /**
@@ -134,13 +136,19 @@ class IptvManager(
             _status.update { now ->
                 now + last.mapValues { (id, t) ->
                     val status = now[id] ?: PlaylistStatus()
-                    status.copy(lastRefreshEpochMs = status.lastRefreshEpochMs ?: t.takeIf { it > 0 })
+                    status.copy(
+                        lastRefreshEpochMs = status.lastRefreshEpochMs ?: t.takeIf { it > 0 },
+                        streamLimit = status.streamLimit ?: prefs.getInt(limitKey(id), 0).takeIf { it > 0 },
+                    )
                 }
             }
             // One that has never loaded has nothing to show, so it doesn't wait for [keepUpToDate].
             last.filterValues { it == 0L }.keys.forEach { refresh(it) }
         }
     }
+
+    /** Where a playlist's stream limit is kept between starts, beside its last refresh time. */
+    private fun limitKey(id: SourceId) = "${id.value}:streams"
 
     /** When each playlist's refresh last began, in this process: a failed one isn't tried again straight away. */
     private val attempted = java.util.concurrent.ConcurrentHashMap<SourceId, Long>()
@@ -248,7 +256,7 @@ class IptvManager(
             synchronized(sources) { sources.remove(id) }
         }
         withContext(Dispatchers.IO) { db.removePlaylist(id) }
-        prefs.edit().remove(id.value).apply()
+        prefs.edit().remove(id.value).remove(limitKey(id)).apply()
         _status.update { it - id }
         _revision.update { it + 1 }
     }
@@ -263,6 +271,13 @@ class IptvManager(
             if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
+            // A panel that can't be asked keeps the limit last read; one that answers without a limit has none now.
+            tv.halko.app.provider.runCatchingCancellable { source.streams() }.onSuccess { allowance ->
+                // Removed meanwhile: nothing of it is kept.
+                if (source(id) == null) return@onSuccess
+                setStatus(id) { it.copy(streamLimit = allowance?.max) }
+                prefs.edit().apply { if (allowance != null) putInt(limitKey(id), allowance.max) else remove(limitKey(id)) }.apply()
+            }
 
             val programmes = importGuide(id, source) ?: return removedMeanwhile(id)
             val now = System.currentTimeMillis()

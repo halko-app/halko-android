@@ -17,11 +17,15 @@ import tv.halko.app.provider.IptvSource
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.StreamAllowance
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -47,7 +51,22 @@ internal data class XcUserInfo(
     val auth: String? = null,
     val status: String? = null,
     @SerialName("exp_date") val expDate: String? = null,
-)
+    // Read loosely: an odd value here must never stop an account from signing in.
+    @SerialName("max_connections") val maxConnections: JsonElement? = null,
+    @SerialName("active_cons") val activeConnections: JsonElement? = null,
+) {
+    /**
+     * The account's stream limit; null when the panel doesn't give one (0 or missing) or the account isn't signed in
+     * and active, as its counts then say nothing about streams in use.
+     */
+    fun allowance(): StreamAllowance? {
+        if (auth != "1" || (status != null && !status.equals("Active", ignoreCase = true))) return null
+        val max = maxConnections.number()?.takeIf { it > 0 } ?: return null
+        return StreamAllowance(max, activeConnections.number()?.takeIf { it >= 0 })
+    }
+
+    private fun JsonElement?.number(): Int? = (this as? JsonPrimitive)?.contentOrNull?.trim()?.toIntOrNull()
+}
 
 @Serializable
 internal data class XcServerInfo(val timezone: String? = null)
@@ -127,6 +146,11 @@ class XtreamSource internal constructor(
             XmltvParser.parse(response.body.byteStream(), onProgramme, onChannelName)
         }
     }
+
+    override suspend fun streams(): StreamAllowance? =
+        http.open(XtreamApi.playerApi(server, username, password)) { response ->
+            XtreamJson.decodeFromString(XcLogin.serializer(), response.body.string()).userInfo?.allowance()
+        }
 
     override fun liveUrl(channel: Channel): String = XtreamApi.path(server, "live", username, password, "${channel.id}.$output")
 
