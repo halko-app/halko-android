@@ -154,15 +154,42 @@ object WatchlistMerge {
         val seenThere = data.entries.count { service in it.seenOn }
         if (reply.isEmpty() && seenThere > EMPTY_REPLY_DOUBT) return data
         val listed = reply.filter { it.type == MediaType.MOVIE || it.type == MediaType.SHOW }
-        fun inReply(e: WatchlistEntry) = listed.any { e.sameAs(it.type, it.ids) }
+        fun inReply(e: WatchlistEntry) = listed.firstOrNull { e.sameAs(it.type, it.ids) }
 
         var entries = data.entries.mapNotNull { e ->
+            val there = inReply(e)
             when {
-                inReply(e) -> e.copy(seenOn = e.seenOn + service, pending = e.pending - service)
+                // An ID the entry lacked is filled in, so a title first known only by one ID can be looked up later.
+                there != null -> e.copy(
+                    tmdb = e.tmdb ?: there.ids.tmdb,
+                    imdb = e.imdb ?: there.ids.imdb,
+                    tvdb = e.tvdb ?: there.ids.tvdb,
+                    seenOn = e.seenOn + service,
+                    pending = e.pending - service,
+                )
                 service in e.seenOn && service !in e.pending && (e.seenOn - service).isEmpty() && e.pending.isEmpty() -> null
                 service in e.seenOn -> e.copy(seenOn = e.seenOn - service)
                 else -> e
             }
+        }
+        // Filled-in IDs can show two entries were one title: they become one, keeping what each knew.
+        entries = entries.fold(ArrayList<WatchlistEntry>()) { kept, e ->
+            val i = kept.indexOfFirst { it.sameAs(e.type, e.ids) }
+            if (i < 0) kept += e
+            else kept[i] = kept[i].let { k ->
+                // The release date and when it was checked come from the same entry: the one checked last.
+                val dated = if (e.checkedAt > k.checkedAt) e else k
+                val seenOn = k.seenOn + e.seenOn
+                k.copy(
+                    tmdb = k.tmdb ?: e.tmdb, imdb = k.imdb ?: e.imdb, tvdb = k.tvdb ?: e.tvdb,
+                    title = k.title ?: e.title, year = k.year ?: e.year, poster = k.poster ?: e.poster,
+                    released = dated.released ?: k.released ?: e.released, checkedAt = dated.checkedAt,
+                    seenOn = seenOn, pending = (k.pending + e.pending) - seenOn,
+                    outNoted = k.outNoted || e.outNoted, arrivedNoted = k.arrivedNoted || e.arrivedNoted,
+                    seenUnwatched = k.seenUnwatched || e.seenUnwatched,
+                )
+            }
+            kept
         }
         val removed = data.entries.filter { e -> entries.none { it === e || it.sameAs(e.type, e.ids) } }
         // A removed title listed again by a service that was seen without it was added there again: it comes back.

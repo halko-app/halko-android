@@ -325,7 +325,9 @@ class TrackerAccounts(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (expires > System.currentTimeMillis()) tokens.access else throw e
+            // A reply that couldn't be read may quote itself in its message, tokens and all: never pass that on.
+            if (expires > System.currentTimeMillis()) tokens.access
+            else throw (e as? java.io.IOException) ?: ProviderException("Couldn't renew the ${tracker.label} sign-in. Try again later.")
         }
     }
 
