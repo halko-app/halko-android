@@ -43,11 +43,17 @@ class SourceManager(
     val factoryList: StateFlow<List<ProviderFactory<MediaSource>>> = _factoryList.asStateFlow()
 
     /** Form-configured sources (no device sign-in): validates with the provider and saves. */
-    suspend fun configure(kind: String, input: Map<String, String>): List<SourceConfig> {
+    suspend fun configure(kind: String, input: Map<String, String>): List<SourceConfig> =
+        configureIf(kind, input) { true }!!
+
+    /**
+     * Signs in like [configure], then adds the servers only if [accept] still holds, checked under the same lock as a
+     * profile switch so no switch can come between; null when it didn't (nothing added).
+     */
+    suspend fun configureIf(kind: String, input: Map<String, String>, accept: () -> Boolean): List<SourceConfig>? {
         val factory = factories[kind] ?: error("Unknown source type $kind")
         val configs = factory.configure(input, host)
-        add(configs)
-        return configs
+        return configs.takeIf { addIf(it, accept) }
     }
     private val host = AndroidHostContext(context, ::updateValues, catalogLookup, addressInUse)
     /** For servers of a profile not in use: values they refresh are dropped, never saved over the profile in use. */
@@ -141,12 +147,19 @@ class SourceManager(
     }
 
     /** Adds or replaces sources (matched by id). */
-    suspend fun add(newConfigs: List<SourceConfig>) = lock.withLock {
+    suspend fun add(newConfigs: List<SourceConfig>) {
+        addIf(newConfigs) { true }
+    }
+
+    /** [add], only if [accept] holds under the lock a profile switch also takes; false when nothing was added. */
+    suspend fun addIf(newConfigs: List<SourceConfig>, accept: () -> Boolean): Boolean = lock.withLock {
+        if (!accept()) return@withLock false
         val merged = named(_configs.value, ServerOrder.merged(_configs.value, newConfigs))
         store.save(merged)
         _configs.value = merged
         newConfigs.forEach(::activate)
         registry.order(merged.map { it.id })
+        true
     }
 
     /** Puts the servers in priority order, [ids] first. */

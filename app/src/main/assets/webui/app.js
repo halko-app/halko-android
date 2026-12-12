@@ -288,7 +288,15 @@ async function loadDashboard() {
   $('#sync-state').textContent = sync.connected
     ? [sync.services ? `${sync.services} connected` : 'Connected', sync.scrobble ? 'scrobbling on' : '', `synced ${fmtAgo(sync.lastSync)}`].filter(Boolean).join(' · ')
     : '';
-  pollTimer = setTimeout(() => loadDashboard().catch(() => {}), 4000);
+  pollTimer = setTimeout(pollDashboard, 4000);
+}
+
+/** One more dashboard read; a failed one (a moment without Wi-Fi) tries again, unless the browser was signed out. */
+function pollDashboard() {
+  const round = pollRound;
+  loadDashboard().catch((e) => {
+    if (e.status !== 401 && round === pollRound) pollTimer = setTimeout(pollDashboard, 4000);
+  });
 }
 
 let nowKey = '';
@@ -952,21 +960,34 @@ function renderSync(s) {
     settingRow('Sync', 'How often watched history is synced.', choice(s.intervals, s.intervalHours, (v) => save({ intervalHours: Number(v) }))),
     settingRow('A first sync looks back', 'How far back a newly connected service starts.', choice(s.lookbacks, s.lookbackDays, (v) => save({ lookbackDays: Number(v) }))),
     settingRow('Last sync', `${fmtAgo(s.lastSync)}${s.lastResult ? ` · ${s.lastResult}` : ''}`,
-      h('button', { class: 'btn small', text: s.syncing ? 'Syncing…' : 'Sync now', disabled: s.syncing, onclick: (e) => act(e.currentTarget, async () => { renderKeys(await api('POST', '/api/sync/now')); watchSync(true); }, 'Sync started') })),
+      h('button', { class: 'btn small', text: s.syncing ? 'Syncing…' : 'Sync now', disabled: s.syncing, onclick: (e) => act(e.currentTarget, async () => { renderKeys(await api('POST', '/api/sync/now')); watchSync(true, 3); }, 'Sync started') })),
   );
-  watchSync(s.syncing);
+  if (!syncPoll) watchSync(s.syncing);
 }
 
-/** While a sync runs, reads the keys again every few seconds until it ends, so the button and result catch up. */
-function watchSync(syncing) {
+/**
+ * While a sync runs, reads the keys every few seconds and redraws only the sync card, so forms being filled in keep what's
+ * typed; when it ends, the whole page once. [grace] checks more are made even while it reads as not running, for a sync
+ * just asked for that hasn't started yet.
+ */
+function watchSync(syncing, grace = 0) {
   clearTimeout(syncPoll);
-  if (!syncing) return;
+  syncPoll = undefined;
+  if (!syncing && grace <= 0) return;
   const round = pollRound;
   syncPoll = setTimeout(async () => {
+    syncPoll = undefined;
     if (round !== pollRound || $('#view-keys').hidden) return;
     const k = await api('GET', '/api/keys').catch(() => null);
     if (round !== pollRound) return;
-    if (k) renderKeys(k); else watchSync(true);
+    if (!k) return watchSync(true, grace);
+    if (k.sync.syncing || grace > 1) {
+      syncPoll = -1; // drawn by this watch: renderSync mustn't start another
+      renderSync(k.sync);
+      watchSync(k.sync.syncing, k.sync.syncing ? 0 : grace - 1);
+    } else {
+      renderKeys(k);
+    }
   }, 4000);
 }
 

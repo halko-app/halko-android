@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -79,8 +80,8 @@ class WebUiManager(
 
     /** Turning it off also signs every browser out, so turning it on again later needs the code on the TV. */
     suspend fun setEnabled(on: Boolean) {
-        dataStore.edit { it[ENABLED] = on }
         if (!on) revokeAll()
+        dataStore.edit { it[ENABLED] = on }
     }
 
     @Synchronized
@@ -107,13 +108,13 @@ class WebUiManager(
 
     /** Re-reads the network addresses (e.g. after Wi-Fi changes) and counts the browsers still signed in. */
     fun refreshAddresses() {
-        _status.value = _status.value.copy(addresses = addresses(), sessions = sessionCount())
+        _status.update { it.copy(addresses = addresses(), sessions = sessionCount()) }
     }
 
     /** Signs every browser out. */
     fun revokeAll() {
         prefs.edit().clear().apply()
-        _status.value = _status.value.copy(sessions = 0)
+        _status.update { it.copy(sessions = 0) }
     }
 
     // ---- pairing -------------------------------------------------------------------------------
@@ -131,7 +132,7 @@ class WebUiManager(
         val ok = MessageDigest.isEqual(attempt.filter(Char::isDigit).toByteArray(), code.toByteArray())
         if (!ok) {
             if (guard.failed()) {
-                _status.value = _status.value.copy(code = newCode())
+                _status.update { it.copy(code = newCode()) }
                 return PairResult.Failed("Too many wrong codes. Try again in ${minutes(guard.waitMs())} with the new code on the TV.")
             }
             return PairResult.Failed("That code isn't right. Check the code on the TV.")
@@ -139,7 +140,7 @@ class WebUiManager(
         guard.succeeded()
         val token = ByteArray(32).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
         prefs.edit().putLong(hash(token), System.currentTimeMillis() + SESSION_MS).apply()
-        _status.value = _status.value.copy(code = newCode(), sessions = sessionCount())
+        _status.update { it.copy(code = newCode(), sessions = sessionCount()) }
         return PairResult.Paired(token)
     }
 
@@ -156,7 +157,7 @@ class WebUiManager(
         if (prefs.contains(key)) {
             // Ended while nobody looked: forget it, so the TV stops counting it as signed in.
             prefs.edit().remove(key).apply()
-            _status.value = _status.value.copy(sessions = sessionCount())
+            _status.update { it.copy(sessions = sessionCount()) }
         }
         return false
     }
@@ -164,7 +165,7 @@ class WebUiManager(
     internal fun endSession(token: String?) {
         if (token.isNullOrBlank()) return
         prefs.edit().remove(hash(token)).apply()
-        _status.value = _status.value.copy(sessions = sessionCount())
+        _status.update { it.copy(sessions = sessionCount()) }
     }
 
     private fun pruneSessions() {

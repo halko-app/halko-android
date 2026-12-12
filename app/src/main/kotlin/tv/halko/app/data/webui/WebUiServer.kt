@@ -195,7 +195,7 @@ internal class WebUiServer(
                     ok(chooseServers(parts[2], body(s)))
                 parts.size == 3 && parts[0] == "servers" && parts[2] == "name" && method == Method.POST -> {
                     // Empty goes back to the server's own name, as the page's prompt says.
-                    c.sourceManager.rename(SourceId(parts[1]), (body(s)["name"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+                    c.sourceManager.rename(SourceId(parts[1]), body(s).present("name"))
                     ok(servers())
                 }
                 parts.size == 2 && parts[0] == "servers" && method == Method.DELETE -> {
@@ -262,10 +262,7 @@ internal class WebUiServer(
                 parts.size == 3 && parts[0] == "trackers" && parts[2] == "client" && method == Method.POST -> {
                     val t = tracker(parts[1])
                     // Empty takes the saved ID away. A refused one is reported, not shown as saved.
-                    val earlier = c.syncManager.trackers.signIns.value[t]
-                    c.syncManager.trackers.setClientId(t, (body(s)["clientId"] as? JsonPrimitive)?.contentOrNull.orEmpty())
-                    val now = c.syncManager.trackers.signIns.value[t]
-                    if (now is SignInState.Failed && now !== earlier) throw HttpError(Response.Status.BAD_REQUEST, now.message)
+                    c.syncManager.trackers.setClientId(t, body(s).present("clientId"))?.let { throw HttpError(Response.Status.BAD_REQUEST, it) }
                     ok(keys())
                 }
                 parts.size == 3 && parts[0] == "trackers" && parts[2] == "signin" && method == Method.POST -> {
@@ -338,6 +335,7 @@ internal class WebUiServer(
                 }
                 path == "/api/lists/refresh" && method == Method.POST -> {
                     val id = body(s).string("id")
+                    if (c.onlineLists.lists.first().none { it.id == id }) throw HttpError(Response.Status.NOT_FOUND, "That list has been removed.")
                     c.onlineLists.refresh(id, force = true)
                     // A failed read keeps the old titles and records why; say so rather than "Refreshed".
                     c.onlineLists.status.value[id]?.error?.let { throw HttpError(Response.Status.SERVICE_UNAVAILABLE, it) }
@@ -620,8 +618,12 @@ internal class WebUiServer(
             link.entered = input["url"]
             runBlocking {
                 try {
-                    val added = c.sourceManager.configure(kind, input)
-                    link.state = "linked"; link.message = addedMessage(added, link)
+                    val added = c.sourceManager.configureIf(kind, input) { mayAdd(link) }
+                    if (added == null) {
+                        link.state = "failed"; link.message = refusedMessage(link)
+                    } else {
+                        link.state = "linked"; link.message = addedMessage(added, link)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ProviderException) {
@@ -651,13 +653,14 @@ internal class WebUiServer(
                         link.state = "failed"; link.message = "Signed in, but there was nothing to add."
                     } else {
                         val offers = ServerOffers.of(configs, c.sourceManager.configs.value.map { it.id }.toSet(), auth::about)
-                        if (profileChanged(link)) {
-                            link.state = "failed"; link.message = PROFILE_CHANGED
+                        if (!mayAdd(link)) {
+                            link.state = "failed"; link.message = refusedMessage(link)
                         } else if (auth.offersChoice && ServerOffers.needsChoice(offers)) {
                             link.offers = offers; link.state = "choose"
-                        } else {
-                            c.sourceManager.add(configs)
+                        } else if (c.sourceManager.addIf(configs) { mayAdd(link) }) {
                             link.state = "linked"; link.message = addedMessage(configs, link)
+                        } else {
+                            link.state = "failed"; link.message = refusedMessage(link)
                         }
                     }
                     return@launch
@@ -712,11 +715,20 @@ internal class WebUiServer(
         return (if (again) "Signed in again to $names." else "Added $names.") + (note?.let { " $it" } ?: "")
     }
 
-    /** True when someone switched profile on the TV since [link] began: its servers would go to the wrong person. */
-    private fun profileChanged(link: Link) = c.profileManager.active.value != link.profile
+    /**
+     * True while [link]'s servers may be added: web configuration is still on, and nobody switched profile on the TV since
+     * it began (they would go to the wrong person). Checked again under the lock a profile switch takes.
+     */
+    @Volatile private var stopped = false
 
-    /** Sign-ins still waiting end with the server: nothing is added once web configuration is off. */
+    private fun mayAdd(link: Link) = !stopped && c.profileManager.active.value == link.profile
+
+    private fun refusedMessage(link: Link) =
+        if (stopped) "Web configuration was turned off before the sign-in finished." else PROFILE_CHANGED
+
+    /** Sign-ins still waiting end with the server, and none still running adds anything once web configuration is off. */
     override fun stop() {
+        stopped = true
         links.values.forEach { it.job?.cancel() }
         links.clear()
         super.stop()
@@ -729,12 +741,13 @@ internal class WebUiServer(
             ?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty().toSet()
         val configs = ServerOffers.chosen(link.offers, picked)
         if (configs.isEmpty()) throw HttpError(Response.Status.BAD_REQUEST, "Tick a server to add.")
-        if (profileChanged(link)) {
-            link.offers = emptyList(); link.state = "failed"; link.message = PROFILE_CHANGED
-            return linkState(id, link)
+        val added = runBlocking { c.sourceManager.addIf(configs) { mayAdd(link) } }
+        link.offers = emptyList()
+        if (added) {
+            link.state = "linked"; link.message = addedMessage(configs, link)
+        } else {
+            link.state = "failed"; link.message = refusedMessage(link)
         }
-        runBlocking { c.sourceManager.add(configs) }
-        link.offers = emptyList(); link.state = "linked"; link.message = addedMessage(configs, link)
         return linkState(id, link)
     }
 
@@ -1032,15 +1045,18 @@ internal class WebUiServer(
     }
 
     /** The lists each browser last found by user name, so one of them can be switched on; two browsers don't mix them. */
-    private val userResults = ConcurrentHashMap<String, List<tv.halko.app.data.lists.OnlineList>>()
+    private val userResults = ConcurrentHashMap<String, Pair<Long, List<tv.halko.app.data.lists.OnlineList>>>()
 
-    private fun userResults(token: String?): List<tv.halko.app.data.lists.OnlineList> = token?.let { userResults[it] }.orEmpty()
+    private fun userResults(token: String?): List<tv.halko.app.data.lists.OnlineList> = token?.let { userResults[it]?.second }.orEmpty()
 
+    @Synchronized
     private fun keepUserResults(token: String?, found: List<tv.halko.app.data.lists.OnlineList>) {
         token ?: return
-        // A browser's results go when it signs out; past a few browsers, the oldest results are dropped.
-        if (userResults.size >= MAX_USER_RESULTS && !userResults.containsKey(token)) userResults.keys.firstOrNull()?.let(userResults::remove)
-        userResults[token] = found
+        // A browser's results go when it signs out; past a few browsers, the oldest search's results are dropped.
+        if (userResults.size >= MAX_USER_RESULTS && !userResults.containsKey(token)) {
+            userResults.entries.minByOrNull { it.value.first }?.key?.let(userResults::remove)
+        }
+        userResults[token] = System.currentTimeMillis() to found
     }
 
     /** Online lists: those switched on (with matches and status), the suggestions, the viewer's own and this browser's search. */
@@ -1119,6 +1135,10 @@ internal class WebUiServer(
 
     private fun JsonObject.string(key: String): String =
         this[key]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: throw HttpError(Response.Status.BAD_REQUEST, "Missing $key.")
+
+    /** [key]'s text, which may be empty; a request without it is refused, so a stray `{}` never clears anything. */
+    private fun JsonObject.present(key: String): String =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw HttpError(Response.Status.BAD_REQUEST, "Missing $key.")
 
     /** Null when absent or empty, so a blank field in the browser means "keep what's saved". */
     private fun JsonObject.optString(key: String): String? =
