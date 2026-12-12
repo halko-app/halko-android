@@ -120,7 +120,7 @@ class JellyfinSource internal constructor(
         )
         val list = result.items.map(mapper::item)
         // Without a count, a full page may not be the last: ask for the next one.
-        val more = result.total?.let { offset + list.size < it } ?: (list.size >= PAGE_SIZE)
+        val more = result.total?.let { offset + list.size < it } ?: (list.size >= PAGE_SIZE && offset + list.size < MOST_WITHOUT_COUNT)
         val next = (offset + list.size).takeIf { list.isNotEmpty() && more }
         return Page(list, next?.toString())
     }
@@ -386,7 +386,7 @@ class JellyfinSource internal constructor(
     override suspend fun seasonEpisodes(episode: MediaRef): List<MediaItem> {
         val e = one(episode.itemId, "ProviderIds").takeIf { it.type == "Episode" } ?: return emptyList()
         val series = e.seriesId ?: return emptyList()
-        if (e.seasonId != null) return episodes(series, e.seasonId).map(mapper::item)
+        e.seasonId?.takeIf { it.isNotBlank() }?.let { return episodes(series, it).map(mapper::item) }
         // No season id: the episodes with its season number; with neither, there's no season to list.
         val number = e.seasonNumber ?: return emptyList()
         return episodes(series).filter { it.seasonNumber == number }.map(mapper::item)
@@ -449,11 +449,13 @@ class JellyfinSource internal constructor(
                 ),
             )
             // A server that ignores StartIndex sends the same page again: fail, so the sync doesn't move past unread plays.
-            if (page.items.isNotEmpty() && page.items.none { read.add(it.id) }) {
+            val fresh = page.items.filter { read.add(it.id) }
+            if (page.items.isNotEmpty() && fresh.isEmpty()) {
                 throw ProviderException("${http.flavour.label} sent the same watch history twice. Try again later.")
             }
             var older = false
-            for (item in page.items) {
+            // An item already read (a page that shifted as plays came in) is counted once.
+            for (item in fresh) {
                 val at = JellyfinMapper.epochMs(item.userData?.lastPlayed) ?: continue
                 // Newest first: once past the last sync, the rest is older still.
                 if (at < sinceEpochMs) { older = true; break }
@@ -643,6 +645,8 @@ class JellyfinSource internal constructor(
 
     private companion object {
         const val PAGE_SIZE = 60
+        /** Without a count, a server that ignores StartIndex would page for ever: no library is read past this. */
+        const val MOST_WITHOUT_COUNT = 100_000
         const val SHELF_SIZE = 30
         /** How long the user's subtitle settings are kept, and the longest playback waits to read them. */
         const val CONFIGURATION_KEEP_MS = 5 * 60_000L

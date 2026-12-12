@@ -20,6 +20,10 @@ import tv.halko.app.provider.SubtitlePreference
 import tv.halko.app.provider.SubtitleTrack
 import tv.halko.app.provider.passthroughAlternative
 import tv.halko.app.provider.runCatchingCancellable
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * What the device can play, in the servers' DeviceProfile terms, and the pieces of a playback session (subtitles,
@@ -377,16 +381,21 @@ internal class JellyfinPlaybackSession(
 
     @Volatile private var started = false
 
+    /** One report at a time: two sent together could both be a start. */
+    private val reporting = Mutex()
+
     override suspend fun seekPreviews(): SeekPreviews? = previews
 
     override suspend fun reportProgress(positionMs: Long, durationMs: Long, state: PlayerState) {
         val body = JellyfinPlayback.report(itemId, mediaSourceId, playSessionId, playMethod, positionMs, state == PlayerState.PAUSED)
-        if (!started) {
-            // Marked started only once the server has it: a refused start is sent again as a start.
-            http.post("Sessions/Playing", json = body.toString())
-            started = true
-        } else {
-            http.post("Sessions/Playing/Progress", json = body.toString())
+        reporting.withLock {
+            if (!started) {
+                // Marked started only once the server has it: a refused start is sent again as a start.
+                http.post("Sessions/Playing", json = body.toString())
+                started = true
+            } else {
+                http.post("Sessions/Playing/Progress", json = body.toString())
+            }
         }
     }
 
@@ -397,7 +406,10 @@ internal class JellyfinPlaybackSession(
         } finally {
             // The conversion is ended even when the stop report fails, or it runs on until the server notices.
             if (isTranscode && playSessionId != null) {
-                runCatchingCancellable { http.delete("Videos/ActiveEncodings", mapOf("DeviceId" to http.deviceId, "PlaySessionId" to playSessionId)) }
+                // Even when the stop itself was cancelled.
+                withContext(NonCancellable) {
+                    runCatchingCancellable { http.delete("Videos/ActiveEncodings", mapOf("DeviceId" to http.deviceId, "PlaySessionId" to playSessionId)) }
+                }
             }
         }
     }

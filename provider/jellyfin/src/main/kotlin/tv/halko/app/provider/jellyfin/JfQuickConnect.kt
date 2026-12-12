@@ -105,7 +105,8 @@ internal class JfQuickConnect(
                 // The server forgets a code once it runs out.
                 if (e.code == 404) throw CodeExpiredException(EXPIRED)
                 // A refusal is an answer, not a dropped connection: end the sign-in now.
-                if (e.code == 401 || e.code == 403) throw ProviderException(REFUSED, e)
+                // Any other refusal (4xx) too; a busy server (408, 429, 5xx) is waited out like a dropped connection.
+                if (e.code in 400..499 && e.code != 408 && e.code != 429) throw ProviderException(REFUSED, e)
                 throw e
             }
             if (!status.authenticated) return null

@@ -186,7 +186,8 @@ internal class JellyfinMapper(
         }
 
         /**
-         * "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", or an /embed/ or /shorts/ address → "abc".
+         * "https://www.youtube.com/watch?v=abc123XYZ_-", "https://youtu.be/abc123XYZ_-", or an /embed/ or /shorts/ address
+         * → "abc123XYZ_-". An id shorter than six characters isn't one.
          * Only YouTube's own hosts: a "v=" on another site is not a YouTube video.
          */
         fun youtubeId(url: String?): String? {

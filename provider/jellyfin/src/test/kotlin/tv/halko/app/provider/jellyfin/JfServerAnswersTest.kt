@@ -4,6 +4,7 @@
 
 package tv.halko.app.provider.jellyfin
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -99,7 +100,9 @@ class JfServerAnswersTest {
     }
 
     @Test fun `a server that sends the same history page again fails the read instead of looping`() = runBlocking {
+        var asked = 0
         val source = source { _, _ ->
+            asked++
             val page = (0 until 100).joinToString(",") { film(it, playedAt = 1_000_000_000_000L - it) }
             200 to """{"Items":[$page]}"""
         }
@@ -112,12 +115,27 @@ class JfServerAnswersTest {
             }
         }
         assertNotNull("the read never ended", result)
+        assertEquals(2, asked)
+    }
+
+    @Test fun `a history page that repeats earlier plays counts each play once`() = runBlocking {
+        val source = source { _, q ->
+            // The same 100 films twice over, with a count of 200.
+            val page = (0 until 100).joinToString(",") { film(it, playedAt = 1_000_000_000_000L - it) }
+            if (q["StartIndex"] == "0" || q["StartIndex"] == "100") 200 to """{"Items":[$page],"TotalRecordCount":200}""" else 200 to """{"Items":[]}"""
+        }
+        try {
+            val plays = source.watchedSince(0)
+            assertEquals(plays.map { it.ref.itemId }.distinct(), plays.map { it.ref.itemId })
+        } catch (e: ProviderException) {
+            // Failing the read is fine too; counting a play twice is not.
+        }
     }
 
     // Episodes and extras
 
     @Test fun `an episode without a season id lists only its own season`() = runBlocking {
-        val episode = """{"Id":"e5","Type":"Episode","SeriesId":"s1","ParentIndexNumber":2,"IndexNumber":5}"""
+        val episode = """{"Id":"e5","Type":"Episode","SeriesId":"s1","SeasonId":" ","ParentIndexNumber":2,"IndexNumber":5}"""
         fun ep(season: Int, n: Int) = """{"Id":"e$season-$n","Type":"Episode","SeriesId":"s1","ParentIndexNumber":$season,"IndexNumber":$n}"""
         val source = source { key, _ ->
             when (key) {
@@ -219,6 +237,28 @@ class JfServerAnswersTest {
             assertEquals(500, e.code)
         }
         assertTrue(sent.any { it.method == "DELETE" && it.url.encodedPath == "/Videos/ActiveEncodings" })
+    }
+
+    @Test fun `the conversion is ended even when the stop is cancelled`() = runBlocking {
+        val stopping = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val session = session(client { key, _ ->
+            if (key == "POST Sessions/Playing/Stopped") { stopping.complete(Unit); Thread.sleep(300) }
+            204 to ""
+        })
+        val job = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { session.stop(1_000, 2_000) }
+        stopping.await()
+        job.cancel()
+        job.join()
+        assertTrue(synchronized(sent) { sent.any { it.method == "DELETE" && it.url.encodedPath == "/Videos/ActiveEncodings" } })
+    }
+
+    @Test fun `two reports sent together make one start`() = runBlocking {
+        val session = session(client { _, _ -> Thread.sleep(100); 204 to "" })
+        val reports = (1..2).map { n ->
+            kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { session.reportProgress(n * 10L, 2_000, PlayerState.PLAYING) }
+        }
+        reports.forEach { it.join() }
+        assertEquals(listOf("/Sessions/Playing", "/Sessions/Playing/Progress"), synchronized(sent) { sent.map { it.url.encodedPath } })
     }
 
     @Test fun `a refused start report is sent again as a start`() = runBlocking {
