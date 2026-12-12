@@ -66,7 +66,8 @@ class PlexSturdinessTest {
 
     @Test
     fun anotherDeviceAtAHomeAddressIsNotTakenForTheServerNorGivenTheToken() = runTest {
-        val asked = mutableListOf<Request>()
+        // Probes run at the same time: the list is synchronised.
+        val asked = java.util.Collections.synchronizedList(mutableListOf<Request>())
         val source = source(listOf(connection("192.168.1.20"), connection("den.example.com"))) { request ->
             asked += request
             when {
@@ -101,6 +102,7 @@ class PlexSturdinessTest {
         assertEquals("own", PlexAuth.serverToken(shared.copy(accessToken = "own"), "account"))
         assertEquals("account", PlexAuth.serverToken(owned, "account"))
         assertEquals("account", PlexAuth.serverToken(owned.copy(accessToken = " "), "account"))
+        assertNull(PlexAuth.serverToken(owned, ""))
     }
 
     @Test
@@ -109,6 +111,8 @@ class PlexSturdinessTest {
         assertEquals("server", PlexPlayback.signed(base, "/library/parts/1/file.mkv", "server")?.queryParameter("X-Plex-Token"))
         assertNull(PlexPlayback.signed(base, "https://media.example.com/file.mkv", "server")?.queryParameter("X-Plex-Token"))
         assertNull(PlexPlayback.signed(base, "http://192.168.1.20:8080/file.mkv", "server")?.queryParameter("X-Plex-Token"))
+        assertNull(PlexPlayback.signed(base, "", "server"))
+        assertNull(PlexPlayback.signed(base, " ", "server"))
     }
 
     @Test
@@ -129,27 +133,39 @@ class PlexSturdinessTest {
             if (request.url.encodedPath == "/identity") json(200, identity)(request)
             else json(200, """{"MediaContainer":{"size":${PlexSource.PAGE_SIZE},"Metadata":[$page]}}""")(request)
         }
-        val result = source.browse(MediaRef(SourceId("den"), "1"), BrowseQuery(), null)
-        assertEquals(PlexSource.PAGE_SIZE.toString(), result.nextCursor)
+        val first = source.browse(MediaRef(SourceId("den"), "1"), BrowseQuery(), null)
+        assertTrue(first.nextCursor!!.startsWith("${PlexSource.PAGE_SIZE}/"))
+        // This server ignores the start and sends the same page again: that is the end.
+        val second = source.browse(MediaRef(SourceId("den"), "1"), BrowseQuery(), first.nextCursor)
+        assertTrue(second.items.isEmpty())
+        assertNull(second.nextCursor)
     }
 
     @Test
     fun theConversionIsStoppedWhenTheLastReportFails() = runTest {
-        val sent = mutableListOf<String>()
+        val sent = mutableListOf<Pair<String, Map<String, String>>>()
+        val expired = SignInExpiredException("expired")
         val session = PlexPlaybackSession(
             url = "http://192.168.1.20:32400/x.m3u8", isTranscode = true, subtitles = emptyList(), startPositionMs = 0,
             ratingKey = "42", sessionId = "s",
-            report = { path, _ ->
-                sent += path
-                if (path == "/:/timeline") throw java.io.IOException("refused")
+            report = { path, params ->
+                sent += path to params
+                when (path) {
+                    "/:/timeline" -> throw expired
+                    else -> throw java.io.IOException("busy")
+                }
             },
         )
-        runCatching { session.stop(1_000, 2_000) }
-        assertEquals(listOf("/:/timeline", "/video/:/transcode/universal/stop"), sent)
+        // The report's failure is the one heard, with the stop's kept beside it.
+        val failure = runCatching { session.stop(1_000, 2_000) }.exceptionOrNull()
+        assertTrue(failure === expired)
+        assertTrue(failure!!.suppressed.single() is java.io.IOException)
+        assertEquals(listOf("/:/timeline", "/video/:/transcode/universal/stop"), sent.map { it.first })
+        assertEquals("s", sent[1].second["session"])
         // A progress report while playing is unaffected.
         sent.clear()
         runCatching { session.reportProgress(1_000, 2_000, PlayerState.PLAYING) }
-        assertEquals(listOf("/:/timeline"), sent)
+        assertEquals(listOf("/:/timeline"), sent.map { it.first })
     }
 
     @Test
@@ -167,6 +183,7 @@ class PlexSturdinessTest {
     fun emptyOrMalformedIdsAreSkippedAndNeverReplaceGoodOnes() {
         assertEquals(ExternalIds(), PlexMapper.externalIds(listOf("imdb://", "tvdb://-1", "tmdb://0")))
         assertEquals(ExternalIds(tmdb = 278), PlexMapper.externalIds(listOf("tmdb://278", "tmdb://bad")))
+        assertEquals(ExternalIds(tmdb = 278, tvdb = 81189), PlexMapper.externalIds(listOf("tmdb://278", "tmdb://+7", "tvdb://81189", "tvdb://+1")))
         assertEquals(ExternalIds(imdb = "tt0111161"), PlexMapper.externalIds(listOf("imdb://tt0111161", "imdb://")))
     }
 }

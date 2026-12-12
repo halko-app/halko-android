@@ -57,7 +57,7 @@ internal class PlexAuth(private val http: PlexHttp) : DeviceCodeAuth {
          * own token it is left out (null).
          */
         internal fun serverToken(server: PlexResource, accountToken: String): String? =
-            server.accessToken?.takeIf { it.isNotBlank() } ?: accountToken.takeIf { server.owned }
+            server.accessToken?.takeIf { it.isNotBlank() } ?: accountToken.takeIf { server.owned && it.isNotBlank() }
 
         internal fun configFor(server: PlexResource, accountToken: String) = SourceConfig(
             id = SourceId("${PlexSourceFactory.KIND}:${server.clientIdentifier}"),

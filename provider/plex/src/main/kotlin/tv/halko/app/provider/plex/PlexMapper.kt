@@ -134,6 +134,10 @@ internal class PlexMapper(
 
         private val IMDB_ID = Regex("tt\\d+")
 
+        /** A positive id written in digits only ("+7" and "-1" are not ids). */
+        private fun number(value: String): Long? =
+            value.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.toLongOrNull()?.takeIf { it > 0 }
+
         /** Parses Plex `Guid` entries such as `imdb://tt0111161`, `tmdb://278`, `tvdb://81189`. */
         fun externalIds(guids: List<String>): ExternalIds {
             var imdb: String? = null
@@ -145,8 +149,8 @@ internal class PlexMapper(
                 // An empty or malformed id is skipped, and never replaces a good one read before it.
                 when (scheme) {
                     "imdb" -> value.takeIf { IMDB_ID.matches(it) }?.let { imdb = it }
-                    "tmdb" -> value.toLongOrNull()?.takeIf { it > 0 }?.let { tmdb = it }
-                    "tvdb" -> value.toLongOrNull()?.takeIf { it > 0 }?.let { tvdb = it }
+                    "tmdb" -> number(value)?.let { tmdb = it }
+                    "tvdb" -> number(value)?.let { tvdb = it }
                 }
             }
             return ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)

@@ -133,6 +133,7 @@ internal object PlexPlayback {
      * scheme, host and port): an address the server gives on another host never gets the token. Null when unusable.
      */
     fun signed(base: HttpUrl, path: String, token: String): HttpUrl? {
+        if (path.isBlank()) return null
         val url = base.resolve(path) ?: return null
         val atServer = url.scheme == base.scheme && url.host == base.host && url.port == base.port
         return if (atServer) url.newBuilder().addQueryParameter("X-Plex-Token", token).build() else url
@@ -230,15 +231,17 @@ internal class PlexPlaybackSession(
 
     /** The conversion is ended even when the last report fails, or the server would carry on converting. */
     override suspend fun stop(positionMs: Long, durationMs: Long) {
-        try {
-            timeline(positionMs, durationMs, PlayerState.STOPPED)
-        } finally {
-            if (isTranscode) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    report("/video/:/transcode/universal/stop", mapOf("session" to sessionId))
-                }
+        val reported = runCatching { timeline(positionMs, durationMs, PlayerState.STOPPED) }
+        val stopped = if (isTranscode) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { report("/video/:/transcode/universal/stop", mapOf("session" to sessionId)) }
             }
+        } else {
+            Result.success(Unit)
         }
+        // The report's failure (an expired sign-in, say) is the one the caller hears; the stop's is kept with it.
+        reported.exceptionOrNull()?.let { e -> stopped.exceptionOrNull()?.let(e::addSuppressed); throw e }
+        stopped.getOrThrow()
     }
 
     private suspend fun timeline(positionMs: Long, durationMs: Long, state: PlayerState) {

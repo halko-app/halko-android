@@ -103,4 +103,24 @@ class PlexSyncPagingTest {
         assertTrue(failure is java.io.IOException)
         assertEquals(2, asked)
     }
+
+    @Test
+    fun aServerThatSendsTwoPagesInTurnAlsoFailsTheRead() {
+        var asked = 0
+        val failure = runCatching {
+            runBlocking {
+                PlexSync.forEachPage(
+                    { _, _ ->
+                        val from = if (asked++ % 2 == 0) 0 else 10
+                        PlexContainer(size = 10, metadata = (from until from + 10).map { PlexMetadata(ratingKey = it.toString()) })
+                    },
+                    "/library/sections/1/all",
+                    emptyMap(),
+                    pageSize = 10,
+                ) {}
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals(3, asked)
+    }
 }

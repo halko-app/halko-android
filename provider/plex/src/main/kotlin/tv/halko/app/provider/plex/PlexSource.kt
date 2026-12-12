@@ -95,7 +95,7 @@ class PlexSource internal constructor(
         }
         val fresh = resources.firstOrNull { it.clientIdentifier == machineId }
             ?: throw PlexUnreachableException(config.displayName)
-        fresh.accessToken?.let { token = it }
+        fresh.accessToken?.takeIf { it.isNotBlank() }?.let { token = it }
         host.updateSecrets(
             id,
             mapOf(
@@ -185,7 +185,7 @@ class PlexSource internal constructor(
             if (e.code == 401) throw signInExpired()
             throw e
         }
-        val fresh = resources.firstOrNull { it.clientIdentifier == machineId }?.accessToken
+        val fresh = resources.firstOrNull { it.clientIdentifier == machineId }?.accessToken?.takeIf { it.isNotBlank() }
         if (fresh == null || fresh == stale) throw signInExpired()
         token = fresh
         host.updateSecrets(id, mapOf(PlexKeys.SERVER_TOKEN to fresh))
@@ -222,7 +222,9 @@ class PlexSource internal constructor(
     }
 
     override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?): Page<MediaItem> {
-        val offset = cursor?.toIntOrNull() ?: 0
+        // A cursor is the next start, and without a total also the last page's first title ("60/1234").
+        val offset = cursor?.substringBefore('/')?.toIntOrNull() ?: 0
+        val lastFirst = cursor?.substringAfter('/', missingDelimiterValue = "")?.takeIf { it.isNotEmpty() }
         val sortField = when (query.sort) {
             BrowseQuery.Sort.TITLE -> "titleSort"
             BrowseQuery.Sort.ADDED -> "addedAt"
@@ -239,11 +241,13 @@ class PlexSource internal constructor(
             query.genre?.let { put("genre", it) }
         }
         val (mapper, c) = fetch("/library/sections/${library.itemId}/all", params)
+        // A server that ignores the start sends the last page again: the end, not more of the same.
+        if (lastFirst != null && c.metadata.firstOrNull()?.ratingKey == lastFirst) return Page(emptyList(), null)
         val items = c.metadata.map(mapper::item)
         // Without a total, a full page may have more after it; a short one is the end.
         val more = c.totalSize?.let { offset + items.size < it } ?: (items.size >= PAGE_SIZE)
-        val next = (offset + items.size).takeIf { items.isNotEmpty() && more }
-        return Page(items, next?.toString())
+        val next = (offset + items.size).takeIf { items.isNotEmpty() && more } ?: return Page(items, null)
+        return Page(items, if (c.totalSize == null) "$next/${c.metadata.first().ratingKey}" else next.toString())
     }
 
     override suspend fun item(ref: MediaRef): MediaItem {
