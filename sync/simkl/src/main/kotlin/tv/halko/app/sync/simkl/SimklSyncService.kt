@@ -187,6 +187,9 @@ class SimklSyncService(
         private const val MAX_PER_WRITE = 100
         private const val SCROBBLE_LOCK_MS = 21_000L
 
+        /** `1970-01-01T00:00:01Z`, Simkl's "Very long time ago". */
+        private const val UNKNOWN_DATE_MS = 1_000L
+
         private fun instant(text: String): Long? = runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()
 
         internal fun SimklIds.external() = ExternalIds(
@@ -205,7 +208,10 @@ class SimklSyncService(
             val out = ArrayList<SyncEntry>()
             fun add(identity: SyncIdentity, at: String?) {
                 val time = at?.let(::instant) ?: return
-                if (identity.isUsable && (sinceEpochMs == null || time >= sinceEpochMs)) out += SyncEntry(identity, time)
+                // Simkl dates a watch the viewer doesn't remember "a very long time ago": it was marked since the last sync
+                // (date_from), so it counts, however old its date.
+                val recent = sinceEpochMs == null || time >= sinceEpochMs || time == UNKNOWN_DATE_MS
+                if (identity.isUsable && recent) out += SyncEntry(identity, time)
             }
             items.movies.forEach { item -> item.movie?.let { add(SyncIdentity(MediaType.MOVIE, it.ids.external()), item.lastWatchedAt) } }
             items.anime.filter { it.animeType.equals("movie", ignoreCase = true) }.forEach { item ->
