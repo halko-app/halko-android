@@ -110,7 +110,7 @@ fun WebConfigScreen(status: WebUiStatus, onToggle: () -> Unit, onRevokeAll: () -
                         )
                     }
                     Text(
-                        "The code works once and changes after each sign-in or after ${WebUiManager.MAX_FAILURES} wrong tries. Browsers stay signed in for 12 hours.",
+                        "The code works once and changes after each sign-in or after ${WebUiManager.MAX_FAILURES} wrong tries. Browsers stay signed in for 12 hours, or until this is turned off.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

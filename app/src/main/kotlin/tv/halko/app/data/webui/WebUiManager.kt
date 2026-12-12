@@ -77,8 +77,10 @@ class WebUiManager(
         }
     }
 
+    /** Turning it off also signs every browser out, so turning it on again later needs the code on the TV. */
     suspend fun setEnabled(on: Boolean) {
         dataStore.edit { it[ENABLED] = on }
+        if (!on) revokeAll()
     }
 
     @Synchronized
