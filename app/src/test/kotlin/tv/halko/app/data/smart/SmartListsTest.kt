@@ -48,6 +48,27 @@ class SmartListsTest {
     private val base = SmartList("l", "List", sort = SmartSort.TITLE)
 
     @Test
+    fun `one unreadable smart list leaves the others in order`() {
+        val lists = listOf(base, base.copy(id = "next"))
+        val value = SmartList.encode(lists).replace("},{", "},{},{")
+        assertEquals(lists, SmartList.decode(value))
+        assertEquals(emptyList<SmartList>(), SmartList.decode("{}"))
+    }
+
+    @Test
+    fun `recent releases stop at the current year`() {
+        val list = base.copy(releasedWithinYears = 2)
+        assertEquals(listOf("now"), ids(list, film("now", year = 2023), film("later", year = 2024)))
+    }
+
+    @Test
+    fun `a higher numeric score on another copy counts`() {
+        val imdb = film("one", score = 6f, tmdb = 1)
+        val numeric = film("two", server = "b", tmdb = 1).copy(rating = 9.0)
+        assertEquals(1, ids(base.copy(minScore = 8), imdb, numeric).size)
+    }
+
+    @Test
     fun `unwatched 4K keeps only 4K titles nobody has watched on any server`() {
         val list = base.copy(watch = WatchRule.UNWATCHED, quality = QualityRule.UHD)
         assertEquals(

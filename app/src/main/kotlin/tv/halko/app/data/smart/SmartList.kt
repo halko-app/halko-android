@@ -7,6 +7,7 @@ package tv.halko.app.data.smart
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 
 @Serializable
 enum class TitleRule(val label: String) { BOTH("Films and shows"), FILMS("Films"), SHOWS("Shows") }
@@ -68,8 +69,11 @@ data class SmartList(
 
         fun encode(lists: List<SmartList>): String = json.encodeToString(ListSerializer(serializer()), lists)
 
-        fun decode(value: String?): List<SmartList> =
-            value?.let { runCatching { json.decodeFromString(ListSerializer(serializer()), it) }.getOrNull() }.orEmpty()
+        fun decode(value: String?): List<SmartList> {
+            if (value == null) return emptyList()
+            val entries = runCatching { json.parseToJsonElement(value) }.getOrNull() as? JsonArray ?: return emptyList()
+            return entries.mapNotNull { runCatching { json.decodeFromJsonElement(serializer(), it) }.getOrNull() }
+        }
 
         /** [lists] with those kept to server [old] kept to [new] instead, for a server whose id has changed. */
         fun renameServer(lists: List<SmartList>, old: String, new: String): List<SmartList> =

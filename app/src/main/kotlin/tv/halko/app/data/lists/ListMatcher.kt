@@ -41,7 +41,7 @@ object ListMatcher {
                 used.add(hit) -> found += hit.primary
             }
         }
-        return Matched(found.take(limit), found.size, titles.size, missing)
+        return Matched(found.take(limit), found.size, found.size + missing.size, missing)
     }
 
     private fun sameYear(listed: Int?, ours: Int?) = listed == null || ours == null || kotlin.math.abs(listed - ours) <= 1

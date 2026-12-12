@@ -160,9 +160,9 @@ object LibraryPlacer {
      */
     fun sameNamePlaces(placed: List<Pair<String, RailSection>>): Map<String, RailSection> =
         placed.map { (name, section) -> sameNameKey(name) to section }
-            .filter { (key, section) -> section != RailSection.ADULT && key.split(' ').any { it.isNotEmpty() && it !in PLAIN_WORDS } }
+            .filter { (key, _) -> key.split(' ').any { it.isNotEmpty() && it !in PLAIN_WORDS } }
             .groupBy({ it.first }, { it.second })
-            .mapNotNull { (key, sections) -> sections.distinct().singleOrNull()?.let { key to it } }
+            .mapNotNull { (key, sections) -> sections.distinct().singleOrNull()?.takeUnless { it == RailSection.ADULT }?.let { key to it } }
             .toMap()
 
     /** A library's name reduced to what two servers' copies of it share. */
