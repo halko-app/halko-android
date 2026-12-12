@@ -92,17 +92,23 @@ class SiloHistoryTest {
     }
 
     private val store = object : SiloHistoryStore {
-        var saved: String? = null
-        override suspend fun read(key: String) = saved
-        override suspend fun write(key: String, value: String) { saved = value }
+        val saved = HashMap<String, String>()
+        override suspend fun read(key: String) = saved[key]
+        override suspend fun write(key: String, value: String) { saved[key] = value }
     }
 
-    private fun series(latest: Int, failed: Boolean = false): SiloSync {
+    private fun stored(reader: String = "") = SiloJson.decodeFromString<List<SeriesSnapshot>>(store.saved.getValue("${source.value}/$reader"))
+
+    /** Starting points of four syncs in a row, all before the card's watch. */
+    private val first = start - 4 * day
+    private val second = start - 3 * day
+
+    private fun series(latest: Int, failed: Boolean = false, card: Long = start): SiloSync {
         fun item(n: Int) = MediaItem(
             MediaRef(source, "e$n"), MediaType.EPISODE, "Episode $n",
             seasonNumber = 1, episodeNumber = n, watchState = WatchState(watched = n <= latest),
         )
-        val http = http { """{"items":[${episode("e$latest")}]}""" }
+        val http = http { """{"items":[${episode("e$latest").replace(Instant.ofEpochMilli(start).toString(), Instant.ofEpochMilli(card).toString())}]}""" }
         return SiloSync(source, http, Host, { item(latest) }, { ref ->
             when (ref.itemId) {
                 "s1" -> listOf(MediaItem(MediaRef(source, "season"), MediaType.SEASON, "Season 1"))
@@ -117,46 +123,73 @@ class SiloHistoryTest {
 
     @Test
     fun differenceUsesBothNumbersAndIgnoresEpisodesNoLongerPlayed() {
-        val before = SeriesSnapshot("s1", start, setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2)))
-        val now = before.copy(played = setOf(EpisodeNumber(1, 2), EpisodeNumber(2, 1)))
-        assertEquals(setOf(EpisodeNumber(2, 1)), now.additions(before))
+        val before = SeriesSnapshot("s1", first, setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2), EpisodeNumber(2, 1)))
+        val now = before.copy(played = setOf(EpisodeNumber(1, 2), EpisodeNumber(1, 3), EpisodeNumber(2, 1), EpisodeNumber(2, 3)))
+        assertEquals(setOf(EpisodeNumber(1, 3), EpisodeNumber(2, 3)), now.additions(before))
     }
 
     @Test
     fun firstReadRecordsPlayedEpisodesButSendsOnlyTheCard() = runTest {
-        assertEquals(listOf("e2"), series(2).watchedSince(0).map { it.ref.itemId })
-        val saved = SiloJson.decodeFromString<List<SeriesSnapshot>>(store.saved!!).single()
-        assertEquals(setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2)), saved.played)
+        assertEquals(listOf("e2"), series(2).watchedSince(first).map { it.ref.itemId })
+        assertEquals(setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2)), stored().single().played)
     }
 
     @Test
     fun aFailedListingLeavesThePreviousSnapshotForTheRetry() = runTest {
-        series(2).watchedSince(0)
-        val before = store.saved
+        series(2).watchedSince(first)
+        val before = store.saved.toMap()
         try {
-            series(5, failed = true).watchedSince(0)
+            series(5, failed = true).watchedSince(second)
             fail("the listing failure was ignored")
         } catch (e: SiloHttpException) {
             assertEquals(503, e.code)
         }
         assertEquals(before, store.saved)
-        assertEquals(3, series(5).watchedSince(0).size)
+        assertEquals(3, series(5).watchedSince(second).size)
     }
 
     @Test
-    fun aCardForFiveAlsoSendsThreeAndFourAtTheCardsTime() = runTest {
-        series(2).watchedSince(0)
-        val plays = series(5).watchedSince(0)
+    fun aCardForFiveAlsoSendsThreeAndFourAtTheLatestCardsTime() = runTest {
+        series(2, card = start - day).watchedSince(first)
+        val plays = series(5).watchedSince(second)
         assertEquals(listOf("e3", "e4", "e5"), plays.map { it.ref.itemId }.sorted())
         assertEquals(listOf(3, 4, 5), plays.map { it.identity.episode!! }.sorted())
         assertEquals(setOf(start), plays.map { it.watchedAtEpochMs }.toSet())
-        assertEquals(listOf("e5"), series(5).watchedSince(0).map { it.ref.itemId })
+        // Once the next sync starts later, they count as sent.
+        assertEquals(listOf("e5"), series(5).watchedSince(start).map { it.ref.itemId })
     }
 
     @Test
-    fun anUnreadableSnapshotStartsAgainRatherThanFailingEverySync() = runTest {
-        store.saved = "not json"
-        assertEquals(listOf("e3"), series(3).watchedSince(0).map { it.ref.itemId })
-        assertEquals(3, SiloJson.decodeFromString<List<SeriesSnapshot>>(store.saved!!).single().played.size)
+    fun aSendThatFailedAfterTheReadIsReadAgainInFull() = runTest {
+        series(2, card = start - day).watchedSince(first)
+        series(5).watchedSince(second)
+        // The sync time stayed put, so the retry starts from the same point.
+        assertEquals(listOf("e3", "e4", "e5"), series(5).watchedSince(second).map { it.ref.itemId }.sorted())
+    }
+
+    @Test
+    fun eachReaderHasItsOwnSnapshots() = runTest {
+        series(2, card = start - day).watchedSince(first, "trakt")
+        series(2, card = start - day).watchedSince(first, "simkl")
+        assertEquals(3, series(5).watchedSince(second, "trakt").size)
+        assertEquals(3, series(5).watchedSince(second, "simkl").size)
+    }
+
+    @Test
+    fun unreadableSnapshotsStartAgainRatherThanFailingEverySync() = runTest {
+        store.saved["${source.value}/"] = "not json"
+        assertEquals(listOf("e3"), series(3).watchedSince(first).map { it.ref.itemId })
+        assertEquals(3, stored().single().played.size)
+    }
+
+    @Test
+    fun twoSnapshotsAreKeptPerSeriesAndARetryReplacesItsOwn() {
+        val a = SeriesSnapshot("s1", 1, emptySet())
+        val b = SeriesSnapshot("s1", 2, emptySet())
+        val c = SeriesSnapshot("s1", 3, setOf(EpisodeNumber(1, 1)))
+        val retry = c.copy(played = setOf(EpisodeNumber(1, 2)))
+        assertEquals(listOf(c, b), SeriesSnapshot.keep(listOf(a, b), listOf(c), 300))
+        assertEquals(listOf(retry, b), SeriesSnapshot.keep(listOf(b, c), listOf(retry), 300))
+        assertEquals(b, SeriesSnapshot.sent(listOf(b, c), "s1", 3))
     }
 }

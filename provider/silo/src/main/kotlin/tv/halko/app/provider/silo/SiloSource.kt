@@ -66,7 +66,9 @@ class SiloSource internal constructor(
 
     override suspend fun syncIdentity(ref: MediaRef): SyncIdentity? = sync.identity(ref)
 
-    override suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> = sync.watchedSince(sinceEpochMs)
+    override suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> = sync.watchedSince(sinceEpochMs, "")
+
+    override suspend fun watchedSince(sinceEpochMs: Long, reader: String): List<LocalPlay> = sync.watchedSince(sinceEpochMs, reader)
 
     override suspend fun findLocal(identity: SyncIdentity): MediaRef? = sync.findLocal(identity)
 
