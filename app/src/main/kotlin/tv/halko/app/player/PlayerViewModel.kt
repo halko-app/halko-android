@@ -592,7 +592,7 @@ class PlayerViewModel(
             when (val d = watch.stall(System.currentTimeMillis(), (sentRequest ?: request).maxBitrateKbps, measured, playedSoFarMs() - streamStartedAtPlayedMs)) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
-                    lowerTo(d.kbps)
+                    restartAt(d.kbps)
                     showNotice("Quality lowered to stop buffering", "Choose Quality in the player to change it back.")
                 }
                 is BufferWatch.Decision.Ask ->
@@ -614,11 +614,16 @@ class PlayerViewModel(
         reloadSeek.take()?.let { view.seekTo(it) }
     }
 
-    /** Restarts at the same position at [kbps], without making it the viewer's own choice for this title. */
-    private fun lowerTo(kbps: Int) {
+    /**
+     * A new server session from the current position at [kbps]; whether that is the viewer's own choice is the caller's
+     * business. The old stream stops first: its server session is closed, and its sound would otherwise play on behind
+     * Loading or an error.
+     */
+    private fun restartAt(kbps: Int?) {
         val position = player?.currentPosition ?: 0L
         reloadSeek.begin()
         endSession()
+        player?.exo?.stop()
         fellBackToTranscode = false
         start(request.copy(maxBitrateKbps = kbps, startPositionMs = position))
     }
@@ -819,7 +824,7 @@ class PlayerViewModel(
                 } catch (e: ServerRefusal) {
                     if (e.ended) return@launch leave(current, e)
                     if (e.temporary) {
-                        delay(e.retryAfterMs ?: 0)
+                        delay(backoff.serverAsked(e.retryAfterMs ?: 0))
                         continue
                     }
                     null
@@ -1130,6 +1135,8 @@ class PlayerViewModel(
         pictureWatch.restart()
         view.retarget(s.timelineOffsetMs, s.durationMs, s.canSeekAnywhere)
         view.onReanchor = ::reanchor
+        // Only while it waits to settle: once asked, the server may already have moved the stream.
+        view.onSeekWithinStream = { if (!reanchorAsked) reanchorJob?.cancel() }
         view.onSeek = reloadSeek::seeked
         view.pendingSeekMs = null
         // Sidecar cues are on the title's timeline; a stream starting part-way in needs them shifted to match.
@@ -1138,6 +1145,7 @@ class PlayerViewModel(
     }
 
     private var reanchorJob: Job? = null
+    private var reanchorAsked = false
 
     /**
      * A seek beyond what a server-anchored stream holds: once the remote settles, ask the server for a stream from
@@ -1145,9 +1153,11 @@ class PlayerViewModel(
      */
     private fun reanchor(titleMs: Long) {
         reanchorJob?.cancel()
+        reanchorAsked = false
         reanchorJob = viewModelScope.launch {
             delay(REANCHOR_SETTLE_MS)
             val current = session ?: return@launch
+            reanchorAsked = true
             val next = replanned(current, Replan.Seek(titleMs))
             if (session !== current) return@launch
             if (next != null) {
@@ -1276,14 +1286,7 @@ class PlayerViewModel(
             } catch (e: Exception) {
                 // Only a failure to reach the server is noted: an error raised before any request says nothing about it.
                 val why = tv.halko.app.data.ServerReach.why(e).also { w -> if (w != null) reach?.note(ref.source, w) }
-                val because = PlaybackProblem.because(serverName(ref.source), why)
-                val message = when {
-                    why == tv.halko.app.data.ServerReach.Why.OFFLINE -> "$because Check it's switched on and on the same network."
-                    why != null -> "$because Try again in a moment."
-                    e is ProviderException -> e.message ?: "Couldn't start playback."
-                    else -> "Couldn't start playback. Check the server is online."
-                }
-                fail(message, because)
+                fail(PlaybackProblem.startFailed(serverName(ref.source), why, e), PlaybackProblem.because(serverName(ref.source), why))
                 return@launch
             }
             reach?.answered(ref.source)
@@ -1425,11 +1428,7 @@ class PlayerViewModel(
         PlayOptionsStore[ref] = PlayOptionsStore[ref].copy(maxBitrateKbps = kbps)
         bufferWatch?.viewerChose(kbps)
         if (same) return
-        val position = player?.currentPosition ?: 0L
-        reloadSeek.begin()
-        endSession()
-        fellBackToTranscode = false
-        start(request.copy(maxBitrateKbps = kbps ?: deviceRequest.maxBitrateKbps, startPositionMs = position))
+        restartAt(kbps ?: deviceRequest.maxBitrateKbps)
     }
 
     private fun buildPlayer(headers: Map<String, String>, passthrough: AudioPassthrough, styledSubtitles: Boolean): ExoPlayer {

@@ -32,6 +32,13 @@ class Backoff {
         return wait
     }
 
+    /** A wait the server asked for, held to what is left of the budget and counted against it. */
+    fun serverAsked(askedMs: Long): Long {
+        val wait = askedMs.coerceIn(0, (BUDGET_MS - spent).coerceAtLeast(0))
+        spent += wait
+        return wait
+    }
+
     fun reset() {
         next = FIRST_MS
         spent = 0

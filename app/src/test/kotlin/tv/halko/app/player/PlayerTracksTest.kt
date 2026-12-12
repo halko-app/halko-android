@@ -75,4 +75,14 @@ class PlayerTracksTest {
         assertEquals("dca", PlayerTracks.serverAudioName("audio/vnd.dts.hd"))
         assertEquals(null, PlayerTracks.serverAudioName(null))
     }
+
+    @Test
+    fun `a label saying forced marks the track forced, one saying not forced doesn't`() {
+        assertTrue(PlayerTracks.labelSaysForced("English (Forced)"))
+        assertTrue(PlayerTracks.labelSaysForced("Forced"))
+        assertFalse(PlayerTracks.labelSaysForced("Not forced"))
+        assertFalse(PlayerTracks.labelSaysForced("English non-forced"))
+        assertFalse(PlayerTracks.labelSaysForced("Full (Non Forced)"))
+        assertFalse(PlayerTracks.labelSaysForced("English"))
+    }
 }
