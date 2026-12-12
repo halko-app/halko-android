@@ -157,9 +157,10 @@ class SyncManager(
         val services = stringPreferencesKey("sync_services$suffix")
         val interval = intPreferencesKey("sync_interval_hours$suffix")
         val lookback = intPreferencesKey("sync_lookback_days$suffix")
+        val firstStarts = stringPreferencesKey("sync_first_starts$suffix")
 
         val all: List<Preferences.Key<*>>
-            get() = listOf(apiKey, account, policy, scrobble, overrides, lastSync, lastResult, echoes, services, interval, lookback)
+            get() = listOf(apiKey, account, policy, scrobble, overrides, lastSync, lastResult, echoes, services, interval, lookback, firstStarts)
     }
 
     private fun keys(profileId: String) = Keys(ProfileManager.scope(profileId))
@@ -327,12 +328,13 @@ class SyncManager(
                 val startedAt = System.currentTimeMillis()
                 val last = link.tracker?.let { s.trackers.getValue(it).lastSyncEpochMs } ?: s.lastSyncEpochMs.takeIf { link.tracker == null }
                 val result = try {
-                    // A first sync looks back as far as chosen (a month unless changed) rather than a whole history.
-                    val since = last?.minus(OVERLAP_MS)
-                        ?: if (s.lookbackDays == 0) 0L else startedAt - s.lookbackDays * 24 * 60 * 60_000L
+                    // A first sync looks back as far as chosen (a month unless changed) rather than a whole history, from the
+                    // same point at each attempt until one succeeds.
+                    val since = last?.minus(OVERLAP_MS) ?: firstStart(k, link.id, startedAt, s.lookbackDays)
                     syncWith(link.service, sources.getValue(link.id), k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
                         if (link.tracker == null) dataStore.edit { p -> p[k.lastSync] = startedAt }
                         else trackers.synced(link.tracker, profileId, startedAt)
+                        if (last == null) forgetFirstStart(k, link.id)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -388,6 +390,28 @@ class SyncManager(
             }
         }
         return "Sent $pushed, marked $pulled watched"
+    }
+
+    private fun firstStarts(p: Preferences, k: Keys): Map<String, FirstStart> =
+        p[k.firstStarts]?.let { runCatching { json.decodeFromString(firstStartsSerializer, it) }.getOrNull() }.orEmpty()
+
+    /** Where [id]'s first sync looks back from: the point its first attempt chose, kept until one succeeds. */
+    private suspend fun firstStart(k: Keys, id: String, now: Long, lookbackDays: Int): Long {
+        var start = 0L
+        dataStore.edit { p ->
+            val saved = firstStarts(p, k)
+            val chosen = FirstSyncStart.startFor(saved, id, now, lookbackDays)
+            if (saved[id] != chosen) p[k.firstStarts] = json.encodeToString(firstStartsSerializer, saved + (id to chosen))
+            start = chosen.from
+        }
+        return start
+    }
+
+    private suspend fun forgetFirstStart(k: Keys, id: String) {
+        dataStore.edit { p ->
+            val saved = firstStarts(p, k)
+            if (id in saved) p[k.firstStarts] = json.encodeToString(firstStartsSerializer, saved - id)
+        }
     }
 
     private suspend fun echoes(k: Keys): List<SyncEcho> =
@@ -670,6 +694,7 @@ class SyncManager(
         val overridesSerializer = MapSerializer(String.serializer(), Boolean.serializer())
         val echoSerializer = ListSerializer(SyncEcho.serializer())
         val servicesSerializer = MapSerializer(String.serializer(), ServiceSync.serializer())
+        val firstStartsSerializer = MapSerializer(String.serializer(), FirstStart.serializer())
 
         const val STARTUP_DELAY_MS = 30_000L
         const val CHECK_INTERVAL_MS = 15 * 60_000L
