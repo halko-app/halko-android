@@ -64,8 +64,20 @@ class WatchOffersTest {
 
     @Test
     fun freeBeatsWithAdsBeatsSubscription() {
-        assertEquals(OfferKind.FREE, offersFor(reply, listOf(iplayer), "AU").single().kind)
-        assertEquals(OfferKind.ADS, offersFor(reply, listOf(tubi), "AU").single().kind)
+        val plan = listOf(ProviderEntry(netflix.id, netflix.name))
+        fun kind(entry: RegionProviders) =
+            offersFor(WatchProviders(mapOf("AU" to entry)), listOf(netflix), "AU").single().kind
+        val all = RegionProviders(free = plan, ads = plan, flatrate = plan)
+        assertEquals(OfferKind.FREE, kind(all))
+        assertEquals(OfferKind.ADS, kind(all.copy(free = emptyList())))
+        assertEquals(OfferKind.SUBSCRIPTION, kind(all.copy(free = emptyList(), ads = emptyList())))
+    }
+
+    @Test
+    fun offersKeepDistinctNamesAndUnnamedProvidersApart() {
+        val mine = listOf("影", "映", "?", "!").mapIndexed { i, name -> StreamingService(i, name, null) }
+        val entry = RegionProviders(free = listOf(ProviderEntry(9, "映"), ProviderEntry(3, "!")))
+        assertEquals(listOf(1, 3), offersFor(WatchProviders(mapOf("AU" to entry)), mine, "AU").map { it.service.id })
     }
 
     @Test

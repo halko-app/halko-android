@@ -17,6 +17,7 @@ class TmdbTest {
     fun trendingMixesMoviesAndShowsAndSkipsPeople() {
         val json = """{"page":1,"results":[
             {"id":1,"media_type":"movie","title":"A Film","release_date":"2026-11-20","poster_path":"/a.jpg","vote_average":7.4},
+            {"media_type":"movie","title":"No id"},
             {"id":2,"media_type":"tv","name":"A Show","first_air_date":"2025-01-02","backdrop_path":"/b.jpg"},
             {"id":3,"media_type":"person","name":"Someone"}
         ]}"""
@@ -26,6 +27,13 @@ class TmdbTest {
         assertEquals("https://image.tmdb.org/t/p/w342/a.jpg", titles[0].poster)
         assertEquals("https://image.tmdb.org/t/p/w1280/b.jpg", titles[1].backdrop)
         assertNull(titles[1].rating)
+    }
+
+    @Test
+    fun servicesKeepTheirOwnAlphabetsAndUseIdsForSymbols() {
+        val providers = listOf("影", "映", "!", "?").mapIndexed { i, name -> TmdbProvider(i, name) }
+        assertEquals(listOf(0, 1, 2, 3), TmdbClient.orderServices(providers, "AU").map { it.id })
+        assertEquals("кино٣", TmdbClient.serviceKey("КИНО٣"))
     }
 
     @Test
