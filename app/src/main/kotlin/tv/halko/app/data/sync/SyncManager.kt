@@ -165,7 +165,11 @@ class SyncManager(
     private fun keys(profileId: String) = Keys(ProfileManager.scope(profileId))
 
     /** The Trakt and Simkl sign-ins. */
-    val trackers: TrackerAccounts = TrackerAccounts(dataStore, profile, client, scope) { sync() }
+    val trackers: TrackerAccounts = TrackerAccounts(dataStore, profile, client, scope) { tracker, profileId ->
+        // A new sign-in may be to another account: what the last one held says nothing about this one.
+        local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, tracker.id) }
+        sync()
+    }
 
     /** Deletes a removed profile's MDBList key, Trakt and Simkl sign-ins and sync settings; other profiles' stay. */
     suspend fun forget(profileId: String) {
@@ -422,7 +426,7 @@ class SyncManager(
         var came = 0
         var sent = 0
         for (link in watchlistLinks(profileId)) {
-            val reply = attempt { link.service.pullWatchlist() }
+            val reply = attempt { stale(link, profileId) { link.service.pullWatchlist() } }
             val before = local.read(profileId).entries.size
             val after = local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.read(it, link.id, reply, now) }.entries.size
             came += (after - before).coerceAtLeast(0)
@@ -444,17 +448,39 @@ class SyncManager(
         val (adds, removes) = tv.halko.app.data.watchlist.WatchlistMerge.owed(local.read(profileId), link.id)
         var added = 0
         for (identity in adds) {
-            if (attempt { link.service.addToWatchlist(identity) } != null) {
-                added++
-                local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = true) }
+            when (attempt { held(link, profileId) { link.service.addToWatchlist(identity) } }) {
+                true -> {
+                    added++
+                    local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = true) }
+                }
+                false -> local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.unsupported(it, link.id, identity.type, identity.ids, added = true) }
+                null -> Unit
             }
         }
         for (identity in removes) {
-            if (attempt { link.service.removeFromWatchlist(identity) } != null) {
-                local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = false) }
+            when (attempt { held(link, profileId) { link.service.removeFromWatchlist(identity) } }) {
+                true -> local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.delivered(it, link.id, identity.type, identity.ids, added = false) }
+                false -> local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.unsupported(it, link.id, identity.type, identity.ids, added = false) }
+                null -> Unit
             }
         }
         return added
+    }
+
+    /** True once [block] got there; false when the service can't hold the title at all. */
+    private suspend fun held(link: Linked, profileId: String, block: suspend () -> Unit): Boolean = try {
+        stale(link, profileId) { block() }
+        true
+    } catch (e: tv.halko.app.provider.WatchlistUnsupported) {
+        false
+    }
+
+    /** A sign-in the service turned down is refreshed before its next use, as for history (and signed out if that fails). */
+    private suspend fun <T> stale(link: Linked, profileId: String, block: suspend () -> T): T = try {
+        block()
+    } catch (e: SignInExpiredException) {
+        link.tracker?.let { trackers.markStale(it, profileId) }
+        throw e
     }
 
     /** Halko's watchlist, newest first, joined with the services' first when they are due. */

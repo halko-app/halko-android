@@ -23,6 +23,7 @@ import tv.halko.app.provider.ServiceTokens
 import tv.halko.app.provider.SignInExpiredException
 import tv.halko.app.provider.SignInPoll
 import tv.halko.app.provider.SyncIdentity
+import tv.halko.app.provider.WatchlistUnsupported
 import tv.halko.app.provider.awaitApproval
 
 class TmdbAccountTest {
@@ -113,7 +114,7 @@ class TmdbAccountTest {
         assertTrue(runCatching { pages(900).pullWatchlist() }.isFailure)
         assertTrue(runCatching { account { r -> if (r.url.queryParameter("page") == "2") 500 to "" else 200 to """{"total_pages":2,"results":[{"id":1}]}""" }.pullWatchlist() }.isFailure)
         // A title TMDB can't be told about isn't passed over as if it had been.
-        assertTrue(runCatching { pages(1).addToWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt1"))) }.isFailure)
+        assertTrue(runCatching { pages(1).addToWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt1"))) }.exceptionOrNull() is WatchlistUnsupported)
     }
 
     @Test
@@ -121,11 +122,18 @@ class TmdbAccountTest {
         val tmdb = account { 201 to """{"success":true,"status_code":1}""" }
         tmdb.addToWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(tmdb = 603)))
         tmdb.removeFromWatchlist(SyncIdentity(MediaType.SHOW, ExternalIds(tmdb = 1399)))
-        tmdb.addToWatchlist(SyncIdentity(MediaType.EPISODE, ExternalIds(tmdb = 1399), 1, 1))
+        // An episode can't go on TMDB's watchlist: said so, so it isn't counted as sent.
+        assertTrue(runCatching { tmdb.addToWatchlist(SyncIdentity(MediaType.EPISODE, ExternalIds(tmdb = 1399), 1, 1)) }.exceptionOrNull() is WatchlistUnsupported)
         val sent = asked.filter { it.method == "POST" }.map(::body)
         assertEquals(listOf("""{"media_type":"movie","media_id":603,"watchlist":true}""", """{"media_type":"tv","media_id":1399,"watchlist":false}"""), sent)
         assertEquals("sam", tmdb.accountName())
         assertEquals(1, asked.count { it.url.encodedPath == "/3/account" })
+    }
+
+    @Test
+    fun `a session TMDB turned down can't be refreshed, so the viewer signs in again`() = runTest {
+        val signIn = TmdbSignIn(client { 200 to "{}" }, key)
+        assertTrue(runCatching { signIn.refresh(ServiceTokens("session-1", null, 0)) }.exceptionOrNull() is SignInExpiredException)
     }
 
     @Test

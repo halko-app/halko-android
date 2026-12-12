@@ -29,6 +29,7 @@ import tv.halko.app.provider.SignInPoll
 import tv.halko.app.provider.SyncEntry
 import tv.halko.app.provider.SyncIdentity
 import tv.halko.app.provider.SyncService
+import tv.halko.app.provider.WatchlistUnsupported
 
 /**
  * Signs a viewer in to their TMDB account with the TMDB key they already use. TMDB has no code to type: the viewer
@@ -57,7 +58,8 @@ class TmdbSignIn(client: OkHttpClient, credential: String, base: HttpUrl = TMDB)
         }
     }
 
-    override suspend fun refresh(tokens: ServiceTokens): ServiceTokens = tokens
+    /** A TMDB session doesn't expire; asked to refresh, it was turned down, so the viewer signs in again. */
+    override suspend fun refresh(tokens: ServiceTokens): ServiceTokens = throw SignInExpiredException("Sign in to TMDB again.")
 
     override suspend fun signOut(tokens: ServiceTokens) {
         http.call("DELETE", "authentication/session", JsonObject.serializer(), buildJsonObject { put("session_id", tokens.access) })
@@ -128,10 +130,10 @@ class TmdbAccountService(
         val type = when (identity.type) {
             MediaType.MOVIE -> "movie"
             MediaType.SHOW -> "tv"
-            else -> return
+            else -> throw WatchlistUnsupported("TMDB's watchlist holds only films and shows.")
         }
         // Never quietly: a title that seems to have been added, and isn't there, is taken as removed on TMDB.
-        val id = identity.ids.tmdb ?: throw ProviderException("TMDB doesn't know this title.")
+        val id = identity.ids.tmdb ?: throw WatchlistUnsupported("TMDB doesn't know this title.")
         signedIn { s ->
             http.call(
                 "POST", "account/${account(s).id}/watchlist", JsonObject.serializer(),

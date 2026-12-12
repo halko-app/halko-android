@@ -996,7 +996,7 @@ function trackerCard(t) {
     act(form.querySelector('button'), async () => renderKeys(await api('POST', `${path}/client`, { clientId: form.clientId.value.trim() })), 'Saved');
   });
   const signIn = (t.builtIn || t.clientId)
-    ? h('button', { class: 'btn primary', text: t.starting ? 'Getting a code…' : 'Sign in', disabled: t.starting, onclick: (e) => act(e.currentTarget, async () => renderKeys(await api('POST', `${path}/signin`))) })
+    ? h('button', { class: 'btn primary', text: t.starting ? (t.ownClientId ? 'Getting a code…' : 'Starting…') : 'Sign in', disabled: t.starting, onclick: (e) => act(e.currentTarget, async () => renderKeys(await api('POST', `${path}/signin`))) })
     : null;
   const keyNeeded = !t.ownClientId && !t.builtIn ? h('p', { class: 'muted', text: 'Add your TMDB key on this page first.' }) : null;
   return card(...[t.error ? h('p', { class: 'err', text: t.error }) : null, t.ownClientId ? form : keyNeeded, signIn, helpBox(t.help, !t.clientId && !t.builtIn)].filter(Boolean));

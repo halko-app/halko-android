@@ -79,6 +79,9 @@ data class TrackerState(
     val lastSyncEpochMs: Long? = null,
 ) {
     val clientId: String? get() = ownClientId ?: builtInClientId
+
+    /** For TMDB the built-in ID is the viewer's own key: never printed. */
+    override fun toString() = "TrackerState(signedIn=$signedIn, account=${account != null}, lastSync=$lastSyncEpochMs)"
 }
 
 sealed interface SignInState {
@@ -98,7 +101,7 @@ class TrackerAccounts(
     private val scope: CoroutineScope,
     /** Opens a sealed sign-in; replaced in tests. */
     private val open: (String) -> String = CryptoBox::decrypt,
-    private val onSignedIn: suspend () -> Unit,
+    private val onSignedIn: suspend (Tracker, String) -> Unit,
 ) {
     private class Keys(tracker: Tracker, profileId: String) {
         private val suffix = ProfileManager.scope(profileId)
@@ -223,6 +226,10 @@ class TrackerAccounts(
                 } catch (e: Exception) {
                     tracker.label
                 }
+                // The key may have changed while the viewer was approving: a sign-in made with the old one won't work.
+                if (read(dataStore.data.first(), profileId).getValue(tracker).clientId != clientId) {
+                    throw ProviderException("The ${tracker.label} key changed while you were signing in. Sign in again.")
+                }
                 val k = Keys(tracker, profileId)
                 val sealed = seal(tokens)
                 dataStore.edit {
@@ -232,7 +239,7 @@ class TrackerAccounts(
                 }
                 services.clear()
                 show(tracker, null)
-                onSignedIn()
+                onSignedIn(tracker, profileId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ProviderException) {

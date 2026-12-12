@@ -69,3 +69,6 @@ private const val SLOWER_BY_S = 5
 
 /** The service no longer accepts the saved sign-in. */
 class SignInExpiredException(message: String) : ProviderException(message)
+
+/** A watchlist service that can't hold this title at all (a kind it doesn't list, or no id it knows): nothing to send. */
+class WatchlistUnsupported(message: String) : ProviderException(message)

@@ -323,7 +323,7 @@ class DiscoverRepository(
         dataStore.edit { p ->
             if (p[TMDB_KEY]?.let(::decrypt) != key) {
                 // Every profile's TMDB sign-in was made with the old key.
-                p.asMap().keys.filter { it.name.startsWith("tmdb_tokens") || it.name.startsWith("tmdb_account") }
+                p.asMap().keys.filter { it.name.startsWith("tmdb_tokens") || it.name.startsWith("tmdb_account") || it.name.startsWith("sync_last_tmdb") }
                     .forEach { p.remove(stringPreferencesKey(it.name)) }
             }
             p[TMDB_KEY] = CryptoBox.encrypt(key)
