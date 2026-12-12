@@ -38,7 +38,8 @@ object XmltvParser {
 
         var event = parser.eventType
         var root: String? = null
-        // Per channel, the last programme without a stop time: it ends at the next one on that channel, an hour at most.
+        // Per channel, the last programme without a stop time: it ends at the next one listed for that channel (guides
+        // list each channel in time order), an hour at most.
         val open = HashMap<String, Programme>()
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
@@ -122,7 +123,8 @@ object XmltvParser {
     private fun readProgramme(parser: XmlPullParser): Pair<Programme, Boolean>? {
         val channel = parser.getAttributeValue(null, "channel")
         val start = parser.getAttributeValue(null, "start")?.let(::parseTime)
-        val stop = parser.getAttributeValue(null, "stop")?.let(::parseTime)
+        val stopText = parser.getAttributeValue(null, "stop")
+        val stop = stopText?.let(::parseTime)
         var title: String? = null
         var description: String? = null
         var category: String? = null
@@ -145,7 +147,8 @@ object XmltvParser {
                 "icon" -> if (icon == null) icon = parser.getAttributeValue(null, "src")
             }
         }
-        if (channel.isNullOrEmpty() || start == null || title.isNullOrEmpty()) return null
+        // A stop time that can't be read is a broken programme, not a missing stop.
+        if (channel.isNullOrEmpty() || start == null || title.isNullOrEmpty() || (stopText != null && stop == null)) return null
         // A missing stop time is common in sloppy feeds: an hour, cut short by the channel's next programme ([parse]).
         val end = stop ?: (start + DEFAULT_DURATION_MS)
         if (end <= start) return null

@@ -76,12 +76,30 @@ class GuideImportTest {
         assertEquals(listOf("Kept", "Second guide"), titles())
     }
 
-    @Test fun anEmptyImportSaysSo() {
+    @Test fun anEmptyGuideNeverEmptiesOneWithProgrammes() {
+        // No guide read at all (a playlist without one): nothing to keep.
+        GuideImport(sql, "p").use { assertEquals(false, it.wouldEmpty()) }
+        publish(programme("den", 1, "Old"))
         GuideImport(sql, "p").use { guide ->
-            assertTrue(guide.isEmpty())
-            guide.add(programme("den", 1))
-            assertEquals(false, guide.isEmpty())
+            assertEquals(false, guide.wouldEmpty())
+            guide.guideEnd(true)
+            assertTrue(guide.wouldEmpty())
+            guide.add(programme("den", 2))
+            assertEquals(false, guide.wouldEmpty())
         }
+    }
+
+    @Test fun aGuideThatFailsTakesItsChannelNamesWithIt() {
+        sql.exec("INSERT INTO channel (playlist, id, name, epg_id) VALUES ('p', 'c1', 'News', NULL)")
+        GuideImport(sql, "p").use { guide ->
+            guide.name("old.news", "News")
+            guide.guideEnd(false)
+            guide.name("new.news", "News")
+            guide.add(programme("new.news", 1))
+            guide.guideEnd(true)
+            guide.publish()
+        }
+        assertEquals("new.news", sql.query("SELECT epg_id FROM channel WHERE id = 'c1'") { r -> r.next(); r.string(0) })
     }
 
     @Test fun aProgrammeListedTwiceIsKeptOnce() {

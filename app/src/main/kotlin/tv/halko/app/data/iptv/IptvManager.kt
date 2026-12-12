@@ -119,7 +119,8 @@ class IptvManager(
                 val due = all.firstOrNull {
                     it.startEpochMs <= now + REMINDER_LEAD_MS && it.endEpochMs > now && (who to it) !in firedReminders
                 }
-                if (due != null && _dueReminder.value == null) {
+                // Switched profile while reading: the next turn reads the new one's.
+                if (due != null && _dueReminder.value == null && profile.value == who) {
                     firedReminders += who to due
                     dueProfile = who
                     _dueReminder.value = due
@@ -298,12 +299,20 @@ class IptvManager(
     suspend fun refresh(id: SourceId) {
         val source = source(id) ?: return
         if (!startRefresh(id)) return
+        run(id, source)
+    }
+
+    /**
+     * One refresh of [source], with the status already saying so. If the playlist is saved again with other details
+     * meanwhile, it goes straight on with those, still refreshing, so whoever waits for it waits for the new details.
+     */
+    private suspend fun run(id: SourceId, source: IptvSource) {
         attempted[id] = System.currentTimeMillis()
         try {
             val catalog = source.load()
             // An empty answer (a provider's bad moment) never wipes the channels the playlist had.
             if (catalog.channels.isEmpty()) throw java.io.IOException("The playlist came back with no channels; the last ones are kept.")
-            if (whileListed(id, source) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
+            if (whileListed(id, source) { db.replaceCatalog(id, catalog) } == null) return handOver(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
             // A panel that can't be asked, or refuses the sign-in, keeps what was last read; one that answers for the account
@@ -324,7 +333,7 @@ class IptvManager(
                 if (source(id) == null) forgetAccount(id)
             }
 
-            val programmes = importGuide(id, source) ?: return removedMeanwhile(id)
+            val programmes = importGuide(id, source) ?: return handOver(id)
             val now = System.currentTimeMillis()
             withContext(Dispatchers.IO) { db.pruneGuide(now - MAX_ARCHIVE_MS) }
             prefs.edit().putLong(id.value, now).apply()
@@ -335,6 +344,8 @@ class IptvManager(
             setStatus(id) { it.copy(refreshing = false) }
             throw e
         } catch (e: Exception) {
+            // The old details failed (a password since corrected, say): the new ones decide.
+            source(id)?.takeIf { it !== source }?.let { return run(id, it) }
             failures[id] = (failures[id] ?: 0) + 1
             // Only Halko's own failures have words fit to show; anything else may quote what the provider sent.
             setStatus(id) { it.copy(refreshing = false, error = (e as? java.io.IOException)?.message ?: "Refresh failed") }
@@ -349,8 +360,8 @@ class IptvManager(
     private suspend fun importGuide(id: SourceId, source: IptvSource): Int? = withContext(Dispatchers.IO) {
         db.startGuide(id).use { guide ->
             source.loadEpg({ ensureActive(); guide.add(it) }, guide::guideEnd, guide::name)
-            // An empty guide (an error page, a provider's bad moment) never replaces the last one.
-            if (guide.isEmpty()) throw java.io.IOException("The guide came back empty; the last one is kept.")
+            // A guide that came back empty (a provider's bad moment) never replaces one with programmes in it.
+            if (guide.wouldEmpty()) throw java.io.IOException("The guide came back empty; the last one is kept.")
             whileListed(id, source) { guide.publish() }
         }
     }
@@ -365,12 +376,12 @@ class IptvManager(
     }
 
     /**
-     * A refresh whose playlist was removed while it ran ends without a trace. One saved again meanwhile starts over with
-     * its new details: the refresh asked for then was skipped, as this one was running.
+     * A refresh whose playlist was removed while it ran ends without a trace. One saved again meanwhile goes on with its
+     * new details: the refresh asked for then was skipped, as this one was running.
      */
-    private fun removedMeanwhile(id: SourceId) {
-        _status.update { it - id }
-        if (source(id) != null) scope.launch { refresh(id) }
+    private suspend fun handOver(id: SourceId) {
+        val next = source(id) ?: return _status.update { it - id }
+        run(id, next)
     }
 
     /**
@@ -567,14 +578,22 @@ class IptvManager(
 internal fun distinctFrom(saved: List<SourceConfig>, added: List<SourceConfig>): List<SourceConfig> {
     val byId = saved.associateBy { it.id }
     return added.map { config ->
-        val old = byId[config.id] ?: return@map config
-        val server = config.values[XtreamKeys.SERVER]
-        if (old.factoryKind != config.factoryKind || server == null || old.values[XtreamKeys.SERVER] == server) return@map config
-        val suffix = java.security.MessageDigest.getInstance("SHA-1").digest(server.toByteArray())
-            .take(4).joinToString("") { "%02x".format(it) }
-        config.copy(id = SourceId("${config.id.value}@$suffix"))
+        val server = config.values[XtreamKeys.SERVER] ?: return@map config
+        val base = config.id.value
+        fun sameAccount(c: SourceConfig) = c.factoryKind == config.factoryKind && c.values[XtreamKeys.SERVER] == server
+        // Saved before, under the plain id or one made here: it keeps that id.
+        saved.firstOrNull { (it.id.value == base || it.id.value.startsWith("$base@")) && sameAccount(it) }
+            ?.let { return@map config.copy(id = it.id) }
+        if (byId[config.id] == null) return@map config
+        val id = generateSequence(0) { it + 1 }
+            .map { n -> SourceId("$base@" + shortHash(if (n == 0) server else "$server#$n")) }
+            .first { byId[it] == null }
+        config.copy(id = id)
     }
 }
+
+private fun shortHash(text: String) =
+    java.security.MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).take(4).joinToString("") { "%02x".format(it) }
 
 /** How long a playlist that failed once is left alone, unless it updates more often than that anyway. */
 internal const val RETRY_MS = 60 * 60_000L

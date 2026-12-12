@@ -94,7 +94,8 @@ class XmltvRecoveryTest {
 
     @Test fun anImpossibleOffsetSkipsOnlyItsProgramme() {
         val odd = """<programme start="20261203190000 +2500" stop="20261203200000 +0000" channel="den.one"><title>Odd</title></programme>"""
-        assertEquals(listOf("Before", "After"), titles(guide(programme("Before", "20261203180000 +0000"), odd, programme("After", "20261203200000 +0000"))))
+        val oddStop = """<programme start="20261203190000 +0000" stop="20261203193000 +2500" channel="den.one"><title>Odd stop</title></programme>"""
+        assertEquals(listOf("Before", "After"), titles(guide(programme("Before", "20261203180000 +0000"), odd, oddStop, programme("After", "20261203200000 +0000"))))
     }
 
     @Test fun aProgrammeWithoutAStopEndsWhenTheNextBegins() {

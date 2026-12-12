@@ -72,7 +72,7 @@ object Catchup {
     /**
      * Replaces the placeholders providers use: {utc} {start} {lutc} {now} {end} {utcend}
      * {duration} {offset}, ${start}-style variants, {Y} {m} {d} {H} {M} {S}, and
-     * {utc:FORMAT} / {start:FORMAT} / {end:FORMAT}, the format in single letters (Y-m-d) or as a Java date pattern (yyyy-MM-dd).
+     * {utc:FORMAT} / {start:FORMAT} / {end:FORMAT}, the format in single letters (Y-m-d) or as a Java date pattern with doubled letters (yyyy-MM-dd HH:mm:ss).
      */
     fun fill(template: String, programme: Programme, nowEpochMs: Long): String {
         val start = programme.startEpochMs / 1000

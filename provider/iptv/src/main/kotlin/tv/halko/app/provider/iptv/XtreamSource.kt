@@ -174,6 +174,7 @@ class XtreamSource internal constructor(
         http.open(XtreamApi.xmltv(server, username, password)) { response ->
             XmltvParser.parse(response.body.byteStream(), onProgramme, onChannelName)
         }
+        onGuideEnd(true)
     }
 
     override suspend fun streams(): StreamAllowance? =

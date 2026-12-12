@@ -24,6 +24,22 @@ class PlaylistIdsTest {
         assertEquals(added.id, distinctFrom(saved + added, listOf(xtream("http://tv.example:9090"))).single().id)
     }
 
+    @Test fun oneWithAMadeIdKeepsItWhenTheFirstHasGone() {
+        val first = xtream("http://tv.example:8080")
+        val second = distinctFrom(listOf(first), listOf(xtream("http://tv.example:9090"))).single()
+        assertEquals(second.id, distinctFrom(listOf(second), listOf(xtream("http://tv.example:9090"))).single().id)
+    }
+
+    @Test fun aMadeIdNeverTakesAnotherPlaylists() {
+        val first = xtream("http://tv.example:8080")
+        val made = distinctFrom(listOf(first), listOf(xtream("http://tv.example:9090"))).single().id
+        // Someone else already holds that id, on the first server.
+        val other = SourceConfig(made, "xtream", "Other", mapOf(XtreamKeys.SERVER to "http://tv.example:8080"))
+        val id = distinctFrom(listOf(first, other), listOf(xtream("http://tv.example:9090"))).single().id
+        assertNotEquals(first.id, id)
+        assertNotEquals(made, id)
+    }
+
     @Test fun theSamePlaylistSavedAgainKeepsItsId() {
         val saved = listOf(xtream("http://tv.example:8080"))
         assertEquals(saved.single().id, distinctFrom(saved, listOf(xtream("http://tv.example:8080"))).single().id)
