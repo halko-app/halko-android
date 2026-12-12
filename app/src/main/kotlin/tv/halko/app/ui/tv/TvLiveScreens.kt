@@ -414,7 +414,7 @@ fun TvPlaylistsScreen(
     updating: List<tv.halko.app.ui.live.SettingRow> = emptyList(),
 ) {
     var pendingRemoval by remember { mutableStateOf<SourceId?>(null) }
-    val now = remember(status) { System.currentTimeMillis() }
+    val now = System.currentTimeMillis()
     val adds = listOf(XtreamSourceFactory.KIND to "Xtream Codes", M3uSourceFactory.KIND to "M3U playlist") + pluginKinds
     // Each playlist opens its own page with its actions.
     val rows = adds.map { (kind, name) -> tv.halko.app.ui.live.SettingRow("Add $name", "", sample = tv.halko.app.ui.live.logoFor(kind)) { onAdd(kind) } } + playlists.map { playlist ->

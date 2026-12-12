@@ -77,8 +77,9 @@ internal data class XcUserInfo(
         val seconds = (expDate as? JsonPrimitive)?.contentOrNull?.trim()?.toLongOrNull()
         return PlaylistAccount(
             expiresEpochMs = seconds?.takeIf { it in EARLIEST_END..LATEST_END }?.times(1000),
-            trial = trial.number() == 1 || (trial as? JsonPrimitive)?.contentOrNull.equals("true", ignoreCase = true),
+            trial = trial.number() == 1 || (trial as? JsonPrimitive)?.contentOrNull?.trim().equals("true", ignoreCase = true),
             streams = allowance(),
+            inactive = status?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "active" },
         )
     }
 

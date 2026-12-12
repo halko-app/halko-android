@@ -29,7 +29,7 @@ class XtreamAccountTest {
             val read = account("""{"auth":1,"exp_date":$it}""")
             assertEquals(it, PlaylistAccount(), read)
         }
-        assertNull(account("""{"auth":1}""")?.expiresEpochMs)
+        assertEquals(PlaylistAccount(), account("""{"auth":1}"""))
     }
 
     @Test
@@ -37,6 +37,7 @@ class XtreamAccountTest {
         assertTrue(account("""{"auth":1,"is_trial":"1"}""")!!.trial)
         assertTrue(account("""{"auth":1,"is_trial":1}""")!!.trial)
         assertTrue(account("""{"auth":1,"is_trial":"true"}""")!!.trial)
+        assertTrue(account("""{"auth":1,"is_trial":" true "}""")!!.trial)
         assertFalse(account("""{"auth":1,"is_trial":"0"}""")!!.trial)
         assertFalse(account("""{"auth":1}""")!!.trial)
     }
@@ -46,6 +47,13 @@ class XtreamAccountTest {
         val read = account("""{"auth":1,"status":"Expired","exp_date":"1798761600","max_connections":"1"}""")!!
         assertEquals(1_798_761_600_000L, read.expiresEpochMs)
         assertNull(read.streams)
+        assertEquals("expired", read.inactive)
+    }
+
+    @Test
+    fun `a stopped account says so`() {
+        assertEquals("disabled", account("""{"auth":1,"status":"Disabled","exp_date":"1798761600"}""")!!.inactive)
+        assertNull(account("""{"auth":1,"status":"Active"}""")!!.inactive)
     }
 
     @Test

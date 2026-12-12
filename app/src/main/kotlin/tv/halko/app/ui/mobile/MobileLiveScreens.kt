@@ -257,7 +257,7 @@ fun MobilePlaylistsScreen(
                     modifier = Modifier.clickable { renaming = playlist },
                     supportingContent = {
                         val state = status[playlist.id] ?: PlaylistStatus()
-                        val account = state.accountLine(remember(status) { System.currentTimeMillis() })
+                        val account = state.accountLine(System.currentTimeMillis())
                         Text("${playlistKindLabel(playlist.factoryKind)} · ${state.summary()}" + account?.let { "\n$it" }.orEmpty())
                     },
                     trailingContent = {

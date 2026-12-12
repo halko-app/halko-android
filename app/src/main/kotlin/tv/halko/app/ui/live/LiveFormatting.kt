@@ -6,6 +6,8 @@ package tv.halko.app.ui.live
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.text.DateFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -73,7 +75,9 @@ fun PlaylistStatus.accountLine(nowMs: Long, zone: ZoneId = ZoneId.systemDefault(
             else -> "Active until $date"
         }
     }
-    return listOfNotNull("Trial".takeIf { trial }, end).joinToString(" · ").ifEmpty { null }
+    // An account the provider has stopped says so, whatever its date; an expired one's date already says it ended.
+    val stopped = inactive?.takeIf { end == null || !end.startsWith("Ended") }?.let { "Account $it" }
+    return listOfNotNull("Trial".takeIf { trial }, stopped ?: end).joinToString(" · ").ifEmpty { null }
 }
 
 /** A playlist account that ends within [ACCOUNT_WARN_DAYS], or ended as recently: the logo's bell says so. */
@@ -118,7 +122,21 @@ fun Programme.progressAt(nowMs: Long): Float =
 /** The logo's warning about a playlist account ending ([playlistEnding]), as its words; null when none is near. */
 @androidx.compose.runtime.Composable
 fun rememberPlaylistEnding(manager: tv.halko.app.data.iptv.IptvManager): PlaylistEnding? {
-    val playlists by manager.playlists.collectAsState()
-    val status by manager.status.collectAsState()
-    return androidx.compose.runtime.remember(playlists, status) { playlistEnding(playlists, status, System.currentTimeMillis()) }
+    // Read in the shell: it changes only when the warning does, not at each count a refresh moves.
+    val ending by androidx.compose.runtime.remember(manager) {
+        combine(manager.playlists, manager.status, newDays()) { playlists, status, now ->
+            playlistEnding(playlists, status, now)
+        }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+    return ending
+}
+
+/** The time now, then again just after each midnight where the viewer is: a warning starts and ends on a new day. */
+private fun newDays(zone: ZoneId = ZoneId.systemDefault()) = kotlinx.coroutines.flow.flow {
+    while (true) {
+        val now = System.currentTimeMillis()
+        emit(now)
+        val midnight = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        kotlinx.coroutines.delay(midnight - now + 1_000)
+    }
 }

@@ -33,6 +33,15 @@ class PlaylistAccountWordsTest {
     }
 
     @Test
+    fun `a stopped account is never shown as active`() {
+        val disabled = PlaylistStatus(expiresEpochMs = at("2027-01-03T10:00:00"), inactive = "disabled")
+        assertEquals("Account disabled", disabled.accountLine(now, zone))
+        val expired = PlaylistStatus(expiresEpochMs = at("2026-12-10T10:00:00"), inactive = "expired")
+        assertEquals("Ended on 10 Dec 2026", expired.accountLine(now, zone))
+        assertEquals("Account banned", PlaylistStatus(inactive = "banned").accountLine(now, zone))
+    }
+
+    @Test
     fun `seven days out is the first day of warning`() {
         assertEquals("Runs out in 7 days, on 19 Dec 2026", line(at("2026-12-19T09:00:00")))
         assertEquals("Active until 20 Dec 2026", line(at("2026-12-20T09:00:00")))
