@@ -44,7 +44,16 @@ object SeerrNotices {
         val found = mutableListOf<SeerrRequest>()
         val gone = mutableSetOf<Long>()
         for (id in SeerrChanges.toLookUp(same, page)) {
-            reader.byId(id)?.let(found::add) ?: gone.add(id)
+            // A request Seerr answers for but that can't be read is neither found nor gone: asked again next time.
+            val request = try {
+                reader.byId(id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (unreachable(e)) throw e
+                continue
+            }
+            request?.let(found::add) ?: gone.add(id)
         }
         val (next, changes) = SeerrChanges.compare(watch, reader.server, reader.userId, page + found, gone)
         val untold = mutableSetOf<Long>()

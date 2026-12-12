@@ -8,6 +8,7 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.provider.ProviderException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
@@ -132,7 +133,13 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
             if (type != MediaType.MOVIE) put("seasons", "all")
         }.toString()
         // A 202 is Seerr saying it made no request: every season is already requested or on a server.
-        if (call("POST", "api/v1/request", body).code == 202) throw ProviderException(NOTHING_LEFT)
+        val reply = call("POST", "api/v1/request", body)
+        if (reply.code == 202) throw ProviderException(NOTHING_LEFT)
+        val made = json(reply.body)
+        if ((made?.number("id") ?: 0L) <= 0L || made?.get("success") == JsonPrimitive(false)) {
+            val message = (made?.get("message") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            throw ProviderException(message?.takeIf { it.isNotBlank() } ?: "Seerr didn't confirm the request.")
+        }
     }
 
     /** Where a title stands in Seerr: not requested, requested, downloading, or (partly) on the server. */
@@ -154,6 +161,7 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
     /** One request; null when it has been deleted. */
     suspend fun requestById(id: Long): SeerrRequest? = try {
         parseRequest(json(call("GET", "api/v1/request/$id", null).body))
+            ?: throw ProviderException("Seerr's answer wasn't understood. Try again.")
     } catch (e: SeerrNotFound) {
         null
     }
@@ -173,7 +181,13 @@ class SeerrClient(client: OkHttpClient, serverUrl: String, private val session: 
         } catch (e: Refused) {
             // With CSRF protection on, Seerr refuses a change that lacks its token: fetch one and try once more.
             if (method != "GET" && csrf == null) {
-                val tokens = csrfTokens(send("GET", "api/v1/settings/public", null, signingIn = false).cookies)
+                val tokens = try {
+                    csrfTokens(send("GET", "api/v1/settings/public", null, signingIn = false).cookies)
+                } catch (retry: Refused) {
+                    null
+                } catch (retry: ProviderException) {
+                    null
+                }
                 if (tokens != null) {
                     csrf = tokens
                     try {

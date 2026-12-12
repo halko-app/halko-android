@@ -23,7 +23,7 @@ class MediaActions(
     private val registry: SourceRegistry,
     private val sync: SyncManager,
     /** Keeps the local catalogue in step with a watched change. */
-    private val onWatched: suspend (tv.halko.app.core.model.MediaRef, Boolean) -> Unit = { _, _ -> },
+    private val onWatched: suspend (tv.halko.app.core.model.MediaRef, Boolean, tv.halko.app.core.model.MediaRef?) -> Unit = { _, _, _ -> },
     /** The other servers' entries merged into a Continue watching card ([HomeAggregator.continueCopies]). */
     private val continueCopies: (tv.halko.app.core.model.MediaRef) -> List<MediaItem> = { emptyList() },
     /** Every catalogued server copy of a title ([tv.halko.app.data.catalog.CatalogManager.copiesOf]). */
@@ -160,7 +160,10 @@ class MediaActions(
         val profileId = sync.local.profileId
         val others = attempt { copies(item) }.orEmpty() + continueCopies(item.ref)
         try {
-            markEverywhere(item, others, watched, registry::get) { onWatched(it, watched) }
+            markEverywhere(item, others, watched, registry::get) { ref ->
+                val entry = if (ref == item.ref) item else others.firstOrNull { it.ref == ref }
+                onWatched(ref, watched, entry?.takeIf { it.type == MediaType.EPISODE }?.showRef)
+            }
             if (watched && (item.type == MediaType.MOVIE || item.type == MediaType.SHOW)) {
                 source(item)?.let { s -> attempt { s.syncIdentity(item.ref) } }?.let { identity ->
                     attempt { sync.markedWatched(identity, item.copy(watchState = item.watchState.copy(watched = true)), profileId) }

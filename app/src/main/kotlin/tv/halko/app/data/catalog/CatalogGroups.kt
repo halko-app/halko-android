@@ -20,6 +20,23 @@ internal object CatalogGroups {
     private val ID_COLUMNS = listOf("imdb", "tmdb", "tvdb")
     const val PAGE = 20_000
 
+    class Groups(size: Int) {
+        private val parent = IntArray(size) { it }
+        fun find(i: Int): Int {
+            var x = i
+            while (parent[x] != x) {
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            }
+            return x
+        }
+        fun union(a: Int, b: Int) {
+            val ra = find(a)
+            val rb = find(b)
+            if (ra != rb) parent[maxOf(ra, rb)] = minOf(ra, rb)
+        }
+    }
+
     fun regroup(db: CatalogSql, page: Int = PAGE) {
         val n = db.query("SELECT COUNT(*) FROM item WHERE gid IS NOT NULL") { r -> r.next(); r.long(0).toInt() }
         if (n == 0) return
@@ -40,20 +57,7 @@ internal object CatalogGroups {
             if (read == before) break
         }
 
-        val parent = IntArray(read) { it }
-        fun find(i: Int): Int {
-            var x = i
-            while (parent[x] != x) {
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            }
-            return x
-        }
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[maxOf(ra, rb)] = minOf(ra, rb)
-        }
+        val groups = Groups(read)
         fun indexOf(rowid: Long): Int = java.util.Arrays.binarySearch(rowids, 0, read, rowid)
 
         val types = db.query("SELECT DISTINCT type FROM item") { r -> buildList { while (r.next()) add(r.string(0)) } }
@@ -64,7 +68,7 @@ internal object CatalogGroups {
                 for (rowid in members) {
                     val i = indexOf(rowid)
                     if (i < 0) continue
-                    if (first < 0) first = i else union(first, i)
+                    if (first < 0) first = i else groups.union(first, i)
                 }
             }
         }
@@ -72,14 +76,14 @@ internal object CatalogGroups {
         // The lowest old number among a title's copies is its number, unless another part of a split title took it.
         val best = IntArray(read) { Int.MAX_VALUE }
         for (i in 0 until read) {
-            val root = find(i)
+            val root = groups.find(i)
             if (old[i] in 1 until best[root]) best[root] = old[i]
         }
         val claimed = java.util.BitSet(maxGid + 1)
         val assigned = IntArray(read)
         val changes = ArrayList<Pair<Int, Long>>()
         for (i in 0 until read) {
-            val root = find(i)
+            val root = groups.find(i)
             if (assigned[root] == 0) {
                 val keep = best[root]
                 assigned[root] = if (keep != Int.MAX_VALUE && !claimed[keep]) keep.also { claimed.set(it) } else ++maxGid
