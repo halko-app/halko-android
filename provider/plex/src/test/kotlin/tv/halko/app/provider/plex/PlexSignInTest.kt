@@ -44,7 +44,7 @@ class PlexSignInTest {
             val (code, body) = when {
                 request.url.host == "clients.plex.tv" -> accountCode to
                     """[{"name":"Den","clientIdentifier":"machine-1","provides":"server","accessToken":"$listedToken","connections":[$connection]}]"""
-                path == "/identity" -> 200 to "{}"
+                path == "/identity" -> 200 to """{"MediaContainer":{"machineIdentifier":"machine-1"}}"""
                 request.header("X-Plex-Token") != accepted -> 401 to ""
                 else -> 200 to """{"MediaContainer":{"size":1,"Directory":[{"key":"1","title":"Films","type":"movie"}]}}"""
             }

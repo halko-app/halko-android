@@ -52,6 +52,13 @@ internal object PlexLibraryChanges {
                 read(text)?.let { trySend(it) }
             }
 
+            // The server ending the connection (a restart): answer its close, or the socket stays half open and the
+            // flow never ends, so the catalogue would take a silent server for a live one.
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                close()
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 close()
             }

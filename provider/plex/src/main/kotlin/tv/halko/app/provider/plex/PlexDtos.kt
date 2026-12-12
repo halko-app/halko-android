@@ -61,6 +61,8 @@ internal data class PlexEnvelope(
 @Serializable
 internal data class PlexContainer(
     val size: Int = 0,
+    /** The server's own id, in the answer to `/identity`. */
+    val machineIdentifier: String? = null,
     val totalSize: Int? = null,
     val offset: Int? = null,
     @SerialName("Directory") val directories: List<PlexDirectory> = emptyList(),

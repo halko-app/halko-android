@@ -52,13 +52,14 @@ class PlexSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
         val machine = config.values.getValue(PlexKeys.MACHINE_ID)
         val server = http.resources(userToken).firstOrNull { it.clientIdentifier == machine }
             ?: throw ProviderException("That user doesn't have access to ${config.displayName}.")
-        val fresh = PlexAuth.configFor(server, accountToken)
+        // The server token must be the user's own: their plex.tv token only for a server they own.
+        val serverToken = PlexAuth.serverToken(server, userToken)
+            ?: throw ProviderException("That user doesn't have access to ${config.displayName}.")
+        val fresh = PlexAuth.configFor(server.copy(accessToken = serverToken), accountToken)
         return listOf(
             fresh.copy(
                 displayName = config.displayName,
-                values = fresh.values + mapOf(PlexKeys.HOME_USER to profileId, PlexKeys.USER_TOKEN to userToken) +
-                    // The server token must be the user's own (or the account's for the admin).
-                    mapOf(PlexKeys.SERVER_TOKEN to (server.accessToken ?: userToken)),
+                values = fresh.values + mapOf(PlexKeys.HOME_USER to profileId, PlexKeys.USER_TOKEN to userToken),
             ),
         )
     }

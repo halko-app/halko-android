@@ -33,7 +33,7 @@ internal class PlexAuth(private val http: PlexHttp) : DeviceCodeAuth {
         val pin = PlexJson.decodeReply(PlexPin.serializer(), http.get("$PINS_URL/$pinId".toHttpUrl(), token = null), "Plex")
         val accountToken = pin.authToken?.takeIf { it.isNotBlank() } ?: return null
         return http.resources(accountToken)
-            .filter { it.isServer }
+            .filter { it.isServer && serverToken(it, accountToken) != null }
             .map { configFor(it, accountToken) }
     }
 
@@ -51,6 +51,14 @@ internal class PlexAuth(private val http: PlexHttp) : DeviceCodeAuth {
         private const val DEFAULT_EXPIRY_S = 900
         private const val POLL_INTERVAL_MS = 2_000L
 
+        /**
+         * The token [server] is used with: its own, or for a server the account owns, the account's. A server shared by
+         * someone else never gets the account's plex.tv token, which would let its owner act as this account: without its
+         * own token it is left out (null).
+         */
+        internal fun serverToken(server: PlexResource, accountToken: String): String? =
+            server.accessToken?.takeIf { it.isNotBlank() } ?: accountToken.takeIf { server.owned }
+
         internal fun configFor(server: PlexResource, accountToken: String) = SourceConfig(
             id = SourceId("${PlexSourceFactory.KIND}:${server.clientIdentifier}"),
             factoryKind = PlexSourceFactory.KIND,
@@ -59,8 +67,7 @@ internal class PlexAuth(private val http: PlexHttp) : DeviceCodeAuth {
                 PlexKeys.MACHINE_ID to server.clientIdentifier,
                 PlexKeys.OWNED to server.owned.toString(),
                 PlexKeys.ACCOUNT_TOKEN to accountToken,
-                // Shared servers have their own token; owned servers accept the account token.
-                PlexKeys.SERVER_TOKEN to (server.accessToken ?: accountToken),
+                PlexKeys.SERVER_TOKEN to requireNotNull(serverToken(server, accountToken)) { "No token for a shared server" },
                 PlexKeys.CONNECTIONS to PlexJson.encodeToString(
                     kotlinx.serialization.builtins.ListSerializer(PlexConnection.serializer()),
                     server.connections,

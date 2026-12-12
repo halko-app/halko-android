@@ -23,18 +23,22 @@ class PlexSyncLookupTest {
         val asked = mutableListOf<Pair<MediaType, ExternalIds>>()
     }
 
-    private fun sync(calls: Calls, catalogued: Map<Pair<MediaType, ExternalIds>, String>, now: () -> Long = { 0L }) = PlexSync(
+    /** [later] are episodes the server lists only from its second answer on (added after the first read). */
+    private fun sync(
+        calls: Calls,
+        catalogued: Map<Pair<MediaType, ExternalIds>, String>,
+        now: () -> Long = { 0L },
+        later: List<PlexMetadata> = emptyList(),
+    ) = PlexSync(
         source = den,
         fetch = { path, _ ->
             calls.fetched += path
-            PlexContainer(
-                size = 3,
-                metadata = listOf(
-                    PlexMetadata(ratingKey = "e11", type = "episode", parentIndex = 1, index = 1),
-                    PlexMetadata(ratingKey = "e12", type = "episode", parentIndex = 1, index = 2),
-                    PlexMetadata(ratingKey = "e21", type = "episode", parentIndex = 2, index = 1),
-                ),
-            )
+            val episodes = listOf(
+                PlexMetadata(ratingKey = "e11", type = "episode", parentIndex = 1, index = 1),
+                PlexMetadata(ratingKey = "e12", type = "episode", parentIndex = 1, index = 2),
+                PlexMetadata(ratingKey = "e21", type = "episode", parentIndex = 2, index = 1),
+            ) + if (calls.fetched.size > 1) later else emptyList()
+            PlexContainer(size = episodes.size, metadata = episodes)
         },
         sections = { error("the library must not be listed to find a title") },
         catalog = { type, ids ->
@@ -83,10 +87,11 @@ class PlexSyncLookupTest {
     fun anEpisodeAddedLaterIsFoundByReadingTheListAgainAfterTenMinutes() = runBlocking {
         val calls = Calls()
         var clock = 0L
-        val s = sync(calls, mapOf((MediaType.SHOW to show) to "s1"), now = { clock })
+        val added = PlexMetadata(ratingKey = "e99", type = "episode", parentIndex = 9, index = 9)
+        val s = sync(calls, mapOf((MediaType.SHOW to show) to "s1"), now = { clock }, later = listOf(added))
         assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = 9, episode = 9)))
         clock = 11 * 60 * 1000L
-        assertNull(s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = 9, episode = 9)))
+        assertEquals(MediaRef(den, "e99"), s.findLocal(SyncIdentity(MediaType.EPISODE, show, season = 9, episode = 9)))
         assertEquals(listOf("/library/metadata/s1/allLeaves", "/library/metadata/s1/allLeaves"), calls.fetched)
     }
     @Test

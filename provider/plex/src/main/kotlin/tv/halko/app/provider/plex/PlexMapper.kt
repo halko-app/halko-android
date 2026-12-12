@@ -17,7 +17,7 @@ import tv.halko.app.core.model.plainText
 /** Converts Plex metadata into Halko's model. Image URLs carry the token so any image loader can fetch them. */
 internal class PlexMapper(
     val source: SourceId,
-    private val base: HttpUrl,
+    val base: HttpUrl,
     private val token: String,
     val sizes: tv.halko.app.provider.ArtworkSizes = tv.halko.app.provider.ArtworkSizes(),
 ) {
@@ -132,6 +132,8 @@ internal class PlexMapper(
             else -> MediaType.OTHER
         }
 
+        private val IMDB_ID = Regex("tt\\d+")
+
         /** Parses Plex `Guid` entries such as `imdb://tt0111161`, `tmdb://278`, `tvdb://81189`. */
         fun externalIds(guids: List<String>): ExternalIds {
             var imdb: String? = null
@@ -140,10 +142,11 @@ internal class PlexMapper(
             for (g in guids) {
                 val scheme = g.substringBefore("://", missingDelimiterValue = "")
                 val value = g.substringAfter("://")
+                // An empty or malformed id is skipped, and never replaces a good one read before it.
                 when (scheme) {
-                    "imdb" -> imdb = value
-                    "tmdb" -> tmdb = value.toLongOrNull()
-                    "tvdb" -> tvdb = value.toLongOrNull()
+                    "imdb" -> value.takeIf { IMDB_ID.matches(it) }?.let { imdb = it }
+                    "tmdb" -> value.toLongOrNull()?.takeIf { it > 0 }?.let { tmdb = it }
+                    "tvdb" -> value.toLongOrNull()?.takeIf { it > 0 }?.let { tvdb = it }
                 }
             }
             return ExternalIds(imdb = imdb, tmdb = tmdb, tvdb = tvdb)
