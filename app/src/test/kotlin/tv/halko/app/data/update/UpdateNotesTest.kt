@@ -100,5 +100,6 @@ class UpdateNotesTest {
         val body = "![Menu](https://example.com/${"a".repeat(500)})\n".repeat(limit / 4)
         assertTrue(UpdateNotes.plain(body).length >= limit)
         assertTrue(UpdateNotes.plainShort(body).length < limit)
+        assertEquals(UpdateNotes.plain(body.take(limit * 2)).take(limit), UpdateNotes.plainShort(body))
     }
 }

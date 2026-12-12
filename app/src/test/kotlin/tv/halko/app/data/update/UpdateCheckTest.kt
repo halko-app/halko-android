@@ -23,6 +23,7 @@ class UpdateCheckTest {
     private val update = AvailableUpdate("2", "", false, "", 1, "")
     private val state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     private val prompt = MutableStateFlow<AvailableUpdate?>(null)
+    private val turns = CheckTurns()
 
     @Test
     fun `a second install cannot start during a download or installation`() {
@@ -37,14 +38,14 @@ class UpdateCheckTest {
     fun `a late check cannot replace an install or prompt for it`() = runTest {
         for (during in listOf(UpdateState.Downloading(update, 0f), UpdateState.Installing(update), UpdateState.NeedsPermission(update))) {
             state.value = UpdateState.Idle
-            state.checkForUpdate(true, prompt) {
+            state.checkForUpdate(true, prompt, turns) {
                 state.value = during
                 update
             }
             assertEquals(during, state.value)
             assertNull(prompt.value)
             state.value = UpdateState.Idle
-            state.checkForUpdate(false, prompt) {
+            state.checkForUpdate(false, prompt, turns) {
                 state.value = during
                 error("offline")
             }
@@ -56,9 +57,41 @@ class UpdateCheckTest {
     fun `a check still runs while the install permission is wanted`() = runTest {
         val newer = update.copy(version = "3")
         state.value = UpdateState.NeedsPermission(update)
-        state.checkForUpdate(true, prompt) { newer }
+        state.checkForUpdate(true, prompt, turns) { newer }
         assertEquals(UpdateState.Available(newer), state.value)
         assertEquals(newer, prompt.value)
+    }
+
+    @Test
+    fun `only the newest check writes, and a background check waits for the viewer's`() = runTest {
+        val older = update.copy(version = "3")
+        val newer = update.copy(version = "4")
+        state.value = UpdateState.Available(update)
+        state.checkForUpdate(false, prompt, turns) {
+            // The viewer checks again (another channel) while this one waits, and that one answers first.
+            state.checkForUpdate(false, prompt, turns) { newer }
+            older
+        }
+        assertEquals(UpdateState.Available(newer), state.value)
+        state.value = UpdateState.Checking
+        var asked = false
+        state.checkForUpdate(true, prompt, turns) { asked = true; null }
+        assertFalse(asked)
+    }
+
+    @Test
+    fun `cancelling an overtaken check leaves the newer one alone`() = runTest {
+        val newer = update.copy(version = "4")
+        state.value = UpdateState.Available(update)
+        try {
+            state.checkForUpdate(false, prompt, turns) {
+                state.checkForUpdate(false, prompt, turns) { newer }
+                throw CancellationException()
+            }
+        } catch (e: CancellationException) {
+            // The older check was cancelled after the newer one answered.
+        }
+        assertEquals(UpdateState.Available(newer), state.value)
     }
 
     @Test
@@ -75,7 +108,7 @@ class UpdateCheckTest {
         for (install in listOf(false, true)) {
             state.value = offer
             try {
-                state.checkForUpdate(false, prompt) {
+                state.checkForUpdate(false, prompt, turns) {
                     assertEquals(UpdateState.Checking, state.value)
                     if (install) state.beginInstall(update) { true }
                     throw CancellationException()

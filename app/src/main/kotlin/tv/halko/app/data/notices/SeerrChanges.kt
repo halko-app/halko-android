@@ -135,7 +135,8 @@ object SeerrChanges {
         val held = ids.associateWith { id ->
             (before?.seen?.get(id) ?: SeerrSeen(SeerrStage.PENDING)).copy(retry = true)
         }
-        return next.copy(seen = next.seen + held)
+        // Held back after compare's limit was applied, so apply it again.
+        return bounded(next.copy(seen = next.seen + held))
     }
 
     private fun bounded(w: SeerrWatch): SeerrWatch {

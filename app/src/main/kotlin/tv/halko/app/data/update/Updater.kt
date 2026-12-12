@@ -122,31 +122,39 @@ internal fun MutableStateFlow<UpdateState>.beginInstall(update: AvailableUpdate,
         permitted
     }
 
+/** Which check is the newest, and what "Checking" stands in for; read and written only while holding the state. */
+internal class CheckTurns {
+    var latest = 0L
+    var restore: UpdateState = UpdateState.Idle
+}
+
 internal suspend fun MutableStateFlow<UpdateState>.checkForUpdate(
     quiet: Boolean,
     prompt: MutableStateFlow<AvailableUpdate?>,
+    turns: CheckTurns,
     fetch: suspend () -> AvailableUpdate?,
 ) {
-    // A check may run while Android's permission is still wanted: a box left on that screen for days must still hear of
-    // a newer update. What it writes back depends only on whether the state moved while the servers answered.
-    val before = synchronized(this) {
+    // Only the newest check may write: an older one (another channel, a background check overtaken by the viewer's own)
+    // is dropped. A background check never starts while the viewer is checking. A check may run while Android's
+    // permission is still wanted, so a box left on that screen for days still hears of a newer update.
+    val (mine, expected) = synchronized(this) {
         val current = value
-        if (current.busy) return
+        if (current.busy || (quiet && current == UpdateState.Checking)) return
+        if (current != UpdateState.Checking) turns.restore = current
         if (!quiet) value = UpdateState.Checking
-        current
+        ++turns.latest to (if (quiet) current else UpdateState.Checking)
     }
-    val mine = if (quiet) before else UpdateState.Checking
     val result = try {
         fetch()?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
     } catch (e: kotlinx.coroutines.CancellationException) {
-        if (!quiet) compareAndSet(UpdateState.Checking, before)
+        synchronized(this) { if (turns.latest == mine && value == UpdateState.Checking) value = turns.restore }
         throw e
     } catch (e: Exception) {
         if (quiet) UpdateState.Idle else UpdateState.Failed(e.message ?: "Couldn't check for updates.")
     }
     // An install, or its permission request, started meanwhile wins: the result and its prompt are dropped together.
     synchronized(this) {
-        if (value != mine) return
+        if (turns.latest != mine || value != expected) return
         value = result
         if (quiet && result is UpdateState.Available) prompt.value = result.update
     }
@@ -196,6 +204,8 @@ class Updater(
 
     val installedVersion: String = BuildConfig.VERSION_NAME
 
+    private val turns = CheckTurns()
+
     private val _prompt = MutableStateFlow<AvailableUpdate?>(null)
     /** Set by the background check so the app can offer the update once. */
     val prompt: StateFlow<AvailableUpdate?> = _prompt.asStateFlow()
@@ -236,7 +246,7 @@ class Updater(
 
     /** [quiet] checks don't surface errors (no network at start-up is normal). */
     suspend fun check(quiet: Boolean = false) {
-        _state.checkForUpdate(quiet, _prompt) {
+        _state.checkForUpdate(quiet, _prompt, turns) {
             val beta = dataStore.betaChannel()
             val installed = versionCode(installedVersion)
             val abis = android.os.Build.SUPPORTED_ABIS.toList()
