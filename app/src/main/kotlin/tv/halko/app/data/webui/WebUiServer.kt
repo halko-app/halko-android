@@ -261,6 +261,7 @@ internal class WebUiServer(
                 }
                 parts.size == 3 && parts[0] == "trackers" && parts[2] == "client" && method == Method.POST -> {
                     val t = tracker(parts[1])
+                    if (!t.ownClientId) throw HttpError(Response.Status.BAD_REQUEST, "${t.label} doesn't use a client ID of your own.")
                     // Empty takes the saved ID away. A refused one is reported, not shown as saved.
                     c.syncManager.trackers.setClientId(t, body(s).present("clientId"))?.let { throw HttpError(Response.Status.BAD_REQUEST, it) }
                     ok(keys())
@@ -281,7 +282,7 @@ internal class WebUiServer(
                     val id = b.string("id")
                     val current = c.onlineLists.lists.first().firstOrNull { it.id == id }
                     // The box's new state, so two browsers asking for "on" both end with it on (older pages send none: flip).
-                    val want = b.bool("on") ?: (current == null)
+                    val want = b.boolOrAbsent("on") ?: (current == null)
                     if (!want) {
                         current?.let { c.onlineLists.setOn(it, false) }
                     } else if (current == null) {
@@ -312,7 +313,7 @@ internal class WebUiServer(
                 path == "/api/lists/home" && method == Method.POST -> {
                     val b = body(s)
                     val key = tv.halko.app.data.settings.HomeRowPref.ONLINE_PREFIX + b.string("id")
-                    val shown = b.bool("shown")
+                    val shown = b.boolOrAbsent("shown")
                     c.settings.updateHomeLayout { if (shown != null) it.withShown(key, shown) else it.toggled(key) }
                     ok(onlineLists(token))
                 }
@@ -335,7 +336,8 @@ internal class WebUiServer(
                 }
                 path == "/api/lists/refresh" && method == Method.POST -> {
                     val id = body(s).string("id")
-                    if (c.onlineLists.lists.first().none { it.id == id }) throw HttpError(Response.Status.NOT_FOUND, "That list has been removed.")
+                    val list = c.onlineLists.lists.first().firstOrNull { it.id == id } ?: throw HttpError(Response.Status.NOT_FOUND, "That list has been removed.")
+                    if (list.source.isUpload) throw HttpError(Response.Status.BAD_REQUEST, "An uploaded list is changed by uploading it again.")
                     c.onlineLists.refresh(id, force = true)
                     // A failed read keeps the old titles and records why; say so rather than "Refreshed".
                     c.onlineLists.status.value[id]?.error?.let { throw HttpError(Response.Status.SERVICE_UNAVAILABLE, it) }
@@ -716,8 +718,9 @@ internal class WebUiServer(
     }
 
     /**
-     * True while [link]'s servers may be added: web configuration is still on, and nobody switched profile on the TV since
-     * it began (they would go to the wrong person). Checked again under the lock a profile switch takes.
+     * True while [link]'s servers may be added: web configuration is still on, and the profile in use is the one that started
+     * it (otherwise they would go to the wrong person; switching away and back is fine). Checked again under the lock a
+     * profile switch takes.
      */
     @Volatile private var stopped = false
 
@@ -1148,6 +1151,10 @@ internal class WebUiServer(
         (this[key] as? JsonObject)?.mapValues { (_, v) -> (v as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
 
     private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+
+    /** Null only when [key] is absent; anything there that isn't true or false is refused rather than read as absent. */
+    private fun JsonObject.boolOrAbsent(key: String): Boolean? =
+        if (key !in this) null else bool(key) ?: throw HttpError(Response.Status.BAD_REQUEST, "$key must be true or false.")
     private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
     private fun JsonObject.index(key: String, size: Int): Int? = int(key)?.takeIf { it in 0 until size }
 
