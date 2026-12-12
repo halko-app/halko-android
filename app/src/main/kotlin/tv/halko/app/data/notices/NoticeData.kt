@@ -158,12 +158,10 @@ object NoticeMerge {
         return data.copy(items = (data.items.filter { it.origin != origin } + prune(mine + added, now)).sortedByDescending { it.notice.atEpochMs })
     }
 
-    /** Seerr's notices age out by the same rule as a server's, whether or not Seerr has told anything new. */
+    /** Notices age out even when their server hasn't answered. */
     fun ageOut(data: NoticeData, now: Long): NoticeData {
-        val mine = data.items.filter { it.origin == SEERR }
-        val kept = prune(mine, now)
-        if (kept.size == mine.size) return data
-        return data.copy(items = (data.items.filter { it.origin != SEERR } + kept).sortedByDescending { it.notice.atEpochMs })
+        val kept = data.items.groupBy { it.origin }.values.flatMap { prune(it, now) }
+        return if (kept.size == data.items.size) data else data.copy(items = kept.sortedByDescending { it.notice.atEpochMs })
     }
 
     /** A row read in one place is read: its other notices are marked to match, and their servers told. */

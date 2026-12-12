@@ -162,4 +162,11 @@ class SeerrChangesTest {
         assertTrue(1_000L in w.seen)
         assertTrue(1L !in w.seen)
     }
+
+    @Test
+    fun `a request saved before lookups were recorded still decodes`() {
+        val old = """{"stage":"APPROVED"}"""
+        val seen = kotlinx.serialization.json.Json.decodeFromString(SeerrSeen.serializer(), old)
+        assertEquals(SeerrSeen(SeerrStage.APPROVED), seen)
+    }
 }

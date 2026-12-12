@@ -114,4 +114,11 @@ class NoticeMergeTest {
         assertEquals(d, NoticeCentre.decode(json))
         assertEquals(NoticeData(), NoticeCentre.decode("{not json"))
     }
+
+    @Test
+    fun `a server's notices age out even when it hasn't answered`() {
+        val data = NoticeMerge.merge(NoticeData(), "den", listOf(notice("a", now)), now)
+        assertEquals(1, data.items.size)
+        assertTrue(NoticeMerge.ageOut(data, now + 189 * day).items.isEmpty())
+    }
 }

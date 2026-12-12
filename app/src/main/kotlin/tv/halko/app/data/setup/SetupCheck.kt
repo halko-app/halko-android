@@ -14,6 +14,7 @@ import tv.halko.app.provider.HdrFormats
 import tv.halko.app.provider.HdrSupport
 import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.ProviderException
+import tv.halko.app.provider.ServerRefusal
 import tv.halko.app.provider.jellyfin.JfHttpException
 import tv.halko.app.provider.plex.PlexHttpException
 import tv.halko.app.provider.silo.SiloHttpException
@@ -81,6 +82,12 @@ object SetupCheck {
     }
 
     private fun refusal(e: Exception): String {
+        when ((e as? ServerRefusal)?.kind) {
+            ServerRefusal.Kind.PROFILE_PIN -> return "It wants this profile's PIN before it will answer."
+            ServerRefusal.Kind.FEATURE_OFF -> return "A feature Halko needs is turned off on the server."
+            ServerRefusal.Kind.UPDATE_NEEDED -> return "It needs a newer version of Halko."
+            else -> Unit
+        }
         val code = when (e) {
             is SiloHttpException -> e.code
             is PlexHttpException -> e.code
