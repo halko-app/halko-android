@@ -40,6 +40,15 @@ android {
         version = release(37) { minorApiLevel = 1 }
     }
 
+    // Security checks fail the build (lint.xml) and cover the library modules too; older findings of other kinds are
+    // in lint-baseline.xml, so only new errors fail it (new warnings are reported).
+    lint {
+        lintConfig = file("lint.xml")
+        baseline = file("lint-baseline.xml")
+        checkDependencies = true
+        abortOnError = true
+    }
+
     defaultConfig {
         applicationId = "tv.halko.app"
         minSdk = 28

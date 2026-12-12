@@ -43,3 +43,7 @@ jobs:
 
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
+
+      # Security checks are fatal (app/lint.xml); older findings of other kinds are in app/lint-baseline.xml.
+      - name: Android Lint
+        run: ./gradlew :app:lintDebug --stacktrace

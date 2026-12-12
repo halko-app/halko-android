@@ -11,4 +11,11 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
+    alias(libs.plugins.android.lint) apply false
+}
+
+// Android Lint also checks the plain Kotlin modules (providers, sync, core), so the app's lint run covers their
+// network and storage code too (app/lint.xml).
+subprojects {
+    plugins.withId("org.jetbrains.kotlin.jvm") { apply(plugin = "com.android.lint") }
 }

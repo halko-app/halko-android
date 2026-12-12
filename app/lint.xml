@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Android Lint settings. Each security check below is an error or fatal, so a build with one of these problems
+     fails, even when it is new code in a library module. Existing findings of other kinds are listed in
+     lint-baseline.xml so that only new errors fail (warnings are reported, not fatal); fix one and remove its entry
+     rather than adding to the list. -->
+<lint>
+    <!-- TLS and certificates -->
+    <issue id="TrustAllX509TrustManager" severity="fatal" />
+    <issue id="BadHostnameVerifier" severity="fatal" />
+    <issue id="SSLCertificateSocketFactoryCreateSocket" severity="fatal" />
+    <issue id="SSLCertificateSocketFactoryGetInsecure" severity="fatal" />
+    <issue id="AcceptsUserCertificates" severity="fatal" />
+    <issue id="InsecureBaseConfiguration" severity="error" />
+
+    <!-- What other apps can reach -->
+    <issue id="ExportedContentProvider" severity="fatal" />
+    <issue id="ExportedReceiver" severity="fatal" />
+    <issue id="ExportedService" severity="fatal" />
+    <issue id="IntentFilterExportedReceiver" severity="fatal" />
+    <issue id="UnprotectedSMSBroadcastReceiver" severity="fatal" />
+    <issue id="UnsafeProtectedBroadcastReceiver" severity="fatal" />
+    <issue id="UnsafeIntentLaunch" severity="fatal" />
+    <issue id="UnspecifiedImmutableFlag" severity="fatal" />
+    <issue id="MutableImplicitPendingIntent" severity="fatal" />
+    <issue id="UnspecifiedRegisterReceiverFlag" severity="fatal" />
+
+    <!-- WebView (the app has none) -->
+    <issue id="SetJavaScriptEnabled" severity="fatal" />
+    <issue id="AddJavascriptInterface" severity="fatal" />
+    <issue id="JavascriptInterface" severity="fatal" />
+
+    <!-- Storage, code loading and crypto -->
+    <issue id="WorldReadableFiles" severity="fatal" />
+    <issue id="WorldWriteableFiles" severity="fatal" />
+    <issue id="UnsafeDynamicallyLoadedCode" severity="fatal" />
+    <issue id="UnsafeNativeCodeLocation" severity="fatal" />
+    <issue id="HardcodedDebugMode" severity="fatal" />
+    <issue id="SecureRandom" severity="fatal" />
+    <issue id="GetInstance" severity="fatal" />
+    <issue id="PackageManagerGetSignatures" severity="error" />
+    <issue id="AllowBackup" severity="error" />
+</lint>
