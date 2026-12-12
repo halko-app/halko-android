@@ -43,8 +43,9 @@ object SeerrNotices {
         val same = watch?.takeIf { it.server == reader.server && it.userId == reader.userId }
         val found = mutableListOf<SeerrRequest>()
         val gone = mutableSetOf<Long>()
-        for (id in SeerrChanges.toLookUp(same, page)) {
-            // A request Seerr answers for but that can't be read is neither found nor gone: asked again next time.
+        val lookups = SeerrChanges.toLookUp(same, page)
+        for (id in lookups) {
+            // A request Seerr answers for but that can't be read is neither found nor gone: asked again in turn.
             val request = try {
                 reader.byId(id)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -81,7 +82,10 @@ object SeerrNotices {
                 about = about,
             )
         }
-        return SeerrChanges.untell(next, same, untold) to notices
+        val kept = SeerrChanges.untell(next, same, untold)
+        // Even a request Seerr couldn't read has had its turn.
+        val seen = kept.seen.mapValues { (id, request) -> if (id in lookups) request.copy(lookedAt = now) else request }
+        return kept.copy(seen = seen) to notices
     }
 
     /** Seerr can't be reached or won't take the sign-in: the whole check waits for the next. */

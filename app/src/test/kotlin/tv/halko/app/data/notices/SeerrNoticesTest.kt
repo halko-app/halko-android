@@ -109,6 +109,22 @@ class SeerrNoticesTest {
         val (held, told) = SeerrNotices.check(watch, seerr, now + 1)
         assertTrue(told.isEmpty())
         seerr.broken.clear()
-        assertEquals(listOf("request:s1:2:request_ready"), SeerrNotices.check(held, seerr, now + 2).second.map { it.id })
+        seerr.requests += movie(3, status = 1)
+        seerr.pageSize = 1
+        val (next, later) = SeerrNotices.check(held, seerr, now + 2)
+        assertEquals(listOf(2L), seerr.looked)
+        assertEquals(listOf("request:s1:2:request_ready"), later.map { it.id })
+        assertTrue(SeerrChanges.toLookUp(next, emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `eleven approved requests off the page all get a turn within two checks`() = runBlocking {
+        val seerr = FakeSeerr((1L..12L).map { movie(it, status = 2) })
+        val baseline = SeerrNotices.check(null, seerr, now).first
+        seerr.pageSize = 1
+        val next = SeerrNotices.check(baseline, seerr, now + 1).first
+        assertEquals(10, seerr.looked.size)
+        SeerrNotices.check(next, seerr, now + 2)
+        assertEquals((1L..11L).toSet(), seerr.looked.toSet())
     }
 }

@@ -24,10 +24,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -44,6 +47,7 @@ import okhttp3.ResponseBody
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 @Serializable
 internal data class GhAsset(
@@ -104,6 +108,62 @@ internal fun afterInstall(state: UpdateState, status: Int): UpdateState {
         else -> UpdateState.Failed("The update couldn't be installed.")
     }
 }
+
+private const val SOURCE_TIMEOUT_MS = 45_000L
+
+private val UpdateState.busy: Boolean
+    get() = this is UpdateState.Downloading || this is UpdateState.Installing
+
+internal fun MutableStateFlow<UpdateState>.beginInstall(update: AvailableUpdate, allowed: () -> Boolean): Boolean =
+    synchronized(this) {
+        if (value.busy) return false
+        val permitted = allowed()
+        value = if (permitted) UpdateState.Downloading(update, 0f) else UpdateState.NeedsPermission(update)
+        permitted
+    }
+
+internal suspend fun MutableStateFlow<UpdateState>.checkForUpdate(
+    quiet: Boolean,
+    prompt: MutableStateFlow<AvailableUpdate?>,
+    fetch: suspend () -> AvailableUpdate?,
+) {
+    // A check may run while Android's permission is still wanted: a box left on that screen for days must still hear of
+    // a newer update. What it writes back depends only on whether the state moved while the servers answered.
+    val before = synchronized(this) {
+        val current = value
+        if (current.busy) return
+        if (!quiet) value = UpdateState.Checking
+        current
+    }
+    val mine = if (quiet) before else UpdateState.Checking
+    val result = try {
+        fetch()?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        if (!quiet) compareAndSet(UpdateState.Checking, before)
+        throw e
+    } catch (e: Exception) {
+        if (quiet) UpdateState.Idle else UpdateState.Failed(e.message ?: "Couldn't check for updates.")
+    }
+    // An install, or its permission request, started meanwhile wins: the result and its prompt are dropped together.
+    synchronized(this) {
+        if (value != mine) return
+        value = result
+        if (quiet && result is UpdateState.Available) prompt.value = result.update
+    }
+}
+
+internal suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+    withTimeoutOrNull(SOURCE_TIMEOUT_MS) { Result.success(block()) }
+        ?: Result.failure(IllegalStateException("The update server took too long to answer."))
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
+private val BETA = booleanPreferencesKey("update_beta_channel")
+
+internal suspend fun DataStore<Preferences>.betaChannel(): Boolean = data.first()[BETA] ?: false
 
 data class UpdateSettings(val betaChannel: Boolean = false, val autoCheck: Boolean = true)
 
@@ -176,10 +236,8 @@ class Updater(
 
     /** [quiet] checks don't surface errors (no network at start-up is normal). */
     suspend fun check(quiet: Boolean = false) {
-        if (_state.value is UpdateState.Downloading || _state.value is UpdateState.Installing) return
-        if (!quiet) _state.value = UpdateState.Checking
-        try {
-            val beta = settings.value.betaChannel
+        _state.checkForUpdate(quiet, _prompt) {
+            val beta = dataStore.betaChannel()
             val installed = versionCode(installedVersion)
             val abis = android.os.Build.SUPPORTED_ABIS.toList()
             // Both sources are asked every time: one that is stale, stuck or wrong can't hold anyone back unseen.
@@ -188,28 +246,21 @@ class Updater(
                 val github = async { attempt { runInterruptible(Dispatchers.IO) { fetchGithubOffer(beta, installed, abis) } } }
                 host.await() to github.await()
             }
-            val update = UpdateSources.combine(fromHost, fromGithub).getOrThrow()
-            _state.value = update?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
-            if (quiet && update != null) _prompt.value = update
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _state.value = if (quiet) UpdateState.Idle else UpdateState.Failed(e.message ?: "Couldn't check for updates.")
+            UpdateSources.combine(fromHost, fromGithub).getOrThrow()
         }
     }
 
-    private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
-        Result.success(block())
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Result.failure(e)
+    // Interrupting the thread alone needn't stop a blocking socket read.
+    private fun OkHttpClient.fetchList(request: Request): Response {
+        val call = newCall(request)
+        call.timeout().deadline(SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        return call.execute()
     }
 
     /** What halko.tv's list offers this device, or null for nothing newer. Throws when the list can't be read. */
     private fun fetchHostOffer(beta: Boolean, installed: Long, abis: List<String>): AvailableUpdate? {
         val request = Request.Builder().url(listUrl).build()
-        val text = direct.newCall(request).execute().use { r ->
+        val text = direct.fetchList(request).use { r ->
             if (!r.isSuccessful) throw IllegalStateException("The update server returned HTTP ${r.code}.")
             readLimited(r.body, UpdateSources.MAX_LIST_BYTES)
         }
@@ -222,7 +273,7 @@ class Updater(
             .url("https://api.github.com/repos/$repo/releases?per_page=20")
             .header("Accept", "application/vnd.github+json")
             .build()
-        val releases = http.newCall(request).execute().use { r ->
+        val releases = http.fetchList(request).use { r ->
             if (r.code == 404) throw IllegalStateException("No public releases found for $repo.")
             if (!r.isSuccessful) throw IllegalStateException("The update server returned HTTP ${r.code}.")
             json.decodeFromString(ListSerializer(GhRelease.serializer()), readLimited(r.body, UpdateSources.MAX_GITHUB_LIST_BYTES))
@@ -232,10 +283,7 @@ class Updater(
 
     /** Downloads, verifies and installs [update]. */
     fun install(update: AvailableUpdate) {
-        if (!context.packageManager.canRequestPackageInstalls()) {
-            _state.value = UpdateState.NeedsPermission(update)
-            return
-        }
+        if (!_state.beginInstall(update) { context.packageManager.canRequestPackageInstalls() }) return
         scope.launch {
             try {
                 val file = download(update)
@@ -251,7 +299,7 @@ class Updater(
 
     /** Android's answer to the install, from [InstallResultReceiver]. */
     fun installResult(status: Int) {
-        _state.value = afterInstall(_state.value, status)
+        _state.update { afterInstall(it, status) }
     }
 
     /** Opens Android's "Install unknown apps" page for Halko. */
@@ -285,7 +333,8 @@ class Updater(
 
     private suspend fun fetchChecked(update: AvailableUpdate): File {
         val file = fetchApk(update)
-        runInterruptible(Dispatchers.IO) { verifyDownload(file, update) }
+        val beta = dataStore.betaChannel()
+        runInterruptible(Dispatchers.IO) { verifyDownload(file, update, beta) }
         return file
     }
 
@@ -343,7 +392,7 @@ class Updater(
     }
 
     /** Throws, and deletes [file], unless it is safe to install as [offered]. */
-    private fun verifyDownload(file: File, offered: AvailableUpdate) {
+    private fun verifyDownload(file: File, offered: AvailableUpdate, beta: Boolean) {
         // The checksum comes from the same place as the APK, so it only proves the download is whole. What makes it safe
         // to install is here: it must be Halko, the version offered, newer, on the right channel and signed by the key
         // the installed app has. Android enforces the key itself too, and the session is pinned to Halko's package.
@@ -354,7 +403,7 @@ class Updater(
         // Some Android 9 to 11 builds return nothing when an APK file is asked for its certificates: read it without them
         // then, and leave the key to Android's own check, which still applies.
         val downloaded = factsOf(pm.getPackageArchiveInfo(file.path, flags) ?: pm.getPackageArchiveInfo(file.path, 0))
-        UpdateSources.refusal(downloaded, own, offered, settings.value.betaChannel)?.let { problem ->
+        UpdateSources.refusal(downloaded, own, offered, beta)?.let { problem ->
             file.delete()
             throw IllegalStateException(problem)
         }
@@ -366,17 +415,24 @@ class Updater(
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
         val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            session.openWrite("halko.apk", 0, file.length()).use { out ->
-                file.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        var committed = false
+        try {
+            installer.openSession(sessionId).use { session ->
+                session.openWrite("halko.apk", 0, file.length()).use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val intent = Intent(context, InstallResultReceiver::class.java)
+                val pending = PendingIntent.getBroadcast(
+                    context, sessionId, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                session.commit(pending.intentSender)
+                committed = true
             }
-            val intent = Intent(context, InstallResultReceiver::class.java)
-            val pending = PendingIntent.getBroadcast(
-                context, sessionId, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            session.commit(pending.intentSender)
+        } catch (e: Throwable) {
+            if (!committed) runCatching { installer.abandonSession(sessionId) }
+            throw e
         }
     }
 
@@ -449,7 +505,6 @@ class Updater(
             else -> "The download isn't Halko, so it was discarded."
         }
 
-        private val BETA = booleanPreferencesKey("update_beta_channel")
         private val AUTO = booleanPreferencesKey("update_auto_check")
         private const val START_DELAY_MS = 20_000L
         private const val RECHECK_MS = 24 * 60 * 60_000L

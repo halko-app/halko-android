@@ -54,10 +54,14 @@ class NoticeCentre(
 
     private suspend fun read(profileId: String): NoticeData = decode(dataStore.data.first()[key(profileId)])
 
+    // Only touched inside DataStore edits, so a late check can't undo a removal.
+    private val forgotten = mutableSetOf<String>()
+
     private suspend fun change(profileId: String, change: (NoticeData) -> NoticeData): NoticeData {
         val k = key(profileId)
         var result = NoticeData()
         dataStore.edit { p ->
+            if (profileId in forgotten) return@edit
             result = change(decode(p[k]))
             p[k] = json.encodeToString(NoticeData.serializer(), result)
         }
@@ -136,12 +140,20 @@ class NoticeCentre(
 
     /** Deletes a removed profile's notifications. */
     suspend fun forget(profileId: String) {
-        dataStore.edit { it.remove(key(profileId)) }
+        dataStore.edit {
+            forgotten += profileId
+            it.remove(key(profileId))
+        }
     }
 
     /** Deletes notifications of profiles not in [profileIds] (a removal whose clear-up failed). */
     suspend fun keepOnly(profileIds: () -> Set<String>) {
-        dataStore.edit { p -> ProfileManager.strayKeys(p, listOf(KEY), profileIds()).forEach { p.remove(stringPreferencesKey(it)) } }
+        dataStore.edit { p ->
+            ProfileManager.strayKeys(p, listOf(KEY), profileIds()).forEach { name ->
+                forgotten += name.removePrefix("$KEY@")
+                p.remove(stringPreferencesKey(name))
+            }
+        }
     }
 
     private suspend fun sendReads(profileId: String, servers: List<MediaSource>) {

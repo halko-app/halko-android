@@ -30,6 +30,7 @@ import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.jellyfin.JfHttpException
 import tv.halko.app.provider.plex.PlexHttpException
 import tv.halko.app.provider.silo.SiloHttpException
+import tv.halko.app.provider.silo.SiloProblem
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 
@@ -139,5 +140,17 @@ class SetupCheckTest {
         assertEquals("Turned off", SetupCheck.passthrough(facts.copy(passthroughMode = AudioPassthrough.OFF, passthrough = emptySet())).value)
         assertEquals("None", SetupCheck.passthrough(facts.copy(passthrough = emptySet())).value)
         assertTrue(SetupCheck.passthrough(facts.copy(passthroughMode = AudioPassthrough.ON)).detail!!.contains("Settings › Playback"))
+    }
+
+    @Test
+    fun `a specific refusal explains what to do even on a forbidden response`() = runTest {
+        val reasons = mapOf(
+            "profile_verification_required" to "It wants this profile's PIN before it will answer.",
+            "capability_disabled" to "A feature Halko needs is turned off on the server.",
+            "client_upgrade_required" to "It needs a newer version of Halko.",
+        )
+        for ((name, words) in reasons) {
+            assertEquals(ServerCheck.Refused(words), ask { throw SiloHttpException(403, "/x", SiloProblem(name, null)) })
+        }
     }
 }

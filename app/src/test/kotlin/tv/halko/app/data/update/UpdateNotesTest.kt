@@ -5,6 +5,7 @@
 package tv.halko.app.data.update
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateNotesTest {
@@ -91,5 +92,13 @@ class UpdateNotesTest {
         val short = UpdateNotes.plainShort(long)
         assertEquals(true, short.length <= UpdateSources.MAX_NOTES_CHARS)
         assertEquals(UpdateNotes.plain(long).take(UpdateSources.MAX_NOTES_CHARS), short)
+    }
+
+    @Test
+    fun `the raw notes are cut before long image addresses are stripped`() {
+        val limit = UpdateSources.MAX_NOTES_CHARS
+        val body = "![Menu](https://example.com/${"a".repeat(500)})\n".repeat(limit / 4)
+        assertTrue(UpdateNotes.plain(body).length >= limit)
+        assertTrue(UpdateNotes.plainShort(body).length < limit)
     }
 }

@@ -23,7 +23,12 @@ enum class SeerrStage {
 
 /** A request as last seen, and what the profile has been told about it. */
 @Serializable
-data class SeerrSeen(val stage: SeerrStage, val told: Set<NoticeKind> = emptySet())
+data class SeerrSeen(
+    val stage: SeerrStage,
+    val told: Set<NoticeKind> = emptySet(),
+    val lookedAt: Long = 0,
+    val retry: Boolean = false,
+)
 
 /** What Halko last saw of a profile's requests on one Seerr, as that Seerr's user: each check compares with it. */
 @Serializable
@@ -92,7 +97,7 @@ object SeerrChanges {
                 else -> kindFor(before?.stage, now)
             }?.takeIf { it !in before?.told.orEmpty() }
             if (kind != null) changes += SeerrChange(r, kind)
-            seen[r.id] = SeerrSeen(now, before?.told.orEmpty() + listOfNotNull(kind))
+            seen[r.id] = SeerrSeen(now, before?.told.orEmpty() + listOfNotNull(kind), before?.lookedAt ?: 0)
         }
         return bounded(same.copy(highestId = maxOf(same.highestId, highest), seen = seen)) to changes
     }
@@ -110,14 +115,15 @@ object SeerrChanges {
 
     /**
      * Requests to read one by one because the newest [page] doesn't hold them: approved ones whose title can arrive
-     * without the request itself changing (a season coming in, an older Seerr). A pending one moves to the top of the
-     * page whenever it changes, and a finished one has nothing left to tell. The newest first, at most [max].
+     * without the request itself changing (a season coming in, an older Seerr). Also retry news held back for a missing
+     * title. Read at most [max], starting with those that have waited longest.
      */
     fun toLookUp(watch: SeerrWatch?, page: List<SeerrRequest>, max: Int = 10): List<Long> {
         watch ?: return emptyList()
         val onPage = page.map { it.id }.toSet()
-        return watch.seen.filter { (id, s) -> id !in onPage && (s.stage == SeerrStage.APPROVED || s.stage == SeerrStage.PARTLY) }
-            .keys.sortedDescending().take(max)
+        return watch.seen.filter { (id, s) -> id !in onPage && (s.retry || s.stage == SeerrStage.APPROVED || s.stage == SeerrStage.PARTLY) }
+            .entries.sortedWith(compareBy<Map.Entry<Long, SeerrSeen>> { it.value.lookedAt }.thenByDescending { it.key })
+            .take(max).map { it.key }
     }
 
     /**
@@ -126,7 +132,10 @@ object SeerrChanges {
      */
     fun untell(next: SeerrWatch, before: SeerrWatch?, ids: Set<Long>): SeerrWatch {
         if (ids.isEmpty()) return next
-        return next.copy(seen = next.seen + ids.associateWith { before?.seen?.get(it) ?: SeerrSeen(SeerrStage.PENDING) })
+        val held = ids.associateWith { id ->
+            (before?.seen?.get(id) ?: SeerrSeen(SeerrStage.PENDING)).copy(retry = true)
+        }
+        return next.copy(seen = next.seen + held)
     }
 
     private fun bounded(w: SeerrWatch): SeerrWatch {
