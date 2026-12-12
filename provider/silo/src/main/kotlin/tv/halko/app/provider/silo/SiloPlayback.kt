@@ -587,12 +587,15 @@ internal class SiloPlaybackSession(
             AiSubtitleKind.TRANSCRIBE ->
                 SubtitleAiCreate(attempt.start.fileId, "transcribe_translate", -1, "", language, positionMs.coerceAtLeast(0) / 1000.0)
         }
+        val deadline = System.nanoTime() + AI_MAX_MS * 1_000_000
         var job = http.post("/api/v2/subtitles/ai/translate", SiloJson.encodeToString(SubtitleAiCreate.serializer(), body), SubtitleAiJobEnvelope.serializer()).job
         while (true) {
             when (job.status) {
                 "completed" -> return job.resultSubtitleId ?: throw ProviderException("The server finished without a subtitle.")
-                "failed", "cancelled" -> throw ProviderException(job.errorMessage?.takeIf { it.isNotBlank() } ?: "The server couldn't make the subtitles.")
+                "failed", "cancelled", "canceled", "expired", "error" ->
+                    throw ProviderException(job.errorMessage?.takeIf { it.isNotBlank() } ?: "The server couldn't make the subtitles.")
             }
+            if (System.nanoTime() - deadline > 0) throw ProviderException("The server took too long to make the subtitles.")
             progress(job.progress.toFloat().coerceIn(0f, 1f))
             kotlinx.coroutines.delay(AI_POLL_MS)
             job = http.get("/api/v2/subtitles/ai/jobs/${job.id}", emptyMap(), SubtitleAiJobEnvelope.serializer()).job
@@ -748,6 +751,9 @@ internal class SiloPlaybackSession(
         const val MAX_RECOVERIES = 8
         const val MAX_ATTEMPTED_KEYS = 16
         const val AI_POLL_MS = 3_000L
+
+        /** How long a subtitle job may run before the wait gives up: a whole film's transcription fits well inside it. */
+        const val AI_MAX_MS = 90 * 60_000L
         /** Picture subtitles, which can't be translated as text. */
         val IMAGE_CODECS = setOf("pgs", "hdmv_pgs_subtitle", "dvd_subtitle", "dvdsub", "dvb_subtitle", "vobsub")
     }

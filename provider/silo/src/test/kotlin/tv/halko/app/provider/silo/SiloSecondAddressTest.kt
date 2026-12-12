@@ -30,14 +30,18 @@ class SiloSecondAddressTest {
     private val sent = ArrayList<Request>()
 
     /** A Silo server whose profiles are [profiles]; null refuses the sign-in. */
-    private fun factory(profiles: String?) = SiloSourceFactory(
+    private fun factory(profiles: String?) = factory { path ->
+        when (path) {
+            "/api/v2/system/info" -> 200 to """{"server_version":"1","api_major":2}"""
+            "/api/v2/profiles" -> if (profiles == null) 401 to "{}" else 200 to profiles
+            else -> 404 to "{}"
+        }
+    }
+
+    private fun factory(route: (path: String) -> Pair<Int, String>) = SiloSourceFactory(
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request().also { sent += it }
-            val (code, body) = when (request.url.encodedPath) {
-                "/api/v2/system/info" -> 200 to """{"server_version":"1","api_major":2}"""
-                "/api/v2/profiles" -> if (profiles == null) 401 to "{}" else 200 to profiles
-                else -> 404 to "{}"
-            }
+            val (code, body) = route(request.url.encodedPath)
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("").body(body.toResponseBody()).build()
         }.build(),
     )
@@ -66,5 +70,32 @@ class SiloSecondAddressTest {
             assertTrue("$e", e is ProviderException)
         }
         assertTrue(sent.none { "refresh" in it.url.encodedPath })
+    }
+
+    @Test
+    fun aBusyServerIsNotCalledADifferentOne() = runTest {
+        val busy = factory { path ->
+            if (path == "/api/v2/system/info") 200 to """{"server_version":"1","api_major":2}""" else 503 to "{}"
+        }
+        val e = runCatching { busy.secondAddress(config, "https://den.example.com", Host) }.exceptionOrNull()
+        assertTrue("$e", e is SiloHttpException && e.code == 503)
+    }
+
+    @Test
+    fun aProfileSwitchKeepsTokensRenewedOnTheWay() = runTest {
+        var renewed = false
+        val server = factory { path ->
+            when (path) {
+                "/api/v2/auth/refresh" -> { renewed = true; 200 to """{"access_token":"access2","refresh_token":"refresh2"}""" }
+                "/api/v2/profiles" -> if (renewed) 200 to """{"items":[{"id":"p2","name":"Sam"}]}""" else 401 to "{}"
+                else -> 404 to "{}"
+            }
+        }
+        val switched = server.switchProfile(config, "p2", pin = null, host = Host).single()
+        assertEquals("access2", switched.values[SiloKeys.ACCESS_TOKEN])
+        assertEquals("refresh2", switched.values[SiloKeys.REFRESH_TOKEN])
+        assertEquals("p2", switched.values[SiloKeys.PROFILE_ID])
+        // The retried request used the renewed token.
+        assertEquals("Bearer access2", sent.last { it.url.encodedPath == "/api/v2/profiles" }.header("Authorization"))
     }
 }

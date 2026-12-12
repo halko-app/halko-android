@@ -129,7 +129,7 @@ internal class SiloAuth(
             if (trimmed.isEmpty()) return null
             val withScheme = if ("://" in trimmed) trimmed else "http://$trimmed"
             val url = withScheme.toHttpUrlOrNull()?.newBuilder()?.query(null)?.fragment(null)?.build() ?: return null
-            val explicitPort = Regex("^[a-zA-Z]+://[^/]+:\\d+").containsMatchIn(withScheme)
+            val explicitPort = Regex("^[a-zA-Z]+://([^/?#@]*@)?(\\[[^\\]/?#]*\\]|[^/?#@\\[:]*):\\d+(?=[/?#]|$)").containsMatchIn(withScheme)
             return if (!explicitPort && url.scheme == "http") url.newBuilder().port(DEFAULT_PORT).build() else url
         }
 
