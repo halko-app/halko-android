@@ -40,8 +40,8 @@ android {
         version = release(37) { minorApiLevel = 1 }
     }
 
-    // Security checks are fatal (lint.xml) and cover the library modules too; older findings of other kinds are in
-    // lint-baseline.xml, so only new ones fail the build.
+    // Security checks fail the build (lint.xml) and cover the library modules too; older findings of other kinds are
+    // in lint-baseline.xml, so only new errors fail it (new warnings are reported).
     lint {
         lintConfig = file("lint.xml")
         baseline = file("lint-baseline.xml")

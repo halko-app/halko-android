@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Android Lint settings. The security checks below are fatal: a build with one of these problems fails, even when
-     it is new code in a library module. Existing findings of other kinds are listed in lint-baseline.xml so that only
-     new ones fail; fix one and remove its entry rather than adding to the list. -->
+<!-- Android Lint settings. Each security check below is an error or fatal, so a build with one of these problems
+     fails, even when it is new code in a library module. Existing findings of other kinds are listed in
+     lint-baseline.xml so that only new errors fail (warnings are reported, not fatal); fix one and remove its entry
+     rather than adding to the list. -->
 <lint>
     <!-- TLS and certificates -->
     <issue id="TrustAllX509TrustManager" severity="fatal" />
