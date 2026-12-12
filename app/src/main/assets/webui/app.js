@@ -229,10 +229,13 @@ function route() {
   loaders[name]().catch((e) => { if (e.status !== 401) toast(e.message, true); });
 }
 
-let pollTimer, tickTimer;
+let pollTimer, tickTimer, trackerPoll, syncPoll;
+/** Goes up whenever polling stops, so an answer that arrives after the page changed starts no new timer. */
+let pollRound = 0;
 function stopPolling() {
-  clearTimeout(pollTimer); clearInterval(tickTimer);
-  pollTimer = tickTimer = undefined;
+  clearTimeout(pollTimer); clearInterval(tickTimer); clearTimeout(trackerPoll); clearTimeout(syncPoll);
+  pollTimer = tickTimer = trackerPoll = syncPoll = undefined;
+  pollRound++;
 }
 
 async function boot() {
@@ -272,7 +275,9 @@ let topMode = 'titles';
 let lastDash;
 
 async function loadDashboard() {
+  const round = pollRound;
   const d = await api('GET', '/api/dashboard');
+  if (round !== pollRound) return;
   lastDash = d;
   renderNow(d.nowPlaying);
   renderTiles(d);
@@ -847,7 +852,7 @@ function reorderList(rows, opts) {
 /** A switch that turns an offered list on or off. */
 function listSwitch(l) {
   const box = h('input', { type: 'checkbox', checked: l.on });
-  box.addEventListener('change', () => act(null, async () => renderLists(await api('POST', '/api/lists/toggle', { id: l.id })), box.checked ? `${l.name} is on` : `${l.name} is off`));
+  box.addEventListener('change', () => act(null, async () => renderLists(await api('POST', '/api/lists/toggle', { id: l.id, on: box.checked })), box.checked ? `${l.name} is on` : `${l.name} is off`));
   return h('label', { class: 'switch' }, box, h('span'));
 }
 
@@ -868,7 +873,7 @@ function renderLists(d) {
     const meta = [l.owner ? `${l.source}, ${l.owner}` : l.source, counts, l.error || (l.upload ? 'uploaded' : `updated ${fmtAgo(l.updated)}`)];
     if (l.byTitle) meta.push('matched by title and year');
     const home = h('input', { type: 'checkbox', checked: l.onHome });
-    home.addEventListener('change', () => act(null, async () => { renderLists(await api('POST', '/api/lists/home', { id: l.id })); reloadHomeRows(); }, 'Saved'));
+    home.addEventListener('change', () => act(null, async () => { renderLists(await api('POST', '/api/lists/home', { id: l.id, shown: home.checked })); reloadHomeRows(); }, 'Saved'));
     return h('div', { class: 'setting' },
       h('div', null, h('div', { text: l.name }), h('div', { class: 'd' + (l.error ? ' err' : ''), text: meta.join(' · ') })),
       h('div', { class: 'row' },
@@ -947,20 +952,41 @@ function renderSync(s) {
     settingRow('Sync', 'How often watched history is synced.', choice(s.intervals, s.intervalHours, (v) => save({ intervalHours: Number(v) }))),
     settingRow('A first sync looks back', 'How far back a newly connected service starts.', choice(s.lookbacks, s.lookbackDays, (v) => save({ lookbackDays: Number(v) }))),
     settingRow('Last sync', `${fmtAgo(s.lastSync)}${s.lastResult ? ` · ${s.lastResult}` : ''}`,
-      h('button', { class: 'btn small', text: s.syncing ? 'Syncing…' : 'Sync now', disabled: s.syncing, onclick: (e) => act(e.currentTarget, async () => { renderKeys(await api('POST', '/api/sync/now')); setTimeout(() => loadKeys().catch(() => {}), 4000); }, 'Sync started') })),
+      h('button', { class: 'btn small', text: s.syncing ? 'Syncing…' : 'Sync now', disabled: s.syncing, onclick: (e) => act(e.currentTarget, async () => { renderKeys(await api('POST', '/api/sync/now')); watchSync(true); }, 'Sync started') })),
   );
+  watchSync(s.syncing);
 }
 
-let trackerPoll;
+/** While a sync runs, reads the keys again every few seconds until it ends, so the button and result catch up. */
+function watchSync(syncing) {
+  clearTimeout(syncPoll);
+  if (!syncing) return;
+  const round = pollRound;
+  syncPoll = setTimeout(async () => {
+    if (round !== pollRound || $('#view-keys').hidden) return;
+    const k = await api('GET', '/api/keys').catch(() => null);
+    if (round !== pollRound) return;
+    if (k) renderKeys(k); else watchSync(true);
+  }, 4000);
+}
+
 /** While a sign-in waits for approval, only the tracker cards are redrawn, so other forms keep what's typed. */
 function renderTrackers(list) {
   clearTimeout(trackerPoll);
   $('#trackers').replaceChildren(...list.map(trackerCard));
   if (!list.some((t) => t.starting || t.url)) return;
+  const round = pollRound;
   trackerPoll = setTimeout(async () => {
-    if ($('#view-keys').hidden) return;
-    const k = await api('GET', '/api/keys').catch(() => null);
-    if (!k) return renderTrackers(list);
+    if (round !== pollRound || $('#view-keys').hidden) return;
+    let k;
+    try {
+      k = await api('GET', '/api/keys');
+    } catch (e) {
+      // Signed out (the pairing screen is showing): stop. Anything else: try again.
+      if (e.status === 401 || round !== pollRound) return;
+      return renderTrackers(list);
+    }
+    if (round !== pollRound) return;
     if (k.trackers.some((t) => t.starting || t.url)) renderTrackers(k.trackers);
     else renderKeys(k);
   }, 3000);

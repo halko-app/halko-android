@@ -103,9 +103,9 @@ class WebUiManager(
         _status.value = WebUiStatus()
     }
 
-    /** Re-reads the network addresses (e.g. after Wi-Fi changes). */
+    /** Re-reads the network addresses (e.g. after Wi-Fi changes) and counts the browsers still signed in. */
     fun refreshAddresses() {
-        _status.value = _status.value.copy(addresses = addresses())
+        _status.value = _status.value.copy(addresses = addresses(), sessions = sessionCount())
     }
 
     /** Signs every browser out. */
@@ -148,8 +148,15 @@ class WebUiManager(
 
     internal fun isValidSession(token: String?): Boolean {
         if (token.isNullOrBlank()) return false
-        val expires = prefs.getLong(hash(token), 0L)
-        return expires > System.currentTimeMillis()
+        val key = hash(token)
+        val expires = prefs.getLong(key, 0L)
+        if (expires > System.currentTimeMillis()) return true
+        if (prefs.contains(key)) {
+            // Ended while nobody looked: forget it, so the TV stops counting it as signed in.
+            prefs.edit().remove(key).apply()
+            _status.value = _status.value.copy(sessions = sessionCount())
+        }
+        return false
     }
 
     internal fun endSession(token: String?) {
