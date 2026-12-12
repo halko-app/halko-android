@@ -334,7 +334,15 @@ class SyncManager(
                     syncWith(link.service, sources.getValue(link.id), k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
                         if (link.tracker == null) dataStore.edit { p -> p[k.lastSync] = startedAt }
                         else trackers.synced(link.tracker, profileId, startedAt)
-                        if (last == null) forgetFirstStart(k, link.id)
+                        // Only tidying: the sync itself already counts as done, so a failure here mustn't report it as failed.
+                        if (last == null) {
+                            try {
+                                forgetFirstStart(k, link.id)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                            }
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
