@@ -63,15 +63,21 @@ internal object JfLibraryChanges {
             .addQueryParameter("deviceId", http.deviceId)
             .build()
         var keepAlive: Timer? = null
+        var closed = false
+        val lock = Any()
         val socket = http.webSocket(url, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 read(text)?.let { trySend(it) }
                 keepAliveSeconds(text)?.takeIf { it > 0 }?.let { seconds ->
-                    keepAlive?.cancel()
-                    // Half the server's period, as its own web app does.
-                    val period = seconds * 1000L / 2
-                    keepAlive = fixedRateTimer("halko-jf-keepalive", daemon = true, initialDelay = period, period = period) {
-                        webSocket.send("""{"MessageType":"KeepAlive"}""")
+                    // Under the lock: a message that arrives as the screen closes must not start a timer nothing ends.
+                    synchronized(lock) {
+                        if (closed) return@let
+                        keepAlive?.cancel()
+                        // Half the server's period, as its own web app does.
+                        val period = seconds * 1000L / 2
+                        keepAlive = fixedRateTimer("halko-jf-keepalive", daemon = true, initialDelay = period, period = period) {
+                            webSocket.send("""{"MessageType":"KeepAlive"}""")
+                        }
                     }
                 }
             }
@@ -85,7 +91,10 @@ internal object JfLibraryChanges {
             }
         })
         awaitClose {
-            keepAlive?.cancel()
+            synchronized(lock) {
+                closed = true
+                keepAlive?.cancel()
+            }
             socket.close(1000, null)
         }
     }

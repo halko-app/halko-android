@@ -104,6 +104,8 @@ internal class JfQuickConnect(
             } catch (e: JfHttpException) {
                 // The server forgets a code once it runs out.
                 if (e.code == 404) throw CodeExpiredException(EXPIRED)
+                // A refusal is an answer, not a dropped connection: end the sign-in now.
+                if (e.code == 401 || e.code == 403) throw ProviderException(REFUSED, e)
                 throw e
             }
             if (!status.authenticated) return null
@@ -136,6 +138,7 @@ internal class JfQuickConnect(
         private const val SERVER_ID = "serverId"
         private const val OFF = "Quick Connect is off on this server. Sign in with your username and password instead."
         private const val EXPIRED = "This code has expired."
+        private const val REFUSED = "Jellyfin refused this sign-in. Get a new code and try again."
     }
 }
 

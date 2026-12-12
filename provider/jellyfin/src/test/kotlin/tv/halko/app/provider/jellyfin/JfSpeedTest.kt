@@ -30,12 +30,12 @@ class JfSpeedTest {
 
     private val sent = ArrayList<Request>()
 
-    private fun http(code: Int = 200) = JellyfinHttp(
+    private fun http(code: Int = 200, bytes: (Int) -> Int = { it }) = JellyfinHttp(
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request().also { sent += it }
             val size = request.url.queryParameter("Size")?.toInt() ?: 0
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("OK")
-                .body(ByteArray(size).toResponseBody("application/octet-stream".toMediaType())).build()
+                .body(ByteArray(bytes(size)).toResponseBody("application/octet-stream".toMediaType())).build()
         }.build(),
         host,
         JfFlavour.JELLYFIN,
@@ -53,5 +53,12 @@ class JfSpeedTest {
     @Test
     fun `a refused download is no reading`() = runBlocking {
         assertNull(http(code = 404).timedDownload(500_000))
+    }
+
+    @Test
+    fun `an answer shorter than asked is no reading`() = runBlocking {
+        // An empty answer in a few milliseconds would otherwise read as a connection of hundreds of megabits.
+        assertNull(http(bytes = { 0 }).timedDownload(500_000))
+        assertNull(http(bytes = { it / 2 }).timedDownload(500_000))
     }
 }

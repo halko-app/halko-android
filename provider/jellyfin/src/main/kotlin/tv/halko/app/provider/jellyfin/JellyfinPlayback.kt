@@ -382,8 +382,9 @@ internal class JellyfinPlaybackSession(
     override suspend fun reportProgress(positionMs: Long, durationMs: Long, state: PlayerState) {
         val body = JellyfinPlayback.report(itemId, mediaSourceId, playSessionId, playMethod, positionMs, state == PlayerState.PAUSED)
         if (!started) {
-            started = true
+            // Marked started only once the server has it: a refused start is sent again as a start.
             http.post("Sessions/Playing", json = body.toString())
+            started = true
         } else {
             http.post("Sessions/Playing/Progress", json = body.toString())
         }
@@ -391,9 +392,13 @@ internal class JellyfinPlaybackSession(
 
     override suspend fun stop(positionMs: Long, durationMs: Long) {
         val body = JellyfinPlayback.report(itemId, mediaSourceId, playSessionId, playMethod, positionMs, false)
-        http.post("Sessions/Playing/Stopped", json = body.toString())
-        if (isTranscode && playSessionId != null) {
-            runCatchingCancellable { http.delete("Videos/ActiveEncodings", mapOf("DeviceId" to http.deviceId, "PlaySessionId" to playSessionId)) }
+        try {
+            http.post("Sessions/Playing/Stopped", json = body.toString())
+        } finally {
+            // The conversion is ended even when the stop report fails, or it runs on until the server notices.
+            if (isTranscode && playSessionId != null) {
+                runCatchingCancellable { http.delete("Videos/ActiveEncodings", mapOf("DeviceId" to http.deviceId, "PlaySessionId" to playSessionId)) }
+            }
         }
     }
 }

@@ -119,8 +119,9 @@ class JellyfinSource internal constructor(
             ),
         )
         val list = result.items.map(mapper::item)
-        val total = result.total ?: (offset + list.size)
-        val next = (offset + list.size).takeIf { list.isNotEmpty() && it < total }
+        // Without a count, a full page may not be the last: ask for the next one.
+        val more = result.total?.let { offset + list.size < it } ?: (list.size >= PAGE_SIZE)
+        val next = (offset + list.size).takeIf { list.isNotEmpty() && more }
         return Page(list, next?.toString())
     }
 
@@ -164,12 +165,14 @@ class JellyfinSource internal constructor(
         val list = ListSerializer(JfItem.serializer())
         val trailers = if ((item.localTrailerCount ?: 0) > 0) {
             val (path, params) = routes.localTrailers(item.id)
-            decode(list, http.get(path, params)).map { it.copy(extraType = it.extraType ?: "Trailer") }
+            runCatchingCancellable { decode(list, http.get(path, params)) }.getOrDefault(emptyList())
+                .map { it.copy(extraType = it.extraType ?: "Trailer") }
         } else {
             emptyList()
         }
+        // Each list on its own: a server that refuses one still gives the other.
         val (path, params) = routes.specialFeatures(item.id)
-        val features = decode(list, http.get(path, params))
+        val features = runCatchingCancellable { decode(list, http.get(path, params)) }.getOrDefault(emptyList())
         return (trailers + features).map { e ->
             Extra(
                 ref = MediaRef(id, e.id),
@@ -383,7 +386,10 @@ class JellyfinSource internal constructor(
     override suspend fun seasonEpisodes(episode: MediaRef): List<MediaItem> {
         val e = one(episode.itemId, "ProviderIds").takeIf { it.type == "Episode" } ?: return emptyList()
         val series = e.seriesId ?: return emptyList()
-        return episodes(series, e.seasonId).map(mapper::item)
+        if (e.seasonId != null) return episodes(series, e.seasonId).map(mapper::item)
+        // No season id: the episodes with its season number; with neither, there's no season to list.
+        val number = e.seasonNumber ?: return emptyList()
+        return episodes(series).filter { it.seasonNumber == number }.map(mapper::item)
     }
 
     private suspend fun neighbour(ref: MediaRef, offset: Int): MediaItem? {
@@ -424,6 +430,7 @@ class JellyfinSource internal constructor(
         val pageSize = 100
         val shows = HashMap<String, tv.halko.app.core.model.ExternalIds>()
         val plays = ArrayList<LocalPlay>()
+        val read = HashSet<String>()
         var offset = 0
         while (true) {
             val page = items(
@@ -441,6 +448,10 @@ class JellyfinSource internal constructor(
                     "EnableImages" to false,
                 ),
             )
+            // A server that ignores StartIndex sends the same page again: fail, so the sync doesn't move past unread plays.
+            if (page.items.isNotEmpty() && page.items.none { read.add(it.id) }) {
+                throw ProviderException("${http.flavour.label} sent the same watch history twice. Try again later.")
+            }
             var older = false
             for (item in page.items) {
                 val at = JellyfinMapper.epochMs(item.userData?.lastPlayed) ?: continue
@@ -454,7 +465,9 @@ class JellyfinSource internal constructor(
                 plays += LocalPlay(MediaRef(id, item.id), identity, at)
             }
             offset += page.items.size
-            if (older || page.items.size < pageSize || offset >= (page.total ?: Int.MAX_VALUE)) break
+            // With a count, a short page isn't the end (a server may send fewer than asked); without one, it is.
+            val end = page.total?.let { offset >= it } ?: (page.items.size < pageSize)
+            if (older || page.items.isEmpty() || end) break
         }
         return plays
     }
@@ -567,7 +580,7 @@ class JellyfinSource internal constructor(
         }
         return JellyfinPlaybackSession(
             url = url.toString(),
-            headers = http.headers() - "Accept",
+            headers = if (http.isServer(url)) http.headers() - "Accept" else emptyMap(),
             isTranscode = transcoding,
             subtitles = JellyfinPlayback.subtitles(source) { withToken(http.resolve(it)).toString() },
             startPositionMs = startMs,
@@ -607,9 +620,13 @@ class JellyfinSource internal constructor(
         return read ?: configuration?.value
     }
 
-    /** Media URLs carry the token too: subtitle and image loaders don't always send the player's headers. */
+    /**
+     * Media URLs carry the token too: subtitle and image loaders don't always send the player's headers. Only for the
+     * server's own address: one elsewhere that the server names gets no token.
+     */
     private fun withToken(url: okhttp3.HttpUrl): okhttp3.HttpUrl {
         val token = http.token ?: return url
+        if (!http.isServer(url)) return url
         val key = if (http.flavour == JfFlavour.JELLYFIN) "ApiKey" else "api_key"
         if (url.queryParameter(key) != null || url.queryParameter("api_key") != null) return url
         return url.newBuilder().addQueryParameter(key, token).build()

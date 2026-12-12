@@ -25,6 +25,7 @@ import tv.halko.app.core.model.hdrBadge
 import tv.halko.app.core.model.plainText
 import tv.halko.app.provider.ArtworkSizes
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -184,13 +185,29 @@ internal class JellyfinMapper(
                 ?: runCatching { Instant.parse(it.substringBefore('.') + "Z").toEpochMilli() }.getOrNull()
         }
 
-        /** "https://www.youtube.com/watch?v=abc" or "https://youtu.be/abc" → "abc". */
+        /**
+         * "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", or an /embed/ or /shorts/ address → "abc".
+         * Only YouTube's own hosts: a "v=" on another site is not a YouTube video.
+         */
         fun youtubeId(url: String?): String? {
-            val u = url ?: return null
-            Regex("[?&]v=([A-Za-z0-9_-]{6,})").find(u)?.let { return it.groupValues[1] }
-            Regex("youtu\\.be/([A-Za-z0-9_-]{6,})").find(u)?.let { return it.groupValues[1] }
-            return null
+            val u = url?.trim()?.toHttpUrlOrNull() ?: return null
+            val host = u.host.lowercase()
+            val id = when {
+                host == "youtu.be" -> u.pathSegments.firstOrNull()
+                host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtube-nocookie.com" || host.endsWith(".youtube-nocookie.com") -> {
+                    val segments = u.pathSegments
+                    when (segments.firstOrNull()) {
+                        "watch" -> u.queryParameter("v")
+                        "embed", "shorts", "v", "live" -> segments.getOrNull(1)
+                        else -> null
+                    }
+                }
+                else -> null
+            }
+            return id?.takeIf { YOUTUBE_ID.matches(it) }
         }
+
+        private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{6,}")
 
         fun hdrRaw(v: JfStream): String? = v.videoRangeType?.takeIf { it.isNotBlank() && it != "Unknown" } ?: v.videoRange
 
