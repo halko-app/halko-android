@@ -48,6 +48,16 @@ class MdbListListsTest {
     }
 
     @Test
+    fun aListThatNeverEndsStops() = runTest {
+        val empty = FakeService { 200 to """{"movies":[],"shows":[],"next_cursor":"c2"}""" }
+        assertEquals(0, lists(empty).items("id/42").size)
+        assertEquals(1, empty.calls.size)
+        val same = FakeService { 200 to """{"movies":[{"ids":{"tmdb":1}}],"next_cursor":"c2"}""" }
+        lists(same).items("id/42")
+        assertEquals(2, same.calls.size)
+    }
+
+    @Test
     fun refsPickTheRightPath() = runTest {
         val fake = FakeService { 200 to """{"movies":[],"shows":[]}""" }
         lists(fake).items("official/trending")

@@ -74,6 +74,8 @@ class TraktSignIn(
             409 -> SignInPoll.Ended("That code has already been used. Start again.")
             410 -> SignInPoll.Ended("The code expired. Start again.")
             418 -> SignInPoll.Ended("The sign-in was refused.")
+            // Any other refusal won't change by asking again; a server error might, so it is waited out.
+            in 400..499 -> SignInPoll.Ended("Trakt refused the sign-in (HTTP ${e.code}). Start again.")
             else -> throw e
         }
     }

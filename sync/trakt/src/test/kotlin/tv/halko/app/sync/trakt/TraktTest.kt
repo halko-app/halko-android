@@ -59,15 +59,21 @@ class TraktTest {
     }
 
     @Test
+    fun anUnexpectedRefusalEndsTheSignIn() = runTest {
+        val fake = FakeService { 403 to "" }
+        val signIn = TraktSignIn(fake.client, "id", "Halko/test")
+        assertTrue(signIn.poll(ServiceCode("d", "u", "https://trakt.tv/activate", 600, 5)) is SignInPoll.Ended)
+    }
+
+    @Test
     fun historyReadsMoviesAndEpisodes() = runTest {
-        val fake = FakeService {
+        val fake = FakeService(headers = mapOf("X-Pagination-Page-Count" to "1")) {
             200 to """[{"watched_at":"2026-11-30T20:00:00.000Z","type":"movie","movie":{"ids":{"imdb":"tt1","tmdb":11}}},
               {"watched_at":"2026-11-29T10:00:00.000Z","type":"episode","episode":{"season":2,"number":5,"ids":{"tvdb":1}},"show":{"ids":{"tvdb":77}}}]"""
         }
         val entries = service(fake).pullWatched(null)
-        // Without a page count the next page is asked for too; the same two come back until the limit.
-        assertEquals(movie, entries[0].identity)
-        assertEquals(episode, entries[1].identity)
+        assertEquals(listOf(movie, episode), entries.map { it.identity })
+        assertEquals(1, fake.calls.size)
     }
 
     @Test

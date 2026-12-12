@@ -26,6 +26,17 @@ class WatchlistMergeTest {
     }
 
     @Test
+    fun `a reply fills in the IDs an entry lacked`() {
+        val imdbOnly = WatchlistEntry(MediaType.MOVIE, imdb = "tt123", addedAt = 1)
+        val data = WatchlistMerge.read(
+            WatchlistData(listOf(imdbOnly)), "trakt",
+            listOf(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt123", tmdb = 42))), now = 5,
+        )
+        assertEquals(42L, data.entries.single().tmdb)
+        assertEquals("tt123", data.entries.single().imdb)
+    }
+
+    @Test
     fun `newest first, no duplicates, at most the cap`() {
         var data = WatchlistData()
         (1L..(WatchlistMerge.CAP + 3L)).forEach { data = WatchlistMerge.add(data, film(it), emptySet()) }

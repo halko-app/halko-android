@@ -154,11 +154,19 @@ object WatchlistMerge {
         val seenThere = data.entries.count { service in it.seenOn }
         if (reply.isEmpty() && seenThere > EMPTY_REPLY_DOUBT) return data
         val listed = reply.filter { it.type == MediaType.MOVIE || it.type == MediaType.SHOW }
-        fun inReply(e: WatchlistEntry) = listed.any { e.sameAs(it.type, it.ids) }
+        fun inReply(e: WatchlistEntry) = listed.firstOrNull { e.sameAs(it.type, it.ids) }
 
         var entries = data.entries.mapNotNull { e ->
+            val there = inReply(e)
             when {
-                inReply(e) -> e.copy(seenOn = e.seenOn + service, pending = e.pending - service)
+                // An ID the entry lacked is filled in, so a title first known only by one ID can be looked up later.
+                there != null -> e.copy(
+                    tmdb = e.tmdb ?: there.ids.tmdb,
+                    imdb = e.imdb ?: there.ids.imdb,
+                    tvdb = e.tvdb ?: there.ids.tvdb,
+                    seenOn = e.seenOn + service,
+                    pending = e.pending - service,
+                )
                 service in e.seenOn && service !in e.pending && (e.seenOn - service).isEmpty() && e.pending.isEmpty() -> null
                 service in e.seenOn -> e.copy(seenOn = e.seenOn - service)
                 else -> e

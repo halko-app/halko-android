@@ -30,7 +30,11 @@ import tv.halko.app.provider.SyncIdentity
 class SyncPullTest {
 
     /** A server with every film in [have], none of them watched; [onMark] runs as each one is marked. */
-    private class FakeServer(private val have: Set<Long>, private val onMark: suspend (Int) -> Unit = {}) : MediaSource {
+    private class FakeServer(
+        private val have: Set<Long>,
+        private val down: Set<Long> = emptySet(),
+        private val onMark: suspend (Int) -> Unit = {},
+    ) : MediaSource {
         var marked = 0
         override val id = SourceId("den")
         override val capabilities = setOf(MediaSource.Capability.WATCH_SYNC)
@@ -42,6 +46,7 @@ class SyncPullTest {
             identity.ids.tmdb?.takeIf { it in have }?.let { MediaRef(id, it.toString()) }
         override suspend fun item(ref: MediaRef) = MediaItem(ref, MediaType.MOVIE, ref.itemId, watchState = WatchState(watched = false))
         override suspend fun setWatched(ref: MediaRef, watched: Boolean) {
+            if (ref.itemId.toLong() in down) throw java.io.IOException("timed out")
             onMark(++marked)
         }
     }
@@ -53,7 +58,7 @@ class SyncPullTest {
         val server = FakeServer((1L..120L).toSet())
         val saved = ArrayList<List<SyncEcho>>()
         val pulled = SyncPull.markWatched((1L..120L).map(::play), listOf(server), save = { saved += it }, now = { 5L })
-        assertEquals(120, pulled)
+        assertEquals(SyncPull.Outcome(120, 0), pulled)
         assertEquals(listOf(50, 50, 20), saved.map { it.size })
         assertEquals(1_000L, saved.first().first().watchedAt)
     }
@@ -61,7 +66,7 @@ class SyncPullTest {
     @Test
     fun aPullCutOffPartWayStillSavesWhatItHadMarked() = runTest {
         val stuck = CompletableDeferred<Unit>()
-        val server = FakeServer((1L..10L).toSet()) { n ->
+        val server = FakeServer((1L..10L).toSet()) { n: Int ->
             if (n == 4) {
                 stuck.complete(Unit)
                 awaitCancellation()
@@ -80,7 +85,14 @@ class SyncPullTest {
     fun titlesAServerLacksAreLeftAlone() = runTest {
         val server = FakeServer(setOf(2L))
         val saved = ArrayList<SyncEcho>()
-        assertEquals(1, SyncPull.markWatched(listOf(play(1), play(2)), listOf(server), save = { saved += it }, now = { 5L }))
+        assertEquals(SyncPull.Outcome(1, 0), SyncPull.markWatched(listOf(play(1), play(2)), listOf(server), save = { saved += it }, now = { 5L }))
         assertEquals(listOf(2_000L), saved.map { it.watchedAt })
+    }
+
+    @Test
+    fun aServerThatFailsIsCountedNotTakenAsLackingTheTitle() = runTest {
+        val server = FakeServer(setOf(1L, 2L), down = setOf(2L))
+        val outcome = SyncPull.markWatched(listOf(play(1), play(2)), listOf(server), save = {}, now = { 5L })
+        assertEquals(SyncPull.Outcome(1, 1), outcome)
     }
 }

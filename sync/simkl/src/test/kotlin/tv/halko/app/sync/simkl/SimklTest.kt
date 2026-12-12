@@ -57,6 +57,34 @@ class SimklTest {
     }
 
     @Test
+    fun libraryIsReadWhenTheDateOfChangeIsMissingOrUnreadable() = runTest {
+        for (activities in listOf("{}", """{"all":"unknown"}""", "null")) {
+            val fake = FakeService { request ->
+                if (request.url.encodedPath == "/sync/activities") 200 to activities else 200 to "{}"
+            }
+            service(fake).pullWatched(1_796_068_800_000L)
+            assertTrue(activities, fake.calls.any { it.startsWith("GET /sync/all-items") })
+        }
+    }
+
+    @Test
+    fun aWatchlistWithNoDateOfChangeIsReadAgainBeforeARemoval() = runTest {
+        var listed = """{"movies":[{"movie":{"ids":{"imdb":"tt9"}}}]}"""
+        val fake = FakeService { request ->
+            when (request.url.encodedPath) {
+                "/sync/activities" -> 200 to "{}"
+                "/sync/all-items/movies/plantowatch" -> 200 to listed
+                else -> 200 to "{}"
+            }
+        }
+        val service = service(fake)
+        service.pullWatchlist()
+        listed = "{}"
+        service.removeFromWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt9")))
+        assertFalse(fake.calls.any { "history/remove" in it })
+    }
+
+    @Test
     fun watchedKeepsMoviesEpisodesAndAnimeFilms() {
         val items = SimklJson.decodeFromString(
             SimklItems.serializer(),

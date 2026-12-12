@@ -245,6 +245,8 @@ class SyncManager(
             it.remove(k.lastSync)
             it.remove(k.lastResult)
         }
+        // The key may be another account's: what the last one's watchlist held says nothing about this one.
+        local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, SyncServiceIds.MDBLIST) }
         scope.launch { sync() }
     }
 
@@ -260,9 +262,11 @@ class SyncManager(
     }
 
     suspend fun update(change: (SyncSettings) -> SyncSettings) {
-        val next = change(settings.value)
-        val k = keys(profile.value)
+        val profileId = profile.value
+        val k = keys(profileId)
+        // Read inside the edit, so two quick changes each build on the other rather than on the same old settings.
         dataStore.edit {
+            val next = change(read(it, profileId))
             it[k.policy] = next.policy.name
             it[k.scrobble] = next.scrobble
             it[k.overrides] = json.encodeToString(overridesSerializer, next.sourceOverrides)
@@ -357,14 +361,21 @@ class SyncManager(
             pushed = localPlays.size
         }
         if (pullAllowed) {
-            val pushedIdentities = localPlays.map { it.identity }.toSet()
-            val remote = service.pullWatched(since.takeIf { it > 0 }).filter { it.identity !in pushedIdentities }.distinctBy { it.identity }
-            pulled = SyncPull.markWatched(remote, sources, save = { marked ->
+            // What was just sent comes back too: another server may still have it unwatched. Servers that already show
+            // it watched are passed over.
+            val remote = service.pullWatched(since.takeIf { it > 0 }).distinctBy { it.identity }
+            val outcome = SyncPull.markWatched(remote, sources, save = { marked ->
                 dataStore.edit { p ->
                     val old = p[k.echoes]?.let { runCatching { json.decodeFromString(echoSerializer, it) }.getOrNull() }.orEmpty()
                     p[k.echoes] = json.encodeToString(echoSerializer, SyncEchoes.remember(old, marked, System.currentTimeMillis()))
                 }
             })
+            pulled = outcome.marked
+            // A server that couldn't be asked or told fails the sync, so the sync time stays put and those plays are
+            // read again next time rather than missed for good.
+            if (outcome.failed > 0) {
+                throw ProviderException("Sent $pushed, marked $pulled watched; ${outcome.failed} couldn't be marked on a server and will be tried again.")
+            }
         }
         return "Sent $pushed, marked $pulled watched"
     }
@@ -409,6 +420,9 @@ class SyncManager(
         identityCache = null
     }
 
+    /** Keeps a watchlist join ([syncWatchlist]) and the sending of an add or removal apart. */
+    private val watchlistLock = Mutex()
+
     /** When each profile's watchlist was last joined with its services. */
     private val watchlistSyncedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -425,12 +439,16 @@ class SyncManager(
         watchlistSyncedAt[profileId] = now
         var came = 0
         var sent = 0
-        for (link in watchlistLinks(profileId)) {
-            val reply = attempt { stale(link, profileId) { link.service.pullWatchlist() } }
-            val before = local.read(profileId).entries.size
-            val after = local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.read(it, link.id, reply, now) }.entries.size
-            came += (after - before).coerceAtLeast(0)
-            if (reply != null) sent += deliver(link, profileId)
+        // Held while a reply is read and joined: an add sent while a reply was on its way would otherwise be taken as
+        // removed there, since the older reply doesn't list it.
+        watchlistLock.withLock {
+            for (link in watchlistLinks(profileId)) {
+                val reply = attempt { stale(link, profileId) { link.service.pullWatchlist() } }
+                val before = local.read(profileId).entries.size
+                val after = local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.read(it, link.id, reply, now) }.entries.size
+                came += (after - before).coerceAtLeast(0)
+                if (reply != null) sent += deliver(link, profileId)
+            }
         }
         forgetWatchlists()
         return WatchlistMoved(came, sent)
@@ -538,7 +556,7 @@ class SyncManager(
             checkedAt = if (released != null) System.currentTimeMillis() else 0,
         )
         local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.add(it, entry, links.mapTo(HashSet()) { l -> l.id }) }
-        links.forEach { deliver(it, profileId) }
+        watchlistLock.withLock { links.forEach { deliver(it, profileId) } }
         forgetWatchlists()
     }
 
@@ -575,7 +593,7 @@ class SyncManager(
         local.change(profileId) {
             tv.halko.app.data.watchlist.WatchlistMerge.remove(it, identity.type, identity.ids, links.mapTo(HashSet()) { l -> l.id }, System.currentTimeMillis())
         }
-        links.forEach { deliver(it, profileId) }
+        watchlistLock.withLock { links.forEach { deliver(it, profileId) } }
         forgetWatchlists()
     }
 

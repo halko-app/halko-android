@@ -146,7 +146,8 @@ class TraktSyncService(
     companion object {
         const val KIND = "trakt"
         private const val PAGE_LIMIT = 250
-        private const val MAX_PAGES = 40
+        /** 50,000 records, as for MDBList: a whole history read for the first time fits. */
+        private const val MAX_PAGES = 200
         private const val MAX_PER_WRITE = 500
         /** Two records of one title this close together are one play. */
         private const val SAME_PLAY_MS = 12 * 60 * 60_000L
