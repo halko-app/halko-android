@@ -63,7 +63,7 @@ class UpdateCheckTest {
     }
 
     @Test
-    fun `only the newest check writes, and a background check waits for the viewer's`() = runTest {
+    fun `only the newest check writes, and no background check starts while the viewer checks`() = runTest {
         val older = update.copy(version = "3")
         val newer = update.copy(version = "4")
         state.value = UpdateState.Available(update)
@@ -77,6 +77,21 @@ class UpdateCheckTest {
         var asked = false
         state.checkForUpdate(true, prompt, turns) { asked = true; null }
         assertFalse(asked)
+    }
+
+    @Test
+    fun `a failed background check keeps the permission request, and a newer answer replaces the prompt`() = runTest {
+        state.value = UpdateState.NeedsPermission(update)
+        state.checkForUpdate(true, prompt, turns) { error("offline") }
+        assertEquals(UpdateState.NeedsPermission(update), state.value)
+        val newer = update.copy(version = "3")
+        state.value = UpdateState.Idle
+        state.checkForUpdate(true, prompt, turns) { update }
+        assertEquals(update, prompt.value)
+        state.checkForUpdate(false, prompt, turns) { newer }
+        assertEquals(newer, prompt.value)
+        state.checkForUpdate(false, prompt, turns) { null }
+        assertNull(prompt.value)
     }
 
     @Test

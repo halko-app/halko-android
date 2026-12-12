@@ -116,13 +116,13 @@ object SeerrChanges {
     /**
      * Requests to read one by one because the newest [page] doesn't hold them: approved ones whose title can arrive
      * without the request itself changing (a season coming in, an older Seerr). Also retry news held back for a missing
-     * title. Read at most [max], starting with those that have waited longest.
+     * title. Read at most [max]: held-back news first, then those that have waited longest.
      */
     fun toLookUp(watch: SeerrWatch?, page: List<SeerrRequest>, max: Int = 10): List<Long> {
         watch ?: return emptyList()
         val onPage = page.map { it.id }.toSet()
         return watch.seen.filter { (id, s) -> id !in onPage && (s.retry || s.stage == SeerrStage.APPROVED || s.stage == SeerrStage.PARTLY) }
-            .entries.sortedWith(compareBy<Map.Entry<Long, SeerrSeen>> { it.value.lookedAt }.thenByDescending { it.key })
+            .entries.sortedWith(compareBy<Map.Entry<Long, SeerrSeen>> { !it.value.retry }.thenBy { it.value.lookedAt }.thenByDescending { it.key })
             .take(max).map { it.key }
     }
 
@@ -141,7 +141,8 @@ object SeerrChanges {
 
     private fun bounded(w: SeerrWatch): SeerrWatch {
         if (w.seen.size <= MAX_SEEN) return w
-        val drop = w.seen.entries.sortedWith(compareBy({ !it.value.stage.finished }, { it.key })).take(w.seen.size - MAX_SEEN).map { it.key }.toSet()
+        // Held-back news goes last, so it is still told.
+        val drop = w.seen.entries.sortedWith(compareBy({ it.value.retry }, { !it.value.stage.finished }, { it.key })).take(w.seen.size - MAX_SEEN).map { it.key }.toSet()
         return w.copy(seen = w.seen - drop)
     }
 }

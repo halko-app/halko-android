@@ -150,13 +150,18 @@ internal suspend fun MutableStateFlow<UpdateState>.checkForUpdate(
         synchronized(this) { if (turns.latest == mine && value == UpdateState.Checking) value = turns.restore }
         throw e
     } catch (e: Exception) {
-        if (quiet) UpdateState.Idle else UpdateState.Failed(e.message ?: "Couldn't check for updates.")
+        // A background check that fails (no network at start-up is normal) leaves what was shown, a permission request
+        // included.
+        if (quiet) return
+        UpdateState.Failed(e.message ?: "Couldn't check for updates.")
     }
     // An install, or its permission request, started meanwhile wins: the result and its prompt are dropped together.
     synchronized(this) {
         if (turns.latest != mine || value != expected) return
         value = result
-        if (quiet && result is UpdateState.Available) prompt.value = result.update
+        val offer = (result as? UpdateState.Available)?.update
+        // A prompt still on screen follows the newest answer, so Install never fetches an older version.
+        if (quiet && offer != null) prompt.value = offer else if (prompt.value != null) prompt.value = offer
     }
 }
 
