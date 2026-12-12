@@ -129,8 +129,7 @@ class TraktSyncService(
             val items = TraktJson.decodeFromString(list, response.body)
             out += items
             val last = response.pageCount
-            // Without a page count, a short page is the last.
-            if (items.isEmpty() || (last != null && page >= last) || (last == null && items.size < PAGE_LIMIT)) break
+            if (items.isEmpty() || (last != null && page >= last)) break
             page++
         }
         return out

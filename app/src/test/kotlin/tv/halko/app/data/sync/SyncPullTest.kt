@@ -36,14 +36,19 @@ class SyncPullTest {
         private val onMark: suspend (Int) -> Unit = {},
     ) : MediaSource {
         var marked = 0
+        var asked = 0
         override val id = SourceId("den")
         override val capabilities = setOf(MediaSource.Capability.WATCH_SYNC)
         override suspend fun libraries(): List<Library> = emptyList()
         override suspend fun browse(library: MediaRef, query: BrowseQuery, cursor: String?) = Page<MediaItem>(emptyList())
         override suspend fun children(ref: MediaRef): List<MediaItem> = emptyList()
         override suspend fun startPlayback(ref: MediaRef, request: PlaybackRequest): PlaybackSession = error("unused")
-        override suspend fun findLocal(identity: SyncIdentity): MediaRef? =
-            identity.ids.tmdb?.takeIf { it in have }?.let { MediaRef(id, it.toString()) }
+        var unreachable = false
+        override suspend fun findLocal(identity: SyncIdentity): MediaRef? {
+            asked++
+            if (unreachable) throw java.io.IOException("no answer")
+            return identity.ids.tmdb?.takeIf { it in have }?.let { MediaRef(id, it.toString()) }
+        }
         override suspend fun item(ref: MediaRef) = MediaItem(ref, MediaType.MOVIE, ref.itemId, watchState = WatchState(watched = false))
         override suspend fun setWatched(ref: MediaRef, watched: Boolean) {
             if (ref.itemId.toLong() in down) throw java.io.IOException("timed out")
@@ -91,7 +96,7 @@ class SyncPullTest {
 
     @Test
     fun aServerThatAnswersNothingIsCountedAsFailed() = runTest {
-        val server = FakeServer(setOf(1L, 2L), down = setOf(1L, 2L))
+        val server = FakeServer(setOf(1L, 2L)).apply { unreachable = true }
         assertEquals(SyncPull.Outcome(0, 1), SyncPull.markWatched(listOf(play(1), play(2)), listOf(server), save = {}, now = { 5L }))
     }
 
@@ -108,6 +113,6 @@ class SyncPullTest {
             listOf(play(1)), listOf(server), save = {}, skip = mapOf(play(1).identity to setOf(server.id)), now = { 5L },
         )
         assertEquals(SyncPull.Outcome(0, 0), outcome)
-        assertEquals(0, server.marked)
+        assertEquals(0, server.asked)
     }
 }

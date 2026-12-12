@@ -166,7 +166,8 @@ class SimklSyncService(
     private suspend fun changedAt(): String? {
         val body = call("GET", "sync/activities")
         if (body.isBlank() || body.trim() == "null") return null
-        return SimklJson.decodeFromString(SimklActivities.serializer(), body).all
+        // An answer of another shape is no date: the caller reads the library rather than skipping it.
+        return runCatching { SimklJson.decodeFromString(SimklActivities.serializer(), body).all }.getOrNull()
     }
 
     private fun items(body: String): SimklItems =

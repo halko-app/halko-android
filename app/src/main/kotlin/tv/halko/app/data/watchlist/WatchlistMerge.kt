@@ -177,11 +177,14 @@ object WatchlistMerge {
             val i = kept.indexOfFirst { it.sameAs(e.type, e.ids) }
             if (i < 0) kept += e
             else kept[i] = kept[i].let { k ->
+                // The release date and when it was checked come from the same entry: the one checked last.
+                val dated = if (e.checkedAt > k.checkedAt) e else k
+                val seenOn = k.seenOn + e.seenOn
                 k.copy(
                     tmdb = k.tmdb ?: e.tmdb, imdb = k.imdb ?: e.imdb, tvdb = k.tvdb ?: e.tvdb,
                     title = k.title ?: e.title, year = k.year ?: e.year, poster = k.poster ?: e.poster,
-                    released = k.released ?: e.released, checkedAt = maxOf(k.checkedAt, e.checkedAt),
-                    seenOn = k.seenOn + e.seenOn, pending = k.pending + e.pending,
+                    released = dated.released ?: k.released ?: e.released, checkedAt = dated.checkedAt,
+                    seenOn = seenOn, pending = (k.pending + e.pending) - seenOn,
                     outNoted = k.outNoted || e.outNoted, arrivedNoted = k.arrivedNoted || e.arrivedNoted,
                     seenUnwatched = k.seenUnwatched || e.seenUnwatched,
                 )

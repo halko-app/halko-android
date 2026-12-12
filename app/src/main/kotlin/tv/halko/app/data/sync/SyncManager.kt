@@ -240,17 +240,19 @@ class SyncManager(
         val k = keys(profileId)
         val before = read(dataStore.data.first(), profileId).account?.takeIf { it != MDBLIST_UNNAMED }
         val sealed = CryptoBox.encrypt(key)
-        dataStore.edit {
-            it[k.apiKey] = sealed
-            it[k.account] = account
-            it.remove(k.lastSync)
-            it.remove(k.lastResult)
-        }
-        // Another account's key: what the last one's watchlist held says nothing about this one. The same account keeps
-        // what it is still owed.
-        // An account with no name ([MDBLIST_UNNAMED]) can't be told apart from another: it counts as a change.
-        if (before == null || before != account) watchlistLock.withLock {
-            local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, SyncServiceIds.MDBLIST) }
+        // Held so a watchlist join can't read the new account's list against the old one's marks.
+        watchlistLock.withLock {
+            dataStore.edit {
+                it[k.apiKey] = sealed
+                it[k.account] = account
+                it.remove(k.lastSync)
+                it.remove(k.lastResult)
+            }
+            // Another account's key: what the last one's watchlist held says nothing about this one. The same account
+            // keeps what it is still owed. An account with no name ([MDBLIST_UNNAMED]) can't be told apart from another.
+            if (before == null || before != account) {
+                local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, SyncServiceIds.MDBLIST) }
+            }
         }
         scope.launch { sync() }
     }
@@ -572,7 +574,11 @@ class SyncManager(
     private fun sendLater(links: List<Linked>, profileId: String) {
         if (links.isEmpty()) return
         scope.launch {
-            watchlistLock.withLock { links.forEach { attempt { deliver(it, profileId) } } }
+            watchlistLock.withLock {
+                // A service disconnected while this waited isn't sent anything.
+                val still = watchlistLinks(profileId).mapTo(HashSet()) { it.id }
+                links.filter { it.id in still }.forEach { attempt { deliver(it, profileId) } }
+            }
             forgetWatchlists()
         }
     }
