@@ -172,6 +172,19 @@ object WatchlistMerge {
                 else -> e
             }
         }
+        // Filled-in IDs can show two entries were one title: they become one, keeping what each knew.
+        entries = entries.fold(ArrayList<WatchlistEntry>()) { kept, e ->
+            val i = kept.indexOfFirst { it.sameAs(e.type, e.ids) }
+            if (i < 0) kept += e
+            else kept[i] = kept[i].let { k ->
+                k.copy(
+                    tmdb = k.tmdb ?: e.tmdb, imdb = k.imdb ?: e.imdb, tvdb = k.tvdb ?: e.tvdb,
+                    title = k.title ?: e.title, year = k.year ?: e.year, poster = k.poster ?: e.poster,
+                    seenOn = k.seenOn + e.seenOn, pending = k.pending + e.pending,
+                )
+            }
+            kept
+        }
         val removed = data.entries.filter { e -> entries.none { it === e || it.sameAs(e.type, e.ids) } }
         // A removed title listed again by a service that was seen without it was added there again: it comes back.
         val addedAgain = data.removals.filter { r -> service in r.goneFrom && listed.any { r.sameAs(it.type, it.ids) } }

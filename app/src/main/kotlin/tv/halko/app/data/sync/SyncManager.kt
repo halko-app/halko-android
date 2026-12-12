@@ -238,6 +238,7 @@ class SyncManager(
             throw ProviderException("Couldn't reach MDBList. Check your connection.", e)
         }
         val k = keys(profileId)
+        val before = read(dataStore.data.first(), profileId).account
         val sealed = CryptoBox.encrypt(key)
         dataStore.edit {
             it[k.apiKey] = sealed
@@ -245,8 +246,9 @@ class SyncManager(
             it.remove(k.lastSync)
             it.remove(k.lastResult)
         }
-        // The key may be another account's: what the last one's watchlist held says nothing about this one.
-        local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, SyncServiceIds.MDBLIST) }
+        // Another account's key: what the last one's watchlist held says nothing about this one. The same account keeps
+        // what it is still owed.
+        if (before != account) local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, SyncServiceIds.MDBLIST) }
         scope.launch { sync() }
     }
 

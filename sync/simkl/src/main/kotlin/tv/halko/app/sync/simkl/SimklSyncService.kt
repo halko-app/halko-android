@@ -113,7 +113,7 @@ class SimklSyncService(
         val changed = changedAt()
         // Kept only while Simkl gives the same date of last change: with none, the list is read again, since a removal
         // here takes the title's history with it.
-        watchlist?.let { (at, list) -> if (at != null && at == changed) return list }
+        watchlist?.let { (at, list) -> if (at != null && instant(at) != null && at == changed) return list }
         val params = mapOf("extended" to "ids_only")
         val movies = items(call("GET", "sync/all-items/movies/plantowatch", params)).movies
         val shows = items(call("GET", "sync/all-items/shows/plantowatch", params)).shows

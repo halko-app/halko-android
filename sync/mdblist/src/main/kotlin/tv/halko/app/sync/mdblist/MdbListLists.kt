@@ -73,7 +73,6 @@ class MdbListLists(
         val out = ArrayList<ListedTitle>()
         var cursor: String? = null
         val asked = HashSet<String>()
-        var pages = 0
         do {
             val params = buildMap {
                 put("limit", minOf(PAGE, max).toString())
@@ -82,9 +81,10 @@ class MdbListLists(
             val page = MdbJson.decodeFromString(MdbListPage.serializer(), http.request("GET", path, params))
             val titles = page.movies.map { it.toTitle(MediaType.MOVIE) } + page.shows.map { it.toTitle(MediaType.SHOW) }
             out += titles
-            // An empty page, a cursor already followed or too many pages ends the list rather than asking for ever.
+            // An empty page or a cursor already followed ends the list rather than asking for ever; every other page adds
+            // a title, so [max] ends it at last.
             cursor = (page.nextCursor ?: page.pagination?.nextCursor)?.takeIf { titles.isNotEmpty() && asked.add(it) }
-        } while (cursor != null && out.size < max && ++pages < MAX_PAGES)
+        } while (cursor != null && out.size < max)
         return out.take(max)
     }
 
@@ -112,6 +112,5 @@ class MdbListLists(
 
     private companion object {
         const val PAGE = 500
-        const val MAX_PAGES = 50
     }
 }

@@ -69,19 +69,23 @@ class SimklTest {
 
     @Test
     fun aWatchlistWithNoDateOfChangeIsReadAgainBeforeARemoval() = runTest {
-        var listed = """{"movies":[{"movie":{"ids":{"imdb":"tt9"}}}]}"""
-        val fake = FakeService { request ->
-            when (request.url.encodedPath) {
-                "/sync/activities" -> 200 to "{}"
-                "/sync/all-items/movies/plantowatch" -> 200 to listed
-                else -> 200 to "{}"
+        var listed: String
+        for (date in listOf("{}", """{"all":"unknown"}""")) {
+            listed = """{"movies":[{"movie":{"ids":{"imdb":"tt9"}}}]}"""
+            val fake = FakeService { request ->
+                when (request.url.encodedPath) {
+                    "/sync/activities" -> 200 to date
+                    "/sync/all-items/movies/plantowatch" -> 200 to listed
+                    else -> 200 to "{}"
+                }
             }
+            val service = service(fake)
+            assertEquals(1, service.pullWatchlist().size)
+            listed = "{}"
+            service.removeFromWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt9")))
+            assertEquals(date, 2, fake.calls.count { it == "GET /sync/all-items/movies/plantowatch" })
+            assertFalse(fake.calls.any { "history/remove" in it })
         }
-        val service = service(fake)
-        service.pullWatchlist()
-        listed = "{}"
-        service.removeFromWatchlist(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt9")))
-        assertFalse(fake.calls.any { "history/remove" in it })
     }
 
     @Test

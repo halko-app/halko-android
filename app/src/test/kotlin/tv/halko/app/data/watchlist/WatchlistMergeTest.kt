@@ -37,6 +37,20 @@ class WatchlistMergeTest {
     }
 
     @Test
+    fun `two entries a reply shows to be one title become one`() {
+        val byImdb = WatchlistEntry(MediaType.MOVIE, imdb = "tt123", addedAt = 2)
+        val byTmdb = WatchlistEntry(MediaType.MOVIE, tmdb = 42, title = "Film", addedAt = 1, pending = setOf("simkl"))
+        val data = WatchlistMerge.read(
+            WatchlistData(listOf(byImdb, byTmdb)), "trakt",
+            listOf(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt123", tmdb = 42))), now = 5,
+        )
+        val one = data.entries.single()
+        assertEquals("Film", one.title)
+        assertEquals(setOf("simkl"), one.pending)
+        assertTrue(data.removals.isEmpty())
+    }
+
+    @Test
     fun `newest first, no duplicates, at most the cap`() {
         var data = WatchlistData()
         (1L..(WatchlistMerge.CAP + 3L)).forEach { data = WatchlistMerge.add(data, film(it), emptySet()) }
