@@ -64,11 +64,11 @@ fun parseWatchProviders(results: JsonObject?): WatchProviders {
 fun offersFor(reply: WatchProviders, myServices: List<StreamingService>, country: String): List<ServiceOffer> {
     val seen = HashSet<String>()
     return myServices.mapNotNull { service ->
-        val key = TmdbClient.serviceKey(service.name)
+        val key = TmdbClient.serviceKey(service.name, service.id)
         if (!seen.add(key)) return@mapNotNull null
         val region = service.region ?: country
         val entry = reply.regions[region] ?: return@mapNotNull null
-        fun List<ProviderEntry>.has() = any { it.id == service.id || TmdbClient.serviceKey(it.name) == key }
+        fun List<ProviderEntry>.has() = any { it.id == service.id || TmdbClient.serviceKey(it.name, it.id) == key }
         val kind = when {
             entry.free.has() -> OfferKind.FREE
             entry.ads.has() -> OfferKind.ADS

@@ -27,15 +27,17 @@ import tv.halko.app.provider.MediaSource
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SyncIdentity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -258,10 +260,10 @@ class DiscoverRepository(
     }
 
     // Discover's main page is cached in parts, so showing or hiding a service only reassembles it.
-    @Volatile private var fixedRows: Pair<Long, List<DiscoverRow>>? = null
+    private val fixedRows = ConcurrentHashMap<String, Pair<Long, List<DiscoverRow>>>()
     private val popularOn = ConcurrentHashMap<String, Pair<Long, DiscoverRow>>()
-    @Volatile private var available: Pair<Long, List<StreamingService>>? = null
-    private val pages = ConcurrentHashMap<Int, Pair<Long, List<DiscoverRow>>>()
+    private val available = ConcurrentHashMap<String, Pair<Long, List<StreamingService>>>()
+    private val pages = ConcurrentHashMap<String, Pair<Long, List<DiscoverRow>>>()
     private val serviceRows = ConcurrentHashMap<String, Pair<Long, List<DiscoverTitle>>>()
     // Which titles the servers have, for the servers registered now: a server added or removed, or another
     // profile's servers, start them afresh (see [localFor]).
@@ -289,9 +291,9 @@ class DiscoverRepository(
         // The cached rows, services and pages belong to one country: a change in Settings › Country starts them afresh.
         scope.launch {
             settings.map { it.region }.distinctUntilChanged().collect {
-                fixedRows = null
+                fixedRows.clear()
                 popularOn.clear()
-                available = null
+                available.clear()
                 pages.clear()
                 serviceRows.clear()
             }
@@ -328,9 +330,9 @@ class DiscoverRepository(
             }
             p[TMDB_KEY] = CryptoBox.encrypt(key)
         }
-        fixedRows = null
+        fixedRows.clear()
         popularOn.clear()
-        available = null
+        available.clear()
         pages.clear()
         serviceRows.clear()
     }
@@ -338,8 +340,12 @@ class DiscoverRepository(
     /** Every service in the region, in the user's order, with whether each is shown. */
     suspend fun serviceChoices(): List<ServiceChoice> {
         val api = tmdb() ?: return emptyList()
-        val list = available?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.second
-            ?: api.services(AVAILABLE_SERVICES).also { available = System.currentTimeMillis() to it }
+        return serviceChoices(api)
+    }
+
+    private suspend fun serviceChoices(api: TmdbClient): List<ServiceChoice> {
+        val list = available[api.region]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.second
+            ?: api.services(AVAILABLE_SERVICES).also { available[api.region] = System.currentTimeMillis() to it }
         return applyServiceChoice(list, savedServices.value, DEFAULT_SERVICES)
     }
 
@@ -366,27 +372,27 @@ class DiscoverRepository(
     suspend fun home(force: Boolean = false, withServices: Boolean = true): DiscoverHome {
         val api = tmdb() ?: return DiscoverHome(emptyList(), emptyList())
         if (force) {
-            fixedRows = null
+            fixedRows.clear()
             popularOn.clear()
         }
         fun fresh(at: Long) = System.currentTimeMillis() - at < CACHE_MS
-        val services = if (!withServices) emptyList() else attempt { serviceChoices() }.orEmpty().filter { it.shown && serviceUses.value.inRows(it.service.id) }.map { it.service }
+        val services = if (!withServices) emptyList() else attempt { serviceChoices(api) }.orEmpty().filter { it.shown && serviceUses.value.inRows(it.service.id) }.map { it.service }
         // A part with a failed fetch isn't cached, so the next visit asks TMDB again.
         val fetches = java.util.concurrent.ConcurrentLinkedQueue<RowFetches>()
         val rows = coroutineScope {
             val fixed = async {
-                fixedRows?.takeIf { fresh(it.first) }?.second ?: RowFetches().also(fetches::add).let { f ->
+                fixedRows[api.region]?.takeIf { fresh(it.first) }?.second ?: RowFetches().also(fetches::add).let { f ->
                     listOf(
                         async { DiscoverRow("Trending this week", f.titles { api.trending() }) },
                         async { DiscoverRow("Popular movies", f.titles { api.popular(MediaType.MOVIE) }) },
                         async { DiscoverRow("Popular TV", f.titles { api.popular(MediaType.SHOW) }) },
                         async { DiscoverRow("Coming soon", f.titles { api.upcomingMovies() }) },
-                    ).awaitAll().also { if (f.complete) fixedRows = System.currentTimeMillis() to it }
+                    ).awaitAll().also { if (f.complete) fixedRows[api.region] = System.currentTimeMillis() to it }
                 }
             }
             // Capped, so the page doesn't grow with every service; each logo opens the rest.
             val perService = services.take(SERVICE_ROWS).map { service ->
-                val key = "${service.id}:${service.region.orEmpty()}"
+                val key = serviceCacheKey(api.region, service)
                 async {
                     popularOn[key]?.takeIf { fresh(it.first) }?.second ?: RowFetches().also(fetches::add).let { f ->
                         val shows = async { f.titles { api.onService(service, MediaType.SHOW) } }
@@ -407,7 +413,7 @@ class DiscoverRepository(
      */
     suspend fun serviceRow(service: StreamingService, filter: ServicesFilter): List<DiscoverTitle> {
         val api = tmdb() ?: return emptyList()
-        val key = "${service.id}:${service.region.orEmpty()}:${filter.fetchKey}"
+        val key = "${serviceCacheKey(api.region, service)}:${filter.fetchKey}"
         serviceRows[key]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second }
         val f = RowFetches()
         val lists = coroutineScope {
@@ -425,7 +431,8 @@ class DiscoverRepository(
      */
     suspend fun servicePage(service: StreamingService, force: Boolean = false): List<DiscoverRow> {
         val api = tmdb() ?: return emptyList()
-        if (!force) pages[service.id]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second }
+        val key = serviceCacheKey(api.region, service)
+        if (!force) pages[key]?.takeIf { System.currentTimeMillis() - it.first < CACHE_MS }?.let { return it.second }
         val f = RowFetches()
         val rows = coroutineScope {
             fun both(title: String, sort: ServiceSort, genre: Int? = null) = async {
@@ -442,7 +449,7 @@ class DiscoverRepository(
                 both("Top rated", ServiceSort.TOP_RATED),
             ) + ServiceGenre.entries.map { both(it.label, ServiceSort.POPULAR, it.tmdbId) }
         }.awaitAll().let { shownRows(it, listOf(f)) }
-        if (f.complete) pages[service.id] = System.currentTimeMillis() to rows
+        if (f.complete) pages[key] = System.currentTimeMillis() to rows
         return rows
     }
 
@@ -555,8 +562,23 @@ class DiscoverRepository(
         if (key in missing && extra.isEmpty) return null
         val identity = SyncIdentity(title.type, ExternalIds(imdb = extra.imdb, tmdb = title.tmdbId, tvdb = extra.tvdb))
         val sources = registered.filter { MediaSource.Capability.WATCH_SYNC in it.capabilities }
-        val ref = sources.firstNotNullOfOrNull { attempt { it.findLocal(identity) } }
-        remember(registered) { if (ref != null) localCache[key] = ref else missing += key }
+        var complete = true
+        val ref = sources.firstNotNullOfOrNull {
+            try {
+                it.findLocal(identity)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                complete = false
+                null
+            }
+        }
+        remember(registered) {
+            if (ref != null) {
+                missing.remove(key)
+                localCache[key] = ref
+            } else if (complete) missing += key
+        }
         return ref
     }
 
@@ -577,7 +599,12 @@ class DiscoverRepository(
             }
             for (t in group) {
                 val key = "${t.type}:${t.tmdbId}"
-                (fromCatalog[t.tmdbId] ?: localCache[key])?.let { ref -> found[key] = ref; remember(registered) { localCache[key] = ref } }
+                val ref = fromCatalog[t.tmdbId]
+                if (ref != null) found[key] = ref
+                remember(registered) {
+                    missing.remove(key)
+                    if (ref == null) localCache.remove(key) else localCache[key] = ref
+                }
             }
         }
         unanswered.map { t -> async { findLocal(t)?.let { "${t.type}:${t.tmdbId}" to it } } }
@@ -587,7 +614,17 @@ class DiscoverRepository(
     /** The servers that take requests themselves (Silo with requests set up), found again whenever the servers change. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val requestServers: StateFlow<List<tv.halko.app.provider.MediaSource>> = registry.sources
-        .mapLatest { list -> list.filter { tv.halko.app.data.attempt { it.canRequest() } == true } }
+        .transformLatest { list ->
+            val answers = mutableMapOf<MediaSource, Boolean>()
+            while (true) {
+                for (source in list) {
+                    if (source !in answers) attempt { source.canRequest() }?.let { answers[source] = it }
+                }
+                emit(list.filter { answers[it] == true })
+                if (list.all { it in answers }) break
+                delay(60_000)
+            }
+        }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Whether there is anywhere to request through: a server that takes requests, or a Seerr. */
@@ -612,10 +649,24 @@ class DiscoverRepository(
         }
     }
 
+    /** Requests being sent; a second press waits for the first and shares its outcome rather than sending again. */
+    private val requesting = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
     suspend fun request(type: MediaType, tmdbId: Long, title: String, year: Int?, target: RequestTarget) {
-        when (target) {
-            is RequestTarget.Server -> target.source.request(type, tmdbId, title, year)
-            is RequestTarget.Seerr -> withSeerr(current(target.seerr), prompt = true) { it.request(type, tmdbId) }
+        val key = "$type:$tmdbId:${target.key}"
+        val mine = CompletableDeferred<Unit>()
+        requesting.putIfAbsent(key, mine)?.let { return it.await() }
+        try {
+            when (target) {
+                is RequestTarget.Server -> target.source.request(type, tmdbId, title, year)
+                is RequestTarget.Seerr -> withSeerr(current(target.seerr), prompt = true) { it.request(type, tmdbId) }
+            }
+            mine.complete(Unit)
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
+        } finally {
+            requesting.remove(key, mine)
         }
     }
 
@@ -927,6 +978,10 @@ class DiscoverRepository(
     }
 
     internal companion object {
+        // A reply can arrive after a change of country has cleared the caches.
+        internal fun serviceCacheKey(country: String, service: StreamingService) =
+            "$country:${service.id}:${service.region.orEmpty()}"
+
         val TMDB_KEY = stringPreferencesKey("discover_tmdb_key")
         /** The one Seerr address of before there could be several; moved into [SEERR_SERVERS]. */
         val SEERR_URL = stringPreferencesKey("discover_seerr_url")

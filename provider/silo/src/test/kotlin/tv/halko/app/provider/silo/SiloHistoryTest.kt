@@ -12,6 +12,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import tv.halko.app.core.model.ExternalIds
@@ -19,6 +20,7 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
+import tv.halko.app.core.model.WatchState
 import tv.halko.app.provider.HostContext
 import java.time.Instant
 
@@ -88,5 +90,127 @@ class SiloHistoryTest {
             MediaItem(ref, MediaType.EPISODE, "Pilot", seasonNumber = 1, episodeNumber = 2)
         }, { emptyList() })
         assertEquals(listOf("e2"), sync.watchedSince(0).map { it.ref.itemId })
+    }
+
+    private val store = object : SiloHistoryStore {
+        val saved = HashMap<String, String>()
+        override suspend fun read(key: String) = saved[key]
+        override suspend fun write(key: String, value: String) { saved[key] = value }
+    }
+
+    private fun stored(reader: String = "") = SiloJson.decodeFromString<List<SeriesSnapshot>>(store.saved.getValue("${source.value}/$reader"))
+
+    /** Starting points of four syncs in a row, all before the card's watch. */
+    private val first = start - 4 * day
+    private val second = start - 3 * day
+
+    private fun series(latest: Int, failed: Boolean = false, card: Long = start, unfinished: Boolean = false, hidden: Int = 0): SiloSync {
+        fun item(n: Int) = MediaItem(
+            MediaRef(source, "e$n"), MediaType.EPISODE, "Episode $n",
+            seasonNumber = 1, episodeNumber = n, watchState = WatchState(watched = n <= latest && n != hidden),
+        )
+        val http = http { """{"items":[${episode("e$latest").replace(Instant.ofEpochMilli(start).toString(), Instant.ofEpochMilli(card).toString()).let { if (unfinished) it.replace("\"completed\":true", "\"completed\":false").replace("e$latest", "e${latest + 1}") else it }}]}""" }
+        return SiloSync(source, http, Host, { item(latest) }, { ref ->
+            when (ref.itemId) {
+                "s1" -> listOf(MediaItem(MediaRef(source, "season"), MediaType.SEASON, "Season 1"))
+                "season" -> {
+                    if (failed) throw SiloHttpException(503, "/api/v2/catalog/items/season/episodes")
+                    (1..6).map(::item)
+                }
+                else -> error("Unexpected listing for $ref")
+            }
+        }, store)
+    }
+
+    @Test
+    fun differenceUsesBothNumbersAndIgnoresEpisodesNoLongerPlayed() {
+        val before = SeriesSnapshot("s1", first, setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2), EpisodeNumber(2, 1)))
+        val now = before.copy(played = setOf(EpisodeNumber(1, 2), EpisodeNumber(1, 3), EpisodeNumber(2, 1), EpisodeNumber(2, 3)))
+        assertEquals(setOf(EpisodeNumber(1, 3), EpisodeNumber(2, 3)), now.additions(before))
+    }
+
+    @Test
+    fun firstReadRecordsPlayedEpisodesButSendsOnlyTheCard() = runTest {
+        assertEquals(listOf("e2"), series(2).watchedSince(first).map { it.ref.itemId })
+        assertEquals(setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2)), stored().single().played)
+    }
+
+    @Test
+    fun aFailedListingLeavesThePreviousSnapshotForTheRetry() = runTest {
+        series(2).watchedSince(first)
+        val before = store.saved.toMap()
+        try {
+            series(5, failed = true).watchedSince(second)
+            fail("the listing failure was ignored")
+        } catch (e: SiloHttpException) {
+            assertEquals(503, e.code)
+        }
+        assertEquals(before, store.saved)
+        assertEquals(3, series(5).watchedSince(second).size)
+    }
+
+    @Test
+    fun aCardForFiveAlsoSendsThreeAndFourAtTheLatestCardsTime() = runTest {
+        series(2, card = start - day).watchedSince(first)
+        val plays = series(5).watchedSince(second)
+        assertEquals(listOf("e3", "e4", "e5"), plays.map { it.ref.itemId }.sorted())
+        assertEquals(listOf(3, 4, 5), plays.map { it.identity.episode!! }.sorted())
+        assertEquals(setOf(start), plays.map { it.watchedAtEpochMs }.toSet())
+        // Once the next sync starts later, they count as sent.
+        assertEquals(listOf("e5"), series(5).watchedSince(start).map { it.ref.itemId })
+    }
+
+    @Test
+    fun aSendThatFailedAfterTheReadIsReadAgainInFull() = runTest {
+        series(2, card = start - day).watchedSince(first)
+        series(5).watchedSince(second)
+        // The sync time stayed put, so the retry starts from the same point.
+        assertEquals(listOf("e3", "e4", "e5"), series(5).watchedSince(second).map { it.ref.itemId }.sorted())
+    }
+
+    @Test
+    fun eachReaderHasItsOwnSnapshots() = runTest {
+        series(2, card = start - day).watchedSince(first, "trakt")
+        series(4, card = start - day).watchedSince(first, "simkl")
+        assertEquals(listOf("e3", "e4", "e5"), series(5).watchedSince(second, "trakt").map { it.ref.itemId }.sorted())
+        assertEquals(listOf("e5"), series(5).watchedSince(second, "simkl").map { it.ref.itemId })
+    }
+
+    @Test
+    fun aCardForAnEpisodeStillBeingWatchedStillSendsTheFinishedOnes() = runTest {
+        series(2, card = start - day).watchedSince(first)
+        assertEquals(listOf("e3", "e4", "e5"), series(5, card = start, unfinished = true).watchedSince(second).map { it.ref.itemId }.sorted())
+    }
+
+    @Test
+    fun anEmptyListingIsNotTakenAsNothingPlayed() = runTest {
+        series(0).watchedSince(first)
+        assertTrue(store.saved.isEmpty())
+    }
+
+    @Test
+    fun anEpisodeMissingFromOneAnswerIsNotSentAgainLater() = runTest {
+        series(4, card = start - 2 * day).watchedSince(first)
+        // Episode 2 drops out of one answer, then comes back.
+        series(5, card = start - day, hidden = 2).watchedSince(second)
+        assertEquals(listOf("e6"), series(6).watchedSince(start - 2 * day).map { it.ref.itemId })
+    }
+
+    @Test
+    fun unreadableSnapshotsStartAgainRatherThanFailingEverySync() = runTest {
+        store.saved["${source.value}/"] = "not json"
+        assertEquals(listOf("e3"), series(3).watchedSince(first).map { it.ref.itemId })
+        assertEquals(3, stored().single().played.size)
+    }
+
+    @Test
+    fun twoSnapshotsAreKeptPerSeriesAndARetryReplacesItsOwn() {
+        val a = SeriesSnapshot("s1", 1, emptySet())
+        val b = SeriesSnapshot("s1", 2, emptySet())
+        val c = SeriesSnapshot("s1", 3, setOf(EpisodeNumber(1, 1)))
+        val retry = c.copy(played = setOf(EpisodeNumber(1, 2)))
+        assertEquals(listOf(c, b), SeriesSnapshot.keep(listOf(a, b), listOf(c), 300))
+        assertEquals(listOf(retry, b), SeriesSnapshot.keep(listOf(b, c), listOf(retry), 300))
+        assertEquals(b, SeriesSnapshot.sent(listOf(b, c), "s1", 3))
     }
 }

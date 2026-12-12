@@ -331,7 +331,7 @@ class SyncManager(
                     // A first sync looks back as far as chosen (a month unless changed) rather than a whole history, from the
                     // same point at each attempt until one succeeds.
                     val since = last?.minus(OVERLAP_MS) ?: firstStart(k, link.id, startedAt, s.lookbackDays)
-                    syncWith(link.service, sources.getValue(link.id), k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY).also {
+                    syncWith(link.service, sources.getValue(link.id), k, since, s.options(link.id).direction ?: SyncDirection.TWO_WAY, "$profileId/${link.id}").also {
                         if (link.tracker == null) dataStore.edit { p -> p[k.lastSync] = startedAt }
                         else trackers.synced(link.tracker, profileId, startedAt)
                         // Only tidying: the sync itself already counts as done, so a failure here mustn't report it as failed.
@@ -363,7 +363,7 @@ class SyncManager(
         Unit
     }
 
-    private suspend fun syncWith(service: SyncService, sources: List<MediaSource>, k: Keys, since: Long, direction: SyncDirection): String {
+    private suspend fun syncWith(service: SyncService, sources: List<MediaSource>, k: Keys, since: Long, direction: SyncDirection, reader: String): String {
         var pushed = 0
         var pulled = 0
         val pushAllowed = direction.pushes
@@ -371,7 +371,7 @@ class SyncManager(
 
         // A server that can't be read fails the sync rather than being passed over: the sync time then stays put, so
         // its plays are read again next time instead of being skipped for good.
-        val bySource = if (pushAllowed) sources.map { src -> src.id to src.watchedSince(since) } else emptyList()
+        val bySource = if (pushAllowed) sources.map { src -> src.id to src.watchedSince(since, reader) } else emptyList()
         val localPlays = bySource.flatMap { it.second }
         if (localPlays.isNotEmpty()) {
             val plays = SyncEchoes.restore(localPlays.map { SyncEntry(it.identity, it.watchedAtEpochMs) }, echoes(k))
