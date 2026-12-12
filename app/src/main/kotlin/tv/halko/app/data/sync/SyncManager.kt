@@ -238,7 +238,7 @@ class SyncManager(
             throw ProviderException("Couldn't reach MDBList. Check your connection.", e)
         }
         val k = keys(profileId)
-        val before = read(dataStore.data.first(), profileId).account
+        val before = read(dataStore.data.first(), profileId).account?.takeIf { it != MDBLIST_UNNAMED }
         val sealed = CryptoBox.encrypt(key)
         dataStore.edit {
             it[k.apiKey] = sealed
@@ -248,7 +248,10 @@ class SyncManager(
         }
         // Another account's key: what the last one's watchlist held says nothing about this one. The same account keeps
         // what it is still owed.
-        if (before != account) local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, SyncServiceIds.MDBLIST) }
+        // An account with no name ([MDBLIST_UNNAMED]) can't be told apart from another: it counts as a change.
+        if (before == null || before != account) watchlistLock.withLock {
+            local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.forget(it, SyncServiceIds.MDBLIST) }
+        }
         scope.launch { sync() }
     }
 
@@ -356,27 +359,30 @@ class SyncManager(
 
         // A server that can't be read fails the sync rather than being passed over: the sync time then stays put, so
         // its plays are read again next time instead of being skipped for good.
-        val localPlays = if (pushAllowed) sources.flatMap { src -> src.watchedSince(since) } else emptyList()
+        val bySource = if (pushAllowed) sources.map { src -> src.id to src.watchedSince(since) } else emptyList()
+        val localPlays = bySource.flatMap { it.second }
         if (localPlays.isNotEmpty()) {
             val plays = SyncEchoes.restore(localPlays.map { SyncEntry(it.identity, it.watchedAtEpochMs) }, echoes(k))
             service.pushWatched(plays.distinctBy { it.identity })
             pushed = localPlays.size
         }
         if (pullAllowed) {
-            // What was just sent comes back too: another server may still have it unwatched. Servers that already show
-            // it watched are passed over.
+            // What was just sent comes back too: another server may still have it unwatched. The server that reported
+            // it is passed over.
+            val watchedOn = HashMap<SyncIdentity, MutableSet<tv.halko.app.core.model.SourceId>>()
+            bySource.forEach { (id, plays) -> plays.forEach { watchedOn.getOrPut(it.identity) { HashSet() } += id } }
             val remote = service.pullWatched(since.takeIf { it > 0 }).distinctBy { it.identity }
-            val outcome = SyncPull.markWatched(remote, sources, save = { marked ->
+            val outcome = SyncPull.markWatched(remote, sources, skip = watchedOn, save = { marked ->
                 dataStore.edit { p ->
                     val old = p[k.echoes]?.let { runCatching { json.decodeFromString(echoSerializer, it) }.getOrNull() }.orEmpty()
                     p[k.echoes] = json.encodeToString(echoSerializer, SyncEchoes.remember(old, marked, System.currentTimeMillis()))
                 }
             })
             pulled = outcome.marked
-            // A server that couldn't be asked or told fails the sync, so the sync time stays put and those plays are
-            // read again next time rather than missed for good.
+            // A server that didn't answer at all fails the sync, so the sync time stays put and its plays are read
+            // again next time rather than missed for good (as when a server can't be read for the push).
             if (outcome.failed > 0) {
-                throw ProviderException("Sent $pushed, marked $pulled watched; ${outcome.failed} couldn't be marked on a server and will be tried again.")
+                throw ProviderException("Sent $pushed, marked $pulled watched; a server didn't answer, so this sync will be tried again.")
             }
         }
         return "Sent $pushed, marked $pulled watched"
@@ -558,8 +564,17 @@ class SyncManager(
             checkedAt = if (released != null) System.currentTimeMillis() else 0,
         )
         local.change(profileId) { tv.halko.app.data.watchlist.WatchlistMerge.add(it, entry, links.mapTo(HashSet()) { l -> l.id }) }
-        watchlistLock.withLock { links.forEach { deliver(it, profileId) } }
+        sendLater(links, profileId)
         forgetWatchlists()
+    }
+
+    /** Sends what [links] are owed without making the viewer wait for a watchlist join under way. */
+    private fun sendLater(links: List<Linked>, profileId: String) {
+        if (links.isEmpty()) return
+        scope.launch {
+            watchlistLock.withLock { links.forEach { attempt { deliver(it, profileId) } } }
+            forgetWatchlists()
+        }
     }
 
     /**
@@ -595,7 +610,7 @@ class SyncManager(
         local.change(profileId) {
             tv.halko.app.data.watchlist.WatchlistMerge.remove(it, identity.type, identity.ids, links.mapTo(HashSet()) { l -> l.id }, System.currentTimeMillis())
         }
-        watchlistLock.withLock { links.forEach { deliver(it, profileId) } }
+        sendLater(links, profileId)
         forgetWatchlists()
     }
 
@@ -643,6 +658,8 @@ class SyncManager(
     }
 
     private companion object {
+        /** The name MDBList's account check gives an account with no user name. */
+        const val MDBLIST_UNNAMED = "MDBList"
         val json = Json { ignoreUnknownKeys = true }
         val overridesSerializer = MapSerializer(String.serializer(), Boolean.serializer())
         val echoSerializer = ListSerializer(SyncEcho.serializer())

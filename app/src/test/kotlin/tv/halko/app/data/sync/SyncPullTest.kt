@@ -90,9 +90,24 @@ class SyncPullTest {
     }
 
     @Test
-    fun aServerThatFailsIsCountedNotTakenAsLackingTheTitle() = runTest {
+    fun aServerThatAnswersNothingIsCountedAsFailed() = runTest {
+        val server = FakeServer(setOf(1L, 2L), down = setOf(1L, 2L))
+        assertEquals(SyncPull.Outcome(0, 1), SyncPull.markWatched(listOf(play(1), play(2)), listOf(server), save = {}, now = { 5L }))
+    }
+
+    @Test
+    fun oneTitleAServerRefusesDoesNotHoldTheSyncBack() = runTest {
         val server = FakeServer(setOf(1L, 2L), down = setOf(2L))
-        val outcome = SyncPull.markWatched(listOf(play(1), play(2)), listOf(server), save = {}, now = { 5L })
-        assertEquals(SyncPull.Outcome(1, 1), outcome)
+        assertEquals(SyncPull.Outcome(1, 0), SyncPull.markWatched(listOf(play(1), play(2)), listOf(server), save = {}, now = { 5L }))
+    }
+
+    @Test
+    fun theServerThatReportedAPlayIsNotAskedAboutItAgain() = runTest {
+        val server = FakeServer(setOf(1L))
+        val outcome = SyncPull.markWatched(
+            listOf(play(1)), listOf(server), save = {}, skip = mapOf(play(1).identity to setOf(server.id)), now = { 5L },
+        )
+        assertEquals(SyncPull.Outcome(0, 0), outcome)
+        assertEquals(0, server.marked)
     }
 }

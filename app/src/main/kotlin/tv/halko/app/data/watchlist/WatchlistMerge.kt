@@ -180,7 +180,10 @@ object WatchlistMerge {
                 k.copy(
                     tmdb = k.tmdb ?: e.tmdb, imdb = k.imdb ?: e.imdb, tvdb = k.tvdb ?: e.tvdb,
                     title = k.title ?: e.title, year = k.year ?: e.year, poster = k.poster ?: e.poster,
+                    released = k.released ?: e.released, checkedAt = maxOf(k.checkedAt, e.checkedAt),
                     seenOn = k.seenOn + e.seenOn, pending = k.pending + e.pending,
+                    outNoted = k.outNoted || e.outNoted, arrivedNoted = k.arrivedNoted || e.arrivedNoted,
+                    seenUnwatched = k.seenUnwatched || e.seenUnwatched,
                 )
             }
             kept

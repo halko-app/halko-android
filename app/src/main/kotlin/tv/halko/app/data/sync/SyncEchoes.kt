@@ -60,12 +60,13 @@ object SyncEchoes {
 
 /** The pull half of a sync: plays from a tracking service copied onto the servers. */
 internal object SyncPull {
-    /** How many plays were marked watched, and how many couldn't be because a server failed to answer. */
+    /** How many plays were marked watched, and how many servers failed every call (down, or not answering). */
     data class Outcome(val marked: Int, val failed: Int)
 
     /**
-     * Marks each of [remote] watched on the [sources] that have it unwatched. A server that fails to answer is counted
-     * in [Outcome.failed], not taken as not having the title.
+     * Marks each of [remote] watched on the [sources] that have it unwatched, passing over a server that [skip] says
+     * has just reported it watched. A server whose every call failed is counted in [Outcome.failed]; one title it
+     * refuses among others it answers is passed over, so that title can't hold the sync back for good.
      *
      * The echoes go to [save] in batches as it goes, and what is left when it ends or is cut off (the background
      * job's time limit, the app closing). Saved only at the end, a sync stopped part-way would leave those titles
@@ -75,10 +76,12 @@ internal object SyncPull {
         remote: List<SyncEntry>,
         sources: List<MediaSource>,
         save: suspend (List<SyncEcho>) -> Unit,
+        skip: Map<SyncIdentity, Set<tv.halko.app.core.model.SourceId>> = emptyMap(),
         now: () -> Long = System::currentTimeMillis,
     ): Outcome {
         var pulled = 0
-        var failed = 0
+        val answered = HashSet<tv.halko.app.core.model.SourceId>()
+        val refused = HashSet<tv.halko.app.core.model.SourceId>()
         val marked = ArrayList<SyncEcho>()
         suspend fun flush() = withContext(NonCancellable) {
             if (marked.isNotEmpty()) {
@@ -89,14 +92,16 @@ internal object SyncPull {
         try {
             for (entry in remote) {
                 for (src in sources) {
+                    if (skip[entry.identity]?.contains(src.id) == true) continue
                     val done = attempt {
                         val ref = src.findLocal(entry.identity) ?: return@attempt false
                         if (src.item(ref).watchState.watched) return@attempt false
                         src.setWatched(ref, true)
                         true
                     }
+                    if (done == null) refused += src.id else answered += src.id
                     when (done) {
-                        null -> failed++
+                        null -> Unit
                         true -> {
                             marked += SyncEcho.of(entry, now())
                             pulled++
@@ -109,7 +114,7 @@ internal object SyncPull {
         } finally {
             flush()
         }
-        return Outcome(pulled, failed)
+        return Outcome(pulled, (refused - answered).size)
     }
 
     private const val SAVE_EVERY = 50
