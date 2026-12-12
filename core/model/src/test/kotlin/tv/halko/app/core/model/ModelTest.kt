@@ -101,4 +101,19 @@ class DetailsTest {
         org.junit.Assert.assertEquals("Cancelled", showStatusLabel("Canceled"))
         org.junit.Assert.assertNull(showStatusLabel(" "))
     }
+
+    @Test
+    fun placeholderIdsAreEmptyAndNeverMatch() {
+        val ids = ExternalIds(imdb = "  ", tmdb = 0, tvdb = 0)
+        assertTrue(ids.isEmpty)
+        assertFalse(ids.matches(ids.copy()))
+        assertFalse(ids.copy(tvdb = 7).isEmpty)
+        assertTrue(ids.copy(tvdb = 7).matches(ExternalIds(tvdb = 7)))
+    }
+
+    @Test
+    fun `a negative id is no id`() {
+        org.junit.Assert.assertFalse(ExternalIds(tmdb = -1).matches(ExternalIds(tmdb = -1)))
+        org.junit.Assert.assertTrue(ExternalIds(tmdb = -1).isEmpty)
+    }
 }

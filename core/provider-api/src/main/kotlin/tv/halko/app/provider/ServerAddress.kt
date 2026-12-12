@@ -69,5 +69,11 @@ object ServerAddress {
 
     /** True when the host itself didn't answer, so a shorter path can't help. */
     fun isUnreachable(e: Throwable): Boolean =
-        e is ConnectException || e is UnknownHostException || e is SocketTimeoutException || e is NoRouteToHostException
+        e is ConnectException || e is UnknownHostException || e is NoRouteToHostException ||
+            (e is SocketTimeoutException && CONNECT_TIMEOUT.containsMatchIn(e.message.orEmpty()))
+
+    private val CONNECT_TIMEOUT = Regex(
+        """\b(?:connect(?:ion|ing)? (?:timed out|timeout)|failed to connect to)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 }

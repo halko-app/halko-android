@@ -111,7 +111,12 @@ class AgeRatingTest {
         assertEquals(1, AgeRatings.maturity("au/PG"))
         assertEquals(2, AgeRatings.maturity("PG-13"))
         assertEquals(2, AgeRatings.maturity("M"))
-        assertEquals(3, AgeRatings.maturity("au/MA15+"))
+        for (rating in listOf("au/MA15+", "AU-MA 15+", "au/MA", "MA 15+", "TV-MA", "de/16")) {
+            assertEquals(rating, 3, AgeRatings.maturity(rating))
+        }
+        assertEquals(0, AgeRatings.maturity("au/P"))
+        assertEquals(0, AgeRatings.maturity("au/C"))
+        assertEquals(0, AgeRatings.maturity("TV-Y7-FV"))
         assertEquals(3, AgeRatings.maturity("R"))
         assertNull(AgeRatings.maturity("Not Rated"))
         assertNull(AgeRatings.maturity(null))
@@ -142,5 +147,12 @@ class AgeRatingTest {
         assertTrue(AgeRatings.isAdult("X 18+"))
         assertNull(AgeRatings.read("+"))
         assertNull(AgeRatings.facet("-"))
+    }
+
+    @Test
+    fun `a dash-prefixed age from another country keeps its band`() {
+        assertEquals(3, AgeRatings.maturity("DE-16"))
+        assertEquals(3, AgeRatings.maturity("fr-18"))
+        assertEquals(3, AgeRatings.maturity("de/16"))
     }
 }

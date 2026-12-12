@@ -50,19 +50,20 @@ data class SubtitlePreference(
     }
 
     /**
-     * Among [indices], the closest language (exact tag, then the bare language, then another variant), then the track
-     * most like [last], then a full text track without hearing-impaired extras, in the order listed.
+     * Among [indices], prefer full tracks, then the closest language (exact tag, then the bare language, then another variant), then the track
+     * most like [last], then a text track without hearing-impaired extras, in the order listed.
      */
     private fun best(indices: List<Int>, tracks: List<Track>, language: String, last: Track?): Int? =
         indices.mapNotNull { i -> rank(tracks[i].language, language)?.let { i to it } }
             .minWithOrNull(
-                compareBy<Pair<Int, Int>> { it.second }
+                compareBy<Pair<Int, Int>> { tracks[it.first].forced }
+                    .thenBy { it.second }
                     .thenByDescending { likeness(tracks[it.first], last) }
                     .thenBy { penalty(tracks[it.first]) }
                     .thenBy { it.first },
             )?.first
 
-    private fun penalty(t: Track) = (if (t.forced) 4 else 0) + (if (t.hearingImpaired) 2 else 0) + (if (t.bitmap) 1 else 0)
+    private fun penalty(t: Track) = (if (t.hearingImpaired) 2 else 0) + (if (t.bitmap) 1 else 0)
 
     private fun likeness(t: Track, last: Track?): Int {
         if (last == null) return 0

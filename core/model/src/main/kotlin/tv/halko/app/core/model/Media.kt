@@ -25,13 +25,13 @@ data class ExternalIds(
     val tmdb: Long? = null,
     val tvdb: Long? = null,
 ) {
-    val isEmpty: Boolean get() = imdb == null && tmdb == null && tvdb == null
+    val isEmpty: Boolean get() = !matches(this)
 
     /** True when both carry the same id for at least one shared provider. */
     fun matches(other: ExternalIds): Boolean =
-        (imdb != null && imdb == other.imdb) ||
-            (tmdb != null && tmdb == other.tmdb) ||
-            (tvdb != null && tvdb == other.tvdb)
+        (!imdb.isNullOrBlank() && imdb == other.imdb) ||
+            (tmdb != null && tmdb > 0L && tmdb == other.tmdb) ||
+            (tvdb != null && tvdb > 0L && tvdb == other.tvdb)
 }
 
 @Serializable

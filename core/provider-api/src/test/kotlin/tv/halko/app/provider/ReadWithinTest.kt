@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,15 +32,24 @@ class ReadWithinTest {
 
     @Test
     fun aReadThatDoesNotAnswerIsNotWaitedForOrStopped() = runBlocking {
+        val reader = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var started = false
         var stopped = false
         val read: suspend () -> Int = {
             try {
+                started = true
                 awaitCancellation()
             } finally {
                 stopped = true
             }
         }
-        assertNull(scope.readWithin(50, read))
-        assertEquals(false, stopped)
+        try {
+            assertNull(reader.readWithin(50, read))
+            assertEquals(true, started)
+            assertEquals(false, stopped)
+        } finally {
+            reader.coroutineContext.job.cancelAndJoin()
+        }
+        assertEquals(true, stopped)
     }
 }
