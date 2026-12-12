@@ -300,7 +300,9 @@ class CatalogManager(
                 val whole = force || now - last >= STALE_MS
                 val due = if (whole) readByOthers else readByOthers.filterTo(HashSet()) { retry.due(it, now) }
                 val listed = attempt { source.libraries() } ?: continue
-                if (listed.isEmpty()) continue
+                // An empty list can be a server failing to answer: believed only the second time in a row.
+                if (listed.isEmpty() && emptyOnce.add("libraries:${source.id.value}")) continue
+                emptyOnce.remove("libraries:${source.id.value}")
                 val libraries = listed.filter { wanted(it) }
                 // A first read cut short leaves no record for the libraries it didn't reach.
                 val readAt = if (force) emptyMap() else guarded("library read times", rows = null) { db.librarySyncs(source.id) } ?: continue
@@ -393,8 +395,11 @@ class CatalogManager(
                 staged = true
             }
         } ?: return false
-        // An empty reply can mean the server failed to list its titles.
-        if (!staged && guarded("library size", rows = null) { db.count(source.id, library.ref.itemId) } != 0) return false
+        // An empty reply can mean the server failed to list its titles: a library that holds titles is emptied only when it
+        // reads empty twice in a row.
+        val emptyKey = "library:${source.id.value}/${library.ref.itemId}"
+        if (!staged && guarded("library size", rows = null) { db.count(source.id, library.ref.itemId) } != 0 && emptyOnce.add(emptyKey)) return false
+        emptyOnce.remove(emptyKey)
         // Every row is given a new row id, which one library's screen uses as its keys.
         return writeAndTell("library write") { db.replaceFromStage(source.id, library.ref.itemId, now, source.reader); true }
     }
@@ -528,6 +533,9 @@ class CatalogManager(
     suspend fun libraryRefs(source: tv.halko.app.core.model.SourceId, library: String): List<tv.halko.app.core.model.MediaRef> =
         read("library refs", emptyList()) { ReadLog.timed("library refs", { it.size }) { db.libraryRefs(source, library) } }
 
+    /** Libraries and library lists that last read empty ([reread], [refreshLocked]). */
+    private val emptyOnce = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** Servers that had no trailer video for any film asked, so films from them don't wait on them again. */
     private val withoutTrailers = java.util.concurrent.ConcurrentHashMap.newKeySet<tv.halko.app.core.model.SourceId>()
 
@@ -556,7 +564,7 @@ class CatalogManager(
                                     val details = attempt { source.details(c.ref) } ?: return@async false
                                     // Keep this answer even if another request times out.
                                     details.trailer?.ref?.let { found.add(c.title.lowercase() to it) }
-                                    details.trailer == null
+                                    details.trailer?.ref == null
                                 }
                             }.awaitAll().count { it }
                             if (found.size >= count) return@launch
@@ -804,7 +812,7 @@ class CatalogManager(
                     item.externalIds.imdb?.let { "imdb:$it" },
                     item.externalIds.tmdb?.let { "tmdb:$it" },
                     item.externalIds.tvdb?.let { "tvdb:$it" },
-                )
+                ).map { "${item.type}:$it" }
                 for (key in keys) byKey.putIfAbsent(key, index)?.let { links.union(index, it) }
             }
             // A later copy may have joined two groups. Gather them in the original order.

@@ -370,9 +370,14 @@ class CatalogManagerTest {
     @Test
     fun `an empty read keeps a populated library and its last read time`() {
         store.read(A, "films", film(A, "1", "Old"))
-        crashes(emptyList(), server = Server(emptyList())) { it.refreshDue() }
-        assertEquals(1, store.count(A, "films"))
-        assertEquals(1000L, store.lastSync(A))
+        crashes(emptyList(), server = Server(emptyList())) { manager ->
+            manager.refreshDue()
+            assertEquals(1, store.count(A, "films"))
+            assertEquals(1000L, store.lastSync(A))
+            // Empty a second time in a row: the library really was emptied.
+            manager.refreshDue()
+            assertEquals(0, store.count(A, "films"))
+        }
     }
 
     @Test
