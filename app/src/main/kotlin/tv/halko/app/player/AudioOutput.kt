@@ -111,10 +111,14 @@ object AudioOutput {
     }
 
     /** [request] with its passthrough and avoided formats for the connected output and the user's setting. */
-    fun forOutput(request: PlaybackRequest, context: Context, mode: AudioPassthrough): PlaybackRequest {
+    fun forOutput(request: PlaybackRequest, context: Context, mode: AudioPassthrough): PlaybackRequest =
+        forOutput(request, mode, supports(context))
+
+    /** Whether this box's audio output takes an encoding as it is; asks the system once, when first needed. */
+    fun supports(context: Context): (Int) -> Boolean {
         @Suppress("DEPRECATION") // As in passthroughCodecs.
         val caps by lazy { runCatching { AudioCapabilities.getCapabilities(context) }.getOrNull() }
-        return forOutput(request, mode) { encoding -> caps?.supportsEncoding(encoding) == true }
+        return { encoding -> caps?.supportsEncoding(encoding) == true }
     }
 
     /** As above, with [supports] answering for the output; safe to apply again for another setting. */

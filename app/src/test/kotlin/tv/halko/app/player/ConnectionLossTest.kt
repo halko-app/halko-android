@@ -41,4 +41,35 @@ class ConnectionLossTest {
         backoff.reset()
         assertEquals(1_000L, backoff.next())
     }
+
+    @Test
+    fun `a server's own wait is capped to what is left of the two minutes`() {
+        val backoff = Backoff()
+        assertEquals(120_000L, backoff.serverAsked(3_600_000L))
+        assertNull(backoff.serverAsked(1_000L))
+        assertNull(backoff.next())
+    }
+
+    @Test
+    fun `a server's wait stands in for the next step and is charged in full`() {
+        val backoff = Backoff()
+        assertEquals(20_000L, backoff.serverAsked(20_000L))
+        val rest = generateSequence { backoff.next() }.toList()
+        // The steps go on from where they were (two seconds), and the twenty seconds already waited count.
+        assertEquals(2_000L, rest.first())
+        assertEquals(104_000L, rest.sum())
+    }
+
+    @Test
+    fun `a server's wait never runs past the two minutes, even by a step`() {
+        val backoff = Backoff()
+        assertEquals(119_000L, backoff.serverAsked(119_000L))
+        assertEquals(1_000L, backoff.serverAsked(10_000L))
+    }
+
+    @Test
+    fun `a server asking for no wait still waits the step`() {
+        val backoff = Backoff()
+        assertEquals(1_000L, backoff.serverAsked(0L))
+    }
 }

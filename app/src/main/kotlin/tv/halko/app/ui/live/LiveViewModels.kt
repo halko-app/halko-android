@@ -564,7 +564,11 @@ class LivePlayerViewModel(
                     .setTitle(channel.name)
                     .setDisplayTitle(channel.name)
                     .setSubtitle(current?.title)
-                    .apply { channel.logo?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+                    .apply {
+                        // A playlist's logo address can carry its sign-in: other apps only get an opaque one.
+                        tv.halko.app.player.sessionArtwork(null, channel.logo) { tv.halko.app.tv.ArtworkProvider.publicUri(app, it).toString() }
+                            ?.let { setArtworkUri(android.net.Uri.parse(it)) }
+                    }
                     .build(),
             )
             .build()

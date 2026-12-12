@@ -75,4 +75,28 @@ class PlayerTracksTest {
         assertEquals("dca", PlayerTracks.serverAudioName("audio/vnd.dts.hd"))
         assertEquals(null, PlayerTracks.serverAudioName(null))
     }
+
+    @Test
+    fun `a label saying forced marks the track forced, one saying not forced doesn't`() {
+        assertTrue(PlayerTracks.labelSaysForced("English (Forced)"))
+        assertTrue(PlayerTracks.labelSaysForced("Forced"))
+        assertFalse(PlayerTracks.labelSaysForced("Not forced"))
+        assertFalse(PlayerTracks.labelSaysForced("English non-forced"))
+        assertFalse(PlayerTracks.labelSaysForced("Full (Non Forced)"))
+        assertFalse(PlayerTracks.labelSaysForced("English"))
+    }
+
+    @Test
+    fun `forced joined by underscores still counts, and any dash before it still negates`() {
+        assertTrue(PlayerTracks.labelSaysForced("English_Forced"))
+        assertTrue(PlayerTracks.labelSaysForced("forced_en"))
+        assertTrue(PlayerTracks.labelSaysForced("EN_FORCED_SDH"))
+        assertFalse(PlayerTracks.labelSaysForced("Non\u2011forced"))
+        assertFalse(PlayerTracks.labelSaysForced("not_forced"))
+        assertFalse(PlayerTracks.labelSaysForced("Unforced errors"))
+        assertFalse(PlayerTracks.labelSaysForced("NON -- FORCED"))
+        assertFalse(PlayerTracks.labelSaysForced("Not ( Forced)"))
+        assertFalse(PlayerTracks.labelSaysForced("\u00e9forced"))
+        assertTrue(PlayerTracks.labelSaysForced("Deutsch (Forced)"))
+    }
 }

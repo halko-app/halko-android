@@ -24,6 +24,27 @@ object PlaybackProblem {
         null -> "Couldn't play this from $server."
     }
 
+    /** Why playback didn't start: [server] couldn't be reached ([why]), or [error] says what went wrong. */
+    fun startFailed(server: String, why: tv.halko.app.data.ServerReach.Why?, error: Exception): String {
+        val because = because(server, why)
+        return when {
+            why == tv.halko.app.data.ServerReach.Why.OFFLINE -> "$because Check it's switched on and on the same network."
+            why != null -> "$because Try again in a moment."
+            error is tv.halko.app.provider.ServerRefusal -> refused(server, error)
+            error is tv.halko.app.provider.ProviderException -> error.message ?: "Couldn't start playback."
+            else -> "Couldn't start playback. Check the server is online."
+        }
+    }
+
+    /** [server] was reached and said no: a refusal is never about the server being offline. */
+    private fun refused(server: String, refusal: tv.halko.app.provider.ServerRefusal): String = when {
+        refusal.kind == tv.halko.app.provider.ServerRefusal.Kind.PROFILE_PIN -> "$server wants this profile's PIN before it will play."
+        refusal.kind == tv.halko.app.provider.ServerRefusal.Kind.UPDATE_NEEDED ->
+            "$server needs a newer version of Halko. Check for one in Settings › About & updates."
+        refusal.temporary -> "$server is busy. Try again in a moment."
+        else -> refusal.detail?.trim()?.takeIf { it.isNotEmpty() }?.let { "$server: " + if (it.endsWith('.') || it.endsWith('!') || it.endsWith('?')) it else "$it." } ?: "$server wouldn't play this."
+    }
+
     /** The notice when playback moves to [next] because of [because]. */
     fun movedTo(because: String?, next: String): String = listOfNotNull(because, "Playing from $next.").joinToString(" ")
 

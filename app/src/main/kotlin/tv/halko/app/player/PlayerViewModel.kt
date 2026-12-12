@@ -276,8 +276,11 @@ class PlayerViewModel(
         audioPickedByHand = true
     }
 
-    /** What the output takes for the stream playing: a Dolby track in the file may stand in for one it can't. */
-    private var outputAudio: PlaybackRequest? = null
+    /**
+     * The request the stream playing was asked with, settings applied: its bitrate limit is the one buffering lowers from,
+     * and what the output takes says when a Dolby track in the file may stand in for one it can't.
+     */
+    private var sentRequest: PlaybackRequest? = null
     /** An audio track picked by hand, on the title page or in the player, is never swapped for another. */
     private var audioPickedByHand = false
     private var upNextDismissed = false
@@ -586,10 +589,10 @@ class PlayerViewModel(
             // shared bandwidth meter, real by now since data has flowed).
             val measured = measuredKbps ?: androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app)
                 .bitrateEstimate.takeIf { it > 0 }?.let { (it / 1000).toInt() }
-            when (val d = watch.stall(System.currentTimeMillis(), request.maxBitrateKbps, measured, playedSoFarMs() - streamStartedAtPlayedMs)) {
+            when (val d = watch.stall(System.currentTimeMillis(), (sentRequest ?: request).maxBitrateKbps, measured, playedSoFarMs() - streamStartedAtPlayedMs)) {
                 BufferWatch.Decision.None -> Unit
                 is BufferWatch.Decision.Lower -> {
-                    lowerTo(d.kbps)
+                    restartAt(d.kbps)
                     showNotice("Quality lowered to stop buffering", "Choose Quality in the player to change it back.")
                 }
                 is BufferWatch.Decision.Ask ->
@@ -611,11 +614,16 @@ class PlayerViewModel(
         reloadSeek.take()?.let { view.seekTo(it) }
     }
 
-    /** Restarts at the same position at [kbps], without making it the viewer's own choice for this title. */
-    private fun lowerTo(kbps: Int) {
+    /**
+     * A new server session from the current position at [kbps]; whether that is the viewer's own choice is the caller's
+     * business. The old stream stops first: its server session is closed, and its sound would otherwise play on behind
+     * Loading or an error.
+     */
+    private fun restartAt(kbps: Int?) {
         val position = player?.currentPosition ?: 0L
         reloadSeek.begin()
         endSession()
+        player?.exo?.stop()
         fellBackToTranscode = false
         start(request.copy(maxBitrateKbps = kbps, startPositionMs = position))
     }
@@ -729,7 +737,7 @@ class PlayerViewModel(
      */
     private fun swapAvoidedAudio(tracks: androidx.media3.common.Tracks) {
         if (audioPickedByHand || options.audio != null || pendingAudio != null) return
-        val out = outputAudio ?: return
+        val out = sentRequest ?: return
         val p = player ?: return
         PlayerTracks.passthroughOverride(tracks, out.audioAvoided, out.audioPassthrough)?.let { override ->
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(override).build()
@@ -798,9 +806,17 @@ class PlayerViewModel(
         if (reconnectJob?.isActive == true || session !== current) return
         val position = player?.currentPosition ?: current.startPositionMs
         reconnectJob = viewModelScope.launch {
+            // What a busy server last asked to wait, in place of the next step.
+            var serverWait: Long? = null
             while (true) {
-                val wait = backoff.next() ?: return@launch serverName(ref.source).let { name ->
-                    fail("The connection to $name was lost.", "Lost the connection to $name.")
+                val asked = serverWait
+                serverWait = null
+                val wait = if (asked != null) backoff.serverAsked(asked) else backoff.next()
+                if (wait == null) {
+                    val name = serverName(ref.source)
+                    if (asked != null) fail("$name is busy. Try again in a moment.", "$name is busy.")
+                    else fail("The connection to $name was lost.", "Lost the connection to $name.")
+                    return@launch
                 }
                 showNotice(null, "Connection lost. Reconnecting…")
                 delay(wait)
@@ -816,7 +832,7 @@ class PlayerViewModel(
                 } catch (e: ServerRefusal) {
                     if (e.ended) return@launch leave(current, e)
                     if (e.temporary) {
-                        delay(e.retryAfterMs ?: 0)
+                        serverWait = e.retryAfterMs ?: 0
                         continue
                     }
                     null
@@ -1127,6 +1143,8 @@ class PlayerViewModel(
         pictureWatch.restart()
         view.retarget(s.timelineOffsetMs, s.durationMs, s.canSeekAnywhere)
         view.onReanchor = ::reanchor
+        // Only while it waits to settle: once asked, the server may already have moved the stream.
+        view.onSeekWithinStream = { if (!reanchorAsked) reanchorJob?.cancel() }
         view.onSeek = reloadSeek::seeked
         view.pendingSeekMs = null
         // Sidecar cues are on the title's timeline; a stream starting part-way in needs them shifted to match.
@@ -1135,6 +1153,7 @@ class PlayerViewModel(
     }
 
     private var reanchorJob: Job? = null
+    private var reanchorAsked = false
 
     /**
      * A seek beyond what a server-anchored stream holds: once the remote settles, ask the server for a stream from
@@ -1142,15 +1161,21 @@ class PlayerViewModel(
      */
     private fun reanchor(titleMs: Long) {
         reanchorJob?.cancel()
+        reanchorAsked = false
         reanchorJob = viewModelScope.launch {
             delay(REANCHOR_SETTLE_MS)
             val current = session ?: return@launch
+            reanchorAsked = true
+            // A seek from now on lands on the old stream; it is carried over to the new one when that is in.
+            reloadSeek.begin()
             val next = replanned(current, Replan.Seek(titleMs))
+            // Whatever replaced the session (a quality change, leaving) owns the seek tracker now.
             if (session !== current) return@launch
             if (next != null) {
                 swap(next)
             } else {
                 endSession()
+                player?.exo?.stop()
                 start(request.copy(startPositionMs = titleMs))
             }
         }
@@ -1249,14 +1274,16 @@ class PlayerViewModel(
                 seriesChecked = true
                 if (routeEpisode(source, titleLookup)) return@launch
             }
-            val playbackRequest = QualityPlan.apply(
-                AudioOutput.forOutput(request, app, passthrough).copy(
+            val playbackRequest = outputRequest(
+                request.copy(
                     assStyling = styledSubtitles,
                     audioPicked = audioPickedByHand || options.audio != null || pendingAudio != null,
                 ),
                 playerSettings.first(),
+                passthrough,
+                AudioOutput.supports(app),
             )
-            outputAudio = playbackRequest
+            sentRequest = playbackRequest
             if (!cinemaConsidered) {
                 cinemaConsidered = true
                 if (startCinema(playbackRequest, titleLookup)) return@launch
@@ -1265,27 +1292,20 @@ class PlayerViewModel(
             PendingStops.shared.await(ref.source.value)
             val newSession = try {
                 // Leaving while the server answers closes the session it opened, rather than leaving it running.
-                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it, playbackRequest.startPositionMs) })
+                openOrClose(open = { source.startPlayback(ref, playbackRequest) }, close = { closeUnused(it) })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Only a failure to reach the server is noted: an error raised before any request says nothing about it.
                 val why = tv.halko.app.data.ServerReach.why(e).also { w -> if (w != null) reach?.note(ref.source, w) }
-                val because = PlaybackProblem.because(serverName(ref.source), why)
-                val message = when {
-                    why == tv.halko.app.data.ServerReach.Why.OFFLINE -> "$because Check it's switched on and on the same network."
-                    why != null -> "$because Try again in a moment."
-                    e is ProviderException -> e.message ?: "Couldn't start playback."
-                    else -> "Couldn't start playback. Check the server is online."
-                }
-                fail(message, because)
+                fail(PlaybackProblem.startFailed(serverName(ref.source), why, e), PlaybackProblem.because(serverName(ref.source), why))
                 return@launch
             }
             reach?.answered(ref.source)
             val title = try {
                 titleLookup?.await()
             } catch (e: CancellationException) {
-                closeUnused(newSession, playbackRequest.startPositionMs)
+                closeUnused(newSession)
                 throw e
             }
             title?.let { _nowPlaying.value = it }
@@ -1420,11 +1440,7 @@ class PlayerViewModel(
         PlayOptionsStore[ref] = PlayOptionsStore[ref].copy(maxBitrateKbps = kbps)
         bufferWatch?.viewerChose(kbps)
         if (same) return
-        val position = player?.currentPosition ?: 0L
-        reloadSeek.begin()
-        endSession()
-        fellBackToTranscode = false
-        start(request.copy(maxBitrateKbps = kbps ?: deviceRequest.maxBitrateKbps, startPositionMs = position))
+        restartAt(kbps ?: deviceRequest.maxBitrateKbps)
     }
 
     private fun buildPlayer(headers: Map<String, String>, passthrough: AudioPassthrough, styledSubtitles: Boolean): ExoPlayer {
@@ -1645,10 +1661,10 @@ class PlayerViewModel(
         reportingJob?.cancel()
         if (!keepListening) remoteJob?.cancel()
         val p = player
-        // A finished play is sent as the full runtime, a short one as where it began; with no player yet, where playback
-        // was to start, so a resume point the viewer never moved is kept.
+        // A finished play is sent as the full runtime, a short one as where it began; with no player yet, where the
+        // session starts, so a resume point the viewer never moved is kept (the server's own, when the request named none).
         val position = if (isTrailer) 0L else trustedPosition()?.let { points.stopPosition(it, startedFromMs) }
-            ?: request.startPositionMs ?: 0L
+            ?: unplayedStopMs(s)
         if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) {
@@ -1658,11 +1674,11 @@ class PlayerViewModel(
     }
 
     /**
-     * Closes a session the viewer left before it played, at the point it was asked to start from: a stop at 0 would make
-     * some servers forget a resume point the viewer never moved.
+     * Closes a session the viewer left before it played, where the session starts: a stop at 0 would make some servers
+     * forget a resume point the viewer never moved.
      */
-    private fun closeUnused(s: PlaybackSession, startPositionMs: Long?) {
-        sendStop { s.stop(startPositionMs ?: 0L, 0) }
+    private fun closeUnused(s: PlaybackSession) {
+        sendStop { s.stop(unplayedStopMs(s), 0) }
     }
 
     /**
@@ -1719,7 +1735,7 @@ class PlayerViewModel(
             .setDisplayTitle(item.title)
             .setSubtitle(second)
             .setArtist(second)
-            .apply { (item.artwork.backdrop ?: item.artwork.poster)?.let { setArtworkUri(Uri.parse(it)) } }
+            .apply { sessionArtwork(item.artwork.backdrop, item.artwork.poster) { tv.halko.app.tv.ArtworkProvider.publicUri(app, it).toString() }?.let { setArtworkUri(Uri.parse(it)) } }
             .build()
     }
 
