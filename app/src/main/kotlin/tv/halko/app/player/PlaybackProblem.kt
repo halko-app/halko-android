@@ -42,7 +42,7 @@ object PlaybackProblem {
         refusal.kind == tv.halko.app.provider.ServerRefusal.Kind.UPDATE_NEEDED ->
             "$server needs a newer version of Halko. Check for one in Settings › About & updates."
         refusal.temporary -> "$server is busy. Try again in a moment."
-        else -> refusal.detail?.trim()?.let { "$server: " + if (it.endsWith('.') || it.endsWith('!') || it.endsWith('?')) it else "$it." } ?: "$server wouldn't play this."
+        else -> refusal.detail?.trim()?.takeIf { it.isNotEmpty() }?.let { "$server: " + if (it.endsWith('.') || it.endsWith('!') || it.endsWith('?')) it else "$it." } ?: "$server wouldn't play this."
     }
 
     /** The notice when playback moves to [next] because of [because]. */

@@ -1169,7 +1169,8 @@ class PlayerViewModel(
             // A seek from now on lands on the old stream; it is carried over to the new one when that is in.
             reloadSeek.begin()
             val next = replanned(current, Replan.Seek(titleMs))
-            if (session !== current) return@launch reloadSeek.cancel()
+            // Whatever replaced the session (a quality change, leaving) owns the seek tracker now.
+            if (session !== current) return@launch
             if (next != null) {
                 swap(next)
             } else {

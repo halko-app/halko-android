@@ -94,5 +94,9 @@ class PlayerTracksTest {
         assertFalse(PlayerTracks.labelSaysForced("Non\u2011forced"))
         assertFalse(PlayerTracks.labelSaysForced("not_forced"))
         assertFalse(PlayerTracks.labelSaysForced("Unforced errors"))
+        assertFalse(PlayerTracks.labelSaysForced("NON -- FORCED"))
+        assertFalse(PlayerTracks.labelSaysForced("Not ( Forced)"))
+        assertFalse(PlayerTracks.labelSaysForced("\u00e9forced"))
+        assertTrue(PlayerTracks.labelSaysForced("Deutsch (Forced)"))
     }
 }

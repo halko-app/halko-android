@@ -112,9 +112,9 @@ internal object PlayerTracks {
         else -> null
     }
 
-    // Letters only on either side, so "English_Forced" counts and "Unforced" doesn't; anything but letters may join a negation.
-    private val FORCED_WORD = Regex("(?<![a-z])forced(?![a-z])", RegexOption.IGNORE_CASE)
-    private val NOT_FORCED = Regex("(?<![a-z])(not|non)[^a-z]{0,3}forced(?![a-z])", RegexOption.IGNORE_CASE)
+    // No letter on either side, so "English_Forced" counts and "Unforced" doesn't; anything but letters may join a negation.
+    private val FORCED_WORD = Regex("(?<!\\p{L})forced(?!\\p{L})", RegexOption.IGNORE_CASE)
+    private val NOT_FORCED = Regex("(?<!\\p{L})(not|non)\\P{L}*forced(?!\\p{L})", RegexOption.IGNORE_CASE)
     private val BITMAP_TYPES = setOf(MimeTypes.APPLICATION_PGS, MimeTypes.APPLICATION_VOBSUB, MimeTypes.APPLICATION_DVBSUBS)
 
     /** "en" matches "eng", "en-US" and "en". */

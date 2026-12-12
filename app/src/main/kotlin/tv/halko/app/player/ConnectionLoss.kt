@@ -37,10 +37,11 @@ class Backoff {
      * than that step nor longer than what is left of the budget, and all of it counts. Null when it is time to give up.
      */
     fun serverAsked(askedMs: Long): Long? {
+        val before = spent
         val step = next() ?: return null
-        val extra = (askedMs - step).coerceIn(0, (BUDGET_MS - spent).coerceAtLeast(0))
-        spent += extra
-        return step + extra
+        val wait = maxOf(askedMs, step).coerceAtMost(BUDGET_MS - before)
+        spent = before + wait
+        return wait
     }
 
     fun reset() {
