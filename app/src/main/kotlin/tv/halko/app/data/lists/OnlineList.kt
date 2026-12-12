@@ -7,6 +7,7 @@ package tv.halko.app.data.lists
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 
 @Serializable
 enum class ListSource(val label: String) {
@@ -44,7 +45,10 @@ data class OnlineList(
 
         fun encode(lists: List<OnlineList>): String = json.encodeToString(ListSerializer(serializer()), lists)
 
-        fun decode(value: String?): List<OnlineList> =
-            value?.let { runCatching { json.decodeFromString(ListSerializer(serializer()), it) }.getOrNull() }.orEmpty()
+        fun decode(value: String?): List<OnlineList> {
+            if (value == null) return emptyList()
+            val entries = runCatching { json.parseToJsonElement(value) }.getOrNull() as? JsonArray ?: return emptyList()
+            return entries.mapNotNull { runCatching { json.decodeFromJsonElement(serializer(), it) }.getOrNull() }
+        }
     }
 }

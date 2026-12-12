@@ -41,8 +41,12 @@ object ListMatcher {
                 used.add(hit) -> found += hit.primary
             }
         }
-        return Matched(found.take(limit), found.size, titles.size, missing)
+        val distinct = missing.distinctBy(::missingKey)
+        return Matched(found.take(limit), found.size, found.size + distinct.size, distinct)
     }
+
+    internal fun missingKey(title: ListedTitle) =
+        Triple(title.type, title.ids, if (title.ids.isEmpty) title.title?.lowercase() to title.year else null)
 
     private fun sameYear(listed: Int?, ours: Int?) = listed == null || ours == null || kotlin.math.abs(listed - ours) <= 1
 
