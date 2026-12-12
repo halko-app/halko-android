@@ -72,7 +72,7 @@ object Catchup {
     /**
      * Replaces the placeholders providers use: {utc} {start} {lutc} {now} {end} {utcend}
      * {duration} {offset}, ${start}-style variants, {Y} {m} {d} {H} {M} {S}, and
-     * {utc:FORMAT} / {start:FORMAT} / {end:FORMAT} with Java date patterns (Y-m-d style tokens supported).
+     * {utc:FORMAT} / {start:FORMAT} / {end:FORMAT}, the format in single letters (Y-m-d) or as a Java date pattern (yyyy-MM-dd).
      */
     fun fill(template: String, programme: Programme, nowEpochMs: Long): String {
         val start = programme.startEpochMs / 1000
@@ -106,9 +106,12 @@ object Catchup {
         }
     }
 
-    /** Formats like "YmdHMS" or "Y-m-d:H-M" (single-letter tokens) in UTC. */
+    /** Formats like "YmdHMS" or "Y-m-d:H-M" (single-letter tokens), or a Java pattern ("yyyy-MM-dd"), in UTC. */
     private fun formatWith(format: String, instant: Instant): String {
         val t = instant.atZone(ZoneOffset.UTC)
+        if (JAVA_PATTERN.containsMatchIn(format)) {
+            runCatching { return DateTimeFormatter.ofPattern(format).format(t) }
+        }
         val sb = StringBuilder()
         for (c in format) {
             sb.append(
@@ -126,6 +129,8 @@ object Catchup {
         return sb.toString()
     }
 
+    /** A doubled letter ("yyyy", "MM", "dd", "HH", "mm", "ss") marks a Java pattern; single-letter formats never double. */
+    private val JAVA_PATTERN = Regex("yy|MM|dd|HH|mm|ss")
     private val XC_START = DateTimeFormatter.ofPattern("yyyy-MM-dd:HH-mm")
     private const val DAY_MS = 24 * 60 * 60 * 1000L
 }

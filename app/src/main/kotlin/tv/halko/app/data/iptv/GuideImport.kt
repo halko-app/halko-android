@@ -23,6 +23,8 @@ internal class GuideImport(
     private val pending = ArrayList<Programme>(batchSize)
     private val names = HashMap<String, String>()
     private var done = false
+    /** The last staged row of the guides kept so far: a guide that fails part-way drops the rows after it. */
+    private var kept = 0L
 
     init {
         // Left by an import that was stopped part-way.
@@ -32,6 +34,25 @@ internal class GuideImport(
     fun add(programme: Programme) {
         pending += programme
         if (pending.size >= batchSize) flush()
+    }
+
+    /** After each guide: [keep] its programmes, or drop those it staged before it failed. */
+    fun guideEnd(keep: Boolean) {
+        if (keep) {
+            flush()
+            kept = sql.query("SELECT COALESCE(MAX(rowid), 0) FROM programme_staging WHERE playlist = ?", listOf(playlist)) { r ->
+                r.next(); r.long(0)
+            }
+        } else {
+            pending.clear()
+            sql.change("DELETE FROM programme_staging WHERE playlist = ? AND rowid > ?", listOf(playlist, kept))
+        }
+    }
+
+    /** Whether nothing is staged: such a guide doesn't replace the last one. */
+    fun isEmpty(): Boolean {
+        flush()
+        return sql.query("SELECT 1 FROM programme_staging WHERE playlist = ? LIMIT 1", listOf(playlist)) { r -> !r.next() }
     }
 
     /** A channel's name in the guide, for playlist channels that give no guide id. The first id for a name wins. */

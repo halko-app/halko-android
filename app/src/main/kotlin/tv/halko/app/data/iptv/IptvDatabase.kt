@@ -148,8 +148,10 @@ class IptvDatabase(context: Context) : SQLiteOpenHelper(context, "iptv.db", null
     fun moveGroup(playlist: SourceId, groupId: String, delta: Int) {
         val ordered = groupEntries().filter { it.group.playlist == playlist }.map { it.group.id }.toMutableList()
         val from = ordered.indexOf(groupId)
+        // Gone meanwhile (its playlist refreshed or removed): nothing to move, and no range to move it in.
+        if (from < 0) return
         val to = (from + delta).coerceIn(0, ordered.lastIndex)
-        if (from < 0 || from == to) return
+        if (from == to) return
         ordered.add(to, ordered.removeAt(from))
         saveGroupOrder(playlist, ordered)
     }

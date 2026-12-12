@@ -62,6 +62,28 @@ class GuideImportTest {
         assertEquals(0, count("programme_staging"))
     }
 
+    @Test fun aGuideThatFailsPartWayLeavesNothingBehind() {
+        val count = GuideImport(sql, "p", batchSize = 2).use { guide ->
+            guide.add(programme("den", 1, "Kept"))
+            guide.guideEnd(true)
+            repeat(3) { guide.add(programme("den", 2 + it, "Broken")) } // two of them written already
+            guide.guideEnd(false)
+            guide.add(programme("den", 2, "Second guide"))
+            guide.guideEnd(true)
+            guide.publish()
+        }
+        assertEquals(2, count)
+        assertEquals(listOf("Kept", "Second guide"), titles())
+    }
+
+    @Test fun anEmptyImportSaysSo() {
+        GuideImport(sql, "p").use { guide ->
+            assertTrue(guide.isEmpty())
+            guide.add(programme("den", 1))
+            assertEquals(false, guide.isEmpty())
+        }
+    }
+
     @Test fun aProgrammeListedTwiceIsKeptOnce() {
         assertEquals(2, publish(programme("den", 1, "First copy"), programme("den", 1, "Second copy"), programme("den", 2)))
         assertEquals(listOf("First copy", "Show 2"), titles())

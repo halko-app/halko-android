@@ -165,7 +165,12 @@ class XtreamSource internal constructor(
         IptvCatalog(groups, channels, listOf(XtreamApi.xmltv(server, username, password)))
     }
 
-    override suspend fun loadEpg(onProgramme: (Programme) -> Unit, onChannelName: (String, String) -> Unit) {
+    // One guide: if it fails, the whole import fails and the host keeps its last guide.
+    override suspend fun loadEpg(
+        onProgramme: (Programme) -> Unit,
+        onGuideEnd: (Boolean) -> Unit,
+        onChannelName: (String, String) -> Unit,
+    ) {
         http.open(XtreamApi.xmltv(server, username, password)) { response ->
             XmltvParser.parse(response.body.byteStream(), onProgramme, onChannelName)
         }

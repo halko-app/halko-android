@@ -38,19 +38,33 @@ object XmltvParser {
 
         var event = parser.eventType
         var root: String? = null
+        // Per channel, the last programme without a stop time: it ends at the next one on that channel, an hour at most.
+        val open = HashMap<String, Programme>()
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
-                if (root == null) root = parser.name
+                if (root == null) {
+                    root = parser.name
+                    // An error page sent as a success ("<html>…") is not a guide, and must not replace one.
+                    if (root != "tv") throw IOException("The guide address didn't send a guide.")
+                }
                 when (parser.name) {
                     "channel" -> skipIfBroken { readChannel(parser, onChannelName) }
-                    "programme" -> skipIfBroken { readProgramme(parser) }?.let(onProgramme)
+                    "programme" -> skipIfBroken { readProgramme(parser) }?.let { (p, hasStop) ->
+                        open.remove(p.channelEpgId)?.let { before ->
+                            onProgramme(if (p.startEpochMs > before.startEpochMs) before.endingBy(p.startEpochMs) else before)
+                        }
+                        if (hasStop) onProgramme(p) else open[p.channelEpgId] = p
+                    }
                 }
             }
             event = parser.next()
         }
         // The lenient parser closes what is open at the end of a file that stopped early; that guide is not complete.
         if (root == null || !tail.endsNear("</$root>")) throw IOException("The guide ended before it was complete.")
+        open.values.forEach(onProgramme)
     }
+
+    private fun Programme.endingBy(next: Long) = if (endEpochMs > next) copy(endEpochMs = next) else this
 
     /** Keeps the last bytes read, to tell a whole guide from one that stopped early. */
     private class Tail(input: InputStream) : FilterInputStream(input) {
@@ -104,7 +118,8 @@ object XmltvParser {
         }
     }
 
-    private fun readProgramme(parser: XmlPullParser): Programme? {
+    /** The programme, and whether the guide gave its stop time. */
+    private fun readProgramme(parser: XmlPullParser): Pair<Programme, Boolean>? {
         val channel = parser.getAttributeValue(null, "channel")
         val start = parser.getAttributeValue(null, "start")?.let(::parseTime)
         val stop = parser.getAttributeValue(null, "stop")?.let(::parseTime)
@@ -131,7 +146,7 @@ object XmltvParser {
             }
         }
         if (channel.isNullOrEmpty() || start == null || title.isNullOrEmpty()) return null
-        // A missing stop time is common in sloppy feeds; the host trims to the next programme.
+        // A missing stop time is common in sloppy feeds: an hour, cut short by the channel's next programme ([parse]).
         val end = stop ?: (start + DEFAULT_DURATION_MS)
         if (end <= start) return null
         return Programme(
@@ -143,7 +158,7 @@ object XmltvParser {
             category = category?.takeIf { it.isNotEmpty() },
             episodeLabel = episode?.takeIf { it.isNotEmpty() },
             icon = icon,
-        )
+        ) to (stop != null)
     }
 
     private val BASE_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
@@ -158,7 +173,8 @@ object XmltvParser {
             val sign = if (offsetText[0] == '-') -1 else 1
             val hours = offsetText.substring(1, 3).toIntOrNull() ?: return null
             val minutes = offsetText.substring(3, 5).toIntOrNull() ?: return null
-            ZoneOffset.ofTotalSeconds(sign * (hours * 3600 + minutes * 60))
+            // "+2500" is no offset: that programme is skipped, not the whole guide.
+            runCatching { ZoneOffset.ofTotalSeconds(sign * (hours * 3600 + minutes * 60)) }.getOrNull() ?: return null
         } else {
             ZoneOffset.UTC
         }

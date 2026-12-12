@@ -30,10 +30,12 @@ interface IptvSource {
     /**
      * Streams the full guide to [onProgramme] without holding it in memory; the host
      * stores it. [onChannelName] reports XMLTV display names, used to match channels
-     * whose playlist entry has no EPG id.
+     * whose playlist entry has no EPG id. A source that reads several guides calls [onGuideEnd] after each: true keeps
+     * what that guide sent, false drops everything sent since the last guide that was kept (it failed part-way).
      */
     suspend fun loadEpg(
         onProgramme: (Programme) -> Unit,
+        onGuideEnd: (kept: Boolean) -> Unit = {},
         onChannelName: (epgId: String, name: String) -> Unit = { _, _ -> },
     )
 
