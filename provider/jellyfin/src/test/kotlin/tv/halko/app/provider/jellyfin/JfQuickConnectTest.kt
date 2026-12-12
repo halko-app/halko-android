@@ -265,4 +265,19 @@ class JfQuickConnectTest {
             // PollDrops in the app counts these.
         }
     }
+
+    @Test fun `a refused poll ends the sign-in at once, not as a dropped connection`() = runTest {
+        for (status in listOf(400, 403)) {
+            val auth = signIn { k, _ -> if (k == "GET QuickConnect/Connect") status to "" else null }!!.auth(input)
+            val code = auth.start()
+            try {
+                auth.poll(code)
+                fail("expected a refusal")
+            } catch (e: CodeExpiredException) {
+                fail("a refusal isn't an expired code")
+            } catch (e: ProviderException) {
+                assertFalse(e.message!!.contains("HTTP"))
+            }
+        }
+    }
 }

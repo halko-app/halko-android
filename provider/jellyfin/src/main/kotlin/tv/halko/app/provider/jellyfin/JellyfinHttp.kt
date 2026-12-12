@@ -9,13 +9,20 @@ import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.RequestPaths
 import tv.halko.app.provider.ServerAddress
 import tv.halko.app.provider.SignInExpiredException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
@@ -43,6 +50,10 @@ internal class JellyfinHttp(
     /** The server's name as Halko shows it, for messages. */
     private val name: String = flavour.label,
 ) {
+    /** Whether [url] is this server's own address (its scheme, host and port), so it may carry the sign-in. */
+    fun isServer(url: HttpUrl): Boolean =
+        url.scheme == base.scheme && url.host.equals(base.host, ignoreCase = true) && url.port == base.port
+
     /** `MediaBrowser Client="Halko", Device="…", DeviceId="…", Version="…", Token="…"`. */
     fun authorization(): String = buildString {
         append("MediaBrowser ")
@@ -99,17 +110,39 @@ internal class JellyfinHttp(
         header(name, value.filter { it.code in 0x20..0x7e })
     }
 
-    private suspend fun execute(request: Request): String = runInterruptible(Dispatchers.IO) {
-        client.newCall(request).execute().use { response ->
-            // With a saved token, a 401 means the server no longer accepts it (it was signed out or deleted there).
-            // Without one it is a refused password, which the sign-in reports itself.
-            if (response.code == 401 && token != null) {
-                throw SignInExpiredException(
-                    "Your ${flavour.label} sign-in for \"$name\" has expired. Remove the server and add it again to sign in.",
-                )
+    private suspend fun execute(request: Request): String = call(client.newCall(request)) { response ->
+        // With a saved token, a 401 means the server no longer accepts it (it was signed out or deleted there).
+        // Without one it is a refused password, which the sign-in reports itself.
+        if (response.code == 401 && token != null) {
+            throw SignInExpiredException(
+                "Your ${flavour.label} sign-in for \"$name\" has expired. Remove the server and add it again to sign in.",
+            )
+        }
+        if (!response.isSuccessful) throw JfHttpException(response.code, request.url.encodedPath)
+        response.body.string()
+    }
+
+    /**
+     * Runs [call] on the IO threads. Leaving (a timeout, a closed screen) cancels the call itself: a socket blocked
+     * reading doesn't wake for an interrupted thread, so without this a silent server holds the caller for the
+     * client's whole read timeout.
+     */
+    private suspend fun <T> call(call: Call, read: (Response) -> T): T = coroutineScope {
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
             }
-            if (!response.isSuccessful) throw JfHttpException(response.code, request.url.encodedPath)
-            response.body.string()
+        }
+        try {
+            runInterruptible(Dispatchers.IO) { call.execute().use(read) }
+        } catch (e: IOException) {
+            // The closed socket's error, once cancelled, is the cancellation.
+            ensureActive()
+            throw e
+        } finally {
+            watcher.cancel()
         }
     }
 
@@ -126,7 +159,15 @@ internal class JellyfinHttp(
                 if (!response.isSuccessful) return@use null
                 val source = response.body.source()
                 val buffer = okio.Buffer()
-                while (source.read(buffer, 64 * 1024) != -1L) buffer.clear()
+                var got = 0L
+                while (true) {
+                    val n = source.read(buffer, 64 * 1024)
+                    if (n == -1L) break
+                    got += n
+                    buffer.clear()
+                }
+                // Fewer bytes than asked (an empty answer) measures nothing: it would read as a very fast connection.
+                if (got < bytes) return@use null
                 (System.nanoTime() - started) / 1_000_000
             }
         }.getOrNull()
