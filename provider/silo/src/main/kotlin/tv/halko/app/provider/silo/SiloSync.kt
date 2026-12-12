@@ -5,6 +5,7 @@
 package tv.halko.app.provider.silo
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import tv.halko.app.core.model.ExternalIds
 import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
@@ -14,6 +15,25 @@ import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.LocalPlay
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.SyncIdentity
+
+/**
+ * Small saved state for a Silo source: the episodes each series had played at the last sync. [key] names the source and
+ * the Silo profile it reads as, since the profile can be switched later.
+ */
+interface SiloHistoryStore {
+    suspend fun read(key: String): String?
+    suspend fun write(key: String, value: String)
+}
+
+@Serializable
+internal data class EpisodeNumber(val season: Int, val episode: Int)
+
+@Serializable
+internal data class SeriesSnapshot(val series: String, val watchedAt: Long, val played: Set<EpisodeNumber>) {
+    // On the first read we have no way to date earlier episodes.
+    fun additions(previous: SeriesSnapshot?): Set<EpisodeNumber> =
+        if (previous == null) emptySet() else played - previous.played
+}
 
 /** The most recent watch behind a history card (GET /api/v2/history). */
 @Serializable
@@ -43,9 +63,16 @@ internal class SiloSync(
     private val host: HostContext,
     private val item: suspend (MediaRef) -> MediaItem,
     private val children: suspend (MediaRef) -> List<MediaItem>,
+    private val history: SiloHistoryStore? = null,
+    private val historyKey: String = source.value,
 ) {
     suspend fun watchedSince(sinceEpochMs: Long): List<LocalPlay> {
         val plays = ArrayList<LocalPlay>()
+        // A snapshot that can't be read starts again: series then send only their card's episode, as on a first run.
+        val snapshots = history?.read(historyKey)
+            ?.let { runCatching { SiloJson.decodeFromString<List<SeriesSnapshot>>(it) }.getOrNull() }
+            .orEmpty().associateByTo(mutableMapOf()) { it.series }
+        val listed = HashSet<String>()
         var cursor: String? = null
         val seen = HashSet<String>()
         // To the last sync however far back that is: stopping early would leave plays that are never sent.
@@ -61,14 +88,47 @@ internal class SiloSync(
                 // History is newest first: once past the last sync, the rest is older still.
                 if (at < sinceEpochMs) { older = true; break }
                 if (!card.watch.completed) continue
-                play(card, at)?.let(plays::add)
+                val own = play(card, at)
+                if (own != null) plays.add(own)
+                // Newest first, so a first sync of a long history lists only the series that can be kept.
+                if (history == null || card.type != "series" || listed.size >= SERIES_LIMIT || !listed.add(card.contentId)) continue
+
+                val played = playedEpisodes(card.contentId)
+                val current = SeriesSnapshot(card.contentId, at, played.keys)
+                val previous = snapshots.put(card.contentId, current)
+                val ids = SiloMapper.externalIds(card.imdbId, card.tmdbId, card.tvdbId)
+                // Silo dates only the latest watch, so the other episodes share its time.
+                for (number in current.additions(previous)) {
+                    val identity = SyncIdentity(MediaType.EPISODE, ids, number.season, number.episode)
+                    val ref = played.getValue(number)
+                    if (identity.isUsable && identity != own?.identity && ref != own?.ref) {
+                        plays.add(LocalPlay(ref, identity, at))
+                    }
+                }
             }
             if (older || page.page?.hasMore != true) break
             // More to read but no way on: fail the read, so the sync doesn't move past plays it never saw.
             cursor = page.page.nextCursor?.takeIf(seen::add)
                 ?: throw ProviderException("Silo's watch history stopped part way through, so this sync didn't finish.")
         }
+        // A later page or listing can still fail. Keep the old snapshots until the whole read succeeds.
+        if (listed.isNotEmpty()) {
+            val recent = snapshots.values.sortedByDescending { it.watchedAt }.take(SERIES_LIMIT)
+            history?.write(historyKey, SiloJson.encodeToString(recent))
+        }
         return plays
+    }
+
+    private suspend fun playedEpisodes(series: String): Map<EpisodeNumber, MediaRef> {
+        val played = mutableMapOf<EpisodeNumber, MediaRef>()
+        for (season in children(MediaRef(source, series))) {
+            for (episode in children(season.ref)) {
+                if (!episode.watchState.watched) continue
+                val number = EpisodeNumber(episode.seasonNumber ?: continue, episode.episodeNumber ?: continue)
+                played[number] = episode.ref
+            }
+        }
+        return played
     }
 
     private suspend fun play(card: HistoryCard, at: Long): LocalPlay? {
@@ -144,6 +204,7 @@ internal class SiloSync(
     }
 
     private companion object {
+        const val SERIES_LIMIT = 300
         const val PAGE_SIZE = 100
         /** How long seasons and episodes are kept for sync lookups; one added since is found after this. */
         const val NUMBERS_KEPT_MS = 10 * 60_000L

@@ -40,6 +40,7 @@ class SiloSource internal constructor(
     config: SourceConfig,
     private val http: SiloHttp,
     private val host: HostContext,
+    history: SiloHistoryStore? = null,
 ) : MediaSource {
 
     override val id = config.id
@@ -61,7 +62,7 @@ class SiloSource internal constructor(
 
     private val mapper = SiloMapper(id, http.base)
 
-    private val sync = SiloSync(id, http, host, ::item, ::children)
+    private val sync = SiloSync(id, http, host, ::item, ::children, history, "${id.value}/${config.values[SiloKeys.PROFILE_ID].orEmpty()}")
 
     override suspend fun syncIdentity(ref: MediaRef): SyncIdentity? = sync.identity(ref)
 

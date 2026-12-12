@@ -17,7 +17,10 @@ import tv.halko.app.provider.SourceConfig
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
-class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<MediaSource> {
+class SiloSourceFactory(
+    private val client: OkHttpClient,
+    private val history: SiloHistoryStore? = null,
+) : ProviderFactory<MediaSource> {
     override val kind: String = KIND
     override val displayName: String = "Silo"
     override val extensionPoint: ExtensionPoint = ExtensionPoint.MEDIA_SOURCE
@@ -54,7 +57,7 @@ class SiloSourceFactory(private val client: OkHttpClient) : ProviderFactory<Medi
                 )
             },
         )
-        return SiloSource(config, SiloHttp(client, host, values.getValue(SiloKeys.URL).toHttpUrl(), credentials), host)
+        return SiloSource(config, SiloHttp(client, host, values.getValue(SiloKeys.URL).toHttpUrl(), credentials), host, history)
     }
 
     override fun deviceAuth(host: HostContext, input: Map<String, String>): DeviceCodeAuth {

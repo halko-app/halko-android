@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.stateIn
 import android.app.Application
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import tv.halko.app.data.HomeAggregator
 import tv.halko.app.data.ProfileManager
@@ -26,6 +28,7 @@ import tv.halko.app.provider.iptv.XtreamSourceFactory
 import tv.halko.app.provider.jellyfin.JellyfinSourceFactory
 import tv.halko.app.provider.jellyfin.JfFlavour
 import tv.halko.app.provider.plex.PlexSourceFactory
+import tv.halko.app.provider.silo.SiloHistoryStore
 import tv.halko.app.provider.silo.SiloSourceFactory
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +51,11 @@ private val Context.settingsStore by preferencesDataStore(
     // A settings file that can't be read starts again empty, rather than closing Halko at every start.
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
     produceMigrations = { listOf(tv.halko.app.data.settings.HomeOrderUpgrade) },
+)
+
+private val Context.siloHistoryStore by preferencesDataStore(
+    name = "silo_history",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 /**
@@ -181,9 +189,20 @@ class AppContainer(val app: Application) {
     /** Where an address of a server's is asked for now. */
     fun addressInUse(url: String): String = url.toHttpUrlOrNull()?.let { secondAddresses.inUse(it).toString() } ?: url
 
+    /** Silo's episode snapshots, in their own file: they can run to a few hundred kilobytes, rewritten at each sync. */
+    private val siloHistory = object : SiloHistoryStore {
+        private fun key(name: String) = stringPreferencesKey(name)
+
+        override suspend fun read(key: String): String? = app.siloHistoryStore.data.first()[key(key)]
+
+        override suspend fun write(key: String, value: String) {
+            app.siloHistoryStore.edit { it[key(key)] = value }
+        }
+    }
+
     private fun serverFactories(client: OkHttpClient) = listOf(
         PlexSourceFactory(client),
-        SiloSourceFactory(client),
+        SiloSourceFactory(client, siloHistory),
         JellyfinSourceFactory(client, JfFlavour.JELLYFIN),
         JellyfinSourceFactory(client, JfFlavour.EMBY),
     )

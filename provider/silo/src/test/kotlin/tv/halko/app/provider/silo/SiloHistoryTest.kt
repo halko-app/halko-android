@@ -19,6 +19,7 @@ import tv.halko.app.core.model.MediaItem
 import tv.halko.app.core.model.MediaRef
 import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
+import tv.halko.app.core.model.WatchState
 import tv.halko.app.provider.HostContext
 import java.time.Instant
 
@@ -88,5 +89,74 @@ class SiloHistoryTest {
             MediaItem(ref, MediaType.EPISODE, "Pilot", seasonNumber = 1, episodeNumber = 2)
         }, { emptyList() })
         assertEquals(listOf("e2"), sync.watchedSince(0).map { it.ref.itemId })
+    }
+
+    private val store = object : SiloHistoryStore {
+        var saved: String? = null
+        override suspend fun read(key: String) = saved
+        override suspend fun write(key: String, value: String) { saved = value }
+    }
+
+    private fun series(latest: Int, failed: Boolean = false): SiloSync {
+        fun item(n: Int) = MediaItem(
+            MediaRef(source, "e$n"), MediaType.EPISODE, "Episode $n",
+            seasonNumber = 1, episodeNumber = n, watchState = WatchState(watched = n <= latest),
+        )
+        val http = http { """{"items":[${episode("e$latest")}]}""" }
+        return SiloSync(source, http, Host, { item(latest) }, { ref ->
+            when (ref.itemId) {
+                "s1" -> listOf(MediaItem(MediaRef(source, "season"), MediaType.SEASON, "Season 1"))
+                "season" -> {
+                    if (failed) throw SiloHttpException(503, "/api/v2/catalog/items/season/episodes")
+                    (1..6).map(::item)
+                }
+                else -> error("Unexpected listing for $ref")
+            }
+        }, store)
+    }
+
+    @Test
+    fun differenceUsesBothNumbersAndIgnoresEpisodesNoLongerPlayed() {
+        val before = SeriesSnapshot("s1", start, setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2)))
+        val now = before.copy(played = setOf(EpisodeNumber(1, 2), EpisodeNumber(2, 1)))
+        assertEquals(setOf(EpisodeNumber(2, 1)), now.additions(before))
+    }
+
+    @Test
+    fun firstReadRecordsPlayedEpisodesButSendsOnlyTheCard() = runTest {
+        assertEquals(listOf("e2"), series(2).watchedSince(0).map { it.ref.itemId })
+        val saved = SiloJson.decodeFromString<List<SeriesSnapshot>>(store.saved!!).single()
+        assertEquals(setOf(EpisodeNumber(1, 1), EpisodeNumber(1, 2)), saved.played)
+    }
+
+    @Test
+    fun aFailedListingLeavesThePreviousSnapshotForTheRetry() = runTest {
+        series(2).watchedSince(0)
+        val before = store.saved
+        try {
+            series(5, failed = true).watchedSince(0)
+            fail("the listing failure was ignored")
+        } catch (e: SiloHttpException) {
+            assertEquals(503, e.code)
+        }
+        assertEquals(before, store.saved)
+        assertEquals(3, series(5).watchedSince(0).size)
+    }
+
+    @Test
+    fun aCardForFiveAlsoSendsThreeAndFourAtTheCardsTime() = runTest {
+        series(2).watchedSince(0)
+        val plays = series(5).watchedSince(0)
+        assertEquals(listOf("e3", "e4", "e5"), plays.map { it.ref.itemId }.sorted())
+        assertEquals(listOf(3, 4, 5), plays.map { it.identity.episode!! }.sorted())
+        assertEquals(setOf(start), plays.map { it.watchedAtEpochMs }.toSet())
+        assertEquals(listOf("e5"), series(5).watchedSince(0).map { it.ref.itemId })
+    }
+
+    @Test
+    fun anUnreadableSnapshotStartsAgainRatherThanFailingEverySync() = runTest {
+        store.saved = "not json"
+        assertEquals(listOf("e3"), series(3).watchedSince(0).map { it.ref.itemId })
+        assertEquals(3, SiloJson.decodeFromString<List<SeriesSnapshot>>(store.saved!!).single().played.size)
     }
 }

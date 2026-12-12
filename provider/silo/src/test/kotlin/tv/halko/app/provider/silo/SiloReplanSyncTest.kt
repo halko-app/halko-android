@@ -138,13 +138,13 @@ class SiloReplanSyncTest {
             MediaItem(MediaRef(source, "e1"), MediaType.EPISODE, "One", seasonNumber = 2, episodeNumber = 1),
             MediaItem(MediaRef(source, "e2"), MediaType.EPISODE, "Two", seasonNumber = 2, episodeNumber = 2),
         )
-        val sync = SiloSync(source, http(FakeServer { p, _ -> error(p) }), host, { error("unused") }) { ref ->
+        val sync = SiloSync(source, http(FakeServer { p, _ -> error(p) }), host, { error("unused") }, children = { ref ->
             when (ref.itemId) {
                 "show" -> seasons
                 "s2" -> episodes
                 else -> emptyList()
             }
-        }
+        })
 
         assertEquals("m1", sync.findLocal(SyncIdentity(MediaType.MOVIE, ExternalIds(imdb = "tt1")))?.itemId)
         assertEquals("e2", sync.findLocal(SyncIdentity(MediaType.EPISODE, ExternalIds(imdb = "tt9"), 2, 2))?.itemId)
@@ -156,14 +156,14 @@ class SiloReplanSyncTest {
     fun episodesOfOneShowAreFoundWithoutReadingItsListsAgain() = runTest {
         val host = Host(mapOf((MediaType.SHOW to "tt9") to MediaRef(source, "show")))
         val read = ArrayList<String>()
-        val sync = SiloSync(source, http(FakeServer { p, _ -> error(p) }), host, { error("unused") }) { ref ->
+        val sync = SiloSync(source, http(FakeServer { p, _ -> error(p) }), host, { error("unused") }, children = { ref ->
             read += ref.itemId
             when (ref.itemId) {
                 "show" -> listOf(MediaItem(MediaRef(source, "s1"), MediaType.SEASON, "Season 1", seasonNumber = 1))
                 "s1" -> (1..3).map { MediaItem(MediaRef(source, "e$it"), MediaType.EPISODE, "$it", seasonNumber = 1, episodeNumber = it) }
                 else -> emptyList()
             }
-        }
+        })
 
         for (n in 1..3) assertEquals("e$n", sync.findLocal(SyncIdentity(MediaType.EPISODE, ExternalIds(imdb = "tt9"), 1, n))?.itemId)
         assertNull(sync.findLocal(SyncIdentity(MediaType.EPISODE, ExternalIds(imdb = "tt9"), 1, 9)))
