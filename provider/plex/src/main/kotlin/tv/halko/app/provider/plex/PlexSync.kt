@@ -123,9 +123,10 @@ internal class PlexSync(
         internal const val PAGE_SIZE = 500
 
         /**
-         * Reads [path] a page at a time and hands each page to [onPage], so only one page is in memory at once.
-         * Stops at the server's total, or at the first short or empty page when it gives no total. A page with nothing
-         * new on it (no title not already read) (a server that ignores the start it is asked for) fails the read rather than looping for ever.
+         * Reads [path] a page at a time and hands each page to [onPage], so only one page of titles is in memory at once
+         * (with the ids read so far). Stops at the server's total, or at the first short or empty page when it gives no
+         * total. A page holding only titles already read (a server that ignores the start it is asked for, even one that
+         * sends two pages in turn) fails the read rather than looping for ever.
          */
         internal suspend fun forEachPage(
             fetch: suspend (path: String, params: Map<String, String>) -> PlexContainer,

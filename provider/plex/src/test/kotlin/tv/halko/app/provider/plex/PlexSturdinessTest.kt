@@ -86,6 +86,20 @@ class PlexSturdinessTest {
     }
 
     @Test
+    fun anHttpsAddressIsCheckedWithTheTokenAPlainOneWithout() = runTest {
+        val https = """{"protocol":"https","address":"192.168.1.20","port":32400,"uri":"https://den.example.com:32400","local":true}"""
+        val asked = java.util.Collections.synchronizedList(mutableListOf<Request>())
+        val source = source(listOf(https, connection("192.168.1.20"))) { request ->
+            asked += request
+            if (request.url.encodedPath == "/identity") json(200, identity)(request) else json(200, films)(request)
+        }
+        source.libraries()
+        val probes = asked.filter { it.url.encodedPath == "/identity" }
+        assertEquals("server", probes.single { it.url.scheme == "https" }.header("X-Plex-Token"))
+        assertTrue(probes.filter { it.url.scheme == "http" }.all { it.header("X-Plex-Token") == null })
+    }
+
+    @Test
     fun aMalformedAdvertisedAddressDoesNotStopTheOthers() = runTest {
         val bad = """{"protocol":"http","address":"","port":0,"uri":"http://","local":true}"""
         val source = source(listOf(bad, connection("den.example.com"))) { request ->

@@ -124,7 +124,8 @@ class PlexSource internal constructor(
     }
 
     /** Whether this server, not just something, answers at [c] ([PlexHttp.identity]). */
-    private suspend fun probe(c: PlexConnection): Boolean = http.identity(c.uri) == machineId
+    private suspend fun probe(c: PlexConnection): Boolean =
+        http.identity(c.uri, token.takeIf { c.relay || c.protocol == "https" }) == machineId
 
     /** GET a JSON [path] on the server and decode its MediaContainer; [limitMs] as in [PlexHttp.get]. */
     private suspend fun fetch(path: String, params: Map<String, String> = emptyMap(), limitMs: Long = 0): Pair<PlexMapper, PlexContainer> {
@@ -434,13 +435,17 @@ class PlexSource internal constructor(
         // A quick lookup on a live server: one that takes longer than this has stopped answering, and the viewer is told
         // so rather than left on the loading screen. The limit covers finding the address and renewing the token too.
         // The stream itself (a conversion starting) has the player's own limits.
-        val (mapper, c) = kotlinx.coroutines.withTimeoutOrNull(START_LIMIT_MS) {
+        val (mapper, c) = kotlinx.coroutines.withTimeoutOrNull(START_WHOLE_LIMIT_MS) {
             fetch(
                 "/library/metadata/${ref.itemId}",
                 mapOf("includeMarkers" to "1", "includeChapters" to "1"),
                 limitMs = START_LIMIT_MS,
             )
-        } ?: throw java.io.InterruptedIOException("timeout")
+        } ?: run {
+            // As for a request that failed: the address is chosen again next time, so a dead one isn't kept.
+            connection = null
+            throw java.io.InterruptedIOException("timeout")
+        }
         val base = mapper.base
         val meta = c.metadata.firstOrNull() ?: throw IOException("Item ${ref.itemId} not found")
         val mediaIndex = request.versionIndex?.takeIf { it in meta.media.indices } ?: 0
@@ -508,6 +513,9 @@ class PlexSource internal constructor(
         val ConnectionList = ListSerializer(PlexConnection.serializer())
         /** The most a start waits for the title's details from the server. */
         const val START_LIMIT_MS = 12_000L
+
+        /** The most a whole start waits: finding the address (two rounds of 4-second checks at worst) and the details. */
+        const val START_WHOLE_LIMIT_MS = 20_000L
 
         /** How long Home waits to learn when the shows of next episodes were last watched. */
         private const val NEXT_UP_WAIT_MS = 3_000L

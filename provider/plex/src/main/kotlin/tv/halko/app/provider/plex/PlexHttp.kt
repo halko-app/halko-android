@@ -68,14 +68,15 @@ internal class PlexHttp(
         execute(client, Request.Builder().url(url).headers(identityHeaders(token)).post(ByteArray(0).toRequestBody()).build())
 
     /**
-     * The id of the server at [address], from its `/identity` (which needs no sign-in), within the probe timeout; null
-     * when nothing answers or the answer isn't a Plex server's. Asked without the token: on another network an address
-     * advertised for home can belong to another device, which must neither get the token nor be taken for the server.
+     * The id of the server at [address], from its `/identity`, within the probe timeout; null when nothing answers or
+     * the answer isn't a Plex server's. On another network an address advertised for home can belong to another device,
+     * which must not be taken for the server: the caller compares the id. [token] is sent only where the address itself
+     * proves who answers (HTTPS, Plex's relay); over plain HTTP the server answers without it.
      */
-    suspend fun identity(address: String): String? {
+    suspend fun identity(address: String, token: String? = null): String? {
         val url = "${address.trimEnd('/')}/identity".toHttpUrlOrNull() ?: return null
         return try {
-            val body = execute(probeClient, Request.Builder().url(url).headers(identityHeaders(token = null)).get().build())
+            val body = execute(probeClient, Request.Builder().url(url).headers(identityHeaders(token)).get().build())
             PlexJson.decodeFromString(PlexEnvelope.serializer(), body).container.machineIdentifier
         } catch (e: IOException) {
             null
