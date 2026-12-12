@@ -89,6 +89,17 @@ class SimklTest {
     }
 
     @Test
+    fun aWatchDatedAVeryLongTimeAgoStillCounts() {
+        val items = SimklJson.decodeFromString(
+            SimklItems.serializer(),
+            """{"movies":[{"last_watched_at":"1970-01-01T00:00:01Z","movie":{"ids":{"imdb":"tt1"}}},
+                 {"last_watched_at":"2020-01-01T00:00:00Z","movie":{"ids":{"imdb":"tt2"}}}]}""",
+        )
+        val watched = SimklSyncService.watched(items, sinceEpochMs = 1_796_068_800_000L)
+        assertEquals(listOf("tt1"), watched.map { it.identity.ids.imdb })
+    }
+
+    @Test
     fun watchedKeepsMoviesEpisodesAndAnimeFilms() {
         val items = SimklJson.decodeFromString(
             SimklItems.serializer(),
