@@ -12,6 +12,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import tv.halko.app.core.model.ExternalIds
@@ -103,12 +104,12 @@ class SiloHistoryTest {
     private val first = start - 4 * day
     private val second = start - 3 * day
 
-    private fun series(latest: Int, failed: Boolean = false, card: Long = start): SiloSync {
+    private fun series(latest: Int, failed: Boolean = false, card: Long = start, unfinished: Boolean = false, hidden: Int = 0): SiloSync {
         fun item(n: Int) = MediaItem(
             MediaRef(source, "e$n"), MediaType.EPISODE, "Episode $n",
-            seasonNumber = 1, episodeNumber = n, watchState = WatchState(watched = n <= latest),
+            seasonNumber = 1, episodeNumber = n, watchState = WatchState(watched = n <= latest && n != hidden),
         )
-        val http = http { """{"items":[${episode("e$latest").replace(Instant.ofEpochMilli(start).toString(), Instant.ofEpochMilli(card).toString())}]}""" }
+        val http = http { """{"items":[${episode("e$latest").replace(Instant.ofEpochMilli(start).toString(), Instant.ofEpochMilli(card).toString()).let { if (unfinished) it.replace("\"completed\":true", "\"completed\":false").replace("e$latest", "e${latest + 1}") else it }}]}""" }
         return SiloSync(source, http, Host, { item(latest) }, { ref ->
             when (ref.itemId) {
                 "s1" -> listOf(MediaItem(MediaRef(source, "season"), MediaType.SEASON, "Season 1"))
@@ -170,9 +171,29 @@ class SiloHistoryTest {
     @Test
     fun eachReaderHasItsOwnSnapshots() = runTest {
         series(2, card = start - day).watchedSince(first, "trakt")
-        series(2, card = start - day).watchedSince(first, "simkl")
-        assertEquals(3, series(5).watchedSince(second, "trakt").size)
-        assertEquals(3, series(5).watchedSince(second, "simkl").size)
+        series(4, card = start - day).watchedSince(first, "simkl")
+        assertEquals(listOf("e3", "e4", "e5"), series(5).watchedSince(second, "trakt").map { it.ref.itemId }.sorted())
+        assertEquals(listOf("e5"), series(5).watchedSince(second, "simkl").map { it.ref.itemId })
+    }
+
+    @Test
+    fun aCardForAnEpisodeStillBeingWatchedStillSendsTheFinishedOnes() = runTest {
+        series(2, card = start - day).watchedSince(first)
+        assertEquals(listOf("e3", "e4", "e5"), series(5, card = start, unfinished = true).watchedSince(second).map { it.ref.itemId }.sorted())
+    }
+
+    @Test
+    fun anEmptyListingIsNotTakenAsNothingPlayed() = runTest {
+        series(0).watchedSince(first)
+        assertTrue(store.saved.isEmpty())
+    }
+
+    @Test
+    fun anEpisodeMissingFromOneAnswerIsNotSentAgainLater() = runTest {
+        series(4, card = start - 2 * day).watchedSince(first)
+        // Episode 2 drops out of one answer, then comes back.
+        series(5, card = start - day, hidden = 2).watchedSince(second)
+        assertEquals(listOf("e6"), series(6).watchedSince(start - 2 * day).map { it.ref.itemId })
     }
 
     @Test

@@ -44,13 +44,16 @@ internal data class SeriesSnapshot(val series: String, val since: Long, val play
         fun sent(stored: List<SeriesSnapshot>, series: String, since: Long): SeriesSnapshot? =
             stored.filter { it.series == series && it.since < since }.maxByOrNull { it.since }
 
-        /** [stored] with [made] in, a retry's replacing the one it retries; two per series, [limit] series at most. */
+        /**
+         * [stored] with [made] in, a retry's replacing the one it retries; two per series, and [limit] series at most beyond
+         * those just read, which are always kept (newest first).
+         */
         fun keep(stored: List<SeriesSnapshot>, made: List<SeriesSnapshot>, limit: Int): List<SeriesSnapshot> =
             (stored.filter { old -> made.none { it.series == old.series && it.since == old.since } } + made)
                 .groupBy { it.series }.values
                 .map { it.sortedByDescending(SeriesSnapshot::since).take(2) }
                 .sortedByDescending { it.first().since }
-                .take(limit)
+                .take(maxOf(limit, made.distinctBy { it.series }.size))
                 .flatten()
     }
 }
@@ -114,8 +117,8 @@ internal class SiloSync(
                 val at = SiloMapper.parseInstant(card.watch.watchedAt) ?: continue
                 // History is newest first: once past the last sync, the rest is older still.
                 if (at < sinceEpochMs) { older = true; break }
-                if (!card.watch.completed) continue
-                val own = play(card, at)
+                // A card for an episode still being watched can have finished ones behind it, so the series is still read.
+                val own = if (card.watch.completed) play(card, at) else null
                 if (own != null) plays.add(own)
                 if (history == null || card.type != "series" || !listed.add(card.contentId)) continue
                 val ids = SiloMapper.externalIds(card.imdbId, card.tmdbId, card.tvdbId)
@@ -131,10 +134,11 @@ internal class SiloSync(
                     // A series the server no longer has is passed over, as a deleted episode is.
                     if (e.code == 404) continue else throw e
                 }
-                // An empty answer for a series with plays says nothing: taken as true, every episode would go again later.
-                if (played.isEmpty() && sent?.played?.isNotEmpty() == true) continue
+                // An empty answer says nothing: taken as true, every episode would go out as new at the next sync.
+                if (played.isEmpty()) continue
                 val current = SeriesSnapshot(card.contentId, sinceEpochMs, played.keys)
-                made += current
+                // What was sent stays sent: an episode missing from one answer (a season that didn't list) isn't new later.
+                made += current.copy(played = current.played + sent?.played.orEmpty())
                 // Silo dates only the latest watch, so the other episodes share its time.
                 for (number in current.additions(sent)) {
                     val identity = SyncIdentity(MediaType.EPISODE, ids, number.season, number.episode)
@@ -158,7 +162,13 @@ internal class SiloSync(
     private suspend fun playedEpisodes(series: String): Map<EpisodeNumber, MediaRef> {
         val played = mutableMapOf<EpisodeNumber, MediaRef>()
         for (season in children(MediaRef(source, series))) {
-            for (episode in children(season.ref)) {
+            // A season the server no longer has is passed over; the rest of the series still counts.
+            val episodes = try {
+                children(season.ref)
+            } catch (e: SiloHttpException) {
+                if (e.code == 404) continue else throw e
+            }
+            for (episode in episodes) {
                 if (!episode.watchState.watched) continue
                 val number = EpisodeNumber(episode.seasonNumber ?: continue, episode.episodeNumber ?: continue)
                 played[number] = episode.ref
