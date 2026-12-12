@@ -40,7 +40,8 @@ class IdClosureTest {
         val a = film("a", tmdb = 5)
         val b = film("b", imdb = "tt1", tmdb = 5)
         val c = film("c", imdb = "tt1")
-        val catalogue = listOf(film("a", imdb = "tt9", title = "Other"), a, b, c)
+        val catalogue = listOf(film("a", imdb = "tt9", title = "Other"), c, a, b)
+        assertEquals(listOf(c, a, b), CatalogManager.merge(catalogue).last().copies)
         val whole = CatalogManager.merge(catalogue, sources).single { it.copies.size > 1 }
         val partial = CatalogManager.merge(IdClosure.widen(listOf(b), lookupIn(catalogue)), sources).single()
         assertEquals(whole.copies.map { it.ref.source }, partial.copies.map { it.ref.source })

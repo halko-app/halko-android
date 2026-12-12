@@ -56,7 +56,7 @@ class TmdbListsTest {
     @Test
     fun listReadsMixedItems() = runTest {
         val api = tmdb {
-            """{"name":"Great","items":[{"id":1,"media_type":"movie","title":"A","release_date":"2001-01-01"},{"id":2,"media_type":"tv","name":"B"},{"id":3,"media_type":"person","name":"P"}],"total_pages":1}"""
+            """{"name":"Great","items":[{"media_type":"movie","title":"Missing"},{"id":1,"media_type":"movie","title":"A","release_date":"2001-01-01"},{"id":2,"media_type":"tv","name":"B"},{"id":3,"media_type":"person","name":"P"}],"total_pages":1}"""
         }
         assertEquals(
             listOf(ListedTitle(MediaType.MOVIE, ExternalIds(tmdb = 1), "A", 2001), ListedTitle(MediaType.SHOW, ExternalIds(tmdb = 2), "B")),
@@ -68,7 +68,7 @@ class TmdbListsTest {
 
     @Test
     fun findMapsImdbToTmdb() = runTest {
-        val api = tmdb { """{"movie_results":[{"id":5}],"tv_results":[]}""" }
+        val api = tmdb { """{"movie_results":[{},{"id":5}],"tv_results":[]}""" }
         assertEquals(MediaType.MOVIE to 5L, api.imdbToTmdb("tt0000001"))
         assertEquals("imdb_id", asked.single().url.queryParameter("external_source"))
         assertNull(tmdb { """{"movie_results":[],"tv_results":[]}""" }.imdbToTmdb("tt2"))

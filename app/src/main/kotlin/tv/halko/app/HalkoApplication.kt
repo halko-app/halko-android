@@ -300,7 +300,7 @@ class AppContainer(val app: Application) {
     val mediaActions = MediaActions(
         sourceRegistry,
         syncManager,
-        onWatched = { ref, watched -> catalog.noteWatched(ref, watched) },
+        onWatched = { ref, watched, show -> catalog.noteWatched(ref, watched, show) },
         continueCopies = homeAggregator::continueCopies,
         copies = { catalog.copiesOf(it) },
     )

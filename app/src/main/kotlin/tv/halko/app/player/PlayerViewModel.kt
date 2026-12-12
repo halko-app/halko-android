@@ -121,7 +121,7 @@ class PlayerViewModel(
     /** Audio and subtitle languages chosen for each show, used for its other episodes. */
     private val trackMemory: TrackMemory? = null,
     /** Where playback of a title ended, so the local catalogue knows. */
-    private val onStopped: (MediaRef, Long, Long) -> Unit = { _, _, _ -> },
+    private val onStopped: (MediaRef, Long, Long, MediaRef?) -> Unit = { _, _, _, _ -> },
     /** Trailers to run before a film (cinema mode). */
     private val cinemaTrailers: suspend (HalkoItem, Int) -> List<MediaRef> = { _, _ -> emptyList() },
     /** A server's name, for "Playing from ‹server›". */
@@ -1665,7 +1665,10 @@ class PlayerViewModel(
         // session starts, so a resume point the viewer never moved is kept (the server's own, when the request named none).
         val position = if (isTrailer) 0L else trustedPosition()?.let { points.stopPosition(it, startedFromMs) }
             ?: unplayedStopMs(s)
-        if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { onStopped(_nowPlaying.value?.ref ?: ref, position, it) }
+        if (!isTrailer) p?.duration?.takeIf { it != C.TIME_UNSET }?.let { duration ->
+            val item = _nowPlaying.value
+            onStopped(item?.ref ?: ref, position, duration, item?.showRef)
+        }
         val duration = p?.duration?.takeIf { it != C.TIME_UNSET } ?: 0L
         if (tellServer) {
             if (!isTrailer) PendingStops.shared.stopped(profileId(), _nowPlaying.value?.ref ?: ref, position.takeUnless { duration > 0 && it >= duration })
