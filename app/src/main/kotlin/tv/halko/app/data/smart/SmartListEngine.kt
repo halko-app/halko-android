@@ -57,9 +57,17 @@ object SmartListEngine {
     }
 
     /** The highest score any copy has, out of 10. */
-    private fun score(title: MergedTitle): Float? =
-        title.copies.flatMap { it.ratings }.maxOfOrNull { it.outOfTen }
-            ?: title.copies.mapNotNull { it.rating?.toFloat() }.maxOrNull()
+    private fun score(title: MergedTitle): Float? {
+        var best: Float? = null
+        for (copy in title.copies) {
+            val rating = copy.rating?.toFloat()
+            if (rating != null && (best == null || rating > best)) best = rating
+            for (detail in copy.ratings) {
+                if (best == null || detail.outOfTen > best) best = detail.outOfTen
+            }
+        }
+        return best
+    }
 
     /** The copy to show when [title] passes every rule: the first that satisfies the file and server rules. */
     private fun pick(list: SmartList, title: MergedTitle, now: Long, year: Int): MediaItem? {
@@ -82,7 +90,7 @@ object SmartListEngine {
         if (list.excludedGenres.any { it.lowercase() in genres }) return null
         val released = title.copies.firstNotNullOfOrNull { it.year }
         if (list.decade != null && (released == null || released / 10 * 10 != list.decade)) return null
-        if (list.releasedWithinYears != null && (released == null || released <= year - list.releasedWithinYears)) return null
+        if (list.releasedWithinYears != null && (released == null || released > year || released <= year - list.releasedWithinYears)) return null
         if (list.minScore != null && (score(title) ?: -1f) < list.minScore) return null
         if (list.contentRatings.isNotEmpty()) {
             // A rule saved as "au/MA15+" and a title rated "MA 15+" are the same rating.

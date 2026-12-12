@@ -12,6 +12,9 @@ import tv.halko.app.core.model.MediaType
 import tv.halko.app.core.model.SourceId
 import tv.halko.app.data.catalog.MergedTitle
 import tv.halko.app.discover.TmdbClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
@@ -37,6 +40,14 @@ class OnlineListsTest {
 
     private fun merged(vararg copies: MediaItem) = MergedTitle(copies.first(), copies.toList())
 
+    @Test
+    fun oneUnreadableOnlineListLeavesTheOthersInOrder() {
+        val lists = listOf(topRated, topRated.copy(id = "next"))
+        val value = OnlineList.encode(lists).replace("},{", "},{},{")
+        assertEquals(lists, OnlineList.decode(value))
+        assertTrue(OnlineList.decode("{}").isEmpty())
+    }
+
     // ListMatcher
 
     @Test
@@ -48,7 +59,8 @@ class OnlineListsTest {
             byTitle = false,
         )
         assertEquals(listOf("x"), got.items.map { it.ref.itemId })
-        assertEquals(2, got.total)
+        assertEquals(1, got.matched)
+        assertEquals(1, got.total)
         assertTrue(got.missing.isEmpty())
     }
 
@@ -63,6 +75,7 @@ class OnlineListsTest {
             byTitle = false,
         )
         assertEquals(listOf("3", "1"), got.items.map { it.ref.itemId })
+        assertEquals(3, got.total)
         assertEquals(listOf(missing), got.missing)
     }
 
@@ -90,12 +103,36 @@ class OnlineListsTest {
         assertEquals(60, got.matched)
     }
 
+    @Test
+    fun repeatedImdbIdCountsOnceWhetherFoundOrMissing() {
+        val titles = parseListCsv("Const\ntt1\ntt1")!!.titles
+        val film = merged(item("one", MediaType.MOVIE, ExternalIds(imdb = "tt1")))
+        val found = ListMatcher.items(titles, listOf(film), byTitle = false)
+        assertEquals(1 to 1, found.matched to found.total)
+        val absent = ListMatcher.items(titles, emptyList(), byTitle = false)
+        assertEquals(0 to 1, absent.matched to absent.total)
+        assertEquals(listOf(titles.first()), absent.missing)
+    }
+
+    @Test
+    fun missingRemakesKeepTheirYears() {
+        val film = ListedTitle(MediaType.MOVIE, ExternalIds(), "Dune", 1984)
+        val remake = film.copy(year = 2021)
+        val result = ListMatcher.items(listOf(film, film, remake), emptyList(), byTitle = true)
+        assertEquals(listOf(film, remake), result.missing)
+        assertEquals(2, result.total)
+    }
+
     // OnlineLists
 
     private class Fixture(val scope: TestScope) {
         val saved = MutableStateFlow<List<OnlineList>>(emptyList())
         var now = 1_000_000L
         val calls = mutableListOf<String>()
+        val cacheDir = Files.createTempDirectory("lists").toFile()
+        val dir = cacheDir.resolve("online-lists")
+        var failedPath: String? = null
+        var token: String? = null
         var tmdbStatus = 200
         var tmdbBody = """{"total_pages":1,"results":[{"id":1,"title":"One"},{"id":2,"title":"Two"}]}"""
         var mdbKey: String? = null
@@ -103,34 +140,44 @@ class OnlineListsTest {
         val catalogue = listOf(
             MergedTitle(MediaItem(MediaRef(SourceId("a"), "one"), MediaType.MOVIE, "One", externalIds = ExternalIds(tmdb = 1, imdb = "tt0111161")), emptyList()),
         ).map { it.copy(copies = listOf(it.primary)) }
-        /** The libraries each catalogue lookup was told to leave out. */
-        val leftOut = mutableListOf<Set<String>>()
+        val library = mapOf("one" to "a/hidden")
 
         val http: OkHttpClient = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
             val request: Request = chain.request()
             calls += "${request.url.host}${request.url.encodedPath}"
             val (code, body) = when (request.url.host) {
                 "api.themoviedb.org" -> tmdbStatus to tmdbBody
+                "api.trakt.tv" -> 200 to if (request.header("Authorization") == "Bearer second") {
+                    """[{"name":"Later","ids":{"slug":"later"}}]"""
+                } else """[{"name":"Watch","ids":{"slug":"watch"}}]"""
                 "api.mdblist.com" -> 200 to when (request.url.encodedPath) {
                     "/lists/official" -> """[{"id":1,"name":"Trending","slug":"trending","items":100}]"""
                     "/lists/top" -> """[{"id":9,"name":"Great","slug":"great","user_name":"someone","items":50}]"""
-                    "/lists/user" -> """[{"id":7,"name":"Mine","items":3}]"""
+                    "/lists/user" -> if (request.url.queryParameter("apikey") == "second") {
+                        """[{"id":8,"name":"Favourites","items":2}]"""
+                    } else """[{"id":7,"name":"Mine","items":3}]"""
                     else -> """{"movies":[],"shows":[]}"""
                 }
                 else -> 404 to "{}"
             }
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("")
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (request.url.encodedPath == failedPath) 500 else code).message("")
                 .body(body.toResponseBody("application/json".toMediaType())).build()
         }).build()
 
+        var beforeUpdate: suspend () -> Unit = {}
         val lists = OnlineLists(
             lists = saved,
-            update = { change -> saved.update(change) },
-            cacheDir = Files.createTempDirectory("lists").toFile(),
-            catalogue = { _, _, leaveOut -> leftOut += leaveOut; catalogue },
+            update = { change ->
+                beforeUpdate()
+                saved.update(change)
+            },
+            cacheDir = cacheDir,
+            catalogue = { _, _, leaveOut ->
+                catalogue.filterNot { library.getValue(it.primary.ref.itemId) in leaveOut }
+            },
             mdbKey = { mdbKey },
-            traktClientId = { null },
-            traktToken = { null },
+            traktClientId = { token?.let { "client" } },
+            traktToken = { if (token == null) null else suspend { checkNotNull(token) } },
             tmdb = { tmdbKey?.let { TmdbClient(http, it, "AU") } },
             http = http,
             scope = scope.backgroundScope,
@@ -139,6 +186,174 @@ class OnlineListsTest {
     }
 
     private val topRated = OnlineList("tmdb:movie/top_rated", "Top rated films", ListSource.TMDB, "movie/top_rated", ListOrigin.SUGGESTED)
+
+    @Test
+    fun failedReplacementKeepsTheOldUpload() = runTest {
+        val f = Fixture(this)
+        val list = f.lists.upload("Picks", "Const\ntt0111161").getOrThrow()
+        val status = f.lists.status.value
+        val revision = f.lists.revision.value
+        val original = f.dir.listFiles()!!.single().readText()
+        // Block writes even when the test runs with permission to write read-only files.
+        val backup = f.cacheDir.resolve("backup")
+        assertTrue(f.dir.renameTo(backup))
+        assertTrue(f.dir.createNewFile())
+        f.now++
+        assertTrue(f.lists.upload("Picks", "Const\ntt9\ntt8").isFailure)
+        assertTrue(f.dir.delete())
+        assertTrue(backup.renameTo(f.dir))
+        assertEquals(original, f.dir.listFiles()!!.single().readText())
+        assertEquals(status, f.lists.status.value)
+        assertEquals(revision, f.lists.revision.value)
+        assertEquals(1, f.lists.rows(listOf(list)).single().items.size)
+    }
+
+    @Test
+    fun concurrentUploadsWithTheSameNameShareOneList() = runTest {
+        val f = Fixture(this)
+        val first = async { f.lists.upload("Picks", "Const\ntt1").getOrThrow() }
+        val second = async { f.lists.upload(" picks ", "Const\ntt2").getOrThrow() }
+        assertEquals(first.await().id, second.await().id)
+        assertEquals(1, f.saved.value.size)
+        assertEquals(1, f.dir.listFiles()!!.size)
+    }
+
+    @Test
+    fun refreshSkipsAListRemovedAfterItsSnapshot() = runTest {
+        val f = Fixture(this)
+        val next = topRated.copy(id = "next")
+        f.saved.value = listOf(topRated, next)
+        // The first list's disk read suspends after refresh has taken its snapshot.
+        val refresh = async(start = CoroutineStart.UNDISPATCHED) { f.lists.refresh() }
+        f.lists.remove(next.id)
+        refresh.await()
+        assertEquals(setOf(topRated.id), f.lists.status.value.keys)
+        assertEquals(1, f.calls.size)
+        assertEquals(1, f.dir.listFiles()!!.size)
+    }
+
+    @Test
+    fun switchingBackOnWhileRemovalFinishesFetchesAgain() = runTest {
+        val f = Fixture(this)
+        f.saved.value = listOf(topRated)
+        f.lists.refresh()
+        val removal = async(start = CoroutineStart.UNDISPATCHED) { f.lists.remove(topRated.id) }
+        f.lists.setOn(topRated, true)
+        val refresh = async(start = CoroutineStart.UNDISPATCHED) { f.lists.refresh() }
+        removal.await()
+        refresh.await()
+        assertEquals(2, f.calls.size)
+        assertEquals(2, f.lists.status.value[topRated.id]?.count)
+    }
+
+    @Test
+    fun removalWaitsForTheReplacementToBeSaved() = runTest {
+        val f = Fixture(this)
+        val list = f.lists.upload("Picks", "Const\ntt1").getOrThrow()
+        val stored = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        f.beforeUpdate = {
+            f.beforeUpdate = {}
+            stored.complete(Unit)
+            resume.await()
+        }
+        val replacement = async { f.lists.upload("Picks", "Const\ntt2").getOrThrow() }
+        stored.await()
+        val removal = async(start = CoroutineStart.UNDISPATCHED) { f.lists.remove(list.id) }
+        resume.complete(Unit)
+        replacement.await()
+        removal.await()
+        assertTrue(f.saved.value.isEmpty())
+        assertTrue(f.dir.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun aColdReadDuringRemovalLeavesNoTitlesOrStatus() = runTest {
+        val f = Fixture(this)
+        val list = f.lists.upload("Picks", "Const\ntt0111161").getOrThrow()
+        val cold = Fixture(this)
+        cold.saved.value = listOf(list)
+        assertTrue(f.dir.renameTo(cold.dir))
+        val read = async(start = CoroutineStart.UNDISPATCHED) { cold.lists.matchCounts(listOf(list), emptySet()) }
+        cold.lists.remove(list.id)
+        read.await()
+        assertTrue(cold.lists.status.value.isEmpty())
+        assertEquals(0 to 0, cold.lists.matchCounts(listOf(list), emptySet())[list.id])
+    }
+
+    @Test
+    fun removalClearsTitlesAndLetsAListRetryStraightAway() = runTest {
+        val f = Fixture(this)
+        f.saved.value = listOf(topRated)
+        f.lists.refresh()
+        f.tmdbStatus = 500
+        f.lists.refresh(force = true)
+        assertNotNull(f.lists.status.value[topRated.id]?.error)
+        val upload = f.lists.upload("Picks", "Const\ntt0111161").getOrThrow()
+        val both = f.saved.value
+        f.lists.remove(topRated.id)
+        f.lists.remove(upload.id)
+        assertTrue(f.dir.listFiles()!!.isEmpty())
+        assertTrue(f.lists.status.value.isEmpty())
+        assertTrue(f.lists.matchCounts(both, emptySet()).values.all { it == (0 to 0) })
+        f.tmdbStatus = 200
+        f.saved.value = listOf(topRated)
+        f.lists.refresh()
+        assertEquals(2, f.lists.status.value[topRated.id]?.count)
+    }
+
+    @Test
+    fun ownListsRetryAfterEmptyAndPartialFailures() = runTest {
+        val f = Fixture(this)
+        f.mdbKey = "key"
+        f.failedPath = "/lists/user"
+        assertTrue(f.lists.own().isEmpty())
+        f.failedPath = null
+        assertEquals(1, f.lists.own().size)
+        f.token = "first"
+        f.failedPath = "/users/me/lists"
+        assertEquals(listOf("Mine"), f.lists.own().map { it.list.name })
+        f.failedPath = null
+        f.now += 59_999L
+        assertEquals(listOf("Mine"), f.lists.own().map { it.list.name })
+        assertEquals(4, f.calls.size)
+        f.now++
+        assertEquals(listOf("Mine", "Watch"), f.lists.own().map { it.list.name })
+    }
+
+    @Test
+    fun ownListsFollowBothAccounts() = runTest {
+        val f = Fixture(this)
+        f.mdbKey = "first"
+        f.token = "first"
+        f.lists.own()
+        f.lists.own()
+        assertEquals(2, f.calls.size)
+        f.mdbKey = "second"
+        assertEquals(listOf("Favourites", "Watch"), f.lists.own().map { it.list.name })
+        assertEquals(4, f.calls.size)
+        f.token = "second"
+        assertEquals(listOf("Favourites", "Later"), f.lists.own().map { it.list.name })
+        assertEquals(6, f.calls.size)
+    }
+
+    @Test
+    fun partialSuggestionsAreKeptForOneMinute() = runTest {
+        val f = Fixture(this)
+        f.tmdbKey = null
+        f.mdbKey = "key"
+        f.failedPath = "/lists/top"
+        assertEquals(listOf("Trending"), f.lists.suggestions().map { it.list.name })
+        f.failedPath = null
+        f.now += 59_999L
+        assertEquals(listOf("Trending"), f.lists.suggestions().map { it.list.name })
+        assertEquals(2, f.calls.size)
+        f.now++
+        assertEquals(2, f.lists.suggestions().size)
+        f.now += 60_000L
+        f.lists.suggestions()
+        assertEquals(4, f.calls.size)
+    }
 
     @Test
     fun suggestionsOnlyForServicesThatAreSetUp() = runTest {
@@ -192,9 +407,8 @@ class OnlineListsTest {
         val f = Fixture(this)
         f.lists.setOn(topRated, true)
         f.lists.refresh(force = true)
-        f.leftOut.clear()
-        f.lists.matchCounts(listOf(topRated), setOf("a/hidden"))
-        assertEquals(listOf(setOf("a/hidden")), f.leftOut)
+        val counts = f.lists.matchCounts(listOf(topRated), setOf("a/hidden"))
+        assertEquals(0 to 2, counts[topRated.id])
     }
 
     @Test
@@ -298,7 +512,9 @@ class OnlineListsTest {
     @Test
     fun homeRowsLeaveOutTheLibrariesTheyAreToldTo() = runTest {
         val f = Fixture(this)
-        f.lists.rows(listOf(topRated), leaveOut = setOf("a/late"))
-        assertEquals(listOf(setOf("a/late")), f.leftOut)
+        f.saved.value = listOf(topRated)
+        f.lists.refresh()
+        assertEquals(1, f.lists.rows(f.saved.value).single().items.size)
+        assertTrue(f.lists.rows(f.saved.value, setOf("a/hidden")).single().items.isEmpty())
     }
 }

@@ -207,6 +207,13 @@ class LibraryContentsTest {
     }
 
     @Test
+    fun `Adults and Kids give a third automatic library no suggestion`() {
+        val placed = listOf("Favourites" to RailSection.ADULT, "Favourites" to RailSection.KIDS)
+        val automatic = LibraryPlacer.sameNameKey("favourites")
+        assertNull(LibraryPlacer.sameNamePlaces(placed)[automatic])
+    }
+
+    @Test
     fun `Adults is never lent by name`() {
         assertEquals(emptyMap<String, RailSection>(), LibraryPlacer.sameNamePlaces(listOf("Late night" to RailSection.ADULT)))
     }
