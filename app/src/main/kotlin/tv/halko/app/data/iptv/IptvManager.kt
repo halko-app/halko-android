@@ -41,6 +41,12 @@ data class PlaylistStatus(
     val error: String? = null,
     /** How many streams the account allows at once, when it says; read at each refresh. */
     val streamLimit: Int? = null,
+    /** When the account ends, when its provider says and the date reads plainly; read at each refresh. */
+    val expiresEpochMs: Long? = null,
+    /** The account is a trial, by its provider's word. */
+    val trial: Boolean = false,
+    /** The provider's word for an account that isn't active ("disabled"); null while it is, or when unknown. */
+    val inactive: String? = null,
 )
 
 /**
@@ -139,6 +145,9 @@ class IptvManager(
                     status.copy(
                         lastRefreshEpochMs = status.lastRefreshEpochMs ?: t.takeIf { it > 0 },
                         streamLimit = status.streamLimit ?: prefs.getInt(limitKey(id), 0).takeIf { it > 0 },
+                        expiresEpochMs = status.expiresEpochMs ?: prefs.getLong(endKey(id), 0L).takeIf { it > 0 },
+                        trial = status.trial || prefs.getBoolean(trialKey(id), false),
+                        inactive = status.inactive ?: prefs.getString(inactiveKey(id), null),
                     )
                 }
             }
@@ -149,6 +158,12 @@ class IptvManager(
 
     /** Where a playlist's stream limit is kept between starts, beside its last refresh time. */
     private fun limitKey(id: SourceId) = "${id.value}:streams"
+    private fun endKey(id: SourceId) = "${id.value}:ends"
+    private fun trialKey(id: SourceId) = "${id.value}:trial"
+    private fun inactiveKey(id: SourceId) = "${id.value}:inactive"
+
+    private fun forgetAccount(id: SourceId) =
+        prefs.edit().remove(limitKey(id)).remove(endKey(id)).remove(trialKey(id)).remove(inactiveKey(id)).apply()
 
     /** When each playlist's refresh last began, in this process: a failed one isn't tried again straight away. */
     private val attempted = java.util.concurrent.ConcurrentHashMap<SourceId, Long>()
@@ -256,7 +271,8 @@ class IptvManager(
             synchronized(sources) { sources.remove(id) }
         }
         withContext(Dispatchers.IO) { db.removePlaylist(id) }
-        prefs.edit().remove(id.value).remove(limitKey(id)).apply()
+        prefs.edit().remove(id.value).apply()
+        forgetAccount(id)
         _status.update { it - id }
         _revision.update { it + 1 }
     }
@@ -271,12 +287,22 @@ class IptvManager(
             if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
-            // A panel that can't be asked keeps the limit last read; one that answers without a limit has none now.
-            tv.halko.app.provider.runCatchingCancellable { source.streams() }.onSuccess { allowance ->
+            // A panel that can't be asked, or refuses the sign-in, keeps what was last read; one that answers for the account
+            // without a limit or an end has none now.
+            tv.halko.app.provider.runCatchingCancellable { source.account() }.getOrNull()?.let { account ->
                 // Removed meanwhile: nothing of it is kept.
-                if (source(id) == null) return@onSuccess
-                setStatus(id) { it.copy(streamLimit = allowance?.max) }
-                prefs.edit().apply { if (allowance != null) putInt(limitKey(id), allowance.max) else remove(limitKey(id)) }.apply()
+                if (source(id) == null) return@let
+                val limit = account.streams?.max
+                val ends = account.expiresEpochMs
+                setStatus(id) { it.copy(streamLimit = limit, expiresEpochMs = ends, trial = account.trial, inactive = account.inactive) }
+                prefs.edit().apply {
+                    if (limit != null) putInt(limitKey(id), limit) else remove(limitKey(id))
+                    if (ends != null) putLong(endKey(id), ends) else remove(endKey(id))
+                    if (account.trial) putBoolean(trialKey(id), true) else remove(trialKey(id))
+                    if (account.inactive != null) putString(inactiveKey(id), account.inactive) else remove(inactiveKey(id))
+                }.apply()
+                // Removed while these were written: take them away again.
+                if (source(id) == null) forgetAccount(id)
             }
 
             val programmes = importGuide(id, source) ?: return removedMeanwhile(id)

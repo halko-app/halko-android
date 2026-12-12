@@ -181,6 +181,7 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
     val newNotices by remember { container.notices.data.map { it.newCount } }.collectAsStateWithLifecycle(initialValue = 0)
     val hasNotices by remember { container.notices.data.map { it.items.isNotEmpty() } }.collectAsStateWithLifecycle(initialValue = false)
     val seerrEnded by container.discover.seerrSignInEnded.collectAsStateWithLifecycle(initialValue = false)
+    val playlistEnding = tv.halko.app.ui.live.rememberPlaylistEnding(appContainer().iptvManager)?.words(System.currentTimeMillis())
     val offline by appContainer().serverReach.offline.collectAsStateWithLifecycle()
     val servers by appContainer().sourceManager.configs.collectAsStateWithLifecycle()
     // Named as the server list names them; a server removed meanwhile drops out.
@@ -1443,6 +1444,8 @@ fun TvShell(deepLink: android.net.Uri? = null, onDeepLinkHandled: () -> Unit = {
                 onNotifications = { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 seerrEnded = seerrEnded,
                 onSeerrSignIn = { nav.navigate(Routes.DISCOVER_SETTINGS) { launchSingleTop = true } },
+                playlistEnding = playlistEnding,
+                onPlaylists = { nav.navigate(Routes.PLAYLISTS) { launchSingleTop = true } },
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()

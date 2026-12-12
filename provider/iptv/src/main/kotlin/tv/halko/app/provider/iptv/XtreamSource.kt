@@ -14,6 +14,7 @@ import tv.halko.app.provider.ExtensionPoint
 import tv.halko.app.provider.HostContext
 import tv.halko.app.provider.IptvCatalog
 import tv.halko.app.provider.IptvSource
+import tv.halko.app.provider.PlaylistAccount
 import tv.halko.app.provider.ProviderException
 import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
@@ -50,7 +51,9 @@ internal data class XcLogin(
 internal data class XcUserInfo(
     val auth: String? = null,
     val status: String? = null,
-    @SerialName("exp_date") val expDate: String? = null,
+    // Read loosely, as the counts below: seconds since 1970 as a string or a number, or null for no end.
+    @SerialName("exp_date") val expDate: JsonElement? = null,
+    @SerialName("is_trial") val trial: JsonElement? = null,
     // Read loosely: an odd value here must never stop an account from signing in.
     @SerialName("max_connections") val maxConnections: JsonElement? = null,
     @SerialName("active_cons") val activeConnections: JsonElement? = null,
@@ -65,7 +68,28 @@ internal data class XcUserInfo(
         return StreamAllowance(max, activeConnections.number()?.takeIf { it >= 0 })
     }
 
+    /**
+     * The account's end, its trial flag and its stream limit; null when the sign-in was refused. An end date is kept
+     * only when it is a plain count of seconds between 2000 and 2100: anything else is no date, never a guess.
+     */
+    fun account(): PlaylistAccount? {
+        if (auth != "1") return null
+        val seconds = (expDate as? JsonPrimitive)?.contentOrNull?.trim()?.toLongOrNull()
+        return PlaylistAccount(
+            expiresEpochMs = seconds?.takeIf { it in EARLIEST_END..LATEST_END }?.times(1000),
+            trial = trial.number() == 1 || (trial as? JsonPrimitive)?.contentOrNull?.trim().equals("true", ignoreCase = true),
+            streams = allowance(),
+            inactive = status?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "active" },
+        )
+    }
+
     private fun JsonElement?.number(): Int? = (this as? JsonPrimitive)?.contentOrNull?.trim()?.toIntOrNull()
+
+    private companion object {
+        /** 2000-01-01 and 2100-01-01, in seconds: an end date outside them is a panel's placeholder or a misreading. */
+        const val EARLIEST_END = 946_684_800L
+        const val LATEST_END = 4_102_444_800L
+    }
 }
 
 @Serializable
@@ -150,6 +174,11 @@ class XtreamSource internal constructor(
     override suspend fun streams(): StreamAllowance? =
         http.open(XtreamApi.playerApi(server, username, password)) { response ->
             XtreamJson.decodeFromString(XcLogin.serializer(), response.body.string()).userInfo?.allowance()
+        }
+
+    override suspend fun account(): PlaylistAccount? =
+        http.open(XtreamApi.playerApi(server, username, password)) { response ->
+            XtreamJson.decodeFromString(XcLogin.serializer(), response.body.string()).userInfo?.account()
         }
 
     override fun liveUrl(channel: Channel): String = XtreamApi.path(server, "live", username, password, "${channel.id}.$output")

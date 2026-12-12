@@ -83,6 +83,7 @@ import tv.halko.app.provider.SourceConfig
 import tv.halko.app.provider.iptv.M3uSourceFactory
 import tv.halko.app.provider.iptv.XtreamSourceFactory
 import tv.halko.app.ui.live.AddPlaylistState
+import tv.halko.app.ui.live.accountLine
 import tv.halko.app.ui.live.LiveGroup
 import tv.halko.app.ui.live.LiveUiState
 import tv.halko.app.ui.live.playlistKindLabel
@@ -254,7 +255,11 @@ fun MobilePlaylistsScreen(
                 ListItem(
                     headlineContent = { Text(tv.halko.app.ui.sources.shownName(playlist)) },
                     modifier = Modifier.clickable { renaming = playlist },
-                    supportingContent = { Text("${playlistKindLabel(playlist.factoryKind)} · ${(status[playlist.id] ?: PlaylistStatus()).summary()}") },
+                    supportingContent = {
+                        val state = status[playlist.id] ?: PlaylistStatus()
+                        val account = state.accountLine(System.currentTimeMillis())
+                        Text("${playlistKindLabel(playlist.factoryKind)} · ${state.summary()}" + account?.let { "\n$it" }.orEmpty())
+                    },
                     trailingContent = {
                         Row {
                             IconButton(onClick = { onRefresh(playlist.id) }) { Icon(Icons.Rounded.Refresh, contentDescription = "Update") }

@@ -59,6 +59,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwitchAccount
@@ -134,6 +135,9 @@ fun TvNavRail(
     /** Seerr ended the profile's sign-in: the bell shows, and the logo menu offers to sign in again. */
     seerrEnded: Boolean = false,
     onSeerrSignIn: () -> Unit = {},
+    /** "Den runs out in 5 days": the bell shows, and the logo menu's row opens the playlists. */
+    playlistEnding: String? = null,
+    onPlaylists: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var railFocused by remember { mutableStateOf(false) }
@@ -191,6 +195,7 @@ fun TvNavRail(
                 updatePending = ready != null,
                 newNotices = newNotices,
                 seerrEnded = seerrEnded,
+                playlistEnding = playlistEnding,
                 current = selected == TopLevel.SETTINGS,
                 open = menuOpen,
                 onOpen = { menuOpen = true },
@@ -216,6 +221,8 @@ fun TvNavRail(
                     newNotices = newNotices,
                     onNotifications = onNotifications.takeIf { hasNotices },
                     onSeerrSignIn = onSeerrSignIn.takeIf { seerrEnded },
+                    playlistEnding = playlistEnding,
+                    onPlaylists = onPlaylists,
                     onInstall = { ready?.let(onInstallUpdate) },
                 )
             }
@@ -322,6 +329,7 @@ private fun LogoButton(
     updatePending: Boolean,
     newNotices: Int,
     seerrEnded: Boolean,
+    playlistEnding: String?,
     /** Settings is the page on screen: the logo shows as the current section. */
     current: Boolean,
     /** The menu is open: the logo keeps the current look, so only the menu's row looks focused. */
@@ -332,7 +340,7 @@ private fun LogoButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val marked = current || open
-    val second = tv.halko.app.ui.common.NoticeWords.railLine(updatePending, newNotices, seerrEnded)
+    val second = tv.halko.app.ui.common.NoticeWords.railLine(updatePending, newNotices, seerrEnded, playlistEnding)
     TvSurface(
         onClick = onOpen,
         onLongClick = onHold,
@@ -369,7 +377,7 @@ private fun LogoButton(
                             .padding(1.dp),
                     ) { tv.halko.app.ui.profiles.ProfileAvatar(it, 14.dp) }
                 }
-                LogoBadges(LogoMarks(notices = newNotices > 0 || seerrEnded, update = updatePending), size = 14.dp, outset = 4.dp)
+                LogoBadges(LogoMarks(attention = playlistEnding != null, notices = newNotices > 0 || seerrEnded, update = updatePending), size = 14.dp, outset = 4.dp)
             }
             if (expanded) {
                 Spacer(Modifier.width(12.dp))
@@ -402,6 +410,9 @@ private fun LogoMenu(
     onNotifications: (() -> Unit)?,
     /** Null unless Seerr ended the profile's sign-in. */
     onSeerrSignIn: (() -> Unit)?,
+    /** "Den runs out in 5 days"; null unless a playlist account ends soon. */
+    playlistEnding: String?,
+    onPlaylists: () -> Unit,
     onInstall: () -> Unit,
 ) {
     val palette = tv.halko.app.ui.theme.LocalHalkoPalette.current
@@ -460,6 +471,9 @@ private fun LogoMenu(
             }
             onSeerrSignIn?.let { signIn ->
                 MenuRow(Icons.AutoMirrored.Rounded.Login, tv.halko.app.ui.common.NoticeWords.SEERR_SIGN_IN, "Your sign-in has ended") { onClose(false); signIn() }
+            }
+            playlistEnding?.let { words ->
+                MenuRow(Icons.Rounded.LiveTv, words, tv.halko.app.ui.common.NoticeWords.PLAYLIST_ENDING_DETAIL) { onClose(false); onPlaylists() }
             }
             update?.let {
                 MenuRow(Icons.Rounded.SystemUpdate, "Install update", "Halko " + it.version, gold = true) { onClose(false); onInstall() }

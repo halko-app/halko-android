@@ -52,9 +52,10 @@ object NoticeWords {
     fun newCount(count: Int): String? = if (count > 0) "$count new" else null
 
     /** The logo's second line in the open rail: the most pressing thing. */
-    fun railLine(updateWaiting: Boolean, newCount: Int, seerrEnded: Boolean = false): String = when {
+    fun railLine(updateWaiting: Boolean, newCount: Int, seerrEnded: Boolean = false, playlistEnding: String? = null): String = when {
         updateWaiting -> "Update available"
         seerrEnded -> "Seerr sign-in has ended"
+        playlistEnding != null -> playlistEnding
         newCount == 1 -> "1 new notification"
         newCount > 1 -> "$newCount new notifications"
         else -> "Profile and settings"
@@ -71,6 +72,9 @@ object NoticeWords {
     const val SEERR_ENDED_DETAIL = "Sign in again to request, and to hear how your requests are going"
     /** The logo menu's row for it. */
     const val SEERR_SIGN_IN = "Sign in to Seerr"
+
+    /** The second line of the logo menu's row for a playlist account that ends soon. */
+    const val PLAYLIST_ENDING_DETAIL = "Playlist account"
 
     const val EMPTY_TITLE = "Nothing new"
     const val EMPTY_MESSAGE = "Requests that are ready, new episodes and updates show here."
