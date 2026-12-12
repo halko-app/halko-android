@@ -87,4 +87,33 @@ class XmltvRecoveryTest {
         }
         assertEquals(1, calls)
     }
+
+    @Test fun anErrorPageIsNotAGuide() {
+        assertThrows(IOException::class.java) { titles("<html><body>Account expired</body></html>") }
+    }
+
+    @Test fun anImpossibleOffsetSkipsOnlyItsProgramme() {
+        val odd = """<programme start="20261203190000 +2500" stop="20261203200000 +0000" channel="den.one"><title>Odd</title></programme>"""
+        val oddStop = """<programme start="20261203190000 +0000" stop="20261203193000 +2500" channel="den.one"><title>Odd stop</title></programme>"""
+        assertEquals(listOf("Before", "After"), titles(guide(programme("Before", "20261203180000 +0000"), odd, oddStop, programme("After", "20261203200000 +0000"))))
+    }
+
+    @Test fun aProgrammeWithoutAStopEndsWhenTheNextBegins() {
+        val news = """<programme start="20261203180000 +0000" channel="den.one"><title>News</title></programme>"""
+        val sport = """<programme start="20261203183000 +0000" stop="20261203190000 +0000" channel="den.one"><title>Sport</title></programme>"""
+        val late = """<programme start="20261203200000 +0000" channel="den.one"><title>Late</title></programme>"""
+        val out = ArrayList<Programme>().also { XmltvParser.parse(guide(news, sport, late).byteInputStream(), it::add) }
+        val byTitle = out.associateBy { it.title }
+        assertEquals(byTitle.getValue("Sport").startEpochMs, byTitle.getValue("News").endEpochMs)
+        // The last one has nothing after it: an hour.
+        assertEquals(60 * 60_000L, byTitle.getValue("Late").endEpochMs - byTitle.getValue("Late").startEpochMs)
+    }
+
+    @Test fun aGuideThatFailsPartWayIsDropped() = runTest {
+        val cut = guide(programme("Old News", "20261203180000 +0000")).substringBefore("</tv>")
+        val src = source(mapOf("/a.xml" to cut, "/b.xml" to guide(programme("Correct News", "20261203180000 +0000"))))
+        val events = ArrayList<String>()
+        src.loadEpg({ events += it.title }, { kept -> events += if (kept) "keep" else "drop" })
+        assertEquals(listOf("Old News", "drop", "Correct News", "keep"), events)
+    }
 }

@@ -16,6 +16,7 @@ import tv.halko.app.provider.ConfigField
 import tv.halko.app.provider.IptvSource
 import tv.halko.app.provider.ProviderFactory
 import tv.halko.app.provider.SourceConfig
+import tv.halko.app.provider.iptv.XtreamKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -97,19 +98,31 @@ class IptvManager(
     private val _dueReminder = MutableStateFlow<Reminder?>(null)
     /** A reminded programme that's starting now; the UI offers to switch to it. */
     val dueReminder: StateFlow<Reminder?> = _dueReminder.asStateFlow()
-    private val firedReminders = HashSet<Reminder>()
+    /** Whose [dueReminder] it is: the profile may change before it is answered. */
+    @Volatile private var dueProfile: String? = null
+    /** Reminders already offered, with their profile: two profiles may set the same one. */
+    private val firedReminders = HashSet<Pair<String, Reminder>>()
 
     /** In-app reminders: checked every 20 s while Halko is open. */
     private fun watchReminders() {
         scope.launch {
             while (true) {
                 val now = System.currentTimeMillis()
-                val all = withContext(Dispatchers.IO) { reminders() }
+                val who = profile.value
+                val all = withContext(Dispatchers.IO) { db.reminders(who) }
                 // Programmes that already ended are no longer useful.
-                all.filter { it.endEpochMs < now }.forEach { withContext(Dispatchers.IO) { removeReminder(it) } }
-                val due = all.firstOrNull { it.startEpochMs <= now + REMINDER_LEAD_MS && it.endEpochMs > now && it !in firedReminders }
-                if (due != null && _dueReminder.value == null) {
-                    firedReminders += due
+                all.filter { it.endEpochMs < now }.forEach {
+                    withContext(Dispatchers.IO) { db.removeReminder(who, it.playlist, it.channelId, it.startEpochMs) }
+                }
+                if (all.any { it.endEpochMs < now }) _revision.update { it + 1 }
+                firedReminders.removeAll { it.second.endEpochMs < now }
+                val due = all.firstOrNull {
+                    it.startEpochMs <= now + REMINDER_LEAD_MS && it.endEpochMs > now && (who to it) !in firedReminders
+                }
+                // Switched profile while reading: the next turn reads the new one's.
+                if (due != null && _dueReminder.value == null && profile.value == who) {
+                    firedReminders += who to due
+                    dueProfile = who
                     _dueReminder.value = due
                 }
                 kotlinx.coroutines.delay(REMINDER_CHECK_MS)
@@ -117,10 +130,14 @@ class IptvManager(
         }
     }
 
-    /** Closes the reminder prompt; the reminder is removed either way. */
+    /** Closes the reminder prompt; the reminder is removed either way, from the profile it was offered to. */
     fun resolveReminder(reminder: Reminder) {
+        val who = dueProfile ?: profile.value
         _dueReminder.value = null
-        scope.launch(Dispatchers.IO) { removeReminder(reminder) }
+        scope.launch(Dispatchers.IO) {
+            db.removeReminder(who, reminder.playlist, reminder.channelId, reminder.startEpochMs)
+            _revision.update { it + 1 }
+        }
     }
 
     fun start() {
@@ -235,15 +252,16 @@ class IptvManager(
     /** Validates [input] with the provider, saves the playlist and downloads it. */
     suspend fun add(kind: String, input: Map<String, String>): List<SourceConfig> {
         val factory = factories[kind] ?: error("Unknown playlist type $kind")
-        val configs = factory.configure(input, host)
-        lock.withLock {
-            val ids = configs.map { it.id }.toSet()
+        val configured = factory.configure(input, host)
+        val configs = lock.withLock {
+            val configs = distinctFrom(_playlists.value, configured)
             // Numbered after the playlists already there, so adding one never renames another.
             val merged = ServerNames.named(_playlists.value.map { old -> configs.firstOrNull { it.id == old.id } ?: old } +
                 configs.filter { c -> _playlists.value.none { it.id == c.id } })
             store.save(merged)
             _playlists.value = merged
             configs.forEach(::activate)
+            configs
         }
         configs.forEach { scope.launch { refresh(it.id) } }
         return configs
@@ -281,17 +299,27 @@ class IptvManager(
     suspend fun refresh(id: SourceId) {
         val source = source(id) ?: return
         if (!startRefresh(id)) return
+        run(id, source)
+    }
+
+    /**
+     * One refresh of [source], with the status already saying so. If the playlist is saved again with other details
+     * meanwhile, it goes straight on with those, still refreshing, so whoever waits for it waits for the new details.
+     */
+    private suspend fun run(id: SourceId, source: IptvSource) {
         attempted[id] = System.currentTimeMillis()
         try {
             val catalog = source.load()
-            if (whileListed(id) { db.replaceCatalog(id, catalog) } == null) return removedMeanwhile(id)
+            // An empty answer (a provider's bad moment) never wipes the channels the playlist had.
+            if (catalog.channels.isEmpty()) throw java.io.IOException("The playlist came back with no channels; the last ones are kept.")
+            if (whileListed(id, source) { db.replaceCatalog(id, catalog) } == null) return handOver(id)
             setStatus(id) { it.copy(channelCount = catalog.channels.size) }
             _revision.update { it + 1 }
             // A panel that can't be asked, or refuses the sign-in, keeps what was last read; one that answers for the account
             // without a limit or an end has none now.
             tv.halko.app.provider.runCatchingCancellable { source.account() }.getOrNull()?.let { account ->
-                // Removed meanwhile: nothing of it is kept.
-                if (source(id) == null) return@let
+                // Removed or replaced meanwhile: nothing of it is kept.
+                if (source(id) !== source) return@let
                 val limit = account.streams?.max
                 val ends = account.expiresEpochMs
                 setStatus(id) { it.copy(streamLimit = limit, expiresEpochMs = ends, trial = account.trial, inactive = account.inactive) }
@@ -305,7 +333,7 @@ class IptvManager(
                 if (source(id) == null) forgetAccount(id)
             }
 
-            val programmes = importGuide(id, source) ?: return removedMeanwhile(id)
+            val programmes = importGuide(id, source) ?: return handOver(id)
             val now = System.currentTimeMillis()
             withContext(Dispatchers.IO) { db.pruneGuide(now - MAX_ARCHIVE_MS) }
             prefs.edit().putLong(id.value, now).apply()
@@ -316,6 +344,8 @@ class IptvManager(
             setStatus(id) { it.copy(refreshing = false) }
             throw e
         } catch (e: Exception) {
+            // The old details failed (a password since corrected, say): the new ones decide.
+            source(id)?.takeIf { it !== source }?.let { return run(id, it) }
             failures[id] = (failures[id] ?: 0) + 1
             // Only Halko's own failures have words fit to show; anything else may quote what the provider sent.
             setStatus(id) { it.copy(refreshing = false, error = (e as? java.io.IOException)?.message ?: "Refresh failed") }
@@ -329,22 +359,29 @@ class IptvManager(
      */
     private suspend fun importGuide(id: SourceId, source: IptvSource): Int? = withContext(Dispatchers.IO) {
         db.startGuide(id).use { guide ->
-            source.loadEpg({ ensureActive(); guide.add(it) }, guide::name)
-            whileListed(id) { guide.publish() }
+            source.loadEpg({ ensureActive(); guide.add(it) }, guide::guideEnd, guide::name)
+            // A guide that came back empty (a provider's bad moment) never replaces one with programmes in it.
+            if (guide.wouldEmpty()) throw java.io.IOException("The guide came back empty; the last one is kept.")
+            whileListed(id, source) { guide.publish() }
         }
     }
 
     /**
-     * Runs [write] unless playlist [id] has been removed (null then). It holds [lock], so a removal can't come between
-     * the check and the write; a removal after it deletes what was written.
+     * Runs [write] unless playlist [id] has been removed, or saved again with other details, since [source] was made
+     * from it (null then). It holds [lock], so neither can come between the check and the write; a removal after it
+     * deletes what was written.
      */
-    private suspend fun <T> whileListed(id: SourceId, write: () -> T): T? = lock.withLock {
-        if (_playlists.value.none { it.id == id }) null else withContext(Dispatchers.IO) { write() }
+    private suspend fun <T> whileListed(id: SourceId, source: IptvSource, write: () -> T): T? = lock.withLock {
+        if (_playlists.value.none { it.id == id } || source(id) !== source) null else withContext(Dispatchers.IO) { write() }
     }
 
-    /** A refresh whose playlist was removed while it ran ends without a trace. */
-    private fun removedMeanwhile(id: SourceId) {
-        _status.update { it - id }
+    /**
+     * A refresh whose playlist was removed while it ran ends without a trace. One saved again meanwhile goes on with its
+     * new details: the refresh asked for then was skipped, as this one was running.
+     */
+    private suspend fun handOver(id: SourceId) {
+        val next = source(id) ?: return _status.update { it - id }
+        run(id, next)
     }
 
     /**
@@ -533,6 +570,30 @@ class IptvManager(
         const val REMINDER_LEAD_MS = 60_000L
     }
 }
+
+/**
+ * [added] with new ids where one would take the place of a different saved playlist: two Xtream accounts with the same
+ * user name on one host but another port or address. Saving the same playlist again keeps its id.
+ */
+internal fun distinctFrom(saved: List<SourceConfig>, added: List<SourceConfig>): List<SourceConfig> {
+    val byId = saved.associateBy { it.id }
+    return added.map { config ->
+        val server = config.values[XtreamKeys.SERVER] ?: return@map config
+        val base = config.id.value
+        fun sameAccount(c: SourceConfig) = c.factoryKind == config.factoryKind && c.values[XtreamKeys.SERVER] == server
+        // Saved before, under the plain id or one made here: it keeps that id.
+        saved.firstOrNull { (it.id.value == base || it.id.value.startsWith("$base@")) && sameAccount(it) }
+            ?.let { return@map config.copy(id = it.id) }
+        if (byId[config.id] == null) return@map config
+        val id = generateSequence(0) { it + 1 }
+            .map { n -> SourceId("$base@" + shortHash(if (n == 0) server else "$server#$n")) }
+            .first { byId[it] == null }
+        config.copy(id = id)
+    }
+}
+
+private fun shortHash(text: String) =
+    java.security.MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).take(4).joinToString("") { "%02x".format(it) }
 
 /** How long a playlist that failed once is left alone, unless it updates more often than that anyway. */
 internal const val RETRY_MS = 60 * 60_000L

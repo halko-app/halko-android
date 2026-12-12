@@ -50,23 +50,30 @@ class M3uSource internal constructor(
         return catalog.copy(epgUrls = configuredEpg.ifEmpty { catalog.epgUrls })
     }
 
-    override suspend fun loadEpg(onProgramme: (Programme) -> Unit, onChannelName: (String, String) -> Unit) {
+    override suspend fun loadEpg(
+        onProgramme: (Programme) -> Unit,
+        onGuideEnd: (Boolean) -> Unit,
+        onChannelName: (String, String) -> Unit,
+    ) {
         val urls = configuredEpg.ifEmpty { advertisedEpg.ifEmpty { load().epgUrls } }
         // A failure in the app's own handling (storing a programme) ends the import; only a guide's own fault is skipped.
         val programme = { p: Programme -> try { onProgramme(p) } catch (e: Exception) { throw HostFailure(e) } }
         val name = { id: String, n: String -> try { onChannelName(id, n) } catch (e: Exception) { throw HostFailure(e) } }
+        val end = { kept: Boolean -> try { onGuideEnd(kept) } catch (e: Exception) { throw HostFailure(e) } }
         var lastError: Exception? = null
         var loaded = 0
         for (epg in urls) {
             try {
                 http.open(epg) { response -> XmltvParser.parse(response.body.byteStream(), programme, name) }
+                end(true)
                 loaded++
             } catch (e: HostFailure) {
                 throw e.cause
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                lastError = e // one bad guide shouldn't stop the others
+                lastError = e // one bad guide shouldn't stop the others, nor leave half of itself behind
+                try { end(false) } catch (h: HostFailure) { throw h.cause }
             }
         }
         if (loaded == 0 && lastError != null) throw lastError

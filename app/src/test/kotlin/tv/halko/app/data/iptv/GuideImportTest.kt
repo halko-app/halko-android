@@ -62,6 +62,46 @@ class GuideImportTest {
         assertEquals(0, count("programme_staging"))
     }
 
+    @Test fun aGuideThatFailsPartWayLeavesNothingBehind() {
+        val count = GuideImport(sql, "p", batchSize = 2).use { guide ->
+            guide.add(programme("den", 1, "Kept"))
+            guide.guideEnd(true)
+            repeat(3) { guide.add(programme("den", 2 + it, "Broken")) } // two of them written already
+            guide.guideEnd(false)
+            guide.add(programme("den", 2, "Second guide"))
+            guide.guideEnd(true)
+            guide.publish()
+        }
+        assertEquals(2, count)
+        assertEquals(listOf("Kept", "Second guide"), titles())
+    }
+
+    @Test fun anEmptyGuideNeverEmptiesOneWithProgrammes() {
+        // No guide read at all (a playlist without one): nothing to keep.
+        GuideImport(sql, "p").use { assertEquals(false, it.wouldEmpty()) }
+        publish(programme("den", 1, "Old"))
+        GuideImport(sql, "p").use { guide ->
+            assertEquals(false, guide.wouldEmpty())
+            guide.guideEnd(true)
+            assertTrue(guide.wouldEmpty())
+            guide.add(programme("den", 2))
+            assertEquals(false, guide.wouldEmpty())
+        }
+    }
+
+    @Test fun aGuideThatFailsTakesItsChannelNamesWithIt() {
+        sql.exec("INSERT INTO channel (playlist, id, name, epg_id) VALUES ('p', 'c1', 'News', NULL)")
+        GuideImport(sql, "p").use { guide ->
+            guide.name("old.news", "News")
+            guide.guideEnd(false)
+            guide.name("new.news", "News")
+            guide.add(programme("new.news", 1))
+            guide.guideEnd(true)
+            guide.publish()
+        }
+        assertEquals("new.news", sql.query("SELECT epg_id FROM channel WHERE id = 'c1'") { r -> r.next(); r.string(0) })
+    }
+
     @Test fun aProgrammeListedTwiceIsKeptOnce() {
         assertEquals(2, publish(programme("den", 1, "First copy"), programme("den", 1, "Second copy"), programme("den", 2)))
         assertEquals(listOf("First copy", "Show 2"), titles())

@@ -149,6 +149,7 @@ class IptvParsingTest {
         assertEquals("2026-12-03/18:05", Catchup.fill("{utc:Y-m-d/H:M}", p, 0))
         assertEquals("20261203", Catchup.fill("{Y}{m}{d}", p, 0))
         assertEquals("30", Catchup.fill("{duration:60}", p, 0))
+        assertEquals("2026-12-03 18:05", Catchup.fill("{utc:yyyy-MM-dd HH:mm}", p, 0))
     }
 
     @Test

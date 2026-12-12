@@ -23,6 +23,11 @@ internal class GuideImport(
     private val pending = ArrayList<Programme>(batchSize)
     private val names = HashMap<String, String>()
     private var done = false
+    /** The last staged row of the guides kept so far: a guide that fails part-way drops the rows after it. */
+    private var kept = 0L
+    /** Guides kept so far, and the names the guide being read added (dropped with it if it fails). */
+    private var guidesKept = 0
+    private val newNames = ArrayList<String>()
 
     init {
         // Left by an import that was stopped part-way.
@@ -34,9 +39,37 @@ internal class GuideImport(
         if (pending.size >= batchSize) flush()
     }
 
+    /** After each guide: [keep] its programmes, or drop those it staged before it failed. */
+    fun guideEnd(keep: Boolean) {
+        if (keep) {
+            guidesKept++
+            newNames.clear()
+            flush()
+            kept = sql.query("SELECT COALESCE(MAX(rowid), 0) FROM programme_staging WHERE playlist = ?", listOf(playlist)) { r ->
+                r.next(); r.long(0)
+            }
+        } else {
+            pending.clear()
+            sql.change("DELETE FROM programme_staging WHERE playlist = ? AND rowid > ?", listOf(playlist, kept))
+            newNames.forEach(names::remove)
+            newNames.clear()
+        }
+    }
+
+    /**
+     * Whether publishing would empty a guide that has programmes: guides were read, but none brought any. A playlist
+     * with no guide address reads none, and publishes its (empty) guide as before.
+     */
+    fun wouldEmpty(): Boolean {
+        flush()
+        if (guidesKept == 0) return false
+        val staged = sql.query("SELECT 1 FROM programme_staging WHERE playlist = ? LIMIT 1", listOf(playlist)) { r -> r.next() }
+        return !staged && sql.query("SELECT 1 FROM programme WHERE playlist = ? LIMIT 1", listOf(playlist)) { r -> r.next() }
+    }
+
     /** A channel's name in the guide, for playlist channels that give no guide id. The first id for a name wins. */
     fun name(epgId: String, name: String) {
-        names.putIfAbsent(name.lowercase(), epgId)
+        if (names.putIfAbsent(name.lowercase(), epgId) == null) newNames += name.lowercase()
     }
 
     private fun flush() {

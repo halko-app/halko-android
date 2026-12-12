@@ -4,14 +4,32 @@
 
 package tv.halko.app.provider.iptv
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class IptvUserAgentsTest {
 
+    private fun sent(playlist: String?): String? {
+        var seen: String? = null
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            seen = chain.request().header("User-Agent")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("".toResponseBody()).build()
+        }.build()
+        runBlocking { IptvHttp(client, playlist).text("http://192.168.1.20/list.m3u") }
+        return seen
+    }
+
     @Test
     fun `VLC's identity is sent unless told otherwise`() {
+        assertEquals("VLC/3.0.21 LibVLC/3.0.21", sent(playlist = null))
+        assertEquals("MyBox/1.0", sent(playlist = "MyBox/1.0"))
         assertEquals("VLC/3.0.21 LibVLC/3.0.21", IptvUserAgents.DEFAULT)
         assertEquals("VLC", IptvUserAgents.labelFor(IptvUserAgents.DEFAULT))
         assertEquals(listOf("VLC", "Halko"), IptvUserAgents.PRESETS.map { it.label })
