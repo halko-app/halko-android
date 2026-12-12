@@ -97,6 +97,7 @@ class FocusRestoreTest {
         memory.restorePending = false
         val again = Entry().apply { registry.currentState = Lifecycle.State.RESUMED }
         memory.watch(again.lifecycle)
+        assertFalse(memory.restorePending)
         // Opening a page from it stops the section's entry.
         again.registry.currentState = Lifecycle.State.CREATED
         assertTrue(memory.restorePending)
